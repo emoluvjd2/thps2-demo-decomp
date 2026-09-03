@@ -2,8 +2,11 @@
 original/
 bin/
 Sample/
-toolchain/
 output/
+
+# Keep the helper script alongside locally installed tools.
+toolchain/*
+!toolchain/patch_egcs_1_1_1_jump.py
 
 # Archives and binary build products
 .recovery/
