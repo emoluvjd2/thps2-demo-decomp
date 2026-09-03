@@ -23,6 +23,17 @@ requires the target disassembly and debug symbols, which are target-derived and
 deliberately excluded. What is published is the source those results were
 produced from.
 
+### Progress reporting
+
+`build/report.json` is a [decomp.dev](https://decomp.dev) progress report in
+objdiff's report schema, uploaded by `.github/workflows/progress.yml` as the
+`SLUS_900.86_report` artifact.
+
+The report is committed with the source. Reproducing it requires the original
+executable, the Sony PSY-Q SDK headers and ASPSX/PSYLINK. These inputs are
+unavailable on GitHub-hosted runners, so CI checks the report format and
+function totals before uploading it.
+
 ## Not included
 
 This repository intentionally excludes:
