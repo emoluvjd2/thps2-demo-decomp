@@ -4,6 +4,8 @@ I started this project to study the PlayStation demo's animation format.
 It grew into a decompilation of the demo. I'm sharing the work in progress
 while I finish matching the remaining functions and make the code easier to read.
 
+---
+
 Source-only work-in-progress reconstruction of the PlayStation THPS2 demo.
 
 This minimal public snapshot contains the recovered C/C++ under `src/` and the
