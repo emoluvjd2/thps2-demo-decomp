@@ -2,6 +2,10 @@
 #ifndef CGPOLYLINE_INC_H
 #define CGPOLYLINE_INC_H
 
+#include "CBIT.h"
+
+struct SLineSeg;
+
 /** Gouraud-colour line segments carried by the transient-bit system. */
 struct CGPolyLine : CBit {
     int mNumSegs;
@@ -16,11 +20,9 @@ struct CGPolyLine : CBit {
     /** Allocate and initialize a Gouraud line-segment array. */
     CGPolyLine(int numSegments);
     /** Release the line-segment array and detach this effect. */
-    ~CGPolyLine();
+    virtual ~CGPolyLine();
     /** Enable semitransparency on all segments and the starting colour. */
     void SetSemiTransparent();
-    /** Release polyline storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CGPOLYLINE_INC_H

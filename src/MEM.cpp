@@ -1,77 +1,34 @@
 // MEM.cpp -- Game heap allocator.
 
-#define MEM_OWNER_DECLARATIONS
 #include "MEM.h"
-#undef MEM_OWNER_DECLARATIONS
 #include <STDIO.H>
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-// === MEM-owned initialized small data ===
+// Allocator state
 int Mem_NumNew = 0;
 int Mem_NumDelete = 0;
 
-// MAIN.SYM records this as Bang's local `bg`, but keeping its storage here is
-// required to preserve MEM's original small-data order.
-static RECT BangRect
-    __attribute__((section(".sdata"))) = {100, 0, 50, 256};
+// Screen area Bang fills with its error colour.
+static RECT BangRect = {100, 0, 50, 256};
 
-unsigned int HeapDefs[2][2] __attribute__((section(".sdata"))) = {{0}};
+// Bottom and top address of each heap.
+unsigned int HeapDefs[2][2] = {{0}};
 int LowMemory = 0;
 
+// Big-heap usage (98% of its size) at which LowMemory is set.
 static unsigned int CriticalBigHeapUsage = 0;
 static unsigned int UniqueIndentifier = 0;
-namespace MemAddressViewOwners
-{
-extern "C"
-{
-static char DAT_800da4a4[]
-    __attribute__((section(".sdata"), aligned(4))) = "Heap sizes: ";
-static char DAT_800da4b4[]
-    __attribute__((section(".sdata"), aligned(4))) = "\n";
-}
-}
 
-int ReturnAddress = 12345;
-int Used[2] __attribute__((section(".sdata"))) = {0};
-SBlockHeader *FirstFreeBlock[2] __attribute__((section(".sdata"))) = {0};
-
-/** Per-heap usage format stored in MEM's target read-only contribution. */
-struct MemHeapUsageFormat {
-    char text[sizeof("Heap %d: %ld bytes, ")];
-};
-
-namespace MemAddressViewOwners
-{
-extern "C"
-{
-static const MemHeapUsageFormat s_Heap__d___ld_bytes__800b28bc
-    __attribute__((section(".rdata"), aligned(4))) =
-        {"Heap %d: %ld bytes, "};
-}
-}
-
-// Scalar views retain the allocator's original per-field relocations while
-// typed pointer arithmetic below expresses the interleaved heap layout.
-#define MEM_HEAP_SCALARS_DECLARATION
-#include "MEM.h"
-// Keep these address-only views opaque so cc1plus does not fold the owner
-// definitions into literals or choose small-data addressing.
-extern char DAT_800da4a4[];
-extern char DAT_800da4b4[];
-
-static void Bang(unsigned char r, unsigned char g, unsigned char b);
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Clears the screen to a solid color, then stops after a fatal allocator
  * error.
  *
- * Address:   0x8004E4FC, Size: 44 bytes (11 instructions)
- * Mangled:   Bang__FUcUcUc
- * Demangled: void Bang(unsigned char, unsigned char, unsigned char)
+ * Address:   0x8004E4FC
+ * void Bang(unsigned char, unsigned char, unsigned char)
  *
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
@@ -96,20 +53,19 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, int Heap)
     SBlockHeader *pAfter = FirstFreeBlock[Heap];
     SBlockHeader *pBefore = 0;
 
-    while (reinterpret_cast<unsigned int>(pAfter) <
-           reinterpret_cast<unsigned int>(pNewFreeBlock)) {
+    while ((unsigned int)pAfter < (unsigned int)pNewFreeBlock) {
         if (pAfter == 0) break;
         pBefore = pAfter;
         pAfter = pAfter->Next;
     }
 
     if (pBefore != 0) {
-        if (reinterpret_cast<char *>(pBefore) +
+        if ((char *)pBefore +
                 (pBefore->Size + sizeof(SBlockHeader)) ==
-            reinterpret_cast<char *>(pNewFreeBlock)) {
-            if (reinterpret_cast<char *>(pNewFreeBlock) +
+            (char *)pNewFreeBlock) {
+            if ((char *)pNewFreeBlock +
                     (pNewFreeBlock->Size + sizeof(SBlockHeader)) ==
-                reinterpret_cast<char *>(pAfter)) {
+                (char *)pAfter) {
                 pBefore->Next = pAfter->Next;
                 pBefore->Size += pNewFreeBlock->Size + pAfter->Size +
                                  2 * sizeof(SBlockHeader);
@@ -124,9 +80,9 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, int Heap)
         FirstFreeBlock[Heap] = pNewFreeBlock;
     }
 
-    if (reinterpret_cast<char *>(pNewFreeBlock) +
+    if ((char *)pNewFreeBlock +
             (pNewFreeBlock->Size + sizeof(SBlockHeader)) ==
-        reinterpret_cast<char *>(pAfter)) {
+        (char *)pAfter) {
         pNewFreeBlock->Next = pAfter->Next;
         pNewFreeBlock->Size += pAfter->Size + sizeof(SBlockHeader);
     } else {
@@ -138,33 +94,36 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, int Heap)
  * Initializes both memory heaps.
  *
  * Address:   0x8004E650
- * Mangled:   Mem_Init__Fv
- * Demangled: Mem_Init(void)
+ * Mem_Init(void)
  */
 void Mem_Init(void)
 {
     int i;
 
-    printf(DAT_800da4a4);
+    printf("Heap sizes: ");
 
     for (i = 0; i < 2; i++) {
         FirstFreeBlock[i] = 0;
         Used[i] = 0;
 
         SBlockHeader *pAllFreeMem =
-            reinterpret_cast<SBlockHeader *>(HeapDefs[i][0]);
+            (SBlockHeader *)HeapDefs[i][0];
         pAllFreeMem->Size =
             HeapDefs[i][1] - HeapDefs[i][0] - sizeof(SBlockHeader);
         AddToFreeList(pAllFreeMem, i);
 
-        printf(MemAddressViewOwners::s_Heap__d___ld_bytes__800b28bc.text,
+        printf("Heap %d: %ld bytes, ",
                i, HeapDefs[i][1] - HeapDefs[i][0]);
     }
 
-    printf(DAT_800da4b4);
+    printf("\n");
     CriticalBigHeapUsage =
         (98 * (HeapDefs[1][1] - HeapDefs[1][0])) / 100;
 }
+
+int ReturnAddress = 12345;
+int Used[2] = {0};
+SBlockHeader *FirstFreeBlock[2] = {0};
 
 /**
  * Allocates a block from the first suitable hole in the selected heap.
@@ -173,8 +132,7 @@ void Mem_Init(void)
  * to four bytes and initialized with the allocator's debug fill pattern.
  *
  * Address:   0x8004E76C
- * Mangled:   Mem_NewX__FUiii
- * Demangled: Mem_NewX(unsigned int, int, int)
+ * Mem_NewX(unsigned int, int, int)
  *
  * @param size  Buffer size in bytes.
  * @param Heap  Heap from which to allocate.
@@ -217,8 +175,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
 
     if (pBlock->Size > size + sizeof(SBlockHeader))
     {
-        SBlockHeader *pLeftOver = reinterpret_cast<SBlockHeader *>(
-            reinterpret_cast<char *>(pBlock + 1) + size);
+        SBlockHeader *pLeftOver = (SBlockHeader *)((char *)(pBlock + 1) + size);
         pLeftOver->Size = pBlock->Size - size - sizeof(SBlockHeader);
 
         if (pLast)
@@ -237,7 +194,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
 
         {
             unsigned int *pMem =
-                reinterpret_cast<unsigned int *>(pBlock + 1);
+                (unsigned int *)(pBlock + 1);
             for (int ii = 0; ii < size / sizeof(unsigned int); ++ii)
             {
                 *pMem++ = 0x33333333;
@@ -246,7 +203,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(Used[Heap]) >=
+            if (Used[Heap] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = 1;
@@ -275,7 +232,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
 
         {
             unsigned int *pMem =
-                reinterpret_cast<unsigned int *>(pBlock + 1);
+                (unsigned int *)(pBlock + 1);
             for (int ii = 0; ii < size / sizeof(unsigned int); ++ii)
             {
                 *pMem++ = 0x33333333;
@@ -284,7 +241,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(Used[Heap]) >=
+            if (Used[Heap] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = 1;
@@ -305,8 +262,7 @@ void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure)
  * when it is split, the allocated block is carved from that block's end.
  *
  * Address:   0x8004EA08
- * Mangled:   Mem_NewTop__FUi
- * Demangled: Mem_NewTop(unsigned int)
+ * Mem_NewTop(unsigned int)
  *
  * @param size  Buffer size in bytes.
  * @return Pointer to the allocated payload, or null on failure.
@@ -359,9 +315,8 @@ void *Mem_NewTop(unsigned int size)
         SBlockHeader *pLeftOver = pBlock;
         pLeftOver->Size = old_size - size - sizeof(SBlockHeader);
 
-        pBlock = reinterpret_cast<SBlockHeader *>(
-            reinterpret_cast<char *>(pLeftOver + 1) + old_size - size -
-            sizeof(SBlockHeader));
+        pBlock = (SBlockHeader *)((char *)(pLeftOver + 1) + old_size - size -
+                                  sizeof(SBlockHeader));
         pBlock->Size = size;
         pBlock->ParentHeap = Heap;
 
@@ -369,7 +324,7 @@ void *Mem_NewTop(unsigned int size)
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(Used[Heap]) >=
+            if (Used[Heap] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = 1;
@@ -382,7 +337,7 @@ void *Mem_NewTop(unsigned int size)
 
         {
             unsigned int *pMem =
-                reinterpret_cast<unsigned int *>(pBlock + 1);
+                (unsigned int *)(pBlock + 1);
             for (int ii = 0; ii < size / sizeof(unsigned int); ++ii)
             {
                 *pMem++ = 0x33333333;
@@ -407,7 +362,7 @@ void *Mem_NewTop(unsigned int size)
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(Used[Heap]) >=
+            if (Used[Heap] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = 1;
@@ -420,7 +375,7 @@ void *Mem_NewTop(unsigned int size)
 
         {
             unsigned int *pMem =
-                reinterpret_cast<unsigned int *>(pBlock + 1);
+                (unsigned int *)(pBlock + 1);
             for (int ii = 0; ii < size / sizeof(unsigned int); ++ii)
             {
                 *pMem++ = 0x33333333;
@@ -436,19 +391,18 @@ void *Mem_NewTop(unsigned int size)
  * tracking.
  *
  * Address:   0x8004EC68
- * Mangled:   Mem_DeleteX__FPv
- * Demangled: Mem_DeleteX(void *)
+ * Mem_DeleteX(void *)
  *
  * @param p  Payload pointer immediately after the internal block header.
  */
 void Mem_DeleteX(void *p)
 {
-    SBlockHeader *pBlock = static_cast<SBlockHeader *>(p) - 1;
+    SBlockHeader *pBlock = (SBlockHeader *)p - 1;
     int Heap = pBlock->ParentHeap;
 
-    if (static_cast<unsigned int>(Heap) < 2)
+    if ((unsigned int)Heap < 2)
     {
-        int *pUsed = &MemUsed + Heap;
+        int *pUsed = &Used[Heap];
         int used = *pUsed;
         used -= sizeof(SBlockHeader);
         used -= pBlock->Size;
@@ -458,7 +412,7 @@ void Mem_DeleteX(void *p)
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(MemTopUsed) >=
+            if (Used[1] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = Heap;
@@ -472,36 +426,33 @@ void Mem_DeleteX(void *p)
 }
 
 /**
- * Mem_ShrinkX__FPvUi — Shrink an internal allocation and free the tail block.
+ * Shrink an internal allocation and free the tail block.
  *
  * Address:   0x8004ECFC
- * Mangled:   Mem_ShrinkX__FPvUi
- * Demangled: Mem_ShrinkX(void *, unsigned int)
+ * Mem_ShrinkX(void *, unsigned int)
  *
  * @param p  Internal allocation pointer immediately after the block header.
  * @param newsize  New payload size in bytes.
  */
 void Mem_ShrinkX(void *p, unsigned int newsize)
 {
-    SBlockHeader *pBlock = static_cast<SBlockHeader *>(p) - 1;
+    SBlockHeader *pBlock = (SBlockHeader *)p - 1;
     int Heap = pBlock->ParentHeap;
 
     if (newsize < pBlock->Size - sizeof(SBlockHeader))
     {
-        SBlockHeader *pNewFreeBlock = reinterpret_cast<SBlockHeader *>(
-            static_cast<char *>(p) + newsize);
+        SBlockHeader *pNewFreeBlock = (SBlockHeader *)((char *)p + newsize);
         unsigned int newBlockOffset = newsize + sizeof(SBlockHeader);
         pNewFreeBlock->Size = pBlock->Size - newBlockOffset;
 
-        int *pUsed = &MemUsed + Heap;
-        *pUsed -= pBlock->Size - newsize;
+        Used[Heap] -= pBlock->Size - newsize;
         pBlock->Size = newsize;
 
         AddToFreeList(pNewFreeBlock, Heap);
 
         if (Heap == 1)
         {
-            if (static_cast<unsigned int>(MemTopUsed) >=
+            if (Used[1] >=
                 CriticalBigHeapUsage)
             {
                 LowMemory = Heap;
@@ -517,44 +468,36 @@ void Mem_ShrinkX(void *p, unsigned int newsize)
 /**
  * Reads the payload size stored in an allocation's internal block header.
  *
- * Address:   0x8004EDD0, Size: 12 bytes (3 instructions)
- * Mangled:   Mem_GetBlockSizeX__FPv
- * Demangled: int Mem_GetBlockSizeX(void *)
+ * Address:   0x8004EDD0
+ * int Mem_GetBlockSizeX(void *)
  *
  * @param p  Payload pointer immediately after the internal block header.
  * @return Payload size in bytes.
  */
 int Mem_GetBlockSizeX(void *p)
 {
-    return (static_cast<SBlockHeader *>(p) - 1)->Size;
+    return ((SBlockHeader *)p - 1)->Size;
 }
 
 /**
  * Returns the selected heap's total span minus its allocated byte count.
  *
- * Address:   0x8004EDDC, Size: 60 bytes (15 instructions)
- * Mangled:   Mem_GetFree__Fc
- * Demangled: int Mem_GetFree(char)
+ * Address:   0x8004EDDC
+ * int Mem_GetFree(char)
  *
  * @param heap  Heap index.
  * @return Remaining bytes in the heap.
  */
 int Mem_GetFree(char heap)
 {
-    unsigned int i = static_cast<unsigned char>(heap);
-    int heapOffset = i * 2;
-    unsigned int *pTop = &MemTop + heapOffset;
-    unsigned int *pBottom = &MemBottom + heapOffset;
-    int *pUsed = &MemUsed + i;
-    return *pTop - *pBottom - *pUsed;
+    return HeapDefs[heap][1] - HeapDefs[heap][0] - Used[heap];
 }
 
 /**
  * Copies complete words first, then copies the remaining bytes.
  *
- * Address:   0x8004EE18, Size: 76 bytes (19 instructions)
- * Mangled:   Mem_Copy__FPvT0i
- * Demangled: void Mem_Copy(void *, void *, int)
+ * Address:   0x8004EE18
+ * void Mem_Copy(void *, void *, int)
  *
  * @param dest  Destination buffer.
  * @param source  Source buffer.
@@ -564,8 +507,8 @@ void Mem_Copy(void *dest, void *source, int bytes)
 {
     int num32 = bytes >> 2;
     int num8 = bytes & 3;
-    unsigned int *d1 = static_cast<unsigned int *>(dest);
-    unsigned int *s1 = static_cast<unsigned int *>(source);
+    unsigned int *d1 = (unsigned int *)dest;
+    unsigned int *s1 = (unsigned int *)source;
 
     while (num32 > 0)
     {
@@ -575,8 +518,8 @@ void Mem_Copy(void *dest, void *source, int bytes)
         d1++;
     }
 
-    unsigned char *d2 = reinterpret_cast<unsigned char *>(d1);
-    unsigned char *s2 = reinterpret_cast<unsigned char *>(s1);
+    unsigned char *d2 = (unsigned char *)d1;
+    unsigned char *s2 = (unsigned char *)s1;
 
     while (num8 > 0)
     {
@@ -591,25 +534,22 @@ void Mem_Copy(void *dest, void *source, int bytes)
  * Allocates at least two words and reserves one word before the internal
  * allocator's returned payload.
  *
- * Address:   0x8004EE64, Size: 44 bytes (11 instructions)
- * Mangled:   Mem_New__FUiii
- * Demangled: void *Mem_New(unsigned int, int, int)
+ * Address:   0x8004EE64
+ * void *Mem_New(unsigned int, int, int)
  *
  * @param size  Buffer size in bytes.
  * @param Heap  Heap from which to allocate.
  * @param AssertOnFailure  Whether allocation failure should stop in Bang.
  * @return User-visible allocation pointer.
  */
-
 void *Mem_New(unsigned int size, int Heap, int AssertOnFailure)
 {
     if (size <= sizeof(unsigned int))
     {
         size = 2 * sizeof(unsigned int);
     }
-    unsigned int *p =
-        static_cast<unsigned int *>(Mem_NewX(size - sizeof(unsigned int),
-                                             Heap, AssertOnFailure));
+    unsigned int *p = (unsigned int *)Mem_NewX(size - sizeof(unsigned int),
+                                               Heap, AssertOnFailure);
     p--;
     return p;
 }
@@ -617,24 +557,22 @@ void *Mem_New(unsigned int size, int Heap, int AssertOnFailure)
 /**
  * Returns a public allocation to its heap after skipping its one-word prefix.
  *
- * Address:   0x8004EE90, Size: 32 bytes (8 instructions)
- * Mangled:   Mem_Delete__FPv
- * Demangled: void Mem_Delete(void *)
+ * Address:   0x8004EE90
+ * void Mem_Delete(void *)
  *
  * @param p  User-visible allocation pointer.
  */
 void Mem_Delete(void *p)
 {
-    Mem_DeleteX(static_cast<char *>(p) + sizeof(unsigned int));
+    Mem_DeleteX((char *)p + sizeof(unsigned int));
 }
 
 /**
  * Shrinks a public allocation while preserving its one-word prefix and
  * minimum two-word allocation size.
  *
- * Address:   0x8004EEB0, Size: 48 bytes (12 instructions)
- * Mangled:   Mem_Shrink__FPvUi
- * Demangled: void Mem_Shrink(void *, unsigned int)
+ * Address:   0x8004EEB0
+ * void Mem_Shrink(void *, unsigned int)
  *
  * @param p  User allocation pointer.
  * @param newsize  Requested user-visible allocation size.
@@ -645,22 +583,21 @@ void Mem_Shrink(void *p, unsigned int newsize)
     {
         newsize = 2 * sizeof(unsigned int);
     }
-    Mem_ShrinkX(static_cast<char *>(p) + sizeof(unsigned int),
+    Mem_ShrinkX((char *)p + sizeof(unsigned int),
                 newsize - sizeof(unsigned int));
 }
 
 /**
  * Returns a public allocation's size, including its one-word prefix.
  *
- * Address:   0x8004EEE0, Size: 32 bytes (8 instructions)
- * Mangled:   Mem_GetBlockSize__FPv
- * Demangled: int Mem_GetBlockSize(void *)
+ * Address:   0x8004EEE0
+ * int Mem_GetBlockSize(void *)
  *
  * @param p  User-visible allocation pointer.
  * @return User-visible allocation size in bytes.
  */
 int Mem_GetBlockSize(void *p)
 {
-    return Mem_GetBlockSizeX(static_cast<char *>(p) + sizeof(unsigned int)) +
+    return Mem_GetBlockSizeX((char *)p + sizeof(unsigned int)) +
            sizeof(unsigned int);
 }

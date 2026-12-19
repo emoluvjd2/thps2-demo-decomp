@@ -12,10 +12,6 @@ struct HSV_VALUE {
     int flags;
 };
 
-typedef char create_color_HSV_VALUE_size_must_be_16[
-    (sizeof(HSV_VALUE) == 16) ? 1 : -1
-];
-
 /** Remembers a hardware palette as HSV values. */
 void Create_RememberPalette(tag_S_Pal *pPal, HSV_VALUE *pDestPalette);
 

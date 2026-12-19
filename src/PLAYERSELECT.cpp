@@ -1,26 +1,47 @@
-// PLAYERSELECT.cpp -- Reconstructed translation unit
-// Original: PLAYERSELECT.CPP
-// Functions: 53 reconstructed
-// Address range: 0x8008AC80 - 0x8008EECC
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// PLAYERSELECT.cpp -- Player-select screen and its score, career, biography, skater, stats, and multiplayer elements.
+// Object: PLAYERSELECT.CPP, text 0x8008AC80-0x8008EECC
 
-// Owner-local declarations attributed to PLAYERSELECT.cpp by MAIN.SYM.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef unsigned int uint;
-typedef unsigned char byte;
-typedef int undefined;
-typedef char undefined1;
-typedef short undefined2;
-typedef int undefined4;
-typedef unsigned long ulong;
-typedef unsigned char undefined3[3];
+#include "SCREENTOOLS.h"
+#include "CITEM.h"
+#include "PRE.h"
+#include "FRONTSCREENS.h"
+#include "M3D.h"
+#include <STDDEF.H>
+#include <LIBGTE.H>
+#include "globals.h"
+#include "PSXREGION.h"
+#include "SVIEWPORT.h"
+#include "SLIGHT.h"
+#include "SCAMERA.h"
+#include "IMAGE.h"
+#include "CSUPER.h"
+#include "STATS.h"
+#include "PLAYERSELECT_DATA.h"
+#include "OB.h"
+#include "CBODY.h"
+#include "PREMGR.h"
+#include "SFX.h"
+#include "MEM.h"
+#include "PAD.h"
+#include "PACK.h"
+#include "STRLIB.h"
+#include "UTILS.h"
+#include "M3DINIT.h"
+#include "MAIN.h"
+#include "RFRONT.h"
+#include <LIBGPU.H>
+#include <STDIO.H>
+#include <STRINGS.H>
+#include "SPOOLER.h"
+#include "PDOUBLEBUFFER.h"
+#include "DB.h"
+#include "FRONTEND2.h"
+#include "CAREER.h"
+#include "CREATE.h"
+#include "SPOOL.h"
+#include "PAL.h"
+#include "M3DMATHS.h"
+#include "FILEIO.h"
 
 struct CBit;
 struct CGlow;
@@ -48,164 +69,10 @@ struct SBoard;
 struct hierarchyInfo;
 struct SkaterScreenElement;
 
-#define STATSTABLE_UNSIZED_STATS_DECLARATION
-#include "STATSTABLE.h"
-// Owner-local object layouts used by PLAYERSELECT.cpp.
-
-#define SCREENTOOLS_AGGREGATE_LAYOUT
-#define SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
-#include "SCREENTOOLS.h"
-#undef SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
-#undef SCREENTOOLS_AGGREGATE_LAYOUT
-#include "CITEM.h"
-#define OB_LAYOUT_ONLY
-#define OB_OWNER_LAYOUT
-#include "OB.h"
-#undef OB_OWNER_LAYOUT
-#undef OB_LAYOUT_ONLY
-#include "PRE.h"
-#include "FRONTSCREENS.h"
-#include "M3D.h"
-#include <STDDEF.H>
-#include <LIBGTE.H>
-#define GLOBALS_SCENE_VALUES_ONLY
-#include "globals.h"
-#undef GLOBALS_SCENE_VALUES_ONLY
-#include "PSXREGION.h"
-
 struct BioScreenElement;
 struct MultiPlayerScreenElement;
 struct SHook;
 struct SModel;
-
-#include "SVIEWPORT.h"
-
-#include "SLIGHT.h"
-
-#include "SCAMERA.h"
-
-#include "IMAGEBASE.h"
-
-/** Display-buffer slice through the preview ordering table and top scanline. */
-struct PlayerSelectDoubleBuffer {
-    unsigned char mReserved[0x84];
-    unsigned int *PanelOT;
-    unsigned int *OrderingTable;
-    unsigned int *ViewportOT;
-    unsigned short Top;
-    unsigned short TopUpper;
-};
-
-/** Fixed prefix of a model file carrying its compacted-data directory. */
-struct PlayerSelectAnimFileHeader {
-    unsigned int Magic;
-    unsigned int DataOffset;
-    unsigned int EntryCount;
-};
-
-/** One 36-byte directory row; the terminal row supplies the block count. */
-struct PlayerSelectAnimDirectoryEntry {
-    unsigned int BlockCount;
-    unsigned int Reserved[8];
-};
-
-/** Strided view of the pPSX member across the 0x40-byte region array. */
-struct PlayerSelectRegionPSXColumn {
-    unsigned int *Value;
-    unsigned char NextRegion[60];
-};
-
-/** Strided view of the ppModels member across the 0x40-byte region array. */
-struct PlayerSelectRegionModelsColumn {
-    struct SModel **Value;
-    unsigned char NextRegion[60];
-};
-
-/** Sliced-image base services used by front-end sprites. */
-struct SlicedImage2 : Image {
-    unsigned char opaque[32];
-
-    void pack();
-    void unpack();
-};
-
-/** Front-end sprite storage allocated through the original CClass arena. */
-struct Sprite2 : SlicedImage2 {
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    Sprite2(char *fileName, int useVram, int width, int height);
-    Sprite2(unsigned char *data, int useVram, int x, int y);
-};
-
-/** Front-end skater object constructed through the original CItem arena. */
-struct CSuper : CSuperOwner {
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CItem::operator new(size);
-    }
-    CSuper();
-    void CalculateAnimOrder(char **animHierarchy, int animPartCount,
-                            char **modelHierarchy, int modelPartCount);
-    void CycleAnim(int animation, signed char direction);
-};
-
-/** Original polymorphic prefix needed for Font assignment semantics. */
-struct PlayerSelectClassAssignmentBase {
-    virtual ~PlayerSelectClassAssignmentBase();
-};
-
-/** Owner-local Font view whose assignment preserves the destination vtable. */
-struct PlayerSelectFontAssignmentView : PlayerSelectClassAssignmentBase {
-    int JustX;
-    int JustY;
-    int SpaceX;
-    int SpaceY;
-    int R;
-    int G;
-    int B;
-    void *Aliased;
-    void *Shadow;
-    int ShadowDx;
-    int ShadowDy;
-    int CharMap;
-    int FixedWidth;
-    int Scale;
-    struct FontCharacter *CharTab;
-    int NumChars;
-    int Clut;
-    struct TextEffect *CurrentTextEffect;
-    unsigned char OldR;
-    unsigned char OldG;
-    unsigned char OldB;
-};
-
-/** Proven item-pose prefix of the front-end skater model. */
-struct CSuperPosePrefix {
-    unsigned short mFlags;
-    unsigned short mInquiry;
-    struct CVector mPos;
-    struct CSVector mAngles;
-};
-
-#define STATS_BOARD_LAYOUT
-#define STATS_BOARD_LAYOUT_ONLY
-#include "STATS.h"
-#undef STATS_BOARD_LAYOUT_ONLY
-#undef STATS_BOARD_LAYOUT
-
-/** Layout of one skater-select icon and its full-window offsets. */
-struct ICON_INFO {
-    char *Name;
-    int x;
-    int y;
-    int fullOffsetX;
-    int fullOffsetY;
-    int mHide;
-    int mSpoolID;
-};
 
 /** Hierarchy pointers and active part count loaded for one model. */
 struct hierarchyInfo {
@@ -213,38 +80,80 @@ struct hierarchyInfo {
     int mPartCount;
 };
 
-/** Full skater-stat stride used by indexed access to the Stats array. */
-struct SStats {
-    char *PSXName;
-    char *PSXName2;
-    char *FrontName;
-    int ComboID;
-    unsigned char Board;
-    unsigned char Wheel1;
-    unsigned char Wheel2;
-    unsigned char Head;
-    char Neck;
-    char pad_15[3];
-    int Toughness;
-    int Speed;
-    int Air;
-    int Balance;
-    int Street;
-    char *Name;
-    unsigned int BoardChecksum;
-    unsigned int WheelChecksum;
-    unsigned int TruckChecksum;
-    struct SBoard Boards[8];
-    unsigned char Ability[12];
-    char *PortraitName;
-    char **BioText;
-    int Available;
-    int FrontEndOrientation;
+/** Top-level player-select screen and its child panes. */
+struct PlayerSelectScreen : ScreenElementList {
+    /** Construct the player-select screen for one game mode. */
+    PlayerSelectScreen(int gameMode);
+    /** Release the player-select screen's owned resources. */
+    ~PlayerSelectScreen();
+    void init(int gameMode);
+    void draw();
+    void update();
+    void refresh();
+    int handlePress();
+
+    struct Sprite2 *mBackground;
+    Font mFont1;
+    Font mFont2;
+    Font mFont3;
+    int mMulti;
+    int mMaxPlayers;
+    struct SkaterScreenElement *mpSkaterScreenElement;
+    struct ScreenElement *mpCareerScreenElement;
+    struct BioScreenElement *mpBioScreenElement;
+    struct MultiPlayerScreenElement *mpMultiScreenElement;
+};
+
+/** Animated numeric score row. */
+struct ScoreScreenElement : ScreenElementList {
+    ScoreScreenElement(int value, Font *pFont, int x, int y);
+    ~ScoreScreenElement();
+    void draw(int x, int y);
+    void setValue(int value);
+    void update();
+
+    int mTargetValue;
+    int mValue;
+    struct TextScreenElement *mpScoreElement;
+    struct Font *mpFont;
+};
+
+#include "PROMPTSCREENELEMENT.h"
+#include "CAREERSCREENELEMENT.h"
+
+/** Scrollable biography pane for the selected skater. */
+struct BioScreenElement : ScreenElementList {
+    BioScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY);
+    ~BioScreenElement();
+    void HandleDown();
+    void HandleUp();
+    void draw(int x, int y);
+    void refresh();
+    void update();
+
+    int mSize;
+    struct ScreenElement *mpBioText[16];
+    int mBioTextCount;
+    struct Font *mpFont;
 };
 
 /** Model-and-animation presentation element for the active skater. */
-struct SkaterScreenElement {
-    struct ScreenElementList ScreenElementList;
+struct SkaterScreenElement : ScreenElementList {
+    SkaterScreenElement(int fullWindow, struct Font *pFont,
+                        int homeX, int homeY, int screenX, int screenY);
+    ~SkaterScreenElement();
+    void RotateSkater(int angle);
+    void LoadAllIcons();
+    void UpdateSpoolItems();
+    void AddSpoolItems();
+    void LoadAllSkaters();
+    unsigned int *GetReducedPSXFile(char *modelFile);
+    int GetReducedAnim(char *animFile);
+    void refreshSkater();
+    void update();
+    void refresh();
+    void draw(int x, int y);
+
     int mSkaterChanged;
     int mShowCard;
     struct CSuper *mpFrontEndSkater[14];
@@ -267,174 +176,48 @@ struct SkaterScreenElement {
     char *mpAnimHierData;
     char *mpModelHierData[14];
     int mSkaterLoaded[14];
+};
 
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    static void operator delete(void *storage)
-    {
-        ::CClass::operator delete(storage);
-    }
-    SkaterScreenElement(int fullWindow, struct Font *pFont,
-                        int homeX, int homeY, int screenX, int screenY);
-    ~SkaterScreenElement();
-    void RotateSkater(int angle);
-    void LoadAllIcons();
-    void UpdateSpoolItems();
-    void AddSpoolItems();
-    void LoadAllSkaters();
-    unsigned int *GetReducedPSXFile(char *modelFile);
-    int GetReducedAnim(char *animFile);
-    void refreshSkater();
-    void update();
-    void refresh();
+/** Ten-meter ability display for the selected skater. */
+struct StatsScreenElement : ScreenElementList {
+    StatsScreenElement(int homeX, int homeY, int screenX, int screenY);
+    ~StatsScreenElement();
     void draw(int x, int y);
-};
-
-/** Top-level player-select screen and its child panes. */
-struct PlayerSelectScreen {
-    struct ScreenElementList ScreenElementList;
-    struct Sprite2 *mBackground;
-    struct PlayerSelectFontAssignmentView mFont1;
-    struct PlayerSelectFontAssignmentView mFont2;
-    struct PlayerSelectFontAssignmentView mFont3;
-    int mMulti;
-    int mMaxPlayers;
-    struct SkaterScreenElement *mpSkaterScreenElement;
-    struct ScreenElement *mpCareerScreenElement;
-    struct BioScreenElement *mpBioScreenElement;
-    struct MultiPlayerScreenElement *mpMultiScreenElement;
-
-    void init(int gameMode);
-    void draw();
     void update();
+
+    struct SpriteScreenElement *mpDots;
+};
+
+/** Multiplayer player-number prompt and selection state. */
+struct MultiPlayerScreenElement : ScreenElementList {
+    MultiPlayerScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY);
+    ~MultiPlayerScreenElement();
+    void ResetStartingLocation();
     void refresh();
-    int handlePress();
+    void update();
+
+    struct Font *mpFont;
+    int mFlash;
 };
 
-/** Original seven-slot dispatch prefix shared by front-end elements. */
-struct ScreenElementDispatchTable {
-    void *mReserved0;
-    void *mReserved1;
-    void (*Destroy)(void *, int);
-    void (*Update)(void *);
-    void (*Draw)(void *, int, int);
-    int (*Width)(void *);
-    void (*Refresh)(void *);
-};
-
-/** Sprite dispatch prefix whose final slot accepts the draw-first flag. */
-struct Sprite2DispatchTable {
-    void *mReserved0;
-    void *mReserved1;
-    void (*Destroy)(void *, int);
-    void *mSetData;
-    void *mReserved4;
-    void (*Draw)(void *, int, int, int);
-};
-
-typedef char playerselect_board_size_must_be_32[
-    (sizeof(SBoard) == 32) ? 1 : -1];
-typedef char playerselect_light_size_must_be_52[
-    (sizeof(SLight) == 52) ? 1 : -1];
-typedef char playerselect_double_buffer_prefix_size_must_be_148[
-    (sizeof(PlayerSelectDoubleBuffer) == 148) ? 1 : -1];
-typedef char playerselect_anim_file_header_size_must_be_12[
-    (sizeof(PlayerSelectAnimFileHeader) == 12) ? 1 : -1];
-typedef char playerselect_anim_directory_entry_size_must_be_36[
-    (sizeof(PlayerSelectAnimDirectoryEntry) == 36) ? 1 : -1];
-typedef char playerselect_sprite_size_must_be_60[
-    (sizeof(Sprite2) == 60) ? 1 : -1];
-typedef char playerselect_csuper_size_must_be_400[
-    (sizeof(CSuper) == 400) ? 1 : -1];
-typedef char playerselect_hierarchy_size_must_be_132[
-    (sizeof(hierarchyInfo) == 132) ? 1 : -1];
-typedef char playerselect_stats_size_must_be_344[
-    (sizeof(SStats) == 344) ? 1 : -1];
-typedef char playerselect_skater_element_size_must_be_2648[
-    (sizeof(SkaterScreenElement) == 2648) ? 1 : -1];
-typedef char playerselect_screen_size_must_be_372[
-    (sizeof(PlayerSelectScreen) == 372) ? 1 : -1];
-typedef char playerselect_screen_dispatch_size_must_be_28[
-    (sizeof(ScreenElementDispatchTable) == 28) ? 1 : -1];
-typedef char playerselect_sprite_dispatch_size_must_be_24[
-    (sizeof(Sprite2DispatchTable) == 24) ? 1 : -1];
-typedef char playerselect_font_assignment_view_size_must_be_80[
-    (sizeof(PlayerSelectFontAssignmentView) == 80) ? 1 : -1];
-
-#include "OB.h"
-#include "CBODY.h"
-#include "PREMGR.h"
-#include "SFX.h"
-#include "MEM.h"
-#include "PAD.h"
-#include "PACK.h"
-#include "STRLIB.h"
-#include "UTILS.h"
-#include "M3DINIT.h"
-#include "MAIN.h"
-#include "RFRONT.h"
-#include "SCREENTOOLS.h"
-#include <LIBGPU.H>
-#include <STDIO.H>
-#include <STRINGS.H>
-
-/** Placement construction for explicitly managed Font storage. */
-inline void *operator new(unsigned int, void *address)
-{
-    return address;
-}
-
-// === External declarations ===
-/** Incomplete views of the spool filename and part-prefix format strings. */
-extern char s__s_psh_800dc4b0[];
-extern char s__spart__800dc4b8[];
-extern char s__s_psx_800dc4c0[];
-#include "SPOOLPARTPREFIX.h"
-/** Incomplete views of loading, animation, and multiplayer resources. */
-extern char s_Loading____800dc4a4[];
-extern char s_s2dots_bmp_800dc4f0[];
-extern char s_dummy_800dc4fc[];
-extern char s_choose_skater_800dc504[];
-extern char s_anims_fe_800dc4c8[];
-extern char s_anims_cs_psx_800dc4d4[];
-extern char DAT_800dc4e4[];
-extern char DAT_800dc4e8[];
-// 0x800DC4EC is PlayerSelect_FrontEndAnimations+4, not a standalone object.
-/** Incomplete views of the player-select prompt and navigation resources. */
-extern char s_s2bgd1_bmp_800dc318[];
-extern char s_s2prmpt4_bmp_800dc324[];
-extern char s_select_800dc334[];
-extern char s_s2prmpt5_bmp_800dc33c[];
-extern char s_scroll_bio_800dc34c[];
-extern char s_s2prmpt1_bmp_800dc358[];
-extern char s_accept_800dc368[];
-extern char s_s2prmpt2_bmp_800dc370[];
-extern char s_back_800dc380[];
-extern char s_TEAM_CHICKEN_800dc388[];
-
-// === PlayerSelect-owned initialized data ===
+// Globals
 
 /** Projection bounds used by the front-end skater preview. */
-static SViewport CreateViewport1
-    __attribute__((section(".data"))) = {
-    0x200, 0xF0, 0, 0,
-    10, 30000, 0xD55, 0,
+static SViewport CreateViewport1 = {
+    512, 240, 0, 0,
+    10, 30000, 3413, 0,
     0, 0,
 };
 
 /** Standard and unavailable-skater lighting used by the preview models. */
-static SLight Skater_CreateLight
-    __attribute__((section(".data"))) = {
+static SLight Skater_CreateLight = {
     {{0, 4096, 0}, {0, -4096, 0}, {0, 0, 4096}},
     0,
     {{640, 2944, 320}, {640, 2944, 320}, {640, 2944, 320}},
     0,
     {2176, 2176, 2176},
 };
-static SLight Skater_NotAvailableLight
-    __attribute__((section(".data"))) = {
+static SLight Skater_NotAvailableLight = {
     {{0, 4096, 0}, {0, -4096, 0}, {0, 0, 4096}},
     0,
     {{320, 1472, 160}, {320, 1472, 160}, {320, 1472, 160}},
@@ -442,423 +225,47 @@ static SLight Skater_NotAvailableLight
     {1088, 1088, 1088},
 };
 
-extern "C" {
-/** Front-end selection state stored in PlayerSelect's small-data prefix. */
-int MultiPlayerListCount __attribute__((section(".sdata"))) = 0;
-int mCASTexturesSpooled __attribute__((section(".sdata"))) = 0;
+/** Skaters chosen so far in multiplayer, and whether the create-a-skater textures have spooled. */
+int MultiPlayerListCount = 0;
+int mCASTexturesSpooled = 0;
 /** Viewport selected for the front-end skater preview. */
-static SViewport *pViewport
-    __attribute__((section(".sdata"))) = &CreateViewport1;
+static SViewport *pViewport = &CreateViewport1;
 
-/**
- * Skater-select icon placement, full-window offsets, and spool state.
- *
- * The icon names are part of the contiguous front-end string pool currently
- * represented by its proven base symbol.  Keeping these as relocatable
- * expressions preserves the original pointer data without baking addresses.
- */
-ICON_INFO mIconInfo[8] __attribute__((section(".data"))) = {
-    {(char *)(s__spart__800daa1c + 0x1A30), -63, 14, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A3C), -60, 14, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A48), -48, 79, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A54), -34, 76, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A54), -34, 76, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A60), -52, 100, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A6C), -44, 100, 154, 62, 1, 0},
-    {(char *)(s__spart__800daa1c + 0x1A78), 36, 34, -53, 15, 1, 0},
-};
-
-/** Selected skaters for the current multiplayer setup. */
-int MultiPlayerList[8] __attribute__((section(".data"))) = {0};
-}
-
-// === Player-select screen-element layouts ===
-
-#include "PROMPTSCREENELEMENT.h"
-
-
-/** Multiplayer player-number prompt and selection state. */
-struct MultiPlayerScreenElement {
-    struct ScreenElementList ScreenElementList;
-    struct Font *mpFont;
-    int mFlash;
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    MultiPlayerScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY);
-    ~MultiPlayerScreenElement();
-    void ResetStartingLocation();
-    void refresh();
-    void update();
-};
-
-
-/** Ten-meter ability display for the selected skater. */
-struct StatsScreenElement {
-    struct ScreenElementList ScreenElementList;
-    struct SpriteScreenElement *mpDots;
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    StatsScreenElement(int homeX, int homeY, int screenX, int screenY);
-    ~StatsScreenElement();
-    void draw(int x, int y);
-    void update();
-};
-
-
-/** Scrollable biography pane for the selected skater. */
-struct BioScreenElement {
-    struct ScreenElementList ScreenElementList;
-    int mSize;
-    struct ScreenElement *mpBioText[16];
-    int mBioTextCount;
-    struct Font *mpFont;
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    BioScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY);
-    ~BioScreenElement();
-    void HandleDown();
-    void HandleUp();
-    void draw(int x, int y);
-    void refresh();
-    void update();
-};
-
-
-/** Career totals and earned-medal display for the selected skater. */
-struct CareerScreenElement {
-    struct ScreenElementList ScreenElementList;
-    struct ScreenElement *mpMedalIcons[3];
-    int mDelay[9];
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    CareerScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY);
-    ~CareerScreenElement();
-    void draw(int x, int y);
-    void refresh();
-    void update();
-};
-
-
-/** Animated numeric score row. */
-struct ScoreScreenElement {
-    struct ScreenElementList ScreenElementList;
-    int mTargetValue;
-    int mValue;
-    struct TextScreenElement *mpScoreElement;
-    struct Font *mpFont;
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    ScoreScreenElement(int value, Font *pFont, int x, int y);
-    ~ScoreScreenElement();
-    void draw(int x, int y);
-    void setValue(int value);
-    void update();
-};
-
-typedef char playerselect_prompt_element_size_must_be_104[
-    (sizeof(PromptScreenElement) == 104) ? 1 : -1];
-typedef char playerselect_multiplayer_element_size_must_be_112[
-    (sizeof(MultiPlayerScreenElement) == 112) ? 1 : -1];
-typedef char playerselect_stats_element_size_must_be_108[
-    (sizeof(StatsScreenElement) == 108) ? 1 : -1];
-typedef char playerselect_bio_element_size_must_be_180[
-    (sizeof(BioScreenElement) == 180) ? 1 : -1];
-typedef char playerselect_career_element_size_must_be_152[
-    (sizeof(CareerScreenElement) == 152) ? 1 : -1];
-typedef char playerselect_score_element_size_must_be_120[
-    (sizeof(ScoreScreenElement) == 120) ? 1 : -1];
-
-#define SPOOLER_ABSOLUTE_MANAGER_DECLARATION
-#include "SPOOLER.h"
-#undef SPOOLER_ABSOLUTE_MANAGER_DECLARATION
-// === Free function declarations ===
+// Prototypes
 void SetClippingBox3(int x, int y, int w, int h);
 char *Spool_LoadPSH2(char *fileBuffer, char *baseName, char **nameList, int *nameCount, int unused);
 void Spool_StripAnimFile(char *fileData);
 
-// === Typed collaborator declarations ===
-#define SCREENTOOLS_DECLARE_TEXT_SCREEN_ELEMENT_CONSTRUCTOR
-#define SCREENTOOLS_DECLARE_SPRITE_SCREEN_ELEMENT_CONSTRUCTOR
-#include "SCREENTOOLS.h"
-#define PlayerSelect_ConstructTextElement \
-    __17TextScreenElementPcP4Fontiiii
-#define PlayerSelect_ConstructSpriteElement \
-    __19SpriteScreenElementPciiiiii
-/** Incomplete views of score and multiplayer label format strings. */
-extern char s__7d_800dc3a8[];
-extern char s_player__d_800dc514[];
+// Externals
 
-#include "IMAGE.h"
-
-// === ABI bridges for collaborators not yet exposed as natural C++ classes ===
-extern "C" PlayerSelectScreen *__18PlayerSelectScreeni(
-    PlayerSelectScreen *, int);
-#define PlayerSelectScreen_ctor __18PlayerSelectScreeni
-#define FRONTSCREENS_DECLARE_PLAYERSELECT_SCREEN_DESTRUCTOR_ABI
-#include "FRONTSCREENS.h"
-#define SCREENTOOLS_DECLARE_SCREEN_ELEMENT_LIST_DESTRUCTOR
-#include "SCREENTOOLS.h"
-// === draw() helper declarations ===
-#include "PDOUBLEBUFFER.h"
-
-
-// === PlayerSelect-owned virtual dispatch tables ===
-
-#define FRONTSCREENS_DECLARE_PLAYERSELECT_ELEMENT_DESTRUCTOR_ABI
-#include "FRONTSCREENS.h"
-namespace PlayerSelectAddressViewOwners
-{
-extern "C"
-{
-/**
- * Diagnostic used when the skater archive is absent from the active PRE.
- *
- * The explicit extent preserves the target's five trailing alignment bytes
- * before the screen-element dispatch tables.
- */
-static char s_loading_pre_file_manually_800b4068[32]
-    __attribute__((section(".rdata"), aligned(8))) =
-        "loading pre file manually\n";
-}
-}
-
-extern "C" {
+// Functions
 
 /**
- * Player-select screen-element dispatch tables in original read-only order.
- *
- * GCC 2.x emits seven words per table and aligns each table to eight bytes,
- * leaving one zero padding word between adjacent tables.
- */
-int __vt_24MultiPlayerScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_MultiPlayerDestructorVtable,
-        (int)(void (*)(MultiPlayerScreenElement *))
-            &MultiPlayerScreenElement::update,
-        (int)(void (*)(ScreenElementList *, int, int))
-            &ScreenElementList::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(MultiPlayerScreenElement *))
-            &MultiPlayerScreenElement::refresh,
-};
-
-int __vt_18StatsScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_StatsDestructorVtable,
-        (int)(void (*)(StatsScreenElement *))&StatsScreenElement::update,
-        (int)(void (*)(StatsScreenElement *, int, int))
-            &StatsScreenElement::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(ScreenElement *))&ScreenElement::refresh,
-};
-
-int __vt_19SkaterScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_SkaterDestructorVtable,
-        (int)(void (*)(SkaterScreenElement *))&SkaterScreenElement::update,
-        (int)(void (*)(SkaterScreenElement *, int, int))
-            &SkaterScreenElement::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(SkaterScreenElement *))&SkaterScreenElement::refresh,
-};
-
-int __vt_16BioScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_BioDestructorVtable,
-        (int)(void (*)(BioScreenElement *))&BioScreenElement::update,
-        (int)(void (*)(BioScreenElement *, int, int))&BioScreenElement::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(BioScreenElement *))&BioScreenElement::refresh,
-};
-
-int __vt_19CareerScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_CareerDestructorVtable,
-        (int)(void (*)(CareerScreenElement *))&CareerScreenElement::update,
-        (int)(void (*)(CareerScreenElement *, int, int))
-            &CareerScreenElement::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(CareerScreenElement *))&CareerScreenElement::refresh,
-};
-
-int __vt_19PromptScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_PromptDestructorVtable,
-        (int)(void (*)(ScreenElementList *))&ScreenElementList::update,
-        (int)(void (*)(ScreenElementList *, int, int))
-            &ScreenElementList::draw,
-        (int)(int (*)(PromptScreenElement *))&PromptScreenElement::width,
-        (int)(void (*)(ScreenElement *))&ScreenElement::refresh,
-};
-
-int __vt_18ScoreScreenElement[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelect_ScoreDestructorVtable,
-        (int)(void (*)(ScoreScreenElement *))&ScoreScreenElement::update,
-        (int)(void (*)(ScoreScreenElement *, int, int))
-            &ScoreScreenElement::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(ScreenElement *))&ScreenElement::refresh,
-};
-
-int __vt_18PlayerSelectScreen[7]
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        (int)&PlayerSelectScreen_dtor,
-        (int)(void (*)(PlayerSelectScreen *))&PlayerSelectScreen::update,
-        (int)(void (*)(ScreenElementList *, int, int))
-            &ScreenElementList::draw,
-        (int)(int (*)(ScreenElement *))&ScreenElement::width,
-        (int)(void (*)(PlayerSelectScreen *))&PlayerSelectScreen::refresh,
-};
-}
-
-
-// === PlayerSelect_Main callees ===
-#include "DB.h"
-#include "FRONTEND2.h"
-#include "SCHARACTERPROGRESS.h"
-
-struct SPlayerSelectCareerOverlay
-{
-    int Version;
-    int MaxTapes;
-    SCharacterProgress CharacterProgress[14];
-};
-
-typedef char playerselect_character_progress_size_must_be_32[
-    (sizeof(SCharacterProgress) == 32) ? 1 : -1];
-typedef char playerselect_career_prefix_size_must_be_456[
-    (sizeof(SPlayerSelectCareerOverlay) == 456) ? 1 : -1];
-
-/** Owner-local virtual interface for the ScreenElement vtable prefix. */
-struct PlayerSelectDrawableView {
-    virtual void slot0();
-    virtual void slot1();
-    virtual void draw(int x, int y);
-};
-
-/** Dispatches a draw through the original ScreenElement vtable prefix. */
-static inline void PlayerSelect_DrawElement(
-    ScreenElement *element, int x, int y)
-{
-    ((PlayerSelectDrawableView *)element)->draw(x, y);
-}
-
-/** Returns an element's width through the original dispatch-table slot. */
-static inline int PlayerSelect_GetElementWidth(ScreenElement *element)
-{
-    return ((ScreenElementDispatchTable *)element->CClass.vtable)->Width(
-        element);
-}
-
-/** Virtual Sprite2 prefix used to replace the bitmap data of face sprites. */
-struct PlayerSelectSpriteDataView
-{
-    virtual void slot0();
-    virtual void slot1();
-    virtual void setData(void *data);
-    virtual void draw(int x, int y, int drawFirst);
-};
-
-// === PlayerSelect-owned font resources ===
-
-/** PRE package and fonts used by the player-select screen. */
-namespace PlayerSelectAddressViewOwners
-{
-extern "C"
-{
-static char s_player_pre_800dc2e8[12]
-    __attribute__((section(".sdata"), aligned(4))) = "player.pre";
-}
-}
-static char PSFont2[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2font2.fnt";
-static char PSFont1[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2font1.fnt";
-static char PSFont3[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2bio.fnt";
-
-// === Absolute-addressed globals ===
-/** Incomplete view of the player-select load-character prompt. */
-extern char s_LOAD_CHARACTER_800dc398[];
-
-// === Additional collaborator functions ===
-#include "CREATE.h"
-#include "SPOOL.h"
-#include "PAL.h"
-#define M3DMATHS_TYPED_API
-#include "M3DMATHS.h"
-#undef M3DMATHS_TYPED_API
-#include "FILEIO.h"
-// === Function implementations (address order) ===
-
-/**
- * __18PlayerSelectScreeni
+ * Constructs the player-select screen as a full-screen element list and
+ * builds its contents with init().
  *
  * Address:   0x8008AC80
- * Mangled:   __18PlayerSelectScreeni
- * Demangled: PlayerSelectScreen::PlayerSelectScreen(int)
- *            Constructor: calls base ctor, inits 3 fonts, sets vtable, calls init
+ * PlayerSelectScreen::PlayerSelectScreen(int)
  *
- * @param _this  Player-select screen storage to initialize.
  * @param gameMode  Front-end mode used to choose single- or multiplayer panes.
- * @return `this` pointer (GCC 2.x ctor convention).
  */
-#define SCREENTOOLS_DECLARE_SCREEN_ELEMENT_LIST_CONSTRUCTOR
-#include "SCREENTOOLS.h"
-#define ScreenElementListBase_ctor __17ScreenElementListiiii
-PlayerSelectScreen *PlayerSelectScreen_ctor(
-    PlayerSelectScreen *_this, int gameMode)
+PlayerSelectScreen::PlayerSelectScreen(int gameMode)
+    : ScreenElementList(0, 0, -1, -1)
 {
-    ScreenElementListBase_ctor(&_this->ScreenElementList, 0, 0, -1, -1);
-    PlayerSelectFontAssignmentView *font1 = &_this->mFont1;
-    _this->ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18PlayerSelectScreen;
-    ::new (reinterpret_cast<Font *>(font1)) Font;
-    ::new (reinterpret_cast<Font *>(&_this->mFont2)) Font;
-    ::new (reinterpret_cast<Font *>(&_this->mFont3)) Font;
-    _this->init(gameMode);
-    return _this;
+    init(gameMode);
 }
 
 /**
  * Builds the player-select screen's fonts, prompts, information panes, and
  * skater preview for the selected game mode.
  *
+ * Game modes 1 to 3 are single-player: mode 3 shows a full-window skater
+ * preview with no career pane, the others a career pane.  Any other mode shows
+ * the multiplayer pane, choosing two players in modes 5, 8 and 9 and up to
+ * eight otherwise.
+ *
  * Address:   0x8008ACF8
- * Mangled:   init__18PlayerSelectScreeni
- * Demangled: PlayerSelectScreen::init(int)
+ * PlayerSelectScreen::init(int)
  *
  * @param gameMode  Front-end game mode used to select single/multiplayer panes.
  */
@@ -867,52 +274,45 @@ void PlayerSelectScreen::init(int gameMode)
     Spooler::SpoolMgr->Reset();
     mMulti = !((unsigned int)(gameMode - 1) < 3);
     PREManager *preManager = PREMgr;
-    if (preManager->inPRE(
-            PlayerSelectAddressViewOwners::s_player_pre_800dc2e8) == 0)
+    if (preManager->inPRE("player.pre") == 0)
     {
-        printf(
-            PlayerSelectAddressViewOwners::
-                s_loading_pre_file_manually_800b4068);
-        PREMgr->loadPRE(
-            PlayerSelectAddressViewOwners::s_player_pre_800dc2e8);
+        printf("loading pre file manually\n");
+        PREMgr->loadPRE("player.pre");
     }
 
     mCASTexturesSpooled = 0;
     Create_InitSkaterFrontEnd();
 
-    mFont1 = *(PlayerSelectFontAssignmentView *)
-        FontManager::LoadFont(PSFont2);
+    mFont1 = *FontManager::LoadFont("s2font2.fnt");
     mFont1.JustX = 0;
     mFont1.JustY = 3;
-    reinterpret_cast<Font *>(&mFont1)->setRGB(0x80, 0x80, 0x80);
-    mFont1.Shadow = 0;
+    mFont1.setRGB(128, 128, 128);
+    mFont1.Shadow = false;
     mFont1.SpaceX = 0;
     mFont1.SpaceY = 0;
     mFont1.Scale = 0x1000;
 
-    mFont2 = *(PlayerSelectFontAssignmentView *)
-        FontManager::LoadFont(PSFont1);
+    mFont2 = *FontManager::LoadFont("s2font1.fnt");
     mFont2.JustX = 0;
     mFont2.JustY = 3;
-    reinterpret_cast<Font *>(&mFont2)->setRGB(0x80, 0x80, 0x80);
-    mFont2.Shadow = 0;
+    mFont2.setRGB(128, 128, 128);
+    mFont2.Shadow = false;
     mFont2.SpaceX = -1;
     mFont2.SpaceY = 0;
     mFont2.Scale = 0x1000;
 
-    mFont3 = *(PlayerSelectFontAssignmentView *)
-        FontManager::LoadFont(PSFont3);
+    mFont3 = *FontManager::LoadFont("s2bio.fnt");
     mFont3.JustX = 0;
     mFont3.JustY = 3;
-    reinterpret_cast<Font *>(&mFont3)->setRGB(0xff, 0xff, 0xff);
-    mFont3.Shadow = 0;
+    mFont3.setRGB(0xff, 0xff, 0xff);
+    mFont3.Shadow = false;
     mFont3.SpaceX = 1;
     mFont3.SpaceY = 0;
     mFont3.Scale = 0x1000;
     mFont3.CharMap = 2;
 
     mBackground = new Sprite2(
-        s_s2bgd1_bmp_800dc318, 1, 0x40, 0x40);
+        "s2bgd1.bmp", 1, 64, 64);
 
     ScreenElement *item[16];
     {
@@ -925,36 +325,27 @@ void PlayerSelectScreen::init(int gameMode)
         } while (++i < 16);
     }
 
-    item[0] = (ScreenElement *)new PromptScreenElement(
-        s_s2prmpt4_bmp_800dc324, s_select_800dc334,
-        (Font *)&mFont1, 0x36, 0xdc, -1, 0x104);
+    item[0] = new PromptScreenElement(
+        "s2prmpt4.bmp", "select",
+        &mFont1, 54, 220, -1, 260);
 
-    item[1] = (ScreenElement *)new PromptScreenElement(
-        s_s2prmpt5_bmp_800dc33c, s_scroll_bio_800dc34c,
-        (Font *)&mFont1, 0xa4, 0xdc, -1, 0x104);
+    item[1] = new PromptScreenElement(
+        "s2prmpt5.bmp", "scroll bio",
+        &mFont1, 164, 220, -1, 260);
 
-    item[2] = (ScreenElement *)new PromptScreenElement(
-        s_s2prmpt1_bmp_800dc358, s_accept_800dc368,
-        (Font *)&mFont1, 0x125, 0xdc, -1, 0x104);
+    item[2] = new PromptScreenElement(
+        "s2prmpt1.bmp", "accept",
+        &mFont1, 293, 220, -1, 260);
 
-    item[3] = (ScreenElement *)new PromptScreenElement(
-        s_s2prmpt2_bmp_800dc370, s_back_800dc380,
-        (Font *)&mFont1, 0x18b, 0xdc, -1, 0x104);
+    item[3] = new PromptScreenElement(
+        "s2prmpt2.bmp", "back",
+        &mFont1, 395, 220, -1, 260);
 
-    {
-        TextScreenElement *element = (TextScreenElement *)
-            ::CClass::operator new(sizeof(TextScreenElement));
-        if (element != 0)
-        {
-            element = PlayerSelect_ConstructTextElement(
-                element, s_TEAM_CHICKEN_800dc388,
-                (Font *)&mFont2, 0x42, 0x23, -1, -1);
-        }
-        item[5] = (ScreenElement *)element;
-    }
+    item[5] = new TextScreenElement("TEAM CHICKEN",
+                &mFont2, 66, 35, -1, -1);
 
-    item[6] = (ScreenElement *)new StatsScreenElement(
-        0x9a, 0x2d, -1, -1);
+    item[6] = new StatsScreenElement(
+        154, 45, -1, -1);
 
     mpMultiScreenElement = 0;
     mpBioScreenElement = 0;
@@ -962,7 +353,7 @@ void PlayerSelectScreen::init(int gameMode)
     if (mMulti != 0)
     {
         mpMultiScreenElement = new MultiPlayerScreenElement(
-            (Font *)&mFont2, 0x10e, 0xa3, 0x200, 0xa3);
+            &mFont2, 0x10e, 0xa3, 0x200, 0xa3);
 
         if ((gameMode == 5) || (gameMode == 8) || (gameMode == 9))
         {
@@ -972,19 +363,19 @@ void PlayerSelectScreen::init(int gameMode)
         {
             mMaxPlayers = 8;
         }
-        item[7] = (ScreenElement *)mpMultiScreenElement;
+        item[7] = mpMultiScreenElement;
     }
     else if (gameMode != 3)
     {
         CareerScreenElement *element = new CareerScreenElement(
-            (Font *)&mFont1, 0xf4, 0x85, 0x200, 0x85);
-        mpCareerScreenElement = (ScreenElement *)element;
+            &mFont1, 0xf4, 0x85, 0x200, 0x85);
+        mpCareerScreenElement = element;
         item[7] = mpCareerScreenElement;
     }
 
     mpBioScreenElement = new BioScreenElement(
-        (Font *)&mFont3, 0x41, 0x7f, -0x200, 0x7f);
-    item[8] = (ScreenElement *)mpBioScreenElement;
+        &mFont3, 0x41, 0x7f, -0x200, 0x7f);
+    item[8] = mpBioScreenElement;
 
     {
         int i = 0;
@@ -993,7 +384,7 @@ void PlayerSelectScreen::init(int gameMode)
         {
             if (*slot != 0)
             {
-                ScreenElementList.addItem(*slot);
+                addItem(*slot);
             }
             i++;
             slot++;
@@ -1001,88 +392,59 @@ void PlayerSelectScreen::init(int gameMode)
     }
 
     SkaterScreenElement *skaterElement = new SkaterScreenElement(
-        gameMode == 3, (Font *)&mFont1,
+        gameMode == 3, &mFont1,
         0x154, 0x10, 0x154, -0xc8);
-    item[9] = (ScreenElement *)skaterElement;
-    ScreenElementList.addItem(item[9]);
+    item[9] = skaterElement;
+    addItem(item[9]);
     mpSkaterScreenElement = (SkaterScreenElement *)item[9];
 
     Create_BeginSpooling();
 
-    {
-        ScreenElementDispatchTable *vtable =
-            (ScreenElementDispatchTable *)
-                ScreenElementList.ScreenElement.CClass.vtable;
-        vtable->Refresh(this);
-    }
+    refresh();
     mpSkaterScreenElement->refreshSkater();
-    PREMgr->unloadPRE(
-        PlayerSelectAddressViewOwners::s_player_pre_800dc2e8);
+    PREMgr->unloadPRE("player.pre");
 }
 
 /**
+ * Destroys the background, unloads the three fonts, frees the created
+ * skater's front-end and build resources, unused textures and palettes, and
+ * defragments memory, then destroys the fonts and element list.
  *
  * Address:   0x8008B2EC
- * Mangled:   _._18PlayerSelectScreen
- * Demangled: PlayerSelectScreen::~PlayerSelectScreen()
- *
- * @param _this  Player-select screen storage to destroy.
- * @param flag  GCC 2.x in-charge flag (bit 0 → also invoke `operator delete` on `this`).
+ * PlayerSelectScreen::~PlayerSelectScreen()
  */
-void PlayerSelectScreen_dtor(
-    PlayerSelectScreen *_this, int flag)
+PlayerSelectScreen::~PlayerSelectScreen()
 {
-    _this->ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18PlayerSelectScreen;
-    Sprite2 *obj = _this->mBackground;
-    if (obj != 0)
-    {
-        Sprite2DispatchTable *vtbl =
-            (Sprite2DispatchTable *)obj->CClass.vtable;
-        void (*dtor)(void *, int) = vtbl->Destroy;
-        dtor(obj, 3);
-    }
-    FontManager::UnloadFont(PSFont1);
-    FontManager::UnloadFont(PSFont2);
-    FontManager::UnloadFont(PSFont3);
+    delete mBackground;
+    FontManager::UnloadFont("s2font1.fnt");
+    FontManager::UnloadFont("s2font2.fnt");
+    FontManager::UnloadFont("s2bio.fnt");
     Create_FreeSkaterFrontEnd();
     Create_FreeSkater();
     Spool_RemoveUnusedTextures();
     Pal_RemoveUnusedPalettes();
     Pack_DefragmentFully();
-    reinterpret_cast<Font *>(&_this->mFont3)->~Font();
-    reinterpret_cast<Font *>(&_this->mFont2)->~Font();
-    reinterpret_cast<Font *>(&_this->mFont1)->~Font();
-    ScreenElementList_DestroyAbi(&_this->ScreenElementList, 0);
-    if (flag & 1)
-    {
-        ::CClass::operator delete(_this);
-    }
 }
 
 /**
  * Draw the player-select background and child screen elements.
  *
  * Address:   0x8008B3D4
- * Mangled:   draw__18PlayerSelectScreen
- * Demangled: PlayerSelectScreen::draw(void)
- *
+ * PlayerSelectScreen::draw(void)
  */
 void PlayerSelectScreen::draw()
 {
-    ScreenElementList.draw(0, 0);
-    ((Sprite2DispatchTable *)mBackground->CClass.vtable)->Draw(
-        mBackground, 0, 0, 1);
+    ScreenElementList::draw(0, 0);
+    mBackground->draw(0, 0, 1);
 }
 
 /**
+ * Spools the created skater's textures until they are ready, then queues and
+ * keeps collecting the skater element's spool loads, and updates the child
+ * elements.
  *
  * Address:   0x8008B420
- * Mangled:   update__18PlayerSelectScreen
- * Demangled: PlayerSelectScreen::update(void)
- *            Checks mCASTexturesSpooled; if 0, calls Create_SpoolTextures and AddSpoolItems;
- *            if nonzero, calls UpdateSpoolItems. Then calls base class update.
- *
+ * PlayerSelectScreen::update(void)
  */
 void PlayerSelectScreen::update()
 {
@@ -1099,66 +461,51 @@ void PlayerSelectScreen::update()
         mpSkaterScreenElement->UpdateSpoolItems();
     }
 
-    ScreenElementList.update();
+    ScreenElementList::update();
 }
 
 /**
  * Refresh the player-select child panes after a skater change.
  *
- * Address:   0x8008B484
- * Mangled:   refresh__18PlayerSelectScreen
- * Demangled: PlayerSelectScreen::refresh(void)
+ * The name label shows "LOAD CHARACTER" while the memory-card entry is
+ * selected, and otherwise the selected skater's name.
  *
+ * Address:   0x8008B484
+ * PlayerSelectScreen::refresh(void)
  */
 void PlayerSelectScreen::refresh()
 {
     if (mpSkaterScreenElement->mShowCard != 0)
     {
-        ((TextScreenElement *)ScreenElementList.mpItem[4])
-            ->setString(s_LOAD_CHARACTER_800dc398);
+        ((TextScreenElement *)mpItem[4])
+            ->setString("LOAD CHARACTER");
     }
     else
     {
-        ((TextScreenElement *)ScreenElementList.mpItem[4])
+        ((TextScreenElement *)mpItem[4])
             ->setString(Stats[SelectedSkater].Name);
     }
 
     if (mpCareerScreenElement != 0)
     {
-        ((ScreenElementDispatchTable *)mpCareerScreenElement->CClass.vtable)
-            ->Refresh(mpCareerScreenElement);
+        mpCareerScreenElement->refresh();
     }
 
     if (mpMultiScreenElement != 0)
     {
-        ((ScreenElementDispatchTable *)
-             mpMultiScreenElement->ScreenElementList.ScreenElement.CClass.vtable)
-            ->Refresh(mpMultiScreenElement);
+        mpMultiScreenElement->refresh();
     }
 
-    ((ScreenElementDispatchTable *)
-         mpBioScreenElement->ScreenElementList.ScreenElement.CClass.vtable)
-        ->Refresh(mpBioScreenElement);
+    mpBioScreenElement->refresh();
 
-    ((ScreenElementDispatchTable *)
-         mpSkaterScreenElement->ScreenElementList.ScreenElement.CClass.vtable)
-        ->Refresh(mpSkaterScreenElement);
-}
-
-/** Refresh the whole player-select screen through its virtual interface. */
-static inline void PlayerSelect_RefreshScreen(PlayerSelectScreen *screen)
-{
-    ((ScreenElementDispatchTable *)
-         screen->ScreenElementList.ScreenElement.CClass.vtable)
-        ->Refresh(screen);
+    mpSkaterScreenElement->refresh();
 }
 
 /**
  * Process controller input while choosing one or two skaters.
  *
  * Address:   0x8008B598
- * Mangled:   handlePress__18PlayerSelectScreen
- * Demangled: PlayerSelectScreen::handlePress(void)
+ * PlayerSelectScreen::handlePress(void)
  *
  * @return 1 when the selection is accepted, 2 when it is cancelled, or 0
  *         while the screen remains active.
@@ -1192,7 +539,7 @@ int PlayerSelectScreen::handlePress()
 
     if (Pad[SELECTED_CONTROLLER].Left.Triggered != 0)
     {
-        SFX_PlayX(0x90, 0x2000, 0);
+        SFX_PlayX(144, 0x2000, 0);
         Pad[SELECTED_CONTROLLER].Left.Triggered = 0;
 
         if (mpSkaterScreenElement->mShowCard != 0)
@@ -1208,11 +555,11 @@ int PlayerSelectScreen::handlePress()
                 mpSkaterScreenElement->mShowCard = 1;
             }
         }
-        PlayerSelect_RefreshScreen(this);
+        refresh();
     }
     else if (Pad[SELECTED_CONTROLLER].Right.Triggered != 0)
     {
-        SFX_PlayX(0x90, 0x2000, 0);
+        SFX_PlayX(144, 0x2000, 0);
         Pad[SELECTED_CONTROLLER].Right.Triggered = 0;
 
         if (SelectedSkater == 13 &&
@@ -1229,7 +576,7 @@ int PlayerSelectScreen::handlePress()
                     SelectedSkater = 0;
             }
         }
-        PlayerSelect_RefreshScreen(this);
+        refresh();
     }
     else if (mpSkaterScreenElement->mSkaterChanged != 0)
     {
@@ -1256,32 +603,32 @@ int PlayerSelectScreen::handlePress()
 
             if (available == 0)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
             if (SelectedSkater > 1 && SelectedSkater != 13)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
             if (mpSkaterScreenElement->mShowCard != 0)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
 
-            SFX_PlayX(0x91, 0x2000, 0);
+            SFX_PlayX(145, 0x2000, 0);
             int selectedSkater = SelectedSkater;
             SelectedSkater = 0;
             MultiPlayerList[MultiPlayerListCount] = selectedSkater;
             ++MultiPlayerListCount;
             mpMultiScreenElement->ResetStartingLocation();
-            PlayerSelect_RefreshScreen(this);
+            refresh();
         }
 
         if (Pad[SELECTED_CONTROLLER].Triangle.Triggered != 0)
         {
-            SFX_PlayX(0x93, 0x2000, 0);
+            SFX_PlayX(147, 0x2000, 0);
             Pad[SELECTED_CONTROLLER].Triangle.Triggered = 0;
 
             if (--MultiPlayerListCount < 0)
@@ -1296,7 +643,7 @@ int PlayerSelectScreen::handlePress()
 
             SelectedSkater = MultiPlayerList[MultiPlayerListCount];
             mpMultiScreenElement->ResetStartingLocation();
-            PlayerSelect_RefreshScreen(this);
+            refresh();
         }
 
         if (Pad[SELECTED_CONTROLLER].Select.Triggered != 0)
@@ -1304,7 +651,7 @@ int PlayerSelectScreen::handlePress()
             Pad[SELECTED_CONTROLLER].Select.Triggered = 0;
             if (MultiPlayerListCount > 1)
             {
-                SFX_PlayX(0x91, 0x2000, 0);
+                SFX_PlayX(145, 0x2000, 0);
                 if (SelectedSkater < 2)
                 {
                     return 1;
@@ -1312,7 +659,7 @@ int PlayerSelectScreen::handlePress()
                 SelectedSkater = 0;
                 return 1;
             }
-            SFX_PlayX(0x92, 0x2000, 0);
+            SFX_PlayX(146, 0x2000, 0);
         }
     }
     else
@@ -1323,21 +670,21 @@ int PlayerSelectScreen::handlePress()
 
             if (Stats[SelectedSkater].Available == 0)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
             if (SelectedSkater > 1 && SelectedSkater != 13)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
             if (mpSkaterScreenElement->mShowCard != 0)
             {
-                SFX_PlayX(0x92, 0x2000, 0);
+                SFX_PlayX(146, 0x2000, 0);
                 return 0;
             }
 
-            SFX_PlayX(0x91, 0x2000, 0);
+            SFX_PlayX(145, 0x2000, 0);
             if (SelectedSkater < 2)
             {
                 return 1;
@@ -1349,7 +696,7 @@ int PlayerSelectScreen::handlePress()
         if (Pad[0].Triangle.Triggered != 0)
         {
             Pad[0].Triangle.Triggered = 0;
-            SFX_PlayX(0x93, 0x2000, 0);
+            SFX_PlayX(147, 0x2000, 0);
             if (SelectedSkater < 2)
             {
                 return 2;
@@ -1368,8 +715,7 @@ int PlayerSelectScreen::handlePress()
  * Run the interactive player-select front-end.
  *
  * Address:   0x8008BBF0
- * Mangled:   PlayerSelect_Main__Fi
- * Demangled: PlayerSelect_Main(int)
+ * PlayerSelect_Main(int)
  *
  * @param gameMode  Front-end mode used to choose single- or multiplayer panes.
  * @return -1 when selection is cancelled; otherwise 0.
@@ -1381,10 +727,7 @@ int PlayerSelect_Main(int gameMode)
     Db_UpdateSky();
 
     PlayerSelectScreen *pPlayerSelectScreen =
-        (PlayerSelectScreen *)::CClass::operator new(sizeof(PlayerSelectScreen));
-    if (pPlayerSelectScreen != 0)
-        pPlayerSelectScreen =
-            PlayerSelectScreen_ctor(pPlayerSelectScreen, gameMode);
+        new PlayerSelectScreen(gameMode);
 
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
@@ -1400,27 +743,20 @@ int PlayerSelect_Main(int gameMode)
         GStartTime = Vblanks;
         Db_FlipClear();
         Pad_Update();
-        ((ScreenElementDispatchTable *)
-             pPlayerSelectScreen->ScreenElementList.ScreenElement.CClass.vtable)
-            ->Update(pPlayerSelectScreen);
+        pPlayerSelectScreen->update();
         pPlayerSelectScreen->draw();
         DrawSync(0);
         Pause(1);
-        while ((unsigned int)Vblanks <
-               (unsigned int)GStartTime + 2)
-            ;
+        while (Vblanks < GStartTime + 2u)
+        {
+        }
         Db_DisplayDraw();
         PollHost();
     }
 
     Spooler::SpoolMgr->Reset();
     Db_SkyColor = oldSkyColor;
-    if (pPlayerSelectScreen != 0)
-    {
-        ((ScreenElementDispatchTable *)
-             pPlayerSelectScreen->ScreenElementList.ScreenElement.CClass.vtable)
-            ->Destroy(pPlayerSelectScreen, 3);
-    }
+    delete pPlayerSelectScreen;
 
     if (press == 2)
         return -1;
@@ -1430,52 +766,36 @@ int PlayerSelect_Main(int gameMode)
 /**
  * Build a prompt row from a sprite and text label.
  *
- * Address: 0x8008BD78
- * Mangled: __19PromptScreenElementPcT1P4Fontiiii
- * Match:   PERFECT (85/85)
+ * The label's home X is set 4 past the sprite's width and its home Y is
+ * offset by 6.
  *
- * @param pFileName  FileName to operate on.
- * @param pString  Input string.
- * @param pFont  Font used for rendering.
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * Address:   0x8008BD78
+ * PromptScreenElement::PromptScreenElement(char *, char *, Font *, int, int, int, int)
+ *
+ * @param pFileName  Prompt sprite bitmap name.
+ * @param pString    Prompt label text.
+ * @param pFont      Font for the label.
+ * @param homeX      Screen X the row moves towards and rests at.
+ * @param homeY      Screen Y the row moves towards and rests at.
+ * @param screenX    Starting screen X, or -1 to start at home.
+ * @param screenY    Starting screen Y, or -1 to start at home.
  */
 PromptScreenElement::PromptScreenElement(char *pFileName, char *pString, Font *pFont, int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     ScreenElement *item[2];
     ScreenElement *element;
     int width;
 
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19PromptScreenElement;
-
-    element = (ScreenElement *)::CClass::operator new(
-        sizeof(SpriteScreenElement));
-    if (element != 0)
-    {
-        element = (ScreenElement *)PlayerSelect_ConstructSpriteElement(
-            (SpriteScreenElement *)element,
-            pFileName, 0, 0, -1, -1, 1, 0);
-    }
+    element = new SpriteScreenElement(pFileName, 0, 0, -1, -1, 1, 0);
     item[0] = element;
-    ScreenElementList.addItem(item[0]);
+    addItem(item[0]);
 
-    element = (ScreenElement *)::CClass::operator new(
-        sizeof(TextScreenElement));
-    if (element != 0)
-    {
-        element = (ScreenElement *)PlayerSelect_ConstructTextElement(
-            (TextScreenElement *)element,
-            pString, pFont, 0, 0, -1, -1);
-    }
+    element = new TextScreenElement(pString, pFont, 0, 0, -1, -1);
     item[1] = element;
-    ScreenElementList.addItem(item[1]);
+    addItem(item[1]);
 
-    width = PlayerSelect_GetElementWidth(item[0]);
+    width = item[0]->width();
     item[1]->mHomeX = item[0]->mHomeX + width + 4;
     item[1]->mHomeY += 6;
     item[1]->SnapToHomeX();
@@ -1485,72 +805,53 @@ PromptScreenElement::PromptScreenElement(char *pFileName, char *pString, Font *p
  * Destroy the prompt row and its child elements.
  *
  * Address:   0x8008BECC
- * Mangled:   _._19PromptScreenElement
- * Demangled: PromptScreenElement::~PromptScreenElement()
- *
+ * PromptScreenElement::~PromptScreenElement()
  */
 PromptScreenElement::~PromptScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19PromptScreenElement;
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
 
 }
 
 /**
- * width__19PromptScreenElement
+ * Returns the width of the whole prompt row: sprite, a 4-pixel gap, and label.
  *
  * Address:   0x8008BF20
- * Mangled:   width__19PromptScreenElement
- * Demangled: PromptScreenElement::width(void)
- *            Returns combined width of two sub-elements plus 4 pixel gap
+ * PromptScreenElement::width(void)
  *
- * @return w1 + w2 + 4
+ * @return Text width plus sprite width plus 4.
  */
 int PromptScreenElement::width()
 {
-    ScreenElement *pTextElement = ScreenElementList.mpItem[1];
-    ScreenElement *pSpriteElement = ScreenElementList.mpItem[0];
-    return ((ScreenElementDispatchTable *)pTextElement->CClass.vtable)
-               ->Width(pTextElement) +
-           ((ScreenElementDispatchTable *)pSpriteElement->CClass.vtable)
-               ->Width(pSpriteElement) +
-           4;
+    TextScreenElement *pTextElement = (TextScreenElement *)mpItem[1];
+    SpriteScreenElement *pSpriteElement = (SpriteScreenElement *)mpItem[0];
+    return pTextElement->width() + pSpriteElement->width() + 4;
 }
 
 /**
  * Build an animated numeric score row.
  *
- * Address:   0x8008BF88
- * Mangled:   __18ScoreScreenElementiP4Fontii
- * Demangled: ScoreScreenElement::(int, Font *, int, int)
+ * The row starts by showing $0 and moves towards the target in update().
  *
- * @param value  Input value.
- * @param pFont  Font used for rendering.
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * Address:   0x8008BF88
+ * ScoreScreenElement::ScoreScreenElement(int, Font *, int, int)
+ *
+ * @param value  Target score.
+ * @param pFont  Font for the score text.
+ * @param x      Home X of the row within its parent.
+ * @param y      Home Y of the row within its parent.
  */
 ScoreScreenElement::ScoreScreenElement(int value, Font *pFont, int x, int y)
+    : ScreenElementList(x, y, -1, -1)
 {
     char newString[32];
     TextScreenElement *text;
 
-    ScreenElementListBase_ctor(&ScreenElementList, x, y, -1, -1);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18ScoreScreenElement;
     mValue = 0;
     mTargetValue = value;
-    (mpFont = pFont, sprintf(newString, s__7d_800dc3a8, 0));
+    (mpFont = pFont, sprintf(newString, "$%7d", 0));
 
-    text = (TextScreenElement *)
-        ::CClass::operator new(sizeof(TextScreenElement));
-    if (text != 0)
-    {
-        text = PlayerSelect_ConstructTextElement(
-            text,
-            newString, pFont, 0, 0, -1, -1);
-    }
-    ScreenElementList.addItem((ScreenElement *)text);
+    text = new TextScreenElement(newString, pFont, 0, 0, -1, -1);
+    addItem(text);
     mpScoreElement = text;
 }
 
@@ -1558,31 +859,20 @@ ScoreScreenElement::ScoreScreenElement(int value, Font *pFont, int x, int y)
  * Destroy the score row and its text element.
  *
  * Address:   0x8008C054
- * Mangled:   _._18ScoreScreenElement
- * Demangled: ScoreScreenElement::~ScoreScreenElement()
- *
+ * ScoreScreenElement::~ScoreScreenElement()
  */
 ScoreScreenElement::~ScoreScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18ScoreScreenElement;
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
 
 }
 
 /**
- * setValue__18ScoreScreenElementi — Clamp value to 9,999,999 and store at this+0x68
+ * Set the target score, clamped to 9,999,999.
  *
- * Address:   0x8008C0A8, Size: 36 bytes (9 instructions)
- * Mangled:   setValue__18ScoreScreenElementi
- * Demangled: ScoreScreenElement::setValue(int)
- *            Assembly:
- *            lui $v0, 0x98; ori $v0, 0x967f; slt $v0, $v0, $a1
- *            beqz $v0, .store; nop
- *            lui $a1, 0x98; ori $a1, 0x967f
- *            .store: jr $ra; sw $a1, 0x68($a0)
+ * Address:   0x8008C0A8
+ * ScoreScreenElement::setValue(int)
  *
- * @param value  Input value.
+ * @param value  New target score.
  */
 void ScoreScreenElement::setValue(int value)
 {
@@ -1594,30 +884,29 @@ void ScoreScreenElement::setValue(int value)
 }
 
 /**
- * Draw the score with fixed-width digits.
+ * Draw the score with fixed-width digits, restoring the font's previous
+ * spacing mode afterwards.
  *
  * Address:   0x8008C0CC
- * Mangled:   draw__18ScoreScreenElementii
- * Demangled: ScoreScreenElement::draw(int, int)
+ * ScoreScreenElement::draw(int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * @param x  Horizontal offset added to the row's screen position.
+ * @param y  Vertical offset added to the row's screen position.
  */
 void ScoreScreenElement::draw(int x, int y)
 {
     int oldFixedWidth = mpFont->FixedWidth;
     mpFont->FixedWidth = 1;
-    ScreenElementList.draw(x, y);
+    ScreenElementList::draw(x, y);
     mpFont->FixedWidth = oldFixedWidth;
 }
 
 /**
+ * Moves the displayed score halfway to the target each frame, snapping to it
+ * when within one, and shows it as a dollar amount.
  *
  * Address:   0x8008C110
- * Mangled:   update__18ScoreScreenElement
- * Demangled: ScoreScreenElement::update(void)
- *            Interpolates displayed score towards target score, formats as string, updates text element
- *
+ * ScoreScreenElement::update(void)
  */
 void ScoreScreenElement::update()
 {
@@ -1630,264 +919,168 @@ void ScoreScreenElement::update()
         int step = diff >> 1;
         current = current + step;
         mValue = current;
-        if ((u32)(diff + 1) < 3)
+        if ((Uint32)(diff + 1) < 3)
         {
             mValue = target;
         }
     }
 
-    sprintf(newString, s__7d_800dc3a8, mValue);
+    sprintf(newString, "$%7d", mValue);
 
     mpScoreElement->setString(newString);
-    ScreenElementList.ScreenElement.update();
+    ScreenElement::update();
 }
 
 /**
- * __19CareerScreenElementP4Fontiiii - Build the career summary UI: two score
- * readouts, the backing sprite, three stored medal icons, then refresh values
- * and medal reveal delays from the selected skater's career progress.
+ * Build the career summary UI: two score readouts, the backing sprite and
+ * three medal icons, then refresh values and medal reveal delays from the
+ * selected skater's career progress.
  *
  * Address:   0x8008C184
- * Mangled:   __19CareerScreenElementP4Fontiiii
- * Demangled: CareerScreenElement::(Font *, int, int, int, int)
+ * CareerScreenElement::CareerScreenElement(Font *, int, int, int, int)
  *
- * @param pFont  Font used for rendering.
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * @param pFont    Font for the two score readouts.
+ * @param homeX    Screen X the pane moves towards and rests at.
+ * @param homeY    Screen Y the pane moves towards and rests at.
+ * @param screenX  Starting screen X, or -1 to start at home.
+ * @param screenY  Starting screen Y, or -1 to start at home.
  */
 CareerScreenElement::CareerScreenElement(
     Font *pFont, int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     ScreenElement *item[3];
     int i;
     ScreenElement **ptr;
     ScoreScreenElement *obj;
 
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19CareerScreenElement;
+    obj = new ScoreScreenElement(50000, pFont, 170, 12);
+    item[0] = obj;
 
-    obj = new ScoreScreenElement(0xC350, pFont, 0xAA, 0x0C);
-    item[0] = (ScreenElement *)obj;
-
-    obj = new ScoreScreenElement(0x14, pFont, 0xAA, 0x1A);
-    item[1] = (ScreenElement *)obj;
+    obj = new ScoreScreenElement(20, pFont, 170, 26);
+    item[1] = obj;
 
     {
-        SpriteScreenElement *spriteObj = (SpriteScreenElement *)
-            ::CClass::operator new(sizeof(SpriteScreenElement));
-        if (spriteObj != 0)
-        {
-            spriteObj = PlayerSelect_ConstructSpriteElement(
-                spriteObj,
-                s__spart__800daa1c + 0x1994, 0, 0, -1, -1, 0, 0);
-        }
-        item[2] = (ScreenElement *)spriteObj;
+        SpriteScreenElement *spriteObj = new SpriteScreenElement("s2win4.bmp", 0, 0, -1, -1, 0, 0);
+        item[2] = spriteObj;
     }
 
     i = 0;
     ptr = item;
     do
     {
-        ScreenElementList.addItem(*ptr);
+        addItem(*ptr);
         ptr++;
         i++;
     } while (i < 3);
 
     {
-        SpriteScreenElement *spriteObj = (SpriteScreenElement *)
-            ::CClass::operator new(sizeof(SpriteScreenElement));
-        if (spriteObj != 0)
-        {
-            spriteObj = PlayerSelect_ConstructSpriteElement(
-                spriteObj,
-                s__spart__800daa1c + 0x19A0,
-                0x2E, 0x2E, -1, -1, 0, 0);
-        }
-        mpMedalIcons[0] = (ScreenElement *)spriteObj;
+        SpriteScreenElement *spriteObj = new SpriteScreenElement("s2medal1.bmp",
+                46, 46, -1, -1, 0, 0);
+        mpMedalIcons[0] = spriteObj;
     }
 
     {
-        SpriteScreenElement *spriteObj = (SpriteScreenElement *)
-            ::CClass::operator new(sizeof(SpriteScreenElement));
-        if (spriteObj != 0)
-        {
-            spriteObj = PlayerSelect_ConstructSpriteElement(
-                spriteObj,
-                s__spart__800daa1c + 0x19B0,
-                0x2E, 0x2E, -1, -1, 0, 0);
-        }
-        mpMedalIcons[1] = (ScreenElement *)spriteObj;
+        SpriteScreenElement *spriteObj = new SpriteScreenElement("s2medal2.bmp",
+                46, 46, -1, -1, 0, 0);
+        mpMedalIcons[1] = spriteObj;
     }
 
     {
-        SpriteScreenElement *spriteObj = (SpriteScreenElement *)
-            ::CClass::operator new(sizeof(SpriteScreenElement));
-        if (spriteObj != 0)
-        {
-            spriteObj = PlayerSelect_ConstructSpriteElement(
-                spriteObj,
-                s__spart__800daa1c + 0x19C0,
-                0x2E, 0x2E, -1, -1, 0, 0);
-        }
-        mpMedalIcons[2] = (ScreenElement *)spriteObj;
+        SpriteScreenElement *spriteObj = new SpriteScreenElement("s2medal3.bmp",
+                46, 46, -1, -1, 0, 0);
+        mpMedalIcons[2] = spriteObj;
     }
 
     refresh();
 }
 
 /**
+ * Destroys the three medal icons and the element list.
  *
  * Address:   0x8008C360
- * Mangled:   _._19CareerScreenElement
- * Demangled: CareerScreenElement::~CareerScreenElement()
- *
+ * CareerScreenElement::~CareerScreenElement()
  */
 CareerScreenElement::~CareerScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19CareerScreenElement;
-    ScreenElement *obj = mpMedalIcons[0];
-    if (obj != 0)
-    {
-        ScreenElementDispatchTable *vtbl =
-            (ScreenElementDispatchTable *)obj->CClass.vtable;
-        void (*dtor)(void *, int) = vtbl->Destroy;
-        dtor(obj, 3);
-    }
-    obj = mpMedalIcons[1];
-    if (obj != 0)
-    {
-        ScreenElementDispatchTable *vtbl =
-            (ScreenElementDispatchTable *)obj->CClass.vtable;
-        void (*dtor)(void *, int) = vtbl->Destroy;
-        dtor(obj, 3);
-    }
-    obj = mpMedalIcons[2];
-    if (obj != 0)
-    {
-        ScreenElementDispatchTable *vtbl =
-            (ScreenElementDispatchTable *)obj->CClass.vtable;
-        void (*dtor)(void *, int) = vtbl->Destroy;
-        dtor(obj, 3);
-    }
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
+    delete mpMedalIcons[0];
+    delete mpMedalIcons[1];
+    delete mpMedalIcons[2];
 
 }
 
 /**
  * Draw the career totals and earned medals.
  *
- * Address:   0x8008C428
- * Mangled:   draw__19CareerScreenElementii
- * Demangled: CareerScreenElement::draw(int, int)
+ * Each of the nine medal slots counts down its reveal delay before its icon
+ * appears; medal values 5, 6 and 7 draw the first, second and third medal
+ * icon, laid out in groups of three.
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * Address:   0x8008C428
+ * CareerScreenElement::draw(int, int)
+ *
+ * @param x  Horizontal offset added to the pane's screen position.
+ * @param y  Vertical offset added to the pane's screen position.
  */
 void CareerScreenElement::draw(int x, int y)
 {
-    int i = 0;
-    unsigned char *medals = (unsigned char *)
-        &((SPlayerSelectCareerOverlay *)&GCareer)
-            ->CharacterProgress[0].Medals[0];
-    int itemOffset = 0;
-    CareerScreenElement *t = this;
-    int *delayp = t->mDelay;
-
-    do
+    for (int i = 0; i < 9; i++)
     {
-        int delay = *delayp;
-        if (delay > 0)
+        if (mDelay[i] > 0)
         {
-            *delayp = delay - 1;
+            mDelay[i]--;
         }
         else
         {
-            int selectedSkater = SelectedSkater;
             int space = (i / 3) * 7;
-            int medalIndex = i;
-            medalIndex += selectedSkater * sizeof(SCharacterProgress);
-            char medal = *(unsigned char *)(medalIndex + (unsigned int)medals);
-
-            switch (medal)
+            switch (GCareer.CharacterProgress[SelectedSkater].Medals[i])
             {
                 case 7:
-                    ((PlayerSelectDrawableView *)t->mpMedalIcons[2])->draw(
-                        t->ScreenElementList.ScreenElement.mScreenX +
-                            x + space + itemOffset,
-                        t->ScreenElementList.ScreenElement.mScreenY + y);
+                    mpMedalIcons[2]->draw(mScreenX + x + space + i * 20, mScreenY + y);
                     break;
                 case 6:
-                    ((PlayerSelectDrawableView *)t->mpMedalIcons[1])->draw(
-                        t->ScreenElementList.ScreenElement.mScreenX +
-                            x + space + itemOffset,
-                        t->ScreenElementList.ScreenElement.mScreenY + y);
+                    mpMedalIcons[1]->draw(mScreenX + x + space + i * 20, mScreenY + y);
                     break;
                 case 5:
-                    ((PlayerSelectDrawableView *)t->mpMedalIcons[0])->draw(
-                        t->ScreenElementList.ScreenElement.mScreenX +
-                            x + space + itemOffset,
-                        t->ScreenElementList.ScreenElement.mScreenY + y);
+                    mpMedalIcons[0]->draw(mScreenX + x + space + i * 20, mScreenY + y);
                     break;
             }
         }
-        itemOffset = itemOffset + 0x14;
-        i = i + 1;
-        delayp = delayp + 1;
-    } while (i < 9);
-
-    itemOffset = 0;
-    if (t->ScreenElementList.mCount > 0)
+    }
+    for (int i = 0; i < mCount; i++)
     {
-        ScreenElement **items = t->ScreenElementList.mpItem;
-        do
-        {
-            ScreenElement *obj = *items;
-            items = items + 1;
-            PlayerSelect_DrawElement(
-                obj,
-                t->ScreenElementList.ScreenElement.mScreenX + x,
-                t->ScreenElementList.ScreenElement.mScreenY + y);
-            itemOffset = itemOffset + 1;
-        } while (itemOffset < t->ScreenElementList.mCount);
+        mpItem[i]->draw(mScreenX + x, mScreenY + y);
     }
 }
 
 /**
+ * Updates the pane's child elements.
  *
  * Address:   0x8008C5C4
- * Mangled:   update__19CareerScreenElement
- * Demangled: CareerScreenElement::update(void)
- *            Calls base class ScreenElementList::update(this)
- *
+ * CareerScreenElement::update(void)
  */
 void CareerScreenElement::update()
 {
-    ScreenElementList.update();
+    ScreenElementList::update();
 }
 
 /**
+ * Refresh the selected skater's career totals and medal reveal delays.
+ *
+ * The readouts take the skater's career earnings and cash.  Each medal slot
+ * whose value is not 8 is revealed 5 frames after the previous such slot.
  *
  * Address:   0x8008C5E4
- * Mangled:   refresh__19CareerScreenElement
- * Demangled: CareerScreenElement::refresh(void)
- *
- *            Refresh the selected skater's career totals and medal reveal delays.
- *
+ * CareerScreenElement::refresh(void)
  */
 void CareerScreenElement::refresh()
 {
-    SPlayerSelectCareerOverlay *career =
-        (SPlayerSelectCareerOverlay *)&GCareer;
+    SCareer *career = &GCareer;
     int delay;
 
-    ((ScoreScreenElement *)ScreenElementList.mpItem[0])->setValue(
+    ((ScoreScreenElement *)mpItem[0])->setValue(
         career->CharacterProgress[SelectedSkater].CareerEarnings);
-    ((ScoreScreenElement *)ScreenElementList.mpItem[1])->setValue(
+    ((ScoreScreenElement *)mpItem[1])->setValue(
         career->CharacterProgress[SelectedSkater].Cash);
     int *items = mDelay;
     delay = 0;
@@ -1913,49 +1106,32 @@ void CareerScreenElement::refresh()
 }
 
 /**
- * Build the selected skater's scrollable biography pane.
+ * Build the selected skater's scrollable biography pane: the scroll-bar and
+ * window sprites, then the biography text lines.
  *
  * Address:   0x8008C6A8
- * Mangled:   __16BioScreenElementP4Fontiiii
- * Demangled: BioScreenElement::(Font *, int, int, int, int)
+ * BioScreenElement::BioScreenElement(Font *, int, int, int, int)
  *
- * @param pFont  Font used for rendering.
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * @param pFont    Font for the biography text.
+ * @param homeX    Screen X the pane moves towards and rests at.
+ * @param homeY    Screen Y the pane moves towards and rests at.
+ * @param screenX  Starting screen X, or -1 to start at home.
+ * @param screenY  Starting screen Y, or -1 to start at home.
  */
 BioScreenElement::BioScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     SpriteScreenElement *obj;
     int i;
     ScreenElement **ptr;
 
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_16BioScreenElement;
     mpFont = pFont;
 
-    obj = (SpriteScreenElement *)
-        ::CClass::operator new(sizeof(SpriteScreenElement));
-    if (obj != 0)
-    {
-        obj = PlayerSelect_ConstructSpriteElement(
-            obj,
-            s__spart__800daa1c + 0x19D0, 2, 0x10, -1, -1, 0, 0);
-    }
-    ScreenElementList.addItem((ScreenElement *)obj);
+    obj = new SpriteScreenElement("s2scroll.bmp", 2, 16, -1, -1, 0, 0);
+    addItem(obj);
 
-    obj = (SpriteScreenElement *)
-        ::CClass::operator new(sizeof(SpriteScreenElement));
-    if (obj != 0)
-    {
-        obj = PlayerSelect_ConstructSpriteElement(
-            obj,
-            s__spart__800daa1c + 0x19E0, 0, 0, -1, -1, 0, 0);
-    }
-    ScreenElementList.addItem((ScreenElement *)obj);
+    obj = new SpriteScreenElement("s2win3.bmp", 0, 0, -1, -1, 0, 0);
+    addItem(obj);
 
     mSize = 0;
     mBioTextCount = 0;
@@ -1972,86 +1148,73 @@ BioScreenElement::BioScreenElement(Font *pFont, int homeX, int homeY, int screen
 }
 
 /**
+ * Destroys the biography text elements and the element list.
  *
  * Address:   0x8008C7B4
- * Mangled:   _._16BioScreenElement
- * Demangled: BioScreenElement::~BioScreenElement()
- *
+ * BioScreenElement::~BioScreenElement()
  */
 BioScreenElement::~BioScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_16BioScreenElement;
     int i = 0;
     ScreenElement **ptr = mpBioText;
     do
     {
         ScreenElement *obj = *ptr;
-        if (obj != 0)
-        {
-            ScreenElementDispatchTable *vtbl =
-                (ScreenElementDispatchTable *)obj->CClass.vtable;
-            void (*dtor)(void *, int) = vtbl->Destroy;
-            dtor(obj, 3);
-        }
+        delete obj;
         *ptr = 0;
         i++;
         ptr++;
     } while (i < 16);
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
 
 }
 
 /**
+ * Draws the biography text lines and the pane's child elements, setting a
+ * clipping box before each.
  *
  * Address:   0x8008C860
- * Mangled:   draw__16BioScreenElementii
- * Demangled: BioScreenElement::draw(int, int)
+ * BioScreenElement::draw(int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * @param x  Horizontal offset added to the pane's screen position.
+ * @param y  Vertical offset added to the pane's screen position.
  */
 void BioScreenElement::draw(int x, int y)
 {
-    BioScreenElement *t = this;
     int drawX = x;
     int drawY = y;
     int i;
     ScreenElement **entry;
 
-    SetClippingBox2(0, 0, 0x200, 0xF0);
+    SetClippingBox2(0, 0, 512, 240);
 
-    if (t->mBioTextCount > 0)
+    if (mBioTextCount > 0)
     {
         i = 0;
-        entry = t->mpBioText;
+        entry = mpBioText;
         do
         {
             ScreenElement *item;
 
             item = *entry;
             entry++;
-            PlayerSelect_DrawElement(
-                item,
-                t->ScreenElementList.ScreenElement.mScreenX + drawX,
-                t->ScreenElementList.ScreenElement.mScreenY + drawY);
+            item->draw(mScreenX + drawX,
+                mScreenY + drawY);
             i++;
-        } while (i < t->mBioTextCount);
+        } while (i < mBioTextCount);
     }
 
     SetClippingBox2(
-        t->ScreenElementList.ScreenElement.mScreenX + 0x17,
-        t->ScreenElementList.ScreenElement.mScreenY + 0x0A, 0xA5, 0x43);
-    t->ScreenElementList.draw(drawX, drawY);
+        mScreenX + 23,
+        mScreenY + 10, 165, 67);
+    ScreenElementList::draw(drawX, drawY);
 }
 
 /**
+ * Positions the scroll-bar sprite from the text's scroll offset, updates
+ * each biography line, then updates the child elements.
  *
  * Address:   0x8008C93C
- * Mangled:   update__16BioScreenElement
- * Demangled: BioScreenElement::update(void)
- *            Computes scroll position, iterates elements calling virtual update, then base update
- *
+ * BioScreenElement::update(void)
  */
 void BioScreenElement::update()
 {
@@ -2063,7 +1226,7 @@ void BioScreenElement::update()
     elem0 = mpBioText[0];
     counter = elem0->mHomeY;
     val = 20 - counter;
-    ScreenElementList.mpItem[0]->mHomeY =
+    mpItem[0]->mHomeY =
         ((val * 2 + val) * 16 + val) / (mSize + 5) + 16;
 
     i = mBioTextCount;
@@ -2076,27 +1239,24 @@ void BioScreenElement::update()
         do
         {
             ScreenElement *elem = *elemPtr;
-            ScreenElementDispatchTable *vtable =
-                (ScreenElementDispatchTable *)elem->CClass.vtable;
-            void (*update_fn)(void *) = vtable->Update;
-            update_fn(elem);
+            elem->update();
             elemPtr++;
             j++;
         } while (j < mBioTextCount);
     }
 
-    ScreenElementList.update();
+    ScreenElementList::update();
 }
 
 /**
- * Rebuild the selected skater's biography text.
+ * Rebuild the selected skater's biography text, and show the scroll bar only
+ * when the text is too tall for the pane.
+ *
+ * Each non-empty biography line becomes a text element; lines are 10 pixels
+ * apart, and empty lines still take up their space.
  *
  * Address:   0x8008C9FC
- * Mangled:   refresh__16BioScreenElement
- * Demangled: BioScreenElement::refresh(void)
- *            Clear existing bio text, rebuild the visible entries for the selected skater,
- *            and toggle the list visibility based on the resulting text height.
- *
+ * BioScreenElement::refresh(void)
  */
 void BioScreenElement::refresh()
 {
@@ -2107,11 +1267,7 @@ void BioScreenElement::refresh()
     do
     {
         ScreenElement *item = *entry;
-        if (item != 0)
-        {
-            ((ScreenElementDispatchTable *)item->CClass.vtable)->Destroy(
-                item, 3);
-        }
+        delete item;
         *entry = 0;
         i++;
         entry++;
@@ -2126,20 +1282,12 @@ void BioScreenElement::refresh()
         {
             if (**foo != '\0')
             {
-                ScreenElement *item =
-                    (ScreenElement *)::CClass::operator new(
-                        sizeof(TextScreenElement));
-                if (item != 0)
-                {
-                    item = (ScreenElement *)PlayerSelect_ConstructTextElement(
-                        (TextScreenElement *)item,
-                        *foo,
+                ScreenElement *item = new TextScreenElement(*foo,
                         mpFont,
-                        0x17,
+                        23,
                         currY,
                         -1,
                         -1);
-                }
                 ScreenElement **slot = bioText;
                 *(slot += mBioTextCount++) = item;
             }
@@ -2148,31 +1296,29 @@ void BioScreenElement::refresh()
         } while (*foo != 0);
     }
 
-    mSize = currY - 0x57;
+    mSize = currY - 87;
     if (mSize > 0)
     {
-        ScreenElementList.mpItem[0]->mHide = 0;
+        mpItem[0]->mHide = 0;
     }
     else
     {
-        ScreenElementList.mpItem[0]->mHide = 1;
+        mpItem[0]->mHide = 1;
     }
 }
 
 /**
- * HandleDown__16BioScreenElement
+ * Scrolls the biography one pixel towards its end by moving every line up,
+ * unless the last line's home Y has already reached 0x48.
  *
  * Address:   0x8008CB68
- * Mangled:   HandleDown__16BioScreenElement
- * Demangled: BioScreenElement::HandleDown(void)
- *            Scrolls bio elements down if last element is at or past bottom
- *
+ * BioScreenElement::HandleDown(void)
  */
 void BioScreenElement::HandleDown()
 {
     int i;
 
-    if ((0x48 < mpBioText[mBioTextCount - 1]->mHomeY) &&
+    if ((72 < mpBioText[mBioTextCount - 1]->mHomeY) &&
         (i = 0, 0 < mBioTextCount))
     {
         do
@@ -2184,17 +1330,15 @@ void BioScreenElement::HandleDown()
 }
 
 /**
- * HandleUp__16BioScreenElement
+ * Scrolls the biography one pixel towards its start by moving every line down,
+ * unless the first line's home Y is already back at 0x14.
  *
  * Address:   0x8008CBD8
- * Mangled:   HandleUp__16BioScreenElement
- * Demangled: BioScreenElement::HandleUp(void)
- *            Scrolls bio elements up if first element's y < 0x14
- *
+ * BioScreenElement::HandleUp(void)
  */
 void BioScreenElement::HandleUp()
 {
-    if (mpBioText[0]->mHomeY < 0x14)
+    if (mpBioText[0]->mHomeY < 20)
     {
         if (mBioTextCount > 0)
         {
@@ -2209,135 +1353,91 @@ void BioScreenElement::HandleUp()
 }
 
 /**
+ * Build the skater-select preview UI and seed its skater/model state.
+ *
+ * Creates the selector arrows (and, in the windowed layout, the preview
+ * window), loads all skaters and the memory-card model, sets up the preview
+ * camera, loads the first skater's model into the shared model region, sets
+ * up the loading label and icon slots, and creates the fourteen portrait
+ * sprites.
  *
  * Address:   0x8008CC40
- * Mangled:   __19SkaterScreenElementiP4Fontiiii
- * Demangled: SkaterScreenElement::(int, Font *, int, int, int, int)
- *            Build the skater-select preview UI and seed its skater/model state.
+ * SkaterScreenElement::SkaterScreenElement(int, Font *, int, int, int, int)
  *
  * @param fullWindow  Nonzero to use the full-window preview layout.
- * @param pFont  Font used for rendering.
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * @param pFont       Font for the loading label.
+ * @param homeX       Screen X the element moves towards and rests at.
+ * @param homeY       Screen Y the element moves towards and rests at.
+ * @param screenX     Starting screen X, or -1 to start at home.
+ * @param screenY     Starting screen Y, or -1 to start at home.
  */
 SkaterScreenElement::SkaterScreenElement(
     int fullWindow, Font *pFont, int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     ScreenElement *item[4];
     Item *pItemList;
     Sprite2 **faceSprite;
     unsigned char *bmpBuf;
 
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19SkaterScreenElement;
     mpFont = pFont;
     mFullWindow = fullWindow;
     if (fullWindow == 0)
     {
         {
-            SpriteScreenElement *element = (SpriteScreenElement *)
-                ::CClass::operator new(sizeof(SpriteScreenElement));
-            if (element != 0)
-            {
-                element = PlayerSelect_ConstructSpriteElement(
-                    element,
-                    s__spart__800daa1c + 0x19EC,
-                    -0x44, 0x28, -1, -1, 0, 0);
-            }
-            item[0] = (ScreenElement *)element;
+            SpriteScreenElement *element = new SpriteScreenElement("s2arrow1.bmp",
+                    -68, 40, -1, -1, 0, 0);
+            item[0] = element;
         }
-        ScreenElementList.addItem(item[0]);
+        addItem(item[0]);
         {
-            SpriteScreenElement *element = (SpriteScreenElement *)
-                ::CClass::operator new(sizeof(SpriteScreenElement));
-            if (element != 0)
-            {
-                element = PlayerSelect_ConstructSpriteElement(
-                    element,
-                    s__spart__800daa1c + 0x19FC,
-                    0x96, 0x28, -1, -1, 0, 0);
-            }
-            item[1] = (ScreenElement *)element;
+            SpriteScreenElement *element = new SpriteScreenElement("s2arrow2.bmp",
+                    150, 40, -1, -1, 0, 0);
+            item[1] = element;
         }
-        ScreenElementList.addItem(item[1]);
+        addItem(item[1]);
     }
     else
     {
         {
-            SpriteScreenElement *element = (SpriteScreenElement *)
-                ::CClass::operator new(sizeof(SpriteScreenElement));
-            if (element != 0)
-            {
-                element = PlayerSelect_ConstructSpriteElement(
-                    element,
-                    s__spart__800daa1c + 0x19EC,
-                    -0x44, 0x28, -1, -1, 0, 0);
-            }
-            item[0] = (ScreenElement *)element;
+            SpriteScreenElement *element = new SpriteScreenElement("s2arrow1.bmp",
+                    -68, 40, -1, -1, 0, 0);
+            item[0] = element;
         }
-        ScreenElementList.addItem(item[0]);
+        addItem(item[0]);
         {
-            SpriteScreenElement *element = (SpriteScreenElement *)
-                ::CClass::operator new(sizeof(SpriteScreenElement));
-            if (element != 0)
-            {
-                element = PlayerSelect_ConstructSpriteElement(
-                    element,
-                    s__spart__800daa1c + 0x19FC,
-                    0x50, 0x28, -1, -1, 0, 0);
-            }
-            item[1] = (ScreenElement *)element;
+            SpriteScreenElement *element = new SpriteScreenElement("s2arrow2.bmp",
+                    80, 40, -1, -1, 0, 0);
+            item[1] = element;
         }
-        ScreenElementList.addItem(item[1]);
+        addItem(item[1]);
     }
     mpSkaterWindow = 0;
     if (mFullWindow == 0)
     {
         {
-            SpriteScreenElement *element = (SpriteScreenElement *)
-                ::CClass::operator new(sizeof(SpriteScreenElement));
-            if (element != 0)
-            {
-                element = PlayerSelect_ConstructSpriteElement(
-                    element,
-                    s__spart__800daa1c + 0x1A0C,
+            SpriteScreenElement *element = new SpriteScreenElement("s2win1.bmp",
                     0, 0, -1, -1, 0, 0);
-            }
-            item[3] = (ScreenElement *)element;
+            item[3] = element;
         }
-        ScreenElementList.addItem(item[3]);
+        addItem(item[3]);
         item[3]->mDrawFirst = 1;
         mpSkaterWindow = item[3];
     }
 
+    mFlash = 0;
+    mpAnimHierData = 0;
+    mAnimHierInfo.mPartCount = 0;
+    for (int i = 0; i < 14; i++)
     {
-        int i = 0;
-        int *skaterLoaded = mSkaterLoaded;
-        int *modelPartCount = &mModelHierInfo[0].mPartCount;
-        char **modelHierData = mpModelHierData;
-        mFlash = 0;
-        mpAnimHierData = 0;
-        mAnimHierInfo.mPartCount = 0;
-        do
-        {
-            *modelHierData = 0;
-            *modelPartCount = 0;
-            *skaterLoaded = 0;
-            ++skaterLoaded;
-            modelPartCount = (int *)((char *)modelPartCount +
-                                      sizeof(hierarchyInfo));
-            ++modelHierData;
-            ++i;
-        } while (i < 14);
+        mpModelHierData[i] = 0;
+        mModelHierInfo[i].mPartCount = 0;
+        mSkaterLoaded[i] = 0;
     }
 
     LoadAllSkaters();
     mCardRegion = Spool_PSX(
-        (char *)(s__spart__800daa1c + 0x1A18), 0, 0, 1);
+        "mem_card", 0, 0, 1);
     Spool_Sync();
     mShowCard = 0;
 
@@ -2363,7 +1463,7 @@ SkaterScreenElement::SkaterScreenElement(
     pItemList->TintIndex = 0;
     pItemList->Anim = 0;
     pItemList->Model = 0;
-    pItemList->Region = *(unsigned char *)&mCardRegion;
+    pItemList->Region = mCardRegion;
     pItemList->RGB = 0xFF00;
     pItemList->NextItem = 0;
 
@@ -2393,7 +1493,7 @@ SkaterScreenElement::SkaterScreenElement(
         LoadAllIcons();
 
         unsigned int fileSize =
-            FileIO_Open(s__spart__800daa1c + 0x1A24);
+            FileIO_Open("s2win2.bmp");
         bmpBuf = (unsigned char *)Mem_New(fileSize, 0, 1);
         FileIO_Load(bmpBuf);
         FileIO_Sync();
@@ -2409,31 +1509,22 @@ SkaterScreenElement::SkaterScreenElement(
 }
 
 /**
- * _._19SkaterScreenElement — Release skater-select preview UI assets, clear the
- * PSX regions used by loaded skater/card data, and destroy front-end skater actors.
+ * Release skater-select preview UI assets, clear the PSX regions used by
+ * loaded skater and card data, and destroy the front-end skaters with their
+ * model files and hierarchy data.
  *
  * Address:   0x8008D03C
- * Mangled:   _._19SkaterScreenElement
- * Demangled: SkaterScreenElement::~SkaterScreenElement()
- *
+ * SkaterScreenElement::~SkaterScreenElement()
  */
 SkaterScreenElement::~SkaterScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_19SkaterScreenElement;
 
     int i = 0;
     void **ptr = (void **)mpIcon;
     do
     {
         ScreenElement *obj = (ScreenElement *)*ptr;
-        if (obj != 0)
-        {
-            ScreenElementDispatchTable *vtbl =
-                (ScreenElementDispatchTable *)obj->CClass.vtable;
-            void (*dtor)(void *, int) = vtbl->Destroy;
-            dtor(obj, 3);
-        }
+        delete obj;
         i++;
         ptr++;
     } while (i <= 0);
@@ -2443,13 +1534,7 @@ SkaterScreenElement::~SkaterScreenElement()
     do
     {
         Sprite2 *obj = (Sprite2 *)*ptr;
-        if (obj != 0)
-        {
-            Sprite2DispatchTable *vtbl =
-                (Sprite2DispatchTable *)obj->CClass.vtable;
-            void (*dtor)(void *, int) = vtbl->Destroy;
-            dtor(obj, 3);
-        }
+        delete obj;
         i++;
         ptr++;
     } while (i < 8);
@@ -2459,13 +1544,7 @@ SkaterScreenElement::~SkaterScreenElement()
     do
     {
         Sprite2 *obj = (Sprite2 *)*ptr;
-        if (obj != 0)
-        {
-            Sprite2DispatchTable *vtbl =
-                (Sprite2DispatchTable *)obj->CClass.vtable;
-            void (*dtor)(void *, int) = vtbl->Destroy;
-            dtor(obj, 3);
-        }
+        delete obj;
         i++;
         ptr++;
     } while (i < 14);
@@ -2482,14 +1561,7 @@ SkaterScreenElement::~SkaterScreenElement()
         do
         {
             CSuper *obj = *skater;
-            if (obj != 0)
-            {
-                ScreenElementDispatchTable *vtbl =
-                    (ScreenElementDispatchTable *)
-                        obj->CBody.CItem.vtable;
-                void (*dtor)(void *, int) = vtbl->Destroy;
-                dtor(obj, 3);
-            }
+            delete obj;
 
             if (*modelFile != 0)
             {
@@ -2512,33 +1584,46 @@ SkaterScreenElement::~SkaterScreenElement()
     PSXRegion[mAnimRegion].Filename[0] = 0;
     ClearRegion(mCardRegion, 1, 0);
     PSXRegion[mCardRegion].Filename[0] = 0;
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
 
 }
 
 /**
- * RotateSkater__19SkaterScreenElementi — Add rotation delta to skater's rotation field
+ * Add a yaw delta to the visible skater.
  *
- * Address:   0x8008D26C, Size: 44 bytes (11 instructions)
- * Mangled:   RotateSkater__19SkaterScreenElementi
- * Demangled: SkaterScreenElement::RotateSkater(int)
- *            Assembly: loads skater index from this+0x1FC, computes body ptr at this+idx*4+0x70,
- *            adds delta to body->0x12 (u16 rotation)
+ * Address:   0x8008D26C
+ * SkaterScreenElement::RotateSkater(int)
  *
  * @param angle  Signed yaw delta applied to the visible skater.
  */
 void SkaterScreenElement::RotateSkater(int angle)
 {
-    ((CSuperPosePrefix *)mpFrontEndSkater[mVisibleSkater])->mAngles.vy += angle;
+    mpFrontEndSkater[mVisibleSkater]->mAngles.vy += angle;
 }
 
 /**
- * Build the loading label and reset the icon slots.
+ * Skater-select icons: bitmap, position, full-window offset, hidden flag and
+ * spool ID.  See SkaterScreenElement::refresh() for which icons show when; the
+ * last is the notice for a skater who is not available.
+ */
+ICON_INFO mIconInfo[8] = {
+    {"s2icon1.bmp", -63, 14, 154, 62, 1, 0},
+    {"s2icon2.bmp", -60, 14, 154, 62, 1, 0},
+    {"s2icon3.bmp", -48, 79, 154, 62, 1, 0},
+    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},
+    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},
+    {"s2icon5.bmp", -52, 100, 154, 62, 1, 0},
+    {"s2icon6.bmp", -44, 100, 154, 62, 1, 0},
+    {"s2nademo.bmp", 36, 34, -53, 15, 1, 0},
+};
+
+/** Selected skaters for the current multiplayer setup. */
+int MultiPlayerList[8] = {0};
+
+/**
+ * Build the loading label, clear the icon sprites, and hide every icon.
  *
  * Address:   0x8008D298
- * Mangled:   LoadAllIcons__19SkaterScreenElement
- * Demangled: SkaterScreenElement::LoadAllIcons(void)
- *
+ * SkaterScreenElement::LoadAllIcons(void)
  */
 void SkaterScreenElement::LoadAllIcons()
 {
@@ -2547,91 +1632,65 @@ void SkaterScreenElement::LoadAllIcons()
 
     if (mFullWindow)
     {
-        loadingText = (TextScreenElement *)
-            ::CClass::operator new(sizeof(TextScreenElement));
-        if (loadingText == 0)
-        {
-            goto LAB_8008D310;
-        }
-        loadingText = PlayerSelect_ConstructTextElement(
-            loadingText,
-            s_Loading____800dc4a4,
+        loadingText = new TextScreenElement("Loading...",
             mpFont,
-            -0xF,
-            0x38,
+            -15,
+            56,
             -1,
             -1);
     }
     else
     {
-        loadingText = (TextScreenElement *)
-            ::CClass::operator new(sizeof(TextScreenElement));
-        if (loadingText == 0)
-        {
-            goto LAB_8008D310;
-        }
-        loadingText = PlayerSelect_ConstructTextElement(
-            loadingText,
-            s_Loading____800dc4a4,
+        loadingText = new TextScreenElement("Loading...",
             mpFont,
-            0x24,
-            0x38,
+            36,
+            56,
             -1,
             -1);
     }
 
-LAB_8008D310:
-    mpIcon[0] = (ScreenElement *)loadingText;
-    i = 0;
-    int one = 1;
-    int *info_ptr = &mIconInfo[0].mHide;
-    Sprite2 **icon_slot = mpIconSprite;
-    do
+    mpIcon[0] = loadingText;
+    for (i = 0; i < 8; i++)
     {
-        *icon_slot = 0;
-        *info_ptr = one;
-        info_ptr = (int *)((char *)info_ptr + sizeof(ICON_INFO));
-        icon_slot++;
-        i++;
+        mpIconSprite[i] = 0;
+        mIconInfo[i].mHide = 1;
     }
-    while (i < 8);
 }
 
 /**
+ * Emit a draw-area primitive for the preview viewport and link it into the OT.
  *
  * Address:   0x8008D354
- * Mangled:   SetClippingBox3__Fiiii
- * Demangled: SetClippingBox3(int, int, int, int)
- *            Emit a draw-area primitive for the preview viewport and link it into the OT.
+ * SetClippingBox3(int, int, int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param w  Width.
- * @param h  Height.
+ * @param x  Screen X of the draw area's left edge.
+ * @param y  Screen Y of the draw area's top edge, relative to the current
+ *           buffer's top.
+ * @param w  Width of the draw area in pixels.
+ * @param h  Height of the draw area in pixels.
  */
 void SetClippingBox3(int x, int y, int w, int h)
 {
-    DR_AREA *pClip = reinterpret_cast<DR_AREA *>(pPoly);
+    DR_AREA *pClip = (DR_AREA *)pPoly;
     RECT r;
     r.x = x;
     r.y =
-        reinterpret_cast<PlayerSelectDoubleBuffer *>(pDoubleBuffer)->Top + y;
+        pDoubleBuffer->Top + y;
     r.w = w;
     r.h = h;
     SetDrawArea(pClip, &r);
-    addPrim(&reinterpret_cast<PlayerSelectDoubleBuffer *>(pDoubleBuffer)->OrderingTable[4095], pClip);
-    pPoly = reinterpret_cast<unsigned int *>(pClip + 1);
+    addPrim(&pDoubleBuffer->OrderingTable[4095], pClip);
+    pPoly = (unsigned int *)(pClip + 1);
 }
 
 /**
  * Draw the active skater, selector icons, and portrait.
  *
  * Address:   0x8008D3F8
- * Mangled:   draw__19SkaterScreenElementii
- * Demangled: SkaterScreenElement::draw(int, int)
+ * SkaterScreenElement::draw(int, int)
  *
- * @param x Parent-provided horizontal draw offset.
- * @param y Parent-provided vertical draw offset.
+ * @param x  Parent-provided horizontal draw offset.
+ * @param y  Parent-provided vertical draw offset.
  */
 void SkaterScreenElement::draw(int x, int y)
 {
@@ -2654,7 +1713,7 @@ void SkaterScreenElement::draw(int x, int y)
     {
         M3d_RenderSetup(
             MikeCamera, pViewport,
-            reinterpret_cast<PlayerSelectDoubleBuffer *>(pDoubleBuffer)->OrderingTable);
+            pDoubleBuffer->OrderingTable);
 
         if ((Stats[mVisibleSkater].Available != 0 ||
              mVisibleSkater == 13) &&
@@ -2671,8 +1730,8 @@ void SkaterScreenElement::draw(int x, int y)
 
                 int t1 = M3d_OTPushback;
                 int t2 = M3d_OTPushback2;
-                M3d_OTPushback = -0x20;
-                M3d_OTPushback2 = 0x20;
+                M3d_OTPushback = -32;
+                M3d_OTPushback2 = 32;
                 M3d_Render(mpFrontEndSkater[DrawThisSkater]);
                 M3d_OTPushback = t1;
                 M3d_OTPushback2 = t2;
@@ -2680,13 +1739,13 @@ void SkaterScreenElement::draw(int x, int y)
                 if (mFullWindow == 0)
                 {
                     int clipX =
-                        ScreenElementList.ScreenElement.mScreenX + x +
+                        mScreenX + x +
                         mpSkaterWindow->GetScreenX() + 6;
                     SetClippingBox3(
                         clipX,
-                        ScreenElementList.ScreenElement.mScreenY + y +
+                        mScreenY + y +
                             mpSkaterWindow->GetScreenY() + 15,
-                        0x83, 0x70);
+                        131, 112);
                 }
             }
         }
@@ -2701,10 +1760,8 @@ void SkaterScreenElement::draw(int x, int y)
             ScreenElement *element = *icon;
             ++icon;
             ++i;
-            PlayerSelect_DrawElement(
-                element,
-                ScreenElementList.ScreenElement.mScreenX + x,
-                ScreenElementList.ScreenElement.mScreenY + y);
+            element->draw(mScreenX + x,
+                mScreenY + y);
         } while (i <= 0);
     }
 
@@ -2712,8 +1769,8 @@ void SkaterScreenElement::draw(int x, int y)
     fullWindowFaceOffsetY = 0;
     if (mFullWindow != 0)
     {
-        fullWindowFaceOffsetX = 0x84;
-        fullWindowFaceOffsetY = 0x3e;
+        fullWindowFaceOffsetX = 132;
+        fullWindowFaceOffsetY = 62;
     }
 
     {
@@ -2724,19 +1781,19 @@ void SkaterScreenElement::draw(int x, int y)
             {
                 if (mFullWindow == 0)
                 {
-                    ((PlayerSelectSpriteDataView *)mpIconSprite[i])->draw(
-                        ScreenElementList.ScreenElement.mScreenX + x +
+                    mpIconSprite[i]->draw(
+                        mScreenX + x +
                             mIconInfo[i].x,
-                        ScreenElementList.ScreenElement.mScreenY + y +
+                        mScreenY + y +
                             mIconInfo[i].y,
                         0);
                 }
                 else
                 {
-                    ((PlayerSelectSpriteDataView *)mpIconSprite[i])->draw(
-                        ScreenElementList.ScreenElement.mScreenX + x +
+                    mpIconSprite[i]->draw(
+                        mScreenX + x +
                             mIconInfo[i].x + mIconInfo[i].fullOffsetX,
-                        ScreenElementList.ScreenElement.mScreenY + y +
+                        mScreenY + y +
                             mIconInfo[i].y + mIconInfo[i].fullOffsetY,
                         0);
                 }
@@ -2745,48 +1802,38 @@ void SkaterScreenElement::draw(int x, int y)
     }
 
     {
-        int faceX = ScreenElementList.ScreenElement.mScreenX + x;
-        int faceOffsetX = fullWindowFaceOffsetX - 0x26;
+        int faceX = mScreenX + x;
+        int faceOffsetX = fullWindowFaceOffsetX - 38;
         Sprite2 *face = mpFaceSprite[SelectedSkater];
-        int faceY = ScreenElementList.ScreenElement.mScreenY + y;
-        int faceOffsetY = fullWindowFaceOffsetY + 0x20;
-        ((PlayerSelectSpriteDataView *)face)->draw(
+        int faceY = mScreenY + y;
+        int faceOffsetY = fullWindowFaceOffsetY + 32;
+        face->draw(
             faceX + faceOffsetX,
             faceY + faceOffsetY,
             0);
     }
 
-    ScreenElementList.draw(x, y);
+    ScreenElementList::draw(x, y);
 }
 
 /**
- * Spool_LoadPSH2__FPcT0PPcPii — Parse a pre-loaded PSH texture name list
- * Variant of Spool_LoadPSH that operates on an already-loaded file buffer
- * instead of loading from disc. Uses Mem_GetBlockSize to determine buffer
- * length for null-termination. Otherwise identical parsing logic.
- * Used when the PSH data has already been loaded into memory (e.g. as part
- * of a larger archive or streaming load), avoiding a redundant disc read.
- * Parameters:
- *   fileBuffer — pre-loaded PSH text data in memory
- *   baseName   — level/region base name for constructing search pattern
- *   nameList   — output array of char* pointers to extracted names
- *   nameCount  — output: number of names extracted
- *   unused     — unused (present in mangled signature)
- * Returns: fileBuffer (names point into this buffer, which is modified in-place)
- * External globals
+ * Parse the part names of an already-loaded PSH buffer.
  *
- * Address:   0x8008D7DC, Size: 376 bytes (94 instructions)
- * Mangled:   Spool_LoadPSH2__FPcT0PPcPii
- * Demangled: char * Spool_LoadPSH2(char *, char *, char **, int *, int)
+ * Null-terminates the heap block (using Mem_GetBlockSize) and lower-cases it.
+ * For each occurrence of "<pPSHName>part_", stores a pointer to the part name,
+ * which starts at the next '_' and is terminated in place at the next
+ * whitespace; the rest of that line is skipped.
  *
- * @param pPSHBuffer  PSHBuffer to operate on.
- * @param pPSHName  PSHName to operate on.
- * @param pHierarchyArray  HierarchyArray to operate on.
- * @param pPartCount  PartCount to operate on.
- * @param maxPartNames  Maximum number of names to place in the output array.
+ * Address:   0x8008D7DC
+ * char * Spool_LoadPSH2(char *, char *, char **, int *, int)
+ *
+ * @param pPSHBuffer       PSH text in a heap block; modified in place.
+ * @param pPSHName         Base name used to build the part-name prefix.
+ * @param pHierarchyArray  Receives pointers to the part names.
+ * @param pPartCount       Receives the number of parts found.
+ * @param maxPartNames     Capacity of pHierarchyArray (not checked).
  * @return The modified input buffer containing the extracted names.
  */
-
 char *Spool_LoadPSH2(char *pPSHBuffer, char *pPSHName, char **pHierarchyArray, int *pPartCount, int maxPartNames)
 {
     int prefixStringLength;
@@ -2796,8 +1843,8 @@ char *Spool_LoadPSH2(char *pPSHBuffer, char *pPSHName, char **pHierarchyArray, i
     char prefixString[16];
 
     // Build PSH filename and search pattern
-    sprintf(filename, s__s_psh_800dc4b0, pPSHName);
-    sprintf(prefixString, s__spart__800dc4b8, pPSHName);
+    sprintf(filename, "%s.psh", pPSHName);
+    sprintf(prefixString, "%spart_", pPSHName);
     LowerCase(prefixString);
 
     // Null-terminate and lowercase the pre-loaded buffer
@@ -2857,10 +1904,12 @@ char *Spool_LoadPSH2(char *pPSHBuffer, char *pPSHName, char **pHierarchyArray, i
  * Consume completed skater-select spool entries and install their sprite,
  * model, hierarchy, and portrait data.
  *
- * Address:   0x8008D954
- * Mangled:   UpdateSpoolItems__19SkaterScreenElement
- * Demangled: SkaterScreenElement::UpdateSpoolItems(void)
+ * Only the first two skaters keep their own model and hierarchy; files loaded
+ * for the others are discarded.  When the selected skater's hierarchy arrives,
+ * the preview is rebuilt.
  *
+ * Address:   0x8008D954
+ * SkaterScreenElement::UpdateSpoolItems(void)
  */
 void SkaterScreenElement::UpdateSpoolItems()
 {
@@ -2888,7 +1937,7 @@ void SkaterScreenElement::UpdateSpoolItems()
             {
                 unsigned char *theData = (unsigned char *)
                     Spooler::SpoolMgr->GetFile(mSpoolID[i + 28]);
-                ((PlayerSelectSpriteDataView *)mpFaceSprite[i])->setData(
+                mpFaceSprite[i]->setData(
                     theData);
                 Mem_Delete(theData);
                 mpFaceSprite[i]->unpack();
@@ -2952,12 +2001,12 @@ void SkaterScreenElement::UpdateSpoolItems()
 }
 
 /**
+ * Flashes the selector arrows, shows the loading label until the visible
+ * skater can be drawn, updates the child elements and all 14 front-end
+ * skaters, and spins the memory-card model.
  *
  * Address:   0x8008DC94
- * Mangled:   update__19SkaterScreenElement
- * Demangled: SkaterScreenElement::update(void)
- *            Counter-based visibility, skater data check, element updates, InterleaveAI loop, rotation
- *
+ * SkaterScreenElement::update(void)
  */
 void SkaterScreenElement::update()
 {
@@ -2972,11 +2021,11 @@ void SkaterScreenElement::update()
     counter = counter + 1;
     mFlash = counter;
 
-    /* Set visibility on two UI elements: show if counter >= 21 */
-    ScreenElementList.mpItem[0]->mHide = !(counter < 21);
+    /* Hide the two arrows for the second half of the flash cycle. */
+    mpItem[0]->mHide = !(counter < 21);
 
     counter2 = mFlash;
-    ScreenElementList.mpItem[1]->mHide = !(counter2 < 21);
+    mpItem[1]->mHide = !(counter2 < 21);
 
     /* Check skater data availability */
     skaterIdx = mVisibleSkater;
@@ -3001,51 +2050,50 @@ _after_vis:
         mFlash = 0;
     }
 
-    /* Loop 1: call virtual update on element at 0xAC (single element) */
+    /* Update the loading label. */
     i = 0;
     element = (void **)mpIcon;
     do
     {
         ScreenElement *elem = (ScreenElement *)*element;
-        ScreenElementDispatchTable *vtable =
-            (ScreenElementDispatchTable *)elem->CClass.vtable;
-        void (*update_fn)(void *) = vtable->Update;
         element++;
-        update_fn(elem);
+        elem->update();
         i++;
     } while (i <= 0);
 
     /* Call base class update */
-    ScreenElementList.update();
+    ScreenElementList::update();
 
-    /* Loop 2: call InterleaveAI on 14 CBody objects at offset 0x70 */
+    /* Run InterleaveAI on each of the 14 front-end skaters. */
     i = 0;
     element = (void **)mpFrontEndSkater;
     do
     {
         CSuper *body = (CSuper *)*element;
         element++;
-        reinterpret_cast<CBody *>(&body->CBody)->InterleaveAI();
+        body->InterleaveAI();
         i++;
     } while (i < 14);
 
-    /* Update rotation angle: add 0x3C, wrap to 12 bits */
+    /* Spin the memory-card model: add 0x3C, wrapping at a full 0x1000 turn. */
     {
-        int rot = (u16)mCardItem.Angles.vy;
+        int rot = (Uint16)mCardItem.Angles.vy;
         rot = (rot + 0x3C) & 0xFFF;
-        mCardItem.Angles.vy = (u16)rot;
+        mCardItem.Angles.vy = rot;
     }
 }
 
 /**
- * Refresh icon visibility for the selected skater.
+ * Marks the preview as changed and sets each icon's hidden flag from the
+ * selected skater.
+ *
+ * Icon 0 shows for the created skater (index 13) and icon 1 for any other;
+ * icons 2 and 3 follow ability 10, icons 5 and 6 follow ability 11, and icon 4
+ * stays hidden.  The last icon shows for an unavailable skater or while the
+ * memory-card entry is shown.
  *
  * Address:   0x8008DDD8
- * Mangled:   refresh__19SkaterScreenElement
- * Demangled: SkaterScreenElement::refresh(void)
- *            Sync the selected skater icon flags to the current career/stat state.
- * Match:     PERFECT (44/44)
- *
+ * SkaterScreenElement::refresh(void)
  */
 void SkaterScreenElement::refresh()
 {
@@ -3060,8 +2108,8 @@ void SkaterScreenElement::refresh()
     icons[1].mHide = !isStandardSkater;
     icons[2].mHide = Stats[selectedSkater].Ability[10] != 1;
     icons[3].mHide = Stats[selectedSkater].Ability[10] != 0;
-    icons[5].mHide = Stats[selectedSkater].Ability[11] != 0;
-    icons[6].mHide = Stats[selectedSkater].Ability[11] != 1;
+    icons[5].mHide = Stats[selectedSkater].Ability[SkaterStanceSlot] != 0;
+    icons[6].mHide = Stats[selectedSkater].Ability[SkaterStanceSlot] != 1;
     if (Stats[selectedSkater].Available != 0)
     {
         hide = mShowCard == 0;
@@ -3070,13 +2118,14 @@ void SkaterScreenElement::refresh()
 }
 
 /**
- * Queue the selected skater first, followed by every remaining skater and the
- * shared selector icons.
+ * Queue spool loads for the selected skater first, then the eight selector
+ * icons, then every remaining skater, and start spooling.
+ *
+ * Each skater queues a model, a hierarchy and a portrait; skaters other than
+ * the first two load the first skater's model and hierarchy files.
  *
  * Address:   0x8008DE88
- * Mangled:   AddSpoolItems__19SkaterScreenElement
- * Demangled: SkaterScreenElement::AddSpoolItems(void)
- *
+ * SkaterScreenElement::AddSpoolItems(void)
  */
 void SkaterScreenElement::AddSpoolItems()
 {
@@ -3091,21 +2140,21 @@ void SkaterScreenElement::AddSpoolItems()
 
         if (num < 2)
         {
-            sprintf(filename, s__s_psx_800dc4c0, Stats[num].PSXName);
+            sprintf(filename, "%s.psx", Stats[num].PSXName);
         }
         else
         {
-            sprintf(filename, s__s_psx_800dc4c0, Stats[0].PSXName);
+            sprintf(filename, "%s.psx", Stats[0].PSXName);
         }
         mSpoolID[num] = Spooler::SpoolMgr->AddFile(filename, 1);
 
         if (num < 2)
         {
-            sprintf(filename, s__s_psh_800dc4b0, Stats[num].PSXName);
+            sprintf(filename, "%s.psh", Stats[num].PSXName);
         }
         else
         {
-            sprintf(filename, s__s_psh_800dc4b0, Stats[0].PSXName);
+            sprintf(filename, "%s.psh", Stats[0].PSXName);
         }
         mSpoolID[num + 14] = Spooler::SpoolMgr->AddFile(filename, 0);
         mSpoolID[num + 28] =
@@ -3130,22 +2179,22 @@ void SkaterScreenElement::AddSpoolItems()
 
             if (num < 2)
             {
-                sprintf(filename, s__s_psx_800dc4c0, Stats[num].PSXName);
+                sprintf(filename, "%s.psx", Stats[num].PSXName);
             }
             else
             {
-                sprintf(filename, s__s_psx_800dc4c0, Stats[0].PSXName);
+                sprintf(filename, "%s.psx", Stats[0].PSXName);
             }
             mSpoolID[num] =
                 Spooler::SpoolMgr->AddFile(filename, 1);
 
             if (num < 2)
             {
-                sprintf(filename, s__s_psh_800dc4b0, Stats[num].PSXName);
+                sprintf(filename, "%s.psh", Stats[num].PSXName);
             }
             else
             {
-                sprintf(filename, s__s_psh_800dc4b0, Stats[0].PSXName);
+                sprintf(filename, "%s.psh", Stats[0].PSXName);
             }
             mSpoolID[num + 14] =
                 Spooler::SpoolMgr->AddFile(filename, 0);
@@ -3163,10 +2212,14 @@ void SkaterScreenElement::AddSpoolItems()
 /**
  * Build the front-end skater objects and their shared animation/model region.
  *
- * Address:   0x8008E1F0
- * Mangled:   LoadAllSkaters__19SkaterScreenElement
- * Demangled: SkaterScreenElement::LoadAllSkaters(void)
+ * The selection falls back to the first skater unless it is one of the first
+ * two or the created skater.  All fourteen skaters share the front-end
+ * animations and the first skater's model; unavailable skaters are lit more
+ * dimly and count as already loaded, and the last skater is built as the
+ * created skater.
  *
+ * Address:   0x8008E1F0
+ * SkaterScreenElement::LoadAllSkaters(void)
  */
 void SkaterScreenElement::LoadAllSkaters()
 {
@@ -3189,13 +2242,11 @@ void SkaterScreenElement::LoadAllSkaters()
         } while (i < 14);
     }
 
-    mAnimRegion = GetReducedAnim(s_anims_fe_800dc4c8);
-    /* The original keeps the anim hierarchy table in a named local: the target
-     * computes `addiu $s6,$s1,0x228` once at this call and re-uses $s6 for the
-     * CalculateAnimOrder call in the loop below. */
+    mAnimRegion = GetReducedAnim("anims_fe");
+    /* Hierarchy name table for the front-end animations. */
     char **animHier = mAnimHierInfo.PSH_Hierarchy;
     mpAnimHierData = Spool_LoadPSH(
-        s_anims_fe_800dc4c8,
+        "anims_fe",
         animHier,
         &mAnimHierInfo.mPartCount,
         32);
@@ -3227,52 +2278,43 @@ void SkaterScreenElement::LoadAllSkaters()
     {
         int i = 0;
         /* The first skater owns the generic model file and hierarchy shared by
-         * every front-end skater. Keeping that index in the loop's enclosing
-         * block also reproduces the target's register-held zero comparison. */
+         * every front-end skater. */
         int firstSkater = 0;
         do
         {
-            /* The original walks this+0x1c4 in a callee-saved register ($s2,
-             * `addiu $s2,$s2,4` per iteration) and keeps the counter in $s3.
-             * Spelling the walker as a loop-body `&mModelFile[i]` (rather than a
-             * preheader `&mModelFile[0]` that is stepped by `++`) is load-bearing:
-             * it becomes a strength-reduced induction variable whose initialiser
-             * loop.c emits *after* the hoisted loop invariant, reproducing the
-             * target's preheader order `addiu <inv>,$s1,...` then
-             * `addiu $s2,$s1,0x1c4`, and it keeps the walker ahead of the counter
-             * in the allocation order. */
+            /* Model-file slot for skater i. */
             unsigned int **ppModelFile = &mModelFile[i];
             mpFrontEndSkater[i] = new CSuper;
 
-            ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mpLight =
+            (mpFrontEndSkater[i])->mpLight =
                 &Skater_CreateLight;
             if (Stats[i].Available == 0)
             {
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mpLight =
+                (mpFrontEndSkater[i])->mpLight =
                     &Skater_NotAvailableLight;
             }
 
             if (mFullWindow != 0)
             {
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.x =
+                (mpFrontEndSkater[i])->mPos.vx =
                     0x5e000;
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.y =
+                (mpFrontEndSkater[i])->mPos.vy =
                     0x3c000;
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.z =
+                (mpFrontEndSkater[i])->mPos.vz =
                     -0xc000;
             }
             else
             {
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.x =
+                (mpFrontEndSkater[i])->mPos.vx =
                     0xba000;
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.y =
+                (mpFrontEndSkater[i])->mPos.vy =
                     0x2000;
-                ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mPos.z =
+                (mpFrontEndSkater[i])->mPos.vz =
                     0x60000;
             }
 
-            ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mAngles.y =
-                (short)Stats[i].FrontEndOrientation;
+            (mpFrontEndSkater[i])->mAngles.vy =
+                Stats[i].FrontEndOrientation;
             *ppModelFile = 0;
             if (i == firstSkater)
             {
@@ -3289,12 +2331,12 @@ void SkaterScreenElement::LoadAllSkaters()
                 PSXRegion[mAnimRegion].pHierarchy;
             PSXRegion[mModelRegionGeneric].pAnimFile =
                 PSXRegion[mAnimRegion].pAnimFile;
-            ((CSuperOwner *)mpFrontEndSkater[i])->CBody.CItem.mRegion =
-                (unsigned char)mModelRegionGeneric;
-            ((CSuperOwner *)mpFrontEndSkater[i])->mAnimSpeed = 0x10000;
-            TimeScale = 0x100;
+            (mpFrontEndSkater[i])->mRegion =
+                mModelRegionGeneric;
+            mpFrontEndSkater[i]->mAnimSpeed = CSuper::AnimationFrameUnit;
+            TimeScale = 256;
             mpFrontEndSkater[i]->CycleAnim(0, 1);
-            ((CSuperOwner *)mpFrontEndSkater[i])->mExtraFlags |= 2;
+            (mpFrontEndSkater[i])->mExtraFlags |= CSuper::Mirrored;
 
             ++i;
         } while (i < 14);
@@ -3305,11 +2347,11 @@ void SkaterScreenElement::LoadAllSkaters()
 }
 
 /**
- * Compact a skater model file to the data needed by the front-end preview.
+ * Load a skater's model file and compact it to the data needed by the
+ * front-end preview.
  *
  * Address:   0x8008E574
- * Mangled:   GetReducedPSXFile__19SkaterScreenElementPc
- * Demangled: SkaterScreenElement::GetReducedPSXFile(char *)
+ * SkaterScreenElement::GetReducedPSXFile(char *)
  *
  * @param modelFile  Model base name without the `.psx` suffix.
  * @return Heap buffer containing the compacted model file.
@@ -3317,201 +2359,185 @@ void SkaterScreenElement::LoadAllSkaters()
 unsigned int *SkaterScreenElement::GetReducedPSXFile(char *modelFile)
 {
     char filename[16];
-    sprintf(filename, s__s_psx_800dc4c0, modelFile);
+    sprintf(filename, "%s.psx", modelFile);
     char *pData = FileIO_OpenLoad(filename);
     Spool_StripAnimFile(pData);
     return (unsigned int *)pData;
 }
 
 /**
- * Spool_StripAnimFile__FPc — Strip animation data from a PSH file in-place
- * Compacts a PSH (animation header) file by copying data from the source
- * position to a compacted destination, stripping skip-packet headers.
- * Reveals the PSH file block structure:
- * PSH file layout:
- *   +0x00: u32 magic/version
- *   +0x04: u32 dataOffset (offset to start of animation data)
- *   +0x08: u32 entryCount (number of table entries)
- *   +0x0C: entry table (entryCount entries, 36 bytes each)
- *     entry+0x0C: u32 blockCount (at offset 0x0C within entry stride=36)
- *   After entries: skip-packet area → animation data
- * Animation data blocks (copied in order):
- *   Block 1: blockCount words (unsigned loop, from entry table last entry's blockCount)
- *   Block 2: count + count words (animation names, signed)
- *   Block 3: count + count × 9 words (bone rotation data, 36 bytes per bone)
- *   Block 4: count + count × 129 words (extended bone data, 516 bytes per entry)
- *   Block 5: count + count pointer-relocated words (offsets adjusted for compaction)
- *   Block 6: for each entry from block 5: 5 header words + variable texture/sprite data
- *     Sprite data size = width × height bytes (÷2 if type == 0x10 for 4-bit)
- *     Aligned to 4 bytes
+ * Compact a PSX file in place.
  *
- * Address:   0x8008E5BC, Size: 620 bytes (155 instructions)
- * Mangled:   Spool_StripAnimFile__FPc
- * Demangled: void Spool_StripAnimFile(char *)
- * Match:     PERFECT (155/155)
+ * Copies the data that follows the file's packets to the header's data
+ * offset, after a -1 marker word. The data moved is a table of model words,
+ * four counted tables (entries of 1, 9, 129, and 1 words; the last holds
+ * offsets that are rebased for the move), and one record per offset: five
+ * header words plus pixel data sized from the fifth word (width in its high
+ * half, height in its low half; halved when the second word is 0x10). The
+ * heap block is then shrunk to the compacted size.
  *
- * @param pPSX  PSX to operate on.
+ * Address:   0x8008E5BC
+ * void Spool_StripAnimFile(char *)
+ *
+ * @param pPSX  PSX file data in a heap block; compacted in place.
  */
-
 void Spool_StripAnimFile(char *pPSX)
 {
-    char *pDest;
-    u32 *pAnim;
-    u32 NumModels;
-    u32 count;
+    char *pAnim;
+    Uint32 *pNumModels;
+    Uint32 NumModels;
+    Uint32 *pStuff;
+    Uint32 *pDest;
+    Uint32 count;
     int i;
     int j;
-    {
-        register u32 dataOffset asm("$16") =
-            ((PlayerSelectAnimFileHeader *)pPSX)->DataOffset;
-        pDest = pPSX + dataOffset;
-    }
+    /* The second header word is the data offset; the third counts the
+     * 36-byte directory rows, the last of which holds the model count. */
+    pAnim = pPSX + ((Uint32 *)pPSX)[1];
 
-    NumModels =
-        ((PlayerSelectAnimDirectoryEntry *)(pPSX +
-            sizeof(PlayerSelectAnimFileHeader)))[
-                ((PlayerSelectAnimFileHeader *)pPSX)->EntryCount].BlockCount;
+    pNumModels = (Uint32 *)(((Uint32 *)pPSX)[2] * 36 + (Uint32)pPSX);
+    NumModels = pNumModels[3];
 
-    /* Skip packets to get to animation data */
-    pAnim = Spool_SkipPackets((u32 *)pPSX);
+    /* Data following the packets. */
+    pStuff = Spool_SkipPackets((Uint32 *)pPSX);
+    pDest = (Uint32 *)pAnim;
 
     /* Write sentinel */
-    register u32 sentinel asm("$2") = (u32)-1;
-    *(u32 *)pDest = sentinel;
-    pDest += 4;
+    *pDest = (Uint32)-1;
+    pDest++;
 
-    /* Block 1: copy NumModels words (unsigned comparison) */
+    /* Block 1: copy NumModels words */
     i = 0;
     if (NumModels != 0)
     {
         do
         {
-            *(u32 *)pDest = *pAnim;
-            pAnim++;
+            *pDest = *pStuff;
+            pStuff++;
             i++;
-            pDest += 4;
-        } while ((u32)i < NumModels);
+            pDest++;
+        } while (i < NumModels);
     }
 
-    /* Block 2: read count, copy count words (signed comparison) */
-    count = *pAnim;
-    pAnim++;
-    *(u32 *)pDest = count;
-    pDest += 4;
+    /* Block 2: read count, copy count words */
+    count = *pStuff;
+    pStuff++;
+    *pDest = count;
+    pDest++;
 
     i = 0;
-    if ((s32)count > 0)
+    if ((Sint32)count > 0)
     {
         do
         {
-            *(u32 *)pDest = *pAnim;
-            pAnim++;
+            *pDest = *pStuff;
+            pStuff++;
             i++;
-            pDest += 4;
-        } while (i < (s32)count);
+            pDest++;
+        } while (i < (Sint32)count);
     }
 
-    /* Block 3: read count, then count × 9 words per entry (bone rotations) */
-    count = *pAnim;
-    pAnim++;
-    *(u32 *)pDest = count;
-    pDest += 4;
+    /* Block 3: read count, then 9 words per entry */
+    count = *pStuff;
+    pStuff++;
+    *pDest = count;
+    pDest++;
 
     j = 0;
-    if ((s32)count > 0)
+    if ((Sint32)count > 0)
     {
         i = 0;
         do
         {
-            *(u32 *)pDest = *pAnim;
-            pAnim++;
+            *pDest = *pStuff;
+            pStuff++;
             i++;
-            pDest += 4;
-        } while (i < 9 || (j++, i = 0, j < (s32)count));
+            pDest++;
+        } while (i < 9 || (j++, i = 0, j < (Sint32)count));
     }
 
-    /* Block 4: read count, then count × 129 words per entry (extended bone data) */
-    count = *pAnim;
-    pAnim++;
-    *(u32 *)pDest = count;
-    pDest += 4;
+    /* Block 4: read count, then 129 words per entry */
+    count = *pStuff;
+    pStuff++;
+    *pDest = count;
+    pDest++;
 
     j = 0;
-    if ((s32)count > 0)
+    if ((Sint32)count > 0)
     {
         i = 0;
         do
         {
-            *(u32 *)pDest = *pAnim;
-            pAnim++;
+            *pDest = *pStuff;
+            pStuff++;
             i++;
-            pDest += 4;
-        } while (i < 0x81 || (j++, i = 0, j < (s32)count));
+            pDest++;
+        } while (i < 129 || (j++, i = 0, j < (Sint32)count));
     }
 
     /* Block 5: read count, then count pointer-relocated words */
-    count = *pAnim;
-    pAnim++;
-    *(u32 *)pDest = count;
-    pDest += 4;
+    count = *pStuff;
+    pStuff++;
+    *pDest = count;
+    pDest++;
 
     i = 0;
-    if ((s32)count > 0)
+    if ((Sint32)count > 0)
     {
         do
         {
-            u32 reloc = (u32)((char *)pAnim - pDest);
-            u32 value = *pAnim;
-            pAnim++;
+            Uint32 reloc = (Uint32)((char *)pStuff - (char *)pDest);
+            Uint32 value = *pStuff;
+            pStuff++;
             i++;
-            *(u32 *)pDest = value - reloc;
-            pDest += 4;
-        } while (i < (s32)count);
+            *pDest = value - reloc;
+            pDest++;
+        } while (i < (Sint32)count);
     }
 
-    /* Block 6: for each sprite entry, copy 5 header words + pixel data */
+    /* Block 6: for each block-5 entry, copy 5 header words + pixel data */
     {
         int i = 0;
 
-        if ((s32)count > 0)
+        if ((Sint32)count > 0)
         {
-            u32 mask = 0xFFFF0000;
+            Uint32 mask = 0xFFFF0000;
 
             do
             {
-                u32 word0, word1, word2, word3, word4;
-                u32 width, height;
+                Uint32 word0, word1, word2, word3, word4;
+                int width, height;
                 int pixelSize;
 
                 /* Copy 5 header words (20 bytes) */
-                word0 = *pAnim;
-                pAnim++;
-                *(u32 *)pDest = word0;
-                pDest += 4;
-                word1 = *pAnim;
-                pAnim++;
-                *(u32 *)pDest = word1;
-                pDest += 4;
-                word2 = *pAnim;
-                pAnim++;
-                *(u32 *)pDest = word2;
-                pDest += 4;
-                word3 = *pAnim;
-                pAnim++;
-                *(u32 *)pDest = word3;
-                pDest += 4;
-                word4 = *pAnim;
-                *(u32 *)pDest = word4;
+                word0 = *pStuff;
+                pStuff++;
+                *pDest = word0;
+                pDest++;
+                word1 = *pStuff;
+                pStuff++;
+                *pDest = word1;
+                pDest++;
+                word2 = *pStuff;
+                pStuff++;
+                *pDest = word2;
+                pDest++;
+                word3 = *pStuff;
+                pStuff++;
+                *pDest = word3;
+                pDest++;
+                word4 = *pStuff;
+                *pDest = word4;
 
                 /* Extract dimensions from word4: upper 16 = width, lower 16 = height */
                 width = (word4 & mask) >> 16;
                 height = word4 & 0xFFFF;
                 pixelSize = width * height;
-                pAnim++;
-                pDest += 4;
+                pStuff++;
+                pDest++;
 
-                /* If type == 0x10 (4-bit texture), halve the pixel data size */
-                if (word1 == 0x10)
+                /* Halve the pixel data size when word1 is 0x10. */
+                if (word1 == 16)
                 {
                     pixelSize >>= 1;
                 }
@@ -3527,39 +2553,38 @@ void Spool_StripAnimFile(char *pPSX)
                     int j = 0;
                     while (j < pixelSize / 4 - 1)
                     {
-                        *(u32 *)pDest = *pAnim;
-                        pAnim++;
-                        pDest += 4;
+                        *pDest = *pStuff;
+                        pStuff++;
+                        pDest++;
                         j++;
                     }
                 }
 
                 i++;
-            } while (i < (s32)count);
+            } while (i < (Sint32)count);
         }
     }
 
     /* Shrink allocation to actual used size */
-    Mem_Shrink(pPSX, (u32)(pDest - pPSX));
+    Mem_Shrink(pPSX, (Uint32)((char *)pDest - pPSX));
 }
 
 /**
  * Load and compact a front-end animation file into a PSX region.
  *
- * Address:   0x8008E828
- * Mangled:   GetReducedAnim__19SkaterScreenElementPc
- * Demangled: SkaterScreenElement::GetReducedAnim(char *)
- *            Extract the reduced animation PSX into a fresh PSX region slot.
- * Match:     PERFECT (73/73)
+ * Copies anims_cs.psx from the loaded PRE into a free region named
+ * anims_fe and strips it to the front-end animation list.
  *
- * @return AnimRegion
+ * Address:   0x8008E828
+ * SkaterScreenElement::GetReducedAnim(char *)
+ *
+ * @param animFile  Not used.
+ * @return Index of the region holding the front-end animations.
  */
 int SkaterScreenElement::GetReducedAnim(char *animFile)
 {
-    struct SVec3 { short x, y, z; };
-    short FrontEndAnimations[3];
     int size;
-    char *preAnimFile = PREMgr->getFile(s_anims_cs_psx_800dc4d4, &size);
+    char *preAnimFile = PREMgr->getFile("anims_cs.psx", &size);
     int AnimRegion = Spool_FreeRegion();
 
     PSXRegion[AnimRegion].pAnimFile = 0;
@@ -3570,7 +2595,7 @@ int SkaterScreenElement::GetReducedAnim(char *animFile)
     PSXRegion[AnimRegion].pHooks = 0;
     PSXRegion[AnimRegion].ppModels = 0;
 
-    sprintf(PSXRegion[AnimRegion].Filename, DAT_800dc4e4, s_anims_fe_800dc4c8);
+    sprintf(PSXRegion[AnimRegion].Filename, "%s", "anims_fe");
 
     PSXRegion[AnimRegion].TexturesInRAM = 0;
     PSXRegion[AnimRegion].KeepTexturesInRAM = 0;
@@ -3580,19 +2605,22 @@ int SkaterScreenElement::GetReducedAnim(char *animFile)
 
     ProcessNewPSX(AnimRegion);
 
-    *(struct SVec3 *)FrontEndAnimations = *(struct SVec3 *)DAT_800dc4e8;
+    short FrontEndAnimations[3] = {0, -1, -1};
     Spool_StripModel(AnimRegion, FrontEndAnimations);
     PSXRegion[AnimRegion].Usable = 2;
     return AnimRegion;
 }
 
 /**
+ * Rebuild the selected skater preview model and sync its visible state.
+ *
+ * The selected skater's own model file is used when it has one, otherwise
+ * the first skater's.  Unused textures and palettes are freed before the model
+ * is copied into the shared model region, and the skater is turned back to
+ * its front-end orientation.
  *
  * Address:   0x8008E94C
- * Mangled:   refreshSkater__19SkaterScreenElement
- * Demangled: SkaterScreenElement::refreshSkater(void)
- *            Rebuild the selected skater preview model and sync its visible state.
- *
+ * SkaterScreenElement::refreshSkater(void)
  */
 void SkaterScreenElement::refreshSkater()
 {
@@ -3610,86 +2638,56 @@ void SkaterScreenElement::refreshSkater()
         Pal_RemoveUnusedPalettes();
         Pack_DefragmentFully();
 
-        SPSXRegion *psxRegion = PSXRegion;
-        PlayerSelectRegionPSXColumn *pPSXBase =
-            (PlayerSelectRegionPSXColumn *)&psxRegion[0].pPSX;
-
-        if (pPSXBase[mModelRegionGeneric].Value != 0)
+        if (PSXRegion[mModelRegionGeneric].pPSX != 0)
         {
-            Mem_Delete(pPSXBase[mModelRegionGeneric].Value);
+            Mem_Delete(PSXRegion[mModelRegionGeneric].pPSX);
         }
 
-        pPSXBase[mModelRegionGeneric].Value =
+        PSXRegion[mModelRegionGeneric].pPSX =
             (unsigned int *)Mem_New(
                 Mem_GetBlockSize(mModelFile[LoadThisSkater]),
                 0, 1);
-        Mem_Copy(pPSXBase[mModelRegionGeneric].Value,
+        Mem_Copy(PSXRegion[mModelRegionGeneric].pPSX,
                  mModelFile[LoadThisSkater],
                  Mem_GetBlockSize(mModelFile[LoadThisSkater]));
         ProcessNewPSX(mModelRegionGeneric);
 
-        PlayerSelectRegionModelsColumn *ppModelsBase =
-            (PlayerSelectRegionModelsColumn *)&psxRegion[0].ppModels;
-        int animRegion = mAnimRegion;
-        int genericRegion = mModelRegionGeneric;
-        int visibleSkater = SelectedSkater;
-        ppModelsBase[animRegion].Value = ppModelsBase[genericRegion].Value;
-        mVisibleSkater = visibleSkater;
+        PSXRegion[mAnimRegion].ppModels = PSXRegion[mModelRegionGeneric].ppModels;
+        mVisibleSkater = SelectedSkater;
         mSkaterChanged = 0;
-        ((CSuperPosePrefix *)mpFrontEndSkater[visibleSkater])->mAngles.vy =
-            (short)Stats[visibleSkater].FrontEndOrientation;
+        mpFrontEndSkater[SelectedSkater]->mAngles.vy =
+            Stats[SelectedSkater].FrontEndOrientation;
     }
 }
 
 /**
+ * Creates the dot sprite used to draw the ability meters.
  *
  * Address:   0x8008EAF0
- * Mangled:   __18StatsScreenElementiiii
- * Demangled: StatsScreenElement::StatsScreenElement(int, int, int, int)
+ * StatsScreenElement::StatsScreenElement(int, int, int, int)
  *
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * @param homeX    Screen X the meters move towards and rest at.
+ * @param homeY    Screen Y the meters move towards and rest at.
+ * @param screenX  Starting screen X, or -1 to start at home.
+ * @param screenY  Starting screen Y, or -1 to start at home.
  */
 StatsScreenElement::StatsScreenElement(int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18StatsScreenElement;
 
-    SpriteScreenElement *obj = (SpriteScreenElement *)
-        ::CClass::operator new(sizeof(SpriteScreenElement));
-    if (obj != 0)
-    {
-        obj = PlayerSelect_ConstructSpriteElement(
-            obj,
-            s_s2dots_bmp_800dc4f0, 0, 0, -1, -1, 0, 0);
-    }
+    SpriteScreenElement *obj = new SpriteScreenElement("s2dots.bmp", 0, 0, -1, -1, 0, 0);
     mpDots = obj;
 }
 
 /**
+ * Destroys the dot sprite and the element list.
  *
  * Address:   0x8008EB68
- * Mangled:   _._18StatsScreenElement
- * Demangled: StatsScreenElement::~StatsScreenElement()
- *
+ * StatsScreenElement::~StatsScreenElement()
  */
 StatsScreenElement::~StatsScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_18StatsScreenElement;
-    ScreenElement *obj = (ScreenElement *)mpDots;
-    if (obj != 0)
-    {
-        ScreenElementDispatchTable *vtbl =
-            (ScreenElementDispatchTable *)obj->CClass.vtable;
-        void (*dtor)(void *, int) = vtbl->Destroy;
-        dtor(obj, 3);
-    }
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
+    delete mpDots;
 
 }
 
@@ -3698,11 +2696,11 @@ StatsScreenElement::~StatsScreenElement()
  * clipping box scaled to each ability value.
  *
  * Address:   0x8008EBE0
- * Mangled:   draw__18StatsScreenElementii
- * Demangled: StatsScreenElement::draw(int, int)
+ * StatsScreenElement::draw(int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * @param x  Horizontal offset added to the meters' screen position.
+ * @param y  Vertical offset added to the meters' screen position; rows are
+ *           8 pixels apart.
  */
 void StatsScreenElement::draw(int x, int y)
 {
@@ -3710,82 +2708,62 @@ void StatsScreenElement::draw(int x, int y)
 
     do
     {
-        SetClippingBox2(0, 0, 0x200, 0xf0);
-        ((ScreenElementDispatchTable *)
-            mpDots->ScreenElement.CClass.vtable)->Draw(
-            mpDots,
-            ScreenElementList.ScreenElement.mScreenX + x,
-            ScreenElementList.ScreenElement.mScreenY + y + i * 8);
+        SetClippingBox2(0, 0, 512, 240);
+        mpDots->draw(
+            mScreenX + x,
+            mScreenY + y + i * 8);
         SetClippingBox2(
-            ScreenElementList.ScreenElement.mScreenX,
+            mScreenX,
             0,
-            (uint)Stats[SelectedSkater].Ability[i] * 0xc,
-            0xf0);
+            (u_int)Stats[SelectedSkater].Ability[i] * 12,
+            240);
         i = i + 1;
     } while (i < 10);
 }
 
 /**
+ * Updates the dot sprite.
  *
  * Address:   0x8008ECD4
- * Mangled:   update__18StatsScreenElement
- * Demangled: StatsScreenElement::update(void)
- *            Loads this->field_0x68 (a ScreenElement*) and calls its virtual update method
- *
+ * StatsScreenElement::update(void)
  */
 void StatsScreenElement::update()
 {
-    ((ScreenElementDispatchTable *)mpDots->ScreenElement.CClass.vtable)
-        ->Update(mpDots);
+    mpDots->update();
 }
 
 /**
  * Build the multiplayer player-number prompt.
  *
- * Address:   0x8008ED0C
- * Mangled:   __24MultiPlayerScreenElementP4Fontiiii
- * Demangled: MultiPlayerScreenElement::(Font *, int, int, int, int)
+ * Starts a new multiplayer selection with no skaters chosen, and shows a
+ * "player N" label above "choose skater".
  *
- * @param pFont  Font used for rendering.
- * @param homeX  Home X coordinate (resting position).
- * @param homeY  Home Y coordinate (resting position).
- * @param screenX  Screen-space X coordinate.
- * @param screenY  Screen-space Y coordinate.
+ * Address:   0x8008ED0C
+ * MultiPlayerScreenElement::MultiPlayerScreenElement(Font *, int, int, int, int)
+ *
+ * @param pFont    Font for the prompt text.
+ * @param homeX    Screen X the prompt moves towards and rests at.
+ * @param homeY    Screen Y the prompt moves towards and rests at.
+ * @param screenX  Starting screen X, or -1 to start at home.
+ * @param screenY  Starting screen Y, or -1 to start at home.
  */
 MultiPlayerScreenElement::MultiPlayerScreenElement(Font *pFont, int homeX, int homeY, int screenX, int screenY)
+    : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     char test[128];
     TextScreenElement *obj;
 
-    ScreenElementListBase_ctor(
-        &ScreenElementList, homeX, homeY, screenX, screenY);
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_24MultiPlayerScreenElement;
     MultiPlayerListCount = 0;
     mpFont = pFont;
     mFlash = 0;
 
-    sprintf(test, s_dummy_800dc4fc);
-    obj = (TextScreenElement *)
-        ::CClass::operator new(sizeof(TextScreenElement));
-    if (obj != 0)
-    {
-        obj = PlayerSelect_ConstructTextElement(
-            obj,
-            test, mpFont, 0x40, 6, -1, -1);
-    }
-    ScreenElementList.addItem((ScreenElement *)obj);
+    sprintf(test, "dummy");
+    obj = new TextScreenElement(test, mpFont, 64, 6, -1, -1);
+    addItem(obj);
 
-    sprintf(test, s_choose_skater_800dc504);
-    obj = (TextScreenElement *)
-        ::CClass::operator new(sizeof(TextScreenElement));
-    if (obj != 0)
-    {
-        obj = PlayerSelect_ConstructTextElement(
-            obj,
-            test, mpFont, 0x1A, 0x16, -1, -1);
-    }
-    ScreenElementList.addItem((ScreenElement *)obj);
+    sprintf(test, "choose skater");
+    obj = new TextScreenElement(test, mpFont, 26, 22, -1, -1);
+    addItem(obj);
     this->refresh();
 }
 
@@ -3793,159 +2771,46 @@ MultiPlayerScreenElement::MultiPlayerScreenElement(Font *pFont, int homeX, int h
  * Destroy the multiplayer prompt and its child elements.
  *
  * Address:   0x8008EE14
- * Mangled:   _._24MultiPlayerScreenElement
- * Demangled: MultiPlayerScreenElement::~MultiPlayerScreenElement()
- *
+ * MultiPlayerScreenElement::~MultiPlayerScreenElement()
  */
 MultiPlayerScreenElement::~MultiPlayerScreenElement()
 {
-    ScreenElementList.ScreenElement.CClass.vtable =
-        __vt_24MultiPlayerScreenElement;
-    ScreenElementList_DestroyAbi(&ScreenElementList, 0);
 
 }
 
 /**
+ * Updates the prompt's child elements.
  *
  * Address:   0x8008EE68
- * Mangled:   update__24MultiPlayerScreenElement
- * Demangled: MultiPlayerScreenElement::update(void)
- *            Calls base class ScreenElementList::update(this)
- *
+ * MultiPlayerScreenElement::update(void)
  */
 void MultiPlayerScreenElement::update()
 {
-    ScreenElementList.update();
+    ScreenElementList::update();
 }
 
 /**
- * Refresh the multiplayer player label.
+ * Refresh the multiplayer player label to "player N" for the player now
+ * choosing.
  *
  * Address:   0x8008EE88
- * Mangled:   refresh__24MultiPlayerScreenElement
- * Demangled: MultiPlayerScreenElement::refresh(void)
- *
+ * MultiPlayerScreenElement::refresh(void)
  */
 void MultiPlayerScreenElement::refresh()
 {
     char test[128];
-    sprintf(test, s_player__d_800dc514, MultiPlayerListCount + 1);
-    ((TextScreenElement *)ScreenElementList.mpItem[0])->setString(test);
+    sprintf(test, "player %d", MultiPlayerListCount + 1);
+    ((TextScreenElement *)mpItem[0])->setString(test);
 }
 
 /**
- * ResetStartingLocation__24MultiPlayerScreenElement — Set starting location to 0x200
+ * Moves the prompt to screen X 0x200, off the right edge, so it slides back in
+ * to its home position.
  *
- * Address:   0x8008EECC, Size: 12 bytes (3 instructions)
- * Mangled:   ResetStartingLocation__24MultiPlayerScreenElement
- * Demangled: MultiPlayerScreenElement::ResetStartingLocation(void)
- *            Assembly: addiu $v0, $zero, 0x200; jr $ra; sw $v0, 0x1c($a0)
- *
+ * Address:   0x8008EECC
+ * MultiPlayerScreenElement::ResetStartingLocation(void)
  */
 void MultiPlayerScreenElement::ResetStartingLocation()
 {
-    this->ScreenElementList.ScreenElement.mScreenX = 0x200;
-}
-
-// === PlayerSelect-owned small-data literals ===
-
-/** Prompt, navigation, and career-summary resources. */
-namespace PlayerSelectAddressViewOwners
-{
-extern "C"
-{
-static char s_s2bgd1_bmp_800dc318[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2bgd1.bmp";
-static char s_s2prmpt4_bmp_800dc324[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2prmpt4.bmp";
-static char s_select_800dc334[8]
-    __attribute__((section(".sdata"), aligned(4))) = "select";
-static char s_s2prmpt5_bmp_800dc33c[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2prmpt5.bmp";
-static char s_scroll_bio_800dc34c[12]
-    __attribute__((section(".sdata"), aligned(4))) = "scroll bio";
-static char s_s2prmpt1_bmp_800dc358[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2prmpt1.bmp";
-static char s_accept_800dc368[8]
-    __attribute__((section(".sdata"), aligned(4))) = "accept";
-static char s_s2prmpt2_bmp_800dc370[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2prmpt2.bmp";
-static char s_back_800dc380[8]
-    __attribute__((section(".sdata"), aligned(4))) = "back";
-static char s_TEAM_CHICKEN_800dc388[16]
-    __attribute__((section(".sdata"), aligned(4))) = "TEAM CHICKEN";
-static char s_LOAD_CHARACTER_800dc398[16]
-    __attribute__((section(".sdata"), aligned(4))) = "LOAD CHARACTER";
-static char s__7d_800dc3a8[8]
-    __attribute__((section(".sdata"), aligned(4))) = "$%7d";
-}
-}
-
-static char s_s2win4_bmp_800dc3b0[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2win4.bmp";
-static char s_s2medal1_bmp_800dc3bc[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2medal1.bmp";
-static char s_s2medal2_bmp_800dc3cc[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2medal2.bmp";
-static char s_s2medal3_bmp_800dc3dc[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2medal3.bmp";
-static char s_s2scroll_bmp_800dc3ec[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2scroll.bmp";
-static char s_s2win3_bmp_800dc3fc[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2win3.bmp";
-static char s_s2arrow1_bmp_800dc408[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2arrow1.bmp";
-static char s_s2arrow2_bmp_800dc418[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2arrow2.bmp";
-static char s_s2win1_bmp_800dc428[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2win1.bmp";
-static char s_mem_card_800dc434[12]
-    __attribute__((section(".sdata"), aligned(4))) = "mem_card";
-static char s_s2win2_bmp_800dc440[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2win2.bmp";
-static char s_s2icon1_bmp_800dc44c[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon1.bmp";
-static char s_s2icon2_bmp_800dc458[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon2.bmp";
-static char s_s2icon3_bmp_800dc464[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon3.bmp";
-static char s_s2icon4_bmp_800dc470[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon4.bmp";
-static char s_s2icon5_bmp_800dc47c[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon5.bmp";
-static char s_s2icon6_bmp_800dc488[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2icon6.bmp";
-static char s_s2nademo_bmp_800dc494[16]
-    __attribute__((section(".sdata"), aligned(4))) = "s2nademo.bmp";
-
-/** Skater-spooling formats, animation assets, and multiplayer labels. */
-namespace PlayerSelectAddressViewOwners
-{
-extern "C"
-{
-static char s_Loading____800dc4a4[12]
-    __attribute__((section(".sdata"), aligned(4))) = "Loading...";
-static char s__s_psh_800dc4b0[8]
-    __attribute__((section(".sdata"), aligned(4))) = "%s.psh";
-static char s__spart__800dc4b8[8]
-    __attribute__((section(".sdata"), aligned(4))) = "%spart_";
-static char s__s_psx_800dc4c0[8]
-    __attribute__((section(".sdata"), aligned(4))) = "%s.psx";
-static char s_anims_fe_800dc4c8[12]
-    __attribute__((section(".sdata"), aligned(4))) = "anims_fe";
-static char s_anims_cs_psx_800dc4d4[16]
-    __attribute__((section(".sdata"), aligned(4))) = "anims_cs.psx";
-static char DAT_800dc4e4[4]
-    __attribute__((section(".sdata"), aligned(4))) = "%s";
-static short DAT_800dc4e8[4]
-    __attribute__((section(".sdata"), aligned(4))) = {0, -1, -1, 0};
-static char s_s2dots_bmp_800dc4f0[12]
-    __attribute__((section(".sdata"), aligned(4))) = "s2dots.bmp";
-static char s_dummy_800dc4fc[8]
-    __attribute__((section(".sdata"), aligned(4))) = "dummy";
-static char s_choose_skater_800dc504[16]
-    __attribute__((section(".sdata"), aligned(4))) = "choose skater";
-static char s_player__d_800dc514[12]
-    __attribute__((section(".sdata"), aligned(4))) = "player %d";
-}
+    this->mScreenX = 512;
 }

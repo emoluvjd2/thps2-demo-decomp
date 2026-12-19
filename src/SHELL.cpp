@@ -1,29 +1,29 @@
-// SHELL.cpp -- Reconstructed translation unit
-// Original: SHELL.CPP
-// Functions: 3 reconstructed entries
-// Address range: 0x80079274 - 0x800793C8
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// SHELL.cpp -- Front-end shell: controller cheat detector and pause-screen hook
+// Object: SHELL.CPP, text 0x80079274-0x800793C8
 
 #include "SHELL.h"
 
 #include "PAD.h"
-
-/** Prototype integer-angle helper used by the cheat-state mixer. */
-int arccos(int a);
+#include "PHYSICS.h"
 
 /** Rolling state used by the shell's controller-input cheat detector. */
-unsigned int CheatCheck __attribute__((section(".sdata"))) = 0;
+unsigned int CheatCheck = 0;
 
 /** Nonzero while gameplay is executing under the front-end shell. */
-unsigned char InShell __attribute__((section(".sdata"))) = 0;
+unsigned char InShell = 0;
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Mixes a value into the rolling cheat-detection state.
  *
- * @param n Value to mix into the state.
+ * The state is XORed with the value, rotated left one bit, multiplied by 521,
+ * and then has arccos of the result added to it.
+ *
+ * Address:   0x80079274
+ * frug(unsigned int)
+ *
+ * @param n  Button constant to mix into the state.
  */
 void frug(unsigned int n) {
     CheatCheck = (((CheatCheck ^ n) << 1) ^ ((CheatCheck ^ n) >> 31)) * 521;
@@ -32,10 +32,16 @@ void frug(unsigned int n) {
 
 
 /**
- * Mixes a button-specific constant into the cheat state when a controller
- * trigger is active.
+ * Mixes the constant for the first newly pressed button on pad 0 into the
+ * cheat state.
  *
- * @return Zero after processing the current controller state.
+ * Buttons are checked in the order Up, Right, Down, Left, Triangle, Circle,
+ * X, Square; at most one is mixed in per call.
+ *
+ * Address:   0x800792C4
+ * Shell_DoCheatProcessing(void)
+ *
+ * @return Always 0.
  */
 int Shell_DoCheatProcessing(void) {
     if (Pad[0].Up.Triggered != 0) {
@@ -75,7 +81,10 @@ int Shell_DoCheatProcessing(void) {
 
 
 /**
- * Placeholder for the shell pause-screen hook.
+ * Shell pause-screen hook; does nothing.
+ *
+ * Address:   0x800793C8
+ * Shell_PauseScreen(void)
  */
 void Shell_PauseScreen(void) {
 }

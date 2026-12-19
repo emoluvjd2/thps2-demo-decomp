@@ -1,103 +1,19 @@
-// PHYSICS.cpp
-// Original: PHYSICS.CPP
-// Address range: 0x80010000 - 0x80020164
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// PHYSICS.cpp -- Skater physics: ground, air, rail, wall-ride, manual and plant
+// movement, collisions and bails, button input and trick scripts, trick
+// scoring, and the skater's rolling, grind and wind sounds.
+// Object: PHYSICS.CPP, text 0x80010000-0x80020164
 
-#define PHYSICS_OWNER_DECLARATIONS
 #include "PHYSICS.h"
-#undef PHYSICS_OWNER_DECLARATIONS
 
-// Primitive types
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef unsigned int uint;
-typedef unsigned char byte;
-typedef int undefined;
-typedef char undefined1;
-typedef short undefined2;
-typedef int undefined4;
-typedef unsigned long ulong;
-typedef unsigned char undefined3[3];
+#include "globals.h"
 
-/** Return caller-owned storage for an ordinary placement construction. */
-inline void *operator new(unsigned int, void *storage) { return storage; }
+// Particle classes
+#include "CBIT.h"
+#include "CGRINDSPARK.h"
+#include "CSPARK.h"
 
-// Game vector types
-struct CBruce;
-struct CVector
-{
-    int vx, vy, vz;
-#ifdef __cplusplus
-    void Set(int x, int y, int z)
-    {
-        vx = x;
-        vy = y;
-        vz = z;
-    }
-    /** Return this vector's fixed-point magnitude. */
-    int Length() const;
-    /** Normalize this vector in place. */
-    void Normalize();
-    int operator!=(const CVector &vector);
-    CVector &operator+=(const CVector &vector);
-    CVector &operator-=(const CVector &vector);
-    CVector &operator*=(const int &scale);
-#endif
-};
-struct CSVector
-{
-    short vx, vy, vz;
-};
-#include "CFRICTION.h"
-
-// Additional shared forward declarations
-/** Narrow natural interface to the transient-bit allocator owned by BIT. */
-struct CBit
-{
-    /** Allocate zero-initialized storage from the transient-bit heap. */
-    static void *operator new(unsigned int size);
-};
-struct CGlow;
-struct CSpecialDisplay;
-struct CFlatBit;
-struct Font;
-struct TextEffect;
-struct FontManager;
-struct RailPoint;
-struct SCardHead;
-struct SCamera;
-struct STexWibVertInfo;
-struct SViewport;
-struct SColCache;
-struct SLineInfo;
-struct STexWibItemInfo;
-struct SBlockHeader;
-struct ControllerData;
-struct SVideoInfo;
-
-struct SButtonEvent
-{
-    unsigned char Button;
-    unsigned char Pressed;
-    unsigned int Time;
-};
-
-struct STrickQueue
-{
-    short *pTrick;
-    unsigned int Time;
-    int Button;
-    unsigned int EventTime;
-};
-
-struct SGapTrick;
+#include "SBUTTONEVENT.h"
+#include "STRICKQUEUE.h"
 
 #include "M3D.h"
 #include "PANEL.h"
@@ -105,1113 +21,212 @@ struct SGapTrick;
 #include "MAIN.h"
 #include "RFRONT.h"
 #include "STATS.h"
+#include "SKATERRATINGS.h"
 
-// Absolute globals used directly by PHYSICS.
+// Current level, replay descriptors and the bit-cache switch.
 #include "GLEVEL.h"
-#define VIDEOINFO_DECLARE_GVINFO1
-#define VIDEOINFO_DECLARE_GVINFO2
 #include "VIDEOINFO.h"
-#define BITSTATE_DECLARE_USE_CACHE_FOR_BITS
-#include "BITSTATE.h"
+#include "BIT.h"
 
 #include <STDDEF.H>
+#include <STDIO.H>
 #include <LIBGTE.H>
 #include <INLINE_C.H>
 #include <LIBGPU.H>
 #include "MIPS.h"
 #include "M3DUTILS.h"
 #include "M3DZONE.h"
-// Owner-local CBruce overlays for PHYSICS.cpp.
-// These stay local until the field names and offsets are proven across
-// multiple owner TUs without match regressions.
-#define OB_LAYOUT_ONLY
-#define OB_OWNER_LAYOUT
-#include "OB.h"
-#undef OB_OWNER_LAYOUT
-#undef OB_LAYOUT_ONLY
 #include "PAD.h"
 #include "PSXREGION.h"
-#define M3DCOLIJ_LINE_INFO_LAYOUT
 #include "M3DCOLIJ.h"
-#undef M3DCOLIJ_LINE_INFO_LAYOUT
-
-/** Short vector retaining the original inline component setter. */
-struct CSVectorPhysicsOwner {
-    short vx;
-    short vy;
-    short vz;
-
-    /** Assign all three fixed-point components. */
-    void Set(int _x, int _y, int _z) {
-        vx = _x;
-        vy = _y;
-        vz = _z;
-    }
-};
-
-/** Long game vector with the original inline component setter. */
-struct CVectorPhysicsOwner {
-    union { int x; int vx; };
-    union { int y; int vy; };
-    union { int z; int vz; };
-
-    /** Assign all three game-space components. */
-    void Set(int _x, int _y, int _z) {
-        x = _x;
-        y = _y;
-        z = _z;
-    }
-};
-
-/**
- * CBit prefix through the velocity field used by terrain-spark creation.
- *
- * Keeping this as an owner-local view makes the allocator boundary explicit
- * without turning the returned pointer into an integer or spelling a field
- * offset in PHYSICS.cpp.
- */
-struct CBitVelocityPhysicsOwner {
-    CBitVelocityPhysicsOwner *mPrevious;
-    CBitVelocityPhysicsOwner *mNext;
-    short mAge;
-    unsigned short mLifetime;
-    CVector mTweenPos;
-    CVector mPos;
-    CVector mVel;
-};
-
-typedef char CBitVelocityPhysicsOwner_size_must_be_48[
-    (sizeof(CBitVelocityPhysicsOwner) == 48) ? 1 : -1];
-
-/** Exact spark layout through the velocity field used by terrain effects. */
-struct CSpark {
-    unsigned char _padToVelocity[36];
-    CVector mVel;
-    unsigned char _opaqueTail[92 - 48];
-
-    /** Construct one transient spark. */
-    CSpark(CVector &position, int velocity, int gravity, int life);
-};
-
-typedef char Physics_CSpark_size_must_be_92[
-    (sizeof(CSpark) == 92) ? 1 : -1];
 
 #include "CTRICK.h"
-
-/** Owner-local panel slice containing the fields read when a trick lands. */
-struct CPanelData {
-    /** Rebuild the three-line message for the current trick chain. */
-    void TrickMessageRefresh();
-    /** Queue a trick and update its spin, stance, and lock state. */
-    void Trick(char *name, int points, int lock, int depreciate);
-    /** Calculate the current trick-chain score and combo multiplier. */
-    int TotalScore();
-
-    u8 pad_to_mLandedTotal[320];
-    unsigned int mLandedTotal;
-    u8 pad_to_mTQ[1200 - 324];
-    struct CTrick mTQ[20];
-    int mTQStack;
-    u8 pad_after_mTQStack[2276 - 1924];
-};
-
-/**
- * Career slice containing the per-player automatic-kick and vibration options.
- *
- * `SCareer::Options` starts at 0x7d4. Within `SOptions`, `AutoKickEnabled`
- * starts at 0x104 and `VibrationEnabled` follows it at 0x10c.
- */
-struct SCareerOptionsPhysicsOwner {
-    u8 pad_to_AutoKickEnabled[0x8D8];
-    int AutoKickEnabled[2];
-    int VibrationEnabled[2];
-};
-
-struct CBruceScriptQueueSlice {
-    struct CSuperOwner CSuper;
-    u8 pad_to_mpTrick[2292];
-    short *mpTrick;
-    short mTrickPoints;
-    u8 pad_after_trickPoints[2];
-    char *mpTrickName;
-    int mDoingAScript;
-    short *mpOffTrick;
-    short *mpJumpTrick;
-    int mDebugScript;
-    short mBailNumber;
-    short mRailBailNumber;
-    short mTrickGravity;
-    u8 pad_after_trickGravity[2];
-    short *mpReturn;
-    int mActionButton;
-    int mActionButtonEventTime;
-    struct SButtonEvent mEventQueue[32];
-    int mEventQueuePos;
-    u8 mCurrentButtonState[32];
-    struct STrickQueue mTrickQueue[10];
-    int mTricksQueued;
-    int mTrickQueueTail;
-    short *mpRailTrickQueued;
-    int mRailTrickTime;
-};
-
-/**
- * Owner-local view of the button history and state consulted while matching
- * trick-key sequences.
- */
-struct CBruceTrickTriggerSlice {
-    u8 pad_to_mEventQueue[0xAB4];
-    struct SButtonEvent mEventQueue[32];
-    int mEventQueuePos;
-    u8 pad_to_mSkaterType[0xDA8 - 0xBB8];
-    int mSkaterType;
-    u8 pad_to_mInBail[0xF7C - 0xDAC];
-    int mInBail;
-    u8 pad_to_mMagicTime[0xF88 - 0xF80];
-    int mMagicTime;
-    u8 pad_to_mPhysicsState[0x106C - 0xF8C];
-    int mPhysicsState;
-};
-
-/** Whether a bail should clamp the skater's velocity. */
-enum ELimitBailVel {
-    DO_LIMIT = 0,
-    DONT_LIMIT = 1
-};
-
-struct CBrucePhysicsSlice {
-    struct CSuperOwner CSuper;
-    struct CPanelData mPanelData;                 /* 0x0190 */
-    struct CCamera *mpCamera;                     /* 0x0A74 */
-    struct BoardStats *mpBoardStats;              /* 0x0A78 */
-    struct CCar *mIgnoreCar;                      /* 0x0A7C */
-    struct CBruce *mpOtherPlayer;                 /* 0x0A80 */
-    /* Script and trick-queue block (also mirrored in CBruceScriptQueueSlice). */
-    short *mpTrick;                               /* 0x0A84 */
-    short mTrickPoints;
-    u8 pad_after_trickPoints[2];
-    char *mpTrickName;
-    int mDoingAScript;
-    short *mpOffTrick;
-    short *mpJumpTrick;
-    int mDebugScript;
-    short mBailNumber;
-    short mRailBailNumber;
-    short mTrickGravity;
-    u8 pad_after_trickGravity[2];
-    short *mpReturn;
-    int mActionButton;
-    int mActionButtonEventTime;
-    struct SButtonEvent mEventQueue[32];          /* 0x0AB4 */
-    int mEventQueuePos;
-    u8 mCurrentButtonState[32];
-    struct STrickQueue mTrickQueue[10];
-    int mTricksQueued;
-    int mTrickQueueTail;
-    short *mpRailTrickQueued;
-    int mRailTrickTime;                           /* 0x0C84 */
-    /* The rail-state flag block the grind and rail-physics paths read. */
-    int mRail_Parallel;                           /* 0x0C88 */
-    int mRail_Backwards;                          /* 0x0C8C */
-    int mRail_RightOfRail;                        /* 0x0C90 */
-    int mRail_FrontSide;                          /* 0x0C94 */
-    int mRail_SkaterFlipped;                      /* 0x0C98 */
-    int mRail_LedgeType;                          /* 0x0C9C */
-    int mRail_Direction;                          /* 0x0CA0 */
-    int mRail_BadLedge;                           /* 0x0CA4 */
-    int mRailSparks;                              /* 0x0CA8 */
-    int mHeavyFriction;                           /* 0x0CAC */
-    /* Embedded Dust and Blood emitters, addressed by their owning helpers. */
-    u8 mDust[64];                                 /* 0x0CB0 */
-    u8 mBlood[92];                                /* 0x0CF0 */
-    short mFrozen;
-    u8 pad_after_frozen[2];
-    int mDoingATrick;
-    int mCanStartNextTrick;
-    int mTrickAwarded;
-    int mDoingWhatTrick;
-    int mFlipAfter;
-    int mRotateAfter;
-    int mNoSpin;
-    int mNoSpinScore;
-    int mFlipNum;
-    int mFlipAngle;
-    int mFlipSpeed;
-    int mRotateSpeed[3];
-    int mRotateCount[3];
-    int mRotateTotal[3];
-    int mNoTweak;
-    int mNoTrick;
-    int mSkaterType;
-    int mIndex;
-    int mPlayTime;
-    struct SControl *mPad;
-    int mTags;
-    int mSteals;
-    struct Item *mLastSItem;
-    unsigned int *mLastPSX;
-    int mJustUp;
-    int mAutoTurn;
-    int mTooFast;
-    int mLandedTime;
-    int mTotalAirSnap;
-    int mInAirStickToStart;
-    int mWasAir;
-    struct CVectorOwner mAirGravity;
-    int mIsOnTaggedPoly;
-    int mStickToInvisible;
-    struct CVectorOwner mLastVel;
-    int mMaxKickSpeed;
-    int mSpeedBoost;
-    int mCess;
-    int mManual;
-    int mManIsCrouched;
-    int mManIsJumping;
-    int mJumpPending;
-    int mAirTime;
-    int mJumpStrength;
-    int mLastJumpStrength;
-    int mApplyJumpForce;
-    int mJumpsOffWallRide;
-    int mBrakeMode;
-    struct CVectorOwner mOldPos2;
-    struct CVectorOwner mSafePos;
-    struct CVectorOwner mLastGroundPos;
-    int mLastTurnDirection;
-    int mLastXFrames;
-    int mRailSlack;
-    int mJumpInhibit;
-    int mRailInhibit;
-    MATRIX mOldRotationMatrix;
-    MATRIX mRotationMatrix;
-    int mDoingSharpTurn;
-    int mTurning;
-    int mTapTurn;
-    int mPitchAngle;
-    int mNumGrinds;
-    int mRailType;
-    int mOnRail;
-    int mStickToRail;
-    int mLastRailStart;
-    int mCurrentRailStart;
-    int mCurrentRailSegment;
-    int mDistToCurrentRail;
-    struct CVectorOwner mRailPos;
-    struct CVectorOwner mRailDir;
-    int mDontStickTimer;
-    int mSameRailTimer;
-    int mDontStickRail;
-    struct CVectorOwner mGrindStartPos;
-    int mRailFlip;
-    struct CVectorOwner mGrindPos;
-    int mGrindReleasedLR;
-    int mGrindLean;
-    int mGrindLeanDir;
-    int mGrindLeanAcc;
-    int mGrindTime;
-    int mGrindTweak;
-    struct CVectorOwner mManualPos;
-    int mManualReleasedLR;
-    int mManualLean;
-    int mManualLeanDir;
-    int mManualLeanAcc;
-    int mManualTime;
-    int mManualCheese;
-    int mGrindTrick;
-    int mKickLockout;
-    int mJumpSpeed;
-    int mJumpFrame;
-    int mWallrideTime;
-    int mHandPlantTweaked;
-    int mBailState;
-    int mLimitBailVel;
-    int mInBail;
-    int mHeadHit;
-    int mMagicPoints;
-    int mMagicTime;
-    int mGapChecksum[10];
-    int mGapType[10];
-    int mGaps;
-    struct SGapTrick *mpGrindGapTrick;
-    int mBails;
-    int mPerpendicularBails;
-    int mTrickBails;
-    int mRailBails;
-    int mJumps;
-    int mWeakJumps;
-    int mAirs;
-    int mTricks;
-    int mRails;
-    int mAirPolys;
-    int mAirPolyBreaks;
-    int mBigAirs;
-    u8 mJumpTimer;
-    u8 pad_after_jumpTimer[3];
-    int mFirstLeftRightPressed;
-    int mTrickTookOff;
-    int mTallyAngles;
-    int mNum180Spins;
-    int mComboCounter;
-    int mPerfectLanding;
-    int mSloppyLanding;
-    int mLastShadowCheckHeight;
-    int mGroundVol;
-    int mGroundPitch;
-    u32 mSFXWallride;
-    u32 mSFXGrind;
-    u32 mSFXGround;
-    u32 mSFXAir;
-    u32 mSFXPitch;
-    u32 mSFXVol;
-    int mTruckSqueak;
-    int mFootSound;
-    int mFootSFX;
-    int mTerrain;
-    int mTerrainSFX;
-    int mPhysicsState;
-    int mOldPhysicsState;
-    MATRIX mTempRotationMatrix;
-    struct CVectorOwner mTempPos;
-    struct CVectorOwner mFront;
-    struct CVectorOwner mRight;
-    struct CVectorOwner mUp;
-    struct CVectorOwner mLastFallLine;
-    int mFallLineAdjustment;
-    SVECTOR mLastPolyNormal;
-    int mSameNormal;
-    VECTOR mOldNormal;
-    int mLeanAngle;
-    int mAnimLeanAngle;
-    struct CVectorOwner mLastPos;
-    struct CVectorOwner mNextPos;
-    struct CSVectorOwner mLastAngles;
-    struct CSVectorOwner mNextAngles;
-    u8 mGlowR;
-    u8 mGlowG;
-    u8 mGlowB;
-    u8 mTargetGlowR;
-    u8 mTargetGlowG;
-    u8 mTargetGlowB;
-    u8 mGlowSpeed;
-    u8 mGlowDownSpeed;
-    int mBrightness;
-    void *mAllowDeathCam;
-    int mIgnoreBruceInputTimer;
-    int mIgnoreBruceInputFreezeTimer;
-    u8 mAnalogue;
-    char mAX;
-    char mAY;
-    u8 mAnalogueAimInput;                         /* 0x1137 */
-    char mAnalogueAimForwardsBackwards;
-    char mAnalogueAimLeftRight;
-    u8 mDPadAimInput;
-    short mAnalogueMotionAngle;                   /* 0x113C */
-    short mAnalogueAimAngle;
-    int mSessionTapes;                            /* 0x1140 */
-    u16 mInAirTimer;                              /* 0x1144 */
-    u8 pad_after_mInAirTimer[2];
-    int mHistoryPos;                              /* 0x1148 */
-    struct SHistory mHistory[100];                /* 0x114C */
-};
-
-struct SLight;
-
-/**
- * Offset-zero CItem prefix recovered for naturally spelled physics methods.
- */
-struct CItemPhysicsNatural {
-    u16 mFlags;
-    u16 mInquiry;
-    CVector mPos;
-    CSVector mAngles;
-    u16 mModel;
-    char mDummyFrame;
-    u8 mTintIndex;
-    u8 mDummyAnim;
-    u8 mRegion;
-    CItemPhysicsNatural *mNextItem;
-    u32 mRGB;
-    CSVector mScale;
-    u32 mTRN;
-    CItemPhysicsNatural *mPreviousItem;
-    u32 mStoredRGB;
-    u8 mPredatorEffectType;
-    u8 mPredatorEffectFade;
-    u16 mType;
-    SLight *mpLight;
-    u16 mFlashTimer;
-    s16 mFlash_dR;
-    s16 mFlash_dG;
-    s16 mFlash_dB;
-    void *_vf;
-};
-
-/**
- * Offset-zero CBody prefix recovered for naturally spelled physics methods.
- */
-struct CBodyPhysicsNatural : CItemPhysicsNatural {
-    CBodyPhysicsNatural **mppOriginalList;
-    u16 mInputFlags;
-    u16 mCBodyFlags;
-    CVector mVel;
-    CVector mAcc;
-    CFriction mFric;
-    CSVector mAngVel;
-    CSVector mAngAcc;
-    CFriction mAngFric;
-    CSVector mNormal;
-    u8 mEventFlags;
-    u32 mEllipsoidRGB;
-    u16 mEllipsoidScale;
-    s16 mEllipsoidOTPushback;
-    CVector mShadowPos;
-    CSVector mShadowNormal;
-    void *mpShadow;
-    u16 mShadowScale;
-    s16 mShadowDist;
-    s16 mShadowThreshold;
-    int mPushVal;
-    u16 mRMinor;
-    u16 mNode;
-    u16 mCollision;
-    s16 mHealth;
-    u32 mPlayerDist;
-    u8 mAIFrequency;
-    u8 mAICount;
-    CVector mOldPos;
-    CVector mTweenPos;
-    CVector mNewPos;
-    CVector mDPos;
-    CSVector mOldAngles;
-    CSVector mNewAngles;
-    CSVector mDAngles;
-};
-
-/**
- * Offset-zero CSuper prefix recovered for naturally spelled physics methods.
- */
-struct CSuperPhysicsNatural : CBodyPhysicsNatural {
-    u32 mExtraFlags;
-    u16 *mpCalculationOrder;
-    void *mpDecompressedFrame;
-    u16 mRoot;
-    u8 mDecompressedAnim;
-    char mDecompressedFrame;
-    s16 mFrame;
-    u16 mAnim;
-    u8 mAnimMode;
-    s16 mPingPongStart;
-    s16 mPingPongEnd;
-    s16 mPingPongFrame;
-    signed char mAnimDir;
-    char mTargetFrame;
-    char mTargetFrame2;
-    u16 mFrameFrac;
-    u8 mNumFrames;
-    u8 mAnimFinished;
-    int mAnimSpeed;
-    s16 mOldFrame;
-    s16 mNewFrame;
-    u8 mOldAnim;
-    char mOldAnimDir;
-    s16 mStartFrame;
-    u8 mShadowLights;
-    SVECTOR *mpShadowSource;
-    CVECTOR *mpShadowRGB;
-    MATRIX mTransform;
-    void *mpPoseBuffer;
-    void *mpJoints;
-    void *mpLinks;
-    short *mpHierarchy;
-    u32 mSubObjectDisplayMask;
-    u32 mUseAnimOrder;
-    u8 mAnimOrder[19];
-};
-
-/**
- * Natural CBruce spelling for methods that use the proven inheritance prefix.
- * The remaining object is kept opaque and accessed through owner-local slices.
- */
-struct CBruce : CSuperPhysicsNatural {
-    u8 pad_to_mEventQueue[0xAB4 - sizeof(CSuperPhysicsNatural)];
-    SButtonEvent mEventQueue[32];
-    int mEventQueuePos;
-    u8 pad_to_mSkaterType[0xDA8 - 0xBB8];
-    int mSkaterType;
-    u8 pad_to_mInBail[0xF7C - 0xDAC];
-    int mInBail;
-    u8 pad_to_mMagicTime[0xF88 - 0xF80];
-    int mMagicTime;
-    u8 pad_to_mPhysicsState[0x106C - 0xF8C];
-    int mPhysicsState;
-    u8 mOpaqueTail[5228 - 0x1070];
-
-    /** Initialize panel state for this player. */
-    void Trick_PlayerInit(unsigned short playerNumber);
-    /** Start a new airborne trick sequence. */
-    void Trick_TakeOff();
-    /** Clears accumulated trick state after a bail. */
-    void Trick_Bail();
-    /** Adds one named trick to the active scoring sequence. */
-    void Trick_Trick(char *name, int points, int lock);
-    /** Clears the buffered tap-turn state. */
-    void ResetTrickBuffers();
-    /** End an active manual and score its landing. */
-    void EndManual();
-    /** Count completed half-turns for the active trick. */
-    int Get180s();
-    /** Finalize the current trick sequence after landing. */
-    void Trick_Land();
-    /** Clear this skater's recent-event history. */
-    void History_Reset();
-    /** Hide this skater's board and wheel subobjects. */
-    void BoardOff();
-    /** Show this skater's board and wheel subobjects. */
-    void BoardOn();
-    /** Advance all per-frame skater physics state. */
-    void DoPhysics();
-    /** Save and temporarily adjust this skater's render transform. */
-    void TempTransform();
-    /** Restore this skater's saved render transform. */
-    void TempRestore();
-    /** Drive one controller vibration actuator for this skater. */
-    void Vibrate(int time, int motor, int value);
-    /** Apply deferred orientation flips before starting a new animation. */
-    void MaybeFlipAnimationTransition();
-    /** Start one animation from its first frame. */
-    void Debug_RunAnim(int x, int line);
-    /** Start one animation from a selected frame. */
-    void Debug_RunAnim1(int x, int y, int line);
-    /** Play one animation over a selected frame range. */
-    void Debug_RunAnim2(int x, int y, int z, int line);
-    /** Play one animation with an explicit final control argument. */
-    void Debug_RunAnim3(int x, int y, int z, int zz, int line);
-    void Bail(int bailNumber, ELimitBailVel limitVelocity);
-    /** Darken the last trick object according to the active combo score. */
-    void FrigDarkenObject();
-    /** Preserve the empty rail-trick hook and its compiler-emitted frame. */
-    void TrickObRail();
-    /** Begin a hand-plant on the pending rail contact. */
-    void StartHandPlant();
-    /** Begin grinding on the pending rail contact. */
-    void StartGrind();
-    /** Resolve pending rail adhesion, hand-plants, grinds, and bail state. */
-    void HandleStickToRail();
-    /** Bail when a landing cannot complete the current trick safely. */
-    void HandleBailOnLanding(int line);
-    /** Resolve a nearly sideways landing against the surface plane. */
-    void HandleBailPerpendicular(SVECTOR normal);
-    /** Record a transition in the button-event ring. */
-    void ButtonRecord(unsigned char button, unsigned char pressed);
-    /** Find the previous pressed event in a time window. */
-    int GetPreviousPressedEvent(int event, int skip, int time, int top);
-    /** Resolve the current digital and analog direction. */
-    int GetDirection();
-    /** Clear the latest matching transition from the button-event ring. */
-    void ButtonRemoveLast(unsigned char button, unsigned char pressed);
-    /** Record the current state of every gameplay button. */
-    void UpdateButtons();
-    /** Add a trick request to the pending trick queue. */
-    void QueueTrick(short *trick, int button, int eventTime);
-    /** Process the oldest pending trick request. */
-    void UpdateQueue();
-    /** Start the trick script addressed by one trick-table entry. */
-    void TriggerTrick(short *pTrick);
-    /** Start the grind trick selected by its table index. */
-    void TriggerTrick(int Trick);
-    /** Report whether the queued action button remains held. */
-    int ActionButtonHeld();
-    /** Resolve one relative or absolute script animation frame. */
-    short GetScriptFrame(int frame);
-    /** Advance the active animation script until it requests a wait. */
-    void UpdateScript();
-    /** Update button history, trick queues, and the active trick script. */
-    void HandleTricksNew();
-    void MaybeTriggerTrick();
-    /** Apply bail-state velocity constraints and heavy friction. */
-    void HandleBailStates();
-    /** Resolve collisions against the other active skater. */
-    void HandlePlayerCollisions();
-    /** Clamp and damp the final per-frame velocity. */
-    void LimitFinalSpeed();
-    /** Probe the frame's movement segment for trigger zones. */
-    void CheckForTriggers();
-    /** Dispatch movement for the current physics state. */
-    void HandlePhysicsStates();
-    /** Apply braking input and braking-state transitions. */
-    void HandleBraking();
-    /** Update the skater while a hand-plant animation is active. */
-    void DoHandPlantPhysics();
-    /** Apply grounded movement, collision, and friction behavior. */
-    void DoOnGroundPhysics();
-    /** Advance the skater along the active grind rail. */
-    void DoOnRailPhysics();
-    /** Bail when leaning too far into a surface normal. */
-    void HandleLeaningBail(SVECTOR normal);
-    /** Resolve an airborne collision against an air polygon. */
-    void HitAirPoly(SLineInfo &lineInfo);
-    /** Start a manual when the recent input sequence permits it. */
-    void MaybeManual(int time, int fromGround);
-    /** Advance airborne movement and collision behavior. */
-    void DoInAirPhysics();
-    /** Apply the launch velocity and force for a foot plant. */
-    void DoFootPlantPhysics();
-    /** Advance movement along the current wall-ride face. */
-    void DoWallRidePhysics();
-    /** Apply kick input and the kick-animation impulse. */
-    void HandleKick();
-    /** Leave the current ground contact and enter airborne physics. */
-    void SkateOffGround();
-    /** Process jump charging, release, and airborne launch behavior. */
-    void HandleJump();
-    /** Select and interpolate the current lean-animation frame. */
-    void CalcAnimLeanFrame();
-    /** Update steering, spins, lean, and grind pitch for this frame. */
-    void HandleSpin();
-    /** End the current run when its play timer expires. */
-    void HandleTimer();
-    /** Update the active flip angle and remaining half-turn count. */
-    void HandleFlips();
-    /** Maintain the skater's looping movement sounds. */
-    void HandleContinuousSounds();
-    /** Play the one-shot truck squeak at the end of a lean animation. */
-    void HandleTruckSqueakSound();
-    /** Play the one-shot sound for leaving the current rail material. */
-    void HandleGrindOffSound();
-    /** Rebuild the rail-aligned right and up basis vectors. */
-    void AlignHeadingOnRail();
-    /** Emit the active rail's grind-spark burst. */
-    void CreateRailSparks();
-    /** Add held-trick score after sufficient grind movement. */
-    void TweakRailScore();
-    /** Leave the active rail and enter airborne physics. */
-    void LeaveRail();
-    /** Continue scoring a held trick. */
-    void Trick_HoldTrick(int points);
-    /** Emit one blood burst from a skater body hook. */
-    void BloodSplat(int bodyPart, int maxBloodBits);
-    /** Apply dynamic lighting from one collision face. */
-    void CalculateDynamicLighting(unsigned int *face, Item *item);
-    /** Refresh the orientation basis vectors from the skater matrix. */
-    void FRUVectorsFromRotMatrix();
-    /** Rebuild the skater rotation matrix from its orientation basis. */
-    void RotMatrixFromFRUVectors();
-    /** Copy the current heading matrix into the skater angle vector. */
-    void SetAnglesFromHeading();
-    /** Correct the skater's sideways lean toward world-up. */
-    void UprightSideways();
-    /** Flip the skater's orientation to follow current velocity. */
-    int FlipToVelocity();
-    /** Steer the skater toward the current terrain fall line. */
-    void AlignToFallLine(int amount);
-    /** Probe and resolve a collision along one side of the skater. */
-    int CheckSide(int side, int sideCol, int bounceOff);
-    /** Emit speed-dependent terrain sparks and vibration. */
-    void DoTerrainEffects();
-    /** Update manual balance and bail state. */
-    void DoManualPhysics();
-    /** Move the skater origin through collision-safe axis fallbacks. */
-    void MoveOriginTo(int x, int y, int z);
-    /** Rotate the heading and optionally the current velocity. */
-    void RotateHeadingAndVelocity(int turnAngle, int rotateVelocity, int slipAngle);
-    /** Reflect heading and velocity away from one collision plane. */
-    void ReflectHeadingVelocityInPlane(SVECTOR normal, int angle);
-    /** Smooth the riding normal and rebuild the orientation basis. */
-    void OrientToNormal();
-};
-
-typedef char CItemPhysicsNatural_size_must_be_76[
-    (sizeof(CItemPhysicsNatural) == 76) ? 1 : -1];
-typedef char CBodyPhysicsNatural_size_must_be_264[
-    (sizeof(CBodyPhysicsNatural) == 264) ? 1 : -1];
-typedef char CSuperPhysicsNatural_size_must_be_400[
-    (sizeof(CSuperPhysicsNatural) == 400) ? 1 : -1];
-typedef char CSuperPhysicsNatural_shadow_source_offset_must_be_316[
-    ((unsigned long)&(((CSuperPhysicsNatural *)0)->mpShadowSource) == 316)
-        ? 1 : -1];
-typedef char CSuperPhysicsNatural_shadow_rgb_offset_must_be_320[
-    ((unsigned long)&(((CSuperPhysicsNatural *)0)->mpShadowRGB) == 320)
-        ? 1 : -1];
-typedef char CSuperPhysicsNatural_transform_offset_must_be_324[
-    ((unsigned long)&(((CSuperPhysicsNatural *)0)->mTransform) == 324) ? 1 : -1];
-typedef char CSuperPhysicsNatural_pose_buffer_offset_must_be_356[
-    ((unsigned long)&(((CSuperPhysicsNatural *)0)->mpPoseBuffer) == 356) ? 1 : -1];
-typedef char CBruceNatural_size_must_be_5228[
-    (sizeof(CBruce) == 5228) ? 1 : -1];
-typedef char CBruceNatural_event_queue_offset_must_be_0xAB4[
-    ((unsigned long)&(((CBruce *)0)->mEventQueue) == 0xAB4) ? 1 : -1];
-
-typedef char SDK_VECTOR_size_must_be_16[
-    (sizeof(VECTOR) == 16) ? 1 : -1];
-typedef char SDK_SVECTOR_size_must_be_8[
-    (sizeof(SVECTOR) == 8) ? 1 : -1];
-typedef char SDK_CVECTOR_size_must_be_4[
-    (sizeof(CVECTOR) == 4) ? 1 : -1];
-typedef char SDK_MATRIX_size_must_be_32[
-    (sizeof(MATRIX) == 32) ? 1 : -1];
-typedef char MATRIX_translation_offset_must_be_20[
-    ((unsigned long)&(((MATRIX *)0)->t) == 20) ? 1 : -1];
-typedef char SButtonEvent_size_must_be_8[
-    (sizeof(SButtonEvent) == 8) ? 1 : -1];
-typedef char SButtonEvent_Button_offset_must_be_0[
-    ((unsigned long)&(((SButtonEvent *)0)->Button) == 0) ? 1 : -1];
-typedef char SButtonEvent_Pressed_offset_must_be_1[
-    ((unsigned long)&(((SButtonEvent *)0)->Pressed) == 1) ? 1 : -1];
-typedef char SButtonEvent_Time_offset_must_be_4[
-    ((unsigned long)&(((SButtonEvent *)0)->Time) == 4) ? 1 : -1];
-typedef char CBruceTrickTriggerSlice_size_must_be_0x1070[
-    (sizeof(CBruceTrickTriggerSlice) == 0x1070) ? 1 : -1];
-typedef char CBruceTrickTriggerSlice_event_queue_offset_must_be_0xAB4[
-    ((unsigned long)&(((CBruceTrickTriggerSlice *)0)->mEventQueue) == 0xAB4)
-        ? 1 : -1];
-typedef char STrickQueue_size_must_be_16[
-    (sizeof(STrickQueue) == 16) ? 1 : -1];
-typedef char STrickQueue_pTrick_offset_must_be_0[
-    ((unsigned long)&(((STrickQueue *)0)->pTrick) == 0) ? 1 : -1];
-typedef char STrickQueue_Time_offset_must_be_4[
-    ((unsigned long)&(((STrickQueue *)0)->Time) == 4) ? 1 : -1];
-typedef char STrickQueue_Button_offset_must_be_8[
-    ((unsigned long)&(((STrickQueue *)0)->Button) == 8) ? 1 : -1];
-typedef char STrickQueue_EventTime_offset_must_be_12[
-    ((unsigned long)&(((STrickQueue *)0)->EventTime) == 12) ? 1 : -1];
-typedef char CSVectorPhysicsOwner_size_must_be_6[
-    (sizeof(CSVectorPhysicsOwner) == 6) ? 1 : -1];
-typedef char CVectorPhysicsOwner_size_must_be_12[
-    (sizeof(CVectorPhysicsOwner) == 12) ? 1 : -1];
-typedef char CTrick_size_must_be_36[
-    (sizeof(CTrick) == 36) ? 1 : -1];
-typedef char CPanelData_size_must_be_2276[
-    (sizeof(CPanelData) == 2276) ? 1 : -1];
-typedef char SCareerOptionsPhysicsOwner_prefix_size_check[
-    (sizeof(SCareerOptionsPhysicsOwner) == 0x8E8) ? 1 : -1];
-typedef char SCareerOptionsPhysicsOwner_vibration_at_0x8E0[
-    ((unsigned long)&(((SCareerOptionsPhysicsOwner *)0)->VibrationEnabled)
-     == 0x8E0) ? 1 : -1];
-typedef char CBruceScriptQueueSlice_size_must_be_3208[
-    (sizeof(CBruceScriptQueueSlice) == 3208) ? 1 : -1];
-typedef char CBruceScriptQueueSlice_event_queue_offset_must_be_0xAB4[
-    ((unsigned long)&(((CBruceScriptQueueSlice *)0)->mEventQueue) == 0xAB4)
-        ? 1 : -1];
-typedef char CBruceScriptQueueSlice_trick_queue_offset_must_be_0xBD8[
-    ((unsigned long)&(((CBruceScriptQueueSlice *)0)->mTrickQueue) == 0xBD8)
-        ? 1 : -1];
-typedef char CBruceScriptQueueSlice_pressed_at_0xAB5[
-    ((unsigned long)&(((CBruceScriptQueueSlice *)0)->mEventQueue[0].Pressed)
-     == 0xAB5) ? 1 : -1];
-typedef char CBrucePhysicsSlice_size_must_be_5228[
-    (sizeof(CBrucePhysicsSlice) == 5228) ? 1 : -1];
-typedef char CBrucePhysicsSlice_event_queue_offset_must_be_0xAB4[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mEventQueue) == 0xAB4)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_trick_queue_offset_must_be_0xBD8[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mTrickQueue) == 0xBD8)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_history_pos_offset_must_be_0x1148[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mHistoryPos) == 0x1148)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_old_rotation_offset_must_be_0xe70[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mOldRotationMatrix) == 0xE70)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_rotation_offset_must_be_0xe90[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mRotationMatrix) == 0xE90)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_temp_rotation_offset_must_be_0x1074[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mTempRotationMatrix) == 0x1074)
-        ? 1 : -1];
-typedef char CBrucePhysicsSlice_panel_at_0x190[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mPanelData) == 0x190) ? 1 : -1];
-typedef char CBrucePhysicsSlice_rail_flags_at_0xC88[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mRail_Parallel) == 0xC88) ? 1 : -1];
-typedef char CBrucePhysicsSlice_physics_state_at_0x106C[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mPhysicsState) == 0x106C) ? 1 : -1];
-typedef char CBrucePhysicsSlice_history_at_0x114C[
-    ((unsigned long)&(((CBrucePhysicsSlice *)0)->mHistory) == 0x114C) ? 1 : -1];
-
-#include "BIT.h"
+#include "CPANELDATA.h"
+#include "CAREER.h"
+#include "EPHYSICSSTATE.h"
+#include "BAIL.h"
 #include "CROWD.h"
 #include "FILEIO.h"
 #include "RAIL.h"
 #include "TRIG.h"
 #include "CSUPER.h"
-
-// Narrow typed dependencies used only by the PHYSICS owner.
-struct CBruce;
-/** Narrow natural interface for the embedded blood manager. */
-struct Blood {
-    void Reset();
-    void Update(CBruce *bruce);
-};
-struct CBrucePhysicsSlice;
-struct CBody;
-struct CPanelData;
-struct CSuperPhysicsNatural;
-struct CSVector;
-struct CSVectorPhysicsOwner;
-struct CVector;
-/** Narrow natural interface for the embedded dust manager. */
-struct Dust {
-    void Reset(int terrainType, int dustType);
-    void Update(CBruce *bruce);
-};
-struct Item;
-
-/** Lowered aggregate-return ABI for unary CVector negation. */
-extern "C" void __mi__C7CVector(
-    CVector *result, const CVector *vector);
-/** Lowered aggregate-return ABI for fixed-point CVector scaling. */
-namespace PhysicsVectorAbi
-{
-extern "C" void __ml__FRC7CVectorRCi(
-    CVector *result, const CVector *vector, const int *scale);
-}
-#define Physics_VectorMultiply PhysicsVectorAbi::__ml__FRC7CVectorRCi
 #include "M3DMATHS.h"
-
-#include "BIT.h"
-
+#include "FIXEDVECTORLENGTH.h"
+#include "CVECTOROPS.h"
 #include "SFX.h"
 #include "MEM.h"
 #include "PLATFORM.h"
 #include "TRICKOB.h"
 #include "UTILS.h"
+#include "DEFAULTANIMATIONS.h"
+#include "ZEROVECTOR.h"
+#include "CBRUCE.h"
+#include "BIT2.h"
 
-// === Free function declarations ===
-// PHYSICS uses owner-local layout slices rather than the incomplete generated
-// repo-wide aggregate layouts.
-struct Blood;
+// Per-skater head-blood frame table, used by DoPhysics.
+#include "HEADBLOODATFRAME.h"
+
+// Functions defined below.
 void GetFaceFlags(SLineInfo *line_info);
 int PingPong(int a, int b, int fps);
 void ProjectCVectorToPlane(CVector *vec, SVECTOR normal);
 void CVectorRotateToPlane(CVector *InVector, SVECTOR *Normal, CVector *OutVector);
-#include "CVECTOROPS.h"
 void UberFrig(CBruce *pSkater, CVector Pos, char *text);
 short *Trick_Skip(short *pTrick);
-int EnsureGTricksLoaded(void);
-void UnloadGTricks(void);
 void ExtraAnims_Reset(void);
 void ExtraAnims_Add(short Anim);
 void ExtraAnims_AddTrick(short *pTrick);
 void ExtraAnims_AddTrickTable(short *pKeys);
-void ExtraAnims_AddSkatersAnims(void);
 int InterpolateFrame(int current, int target);
-int arccos(int a);
 
-// === External function declarations ===
-#include <STDIO.H>
-struct CVector;
-struct Blood;
-struct Dust;
-struct CBruce;
-struct CPanelData;
+/** Return the low word of the magnitude. INT_MIN keeps its sign bit. */
+static inline int PhysicsAbsolute(int value)
+{
+    const Uint32 sign = value >> 31;
+    return (value ^ sign) - sign;
+}
 
-// === Forward declarations for the file-local stat/absolute helpers ===
-//
-// These are defined `static inline` further down, but several call sites sit
-// above their definitions.  Without these declarations cc1plus implicitly
-// declares each name as an external function and emits a real `jal` to an
-// unmangled symbol that exists in neither this object nor the target, which
-// both breaks the native PSYLINK link and prevents the call site from ever
-// matching the original's inlined code.
-static inline int PhysicsAbsolute(int value);
-static inline int PhysicsShortAbsolute(unsigned short value);
-static inline int PhysicsMaxSpeed(CBrucePhysicsSlice *bruce);
+/** Return the magnitude of a signed 16-bit script operand. */
+static inline int PhysicsShortAbsolute(unsigned short value)
+{
+    int sign = (short)value >> 31;
+    return (short)((value ^ sign) - sign);
+}
 
-// $gp-relative globals (size <= 8 bytes, -G8)
+// Globals
+/** Initial sound volume for impacts and continuous loops. */
+enum { SkaterSoundVolume = 8192 };
 
-// === Absolute-addressed globals (use lui+lw, not $gp-relative) ===
-#define BITSTATE_DECLARE_BIT_COUNT
-#include "BITSTATE.h"
-// main.obj owns int GGame at 0x800D95DC; no GGame_abs alias is needed in PHYSICS.
-// main.obj owns int TimeScale at 0x800D97BC; no TimeScale_physics alias is needed in PHYSICS.
-#define DEFAULTANIMATIONS_SIZED_DECLARATION
-#include "DEFAULTANIMATIONS.h"
+/**
+ * Skater animations that the physics code selects by number, named after
+ * how it uses them. Trick scripts play the others.
+ */
+enum {
+    /** Rolling upright, and pushing off. */
+    RollAnim = 0,
+    KickAnim = 1,
+    KickFinishAnim = 3,
+    /** Take-off and landing. */
+    OllieAnim = 4,
+    LandAnim = 5,
+    /** Leaning into a turn; the sign is that of mAnimLeanAngle before mirroring. */
+    StandingNegativeLeanAnim = 6,
+    StandingPositiveLeanAnim = 7,
+    CrouchAnim = 8,
+    CrouchedNegativeLeanAnim = 9,
+    CrouchedPositiveLeanAnim = 10,
+    /** Turning away after riding straight into a wall. */
+    WallBounceAnim = 12,
+    NollieAnim = 13,
+    /** In the air after a jump, and after rolling off the ground or a wall. */
+    JumpAirAnim = 14,
+    CrouchedLandAnim = 25,
+    CrouchedAirAnim = 26,
+    StandingAirAnim = 27,
+    /** Handplants. The second one reverses the skater on exit. */
+    HandPlantAnim = 34,
+    ReverseHandPlantAnim = 63,
+    /** Wall rides, by the wall's side before mirroring. */
+    WallOnLeftAnim = 35,
+    WallOnRightAnim = 36,
+    ManualAnim = 40,
+    NoseManualAnim = 41,
+    /** The bail in which the head hits the ground. */
+    HeadBailAnim = 46,
+    /** Braking: standing at low speed, otherwise sliding. */
+    SlowBrakeAnim = 49,
+    BrakeSlideAnim = 131,
+    /** Sliding half turn on the ground. */
+    CessSlideAnim = 130,
+    BonelessAnim = 145
+};
+
 /** Default animation IDs followed by the writable extra-animation workspace. */
-s16 DefaultAnimations[362] = {
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-    12, 13, 14, 16, 17, 25, 26, 27, 33, 34, 35, 36,
-    37, 38, 39, 40, 41, 42, 44, 45, 46, 47, 48, 49,
-    54, 55, 56, 57, 58, 65, 66, 67, 68, 69, 70, 71,
-    72, 99, 100, 101, 102, 103, 104, 123, 124, 125, 126, 128,
-    129, 132, 133, 130, 131, 135, 136, 137, 69, 145, -1, -1,
+Sint16 DefaultAnimations[362] = {
+    RollAnim, KickAnim, 2, KickFinishAnim, OllieAnim, LandAnim,
+    StandingNegativeLeanAnim, StandingPositiveLeanAnim, CrouchAnim,
+    CrouchedNegativeLeanAnim, CrouchedPositiveLeanAnim, 11, WallBounceAnim,
+    NollieAnim, JumpAirAnim, 16, 17, CrouchedLandAnim, CrouchedAirAnim,
+    StandingAirAnim, 33, HandPlantAnim, WallOnLeftAnim, WallOnRightAnim, 37,
+    38, 39, ManualAnim, NoseManualAnim, 42, 44, 45, HeadBailAnim, 47, 48,
+    SlowBrakeAnim, 54, 55, 56, 57, 58, 65, 66, 67, 68, 69, 70, 71, 72, 99,
+    100, 101, 102, 103, 104, 123, 124, 125, 126, 128, 129, 132, 133,
+    CessSlideAnim, BrakeSlideAnim, 135, 136, 137, 69, BonelessAnim, -1, -1,
 };
 
 /**
- * Maps the four digital/analog direction bits to the skater direction enum.
+ * Maps the up, down, left and right bits (1, 2, 4, 8) to a direction: 0 for
+ * none, 1-4 for up, down, left and right, 5-8 for up-left, up-right, down-left
+ * and down-right.
  */
-namespace PhysicsDirectionTableOwner
-{
-extern "C"
-{
-static int DirectionTable[16]
-    __attribute__((section(".data"))) = {
+static int DirectionTable[16] = {
     0, 1, 2, 2,
     3, 5, 7, 7,
     4, 6, 8, 8,
     4, 6, 8, 8,
 };
-}
-}
+
+/** Frame time and its square both carry eight fractional bits. */
+enum { TimeScaleShift = 8 };
+
+/** Ground steering and the lean animation use the same base angle. */
+enum { GroundLeanLimit = 45 * ONE };
+
+/** The skater's vertical acceleration depends on the riding state. */
+enum {
+    DefaultTrickGravity = 100,
+    AirGravityPerPoint = 130,
+    GroundGravity = 6500,
+    WallRideGravity = 9000,
+    RailGravity = 13000
+};
 
 /** Physics stat override, shared up axis, and active control scheme. */
-int Cheat_StatsOverride __attribute__((section(".sdata"))) = 0;
-CVector WorldUp __attribute__((section(".sdata"))) = {0, 0, 0};
-int SelectedControlScheme __attribute__((section(".sdata"))) = 1;
+int Cheat_StatsOverride = 0;
+CVector WorldUp;
+int SelectedControlScheme = 1;
 
-/**
- * Owner-local construction type for the global gravity vector.  The original
- * CVector constructor stores the three supplied components during static
- * initialization; keeping that behavior here reproduces the compiler-emitted
- * initializer without hand-writing it as a function.
- */
-struct PhysicsWorldGravity : CVector
+/** Downward acceleration applied to gravity-driven gameplay objects. */
+CVector WorldGravity(0, 8 * ONE, 0);
+
+/** Current physics surface normal. */
+CVector UpNormal;
+
+// Functions
+
+/** The upper half of the fourth face word contains collision and terrain flags. */
+static inline unsigned int PhysicsFaceFlags(const unsigned int *face)
 {
-    PhysicsWorldGravity(int x, int y, int z)
-    {
-        vx = x;
-        vy = y;
-        vz = z;
-    }
-};
+    return face[3] >> 16;
+}
 
-PhysicsWorldGravity WorldGravity(0, 0x8000, 0);
-
-/** Compact transition-trick names stored ahead of the loadable trick table. */
-struct PhysicsTransitionNames
+/** Preserve the tag bit as a mask for mStickToInvisible. */
+static inline int PhysicsFaceTag(const unsigned int *face)
 {
-    char Ollie[8];
-    char WallRide[12];
-    char Handplant[12];
-    char Trick[8];
-};
-typedef char PhysicsTransitionNames_size_must_be_40[
-    (sizeof(PhysicsTransitionNames) == 40) ? 1 : -1];
-
-/** Physics normal and compact trick-name table. */
-CVector UpNormal __attribute__((section(".sdata"))) = {0, 0, 0};
-static PhysicsTransitionNames PhysicsTrickNames
-    __attribute__((section(".sdata"))) = {
-        "OLLIE", "WALL RIDE", "Handplant", "Trick"
-    };
-
-/** Writable extra-animation cursor. */
-short *pExtraAnim __attribute__((section(".sdata"))) = 0;
+    return PhysicsFaceFlags(face) & 0x20;
+}
 
 /**
- * Filename followed by the fixed trick-name records addressed from it.
- * The 76-byte extent is target-proven and keeps accesses absolute under
- * PHYSICS's recovered -G16 threshold.
- */
-static char GTricksFilename[76]
-    __attribute__((section(".sdata"))) =
-    "tricks.bin\0\0"
-    "FOOTPLANT\0\0\0"
-    "MANUAL\0\0"
-    "NOSE MANUAL\0"
-    "FASTPLANT\0\0\0"
-    "BONELESS\0\0\0\0"
-    "NOLLIE\0";
-
-/** One-time trigger-probe initialization flag. */
-static int PhysicsTriggerInitialized
-    __attribute__((section(".sdata"))) = 0;
-
-/** Player-one multiplayer wins, losses, streak, and high-tag record. */
-int GWins1 __attribute__((section(".sdata"))) = 0;
-int GLosses1 __attribute__((section(".sdata"))) = 0;
-int GStreak1 __attribute__((section(".sdata"))) = 0;
-int GHighTags1 __attribute__((section(".sdata"))) = 0;
-
-/** Player-two multiplayer wins, losses, streak, and high-tag record. */
-int GWins2 __attribute__((section(".sdata"))) = 0;
-int GLosses2 __attribute__((section(".sdata"))) = 0;
-int GStreak2 __attribute__((section(".sdata"))) = 0;
-int GHighTags2 __attribute__((section(".sdata"))) = 0;
-
-/** Collision-face masks and active extra-animation count. */
-int Face_Air __attribute__((section(".sdata"))) = 0;
-int Face_Skateable __attribute__((section(".sdata"))) = 0;
-int Face_WallRide __attribute__((section(".sdata"))) = 0;
-int Face_Visible __attribute__((section(".sdata"))) = 0;
-int Face_Terrain __attribute__((section(".sdata"))) = 0;
-int NumExtraAnims __attribute__((section(".sdata"))) = 0;
-
-extern int last_valid_401_gp asm("last_valid.401");
-#include "ZEROVECTOR.h"
-struct Vec3 { int a, b, c; };
-// === Readable owner-local names with MAIN.SYM-proven ABI labels ===
-#define MECH_DECLARE_PHYSICS_OWNER_ABI
-#define MECH_PHYSICS_OWNER_RECEIVER CBrucePhysicsSlice
-#include "MECH.h"
-#define Physics_StateTransition \
-    PhysicsOwnerAbi::StateTransition__6CBruce13EPhysicsStatei
-#define Physics_CheckSideCollisions \
-    PhysicsOwnerAbi::CheckSideCollisions__6CBruce
-
-/**
- * PHYSICS.CPP diagnostic strings in their original owner-local order.
- *
- * The original object keeps the complete diagnostic pool even when a build
- * configuration removes the corresponding debug calls.  Fixed field widths
- * preserve the original padding and keep the pool indivisible.
- */
-struct PhysicsDiagnostics {
-    char collision[0x1C];
-    char script[0x1C];
-    char scriptError[0x14];
-    char loadTricks[0x14];
-    char unloadTricks[0x14];
-    char extraAnimations[0x20];
-    char manualAnimation[0x2C];
-    char newBail[0x28];
-    char loopRestart[0x28];
-};
-
-typedef char PhysicsDiagnostics_size_must_be_0x110[
-    (sizeof(PhysicsDiagnostics) == 0x110) ? 1 : -1];
-
-#define PHYSICS_DECLARE_DIAGNOSTIC_POOL
-#include "PHYSICS.h"
-
-const PhysicsDiagnostics PhysicsDiagnosticPool = {
-    "%d: Collision (%d,%d,%d)\n",
-    "%d %d %d %d (%d) %d %d %d\n",
-    "Script Error %d\n",
-    "Loading GTricks\n",
-    "UnLoading GTricks\n",
-    "Adding Extra animations......\n",
-    "Need manual anim!!!!!!!!!!!!!!!!!!!!!!!\n",
-    "...............New Bail..............\n",
-    "restart at start of main physics loop",
-};
-
-// === Function implementations (address order) ===
-
-/**
- * GetFaceFlags(SLineInfo *) — extract collision flags from face data
+ * Copies the flags of the face a line check hit into the Face_* globals: air,
+ * skateable, wallride, terrain type and visibility.  Does nothing when the
+ * check hit no item.
  *
  * Address: 0x80010000
- * Mangled: GetFaceFlags__FP9SLineInfo
  *
  * @param line_info  Collision result whose face data supplies the flags.
  */
 void GetFaceFlags(SLineInfo *line_info)
 {
-    int face = (int)line_info->pItem;
-    if (face != 0)
+    if (line_info->pItem != 0)
     {
-        int *faceData = (int *)line_info->pFace;
-        int header = faceData[3]; // offset 0xC
-        int upper = (u32)header >> 16;
-        int transp = upper & 0x40;
-        int notBit24 = (((u32)header >> 24) ^ 1) & 1;
-        int notBit23 = (((u32)header >> 23) ^ 1) & 1;
-        int terrain = upper & 0x1E00;
-        Face_Air = transp;
-        Face_Skateable = notBit24;
-        Face_WallRide = notBit23;
-        int firstWord = faceData[0];
-        Face_Terrain = (u32)terrain >> 9;
-        Face_Visible = firstWord & 0x80;
+        const unsigned int *face = line_info->pFace;
+        const unsigned int flags = PhysicsFaceFlags(face);
+        Face_Air = flags & 0x40;
+        Face_Skateable = (flags & 0x100) == 0;
+        Face_WallRide = (flags & 0x80) == 0;
+        const unsigned int renderFlags = face[0];
+        Face_Terrain = (flags & 0x1E00) >> 9;
+        Face_Visible = renderFlags & 0x80;
     }
 }
 
@@ -1219,7 +234,6 @@ void GetFaceFlags(SLineInfo *line_info)
  * Ping-pong a frame counter across a range at the requested rate
  *
  * Address: 0x8001006C
- * Mangled: PingPong__Fiii
  *
  * @param a  First frame in the range.
  * @param b  Last frame in the range.
@@ -1241,28 +255,50 @@ int PingPong(int a, int b, int fps)
     return a + pos;
 }
 
+/** One full turn occupies the low twelve bits of a PlayStation angle. */
+enum {
+    PhysicsFullTurn = 4096,
+    PhysicsHalfTurn = PhysicsFullTurn / 2,
+    PhysicsQuarterTurn = PhysicsFullTurn / 4,
+    PhysicsAngleMask = PhysicsFullTurn - 1
+};
+
+/** Height of the skater's rotation pivot in 20.12 coordinates. */
+enum { SpinPivotHeight = 70 << 12 };
+
 /**
- * CBruce::TempTransform(void) — save and temporarily adjust the skater transform
+ * Keep the rotation pivot fixed in world space. The transformed offset
+ * changes with the orientation, so move the origin by the opposite delta.
+ * The PS1 keeps the low 32 bits of each coordinate.
+ */
+static inline void PhysicsKeepPivot(CBruce *skater, const VECTOR &before,
+                                    const VECTOR &after)
+{
+    const Uint32 x = skater->mPos.vx;
+    const Uint32 y = skater->mPos.vy;
+    const Uint32 z = skater->mPos.vz;
+    skater->mPos.vx = x + before.vx - after.vx;
+    skater->mPos.vy = y + before.vy - after.vy;
+    skater->mPos.vz = z + before.vz - after.vz;
+}
+
+/**
+ * Saves the current position and rotation matrix for TempRestore, applies the
+ * flip and X/Z spin angles about a point 70 units up the skater and any manual
+ * lean, then rebuilds the world transform.
  *
  * Address:   0x800100B8
- * Mangled:   TempTransform__6CBruce
- * Demangled: CBruce::TempTransform(void)
- *
- * Saves the current position and rotation matrix, applies pending flip/spin or
- * rail-lean rotations around the skater, then rebuilds the world transform.
- *
+ * CBruce::TempTransform(void)
  */
 void CBruce::TempTransform()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     MATRIX SurfaceRotMatrix;
     SVECTOR RotAngle;
 
-    bruce->mTempRotationMatrix = bruce->mRotationMatrix;
-    bruce->mTempPos = bruce->CSuper.CBody.CItem.mPos;
+    mTempRotationMatrix = mRotationMatrix;
+    mTempPos = mPos;
 
-    if (bruce->mFlipNum || bruce->mRotateTotal[0] || bruce->mRotateTotal[2])
+    if (mFlipNum || mRotateTotal[0] || mRotateTotal[2])
     {
         VECTOR zero;
         VECTOR v;
@@ -1272,101 +308,66 @@ void CBruce::TempTransform()
         zero.vz = 0;
         zero.vy = 0;
         zero.vx = 0;
-        TransMatrix(&bruce->mRotationMatrix, &zero);
+        TransMatrix(&mRotationMatrix, &zero);
         TransMatrix(&SurfaceRotMatrix, &zero);
 
         v.vx = 0;
-        v.vy = 70 << 12;
+        v.vy = SpinPivotHeight;
         v.vz = 0;
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v2);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v2);
 
         RotAngle.vz = 0;
         RotAngle.vy = 0;
         RotAngle.vx = 0;
-        if (bruce->mRotateCount[0])
-            RotAngle.vx = bruce->mRotateTotal[0] & 0xFFF;
-        if (bruce->mRotateCount[2])
-            RotAngle.vz = bruce->mRotateTotal[2] & 0xFFF;
-        if (bruce->mFlipNum)
-            RotAngle.vx = bruce->mFlipAngle & 0xFFF;
+        if (mRotateCount[0])
+            RotAngle.vx = mRotateTotal[0] & PhysicsAngleMask;
+        if (mRotateCount[2])
+            RotAngle.vz = mRotateTotal[2] & PhysicsAngleMask;
+        if (mFlipNum)
+            RotAngle.vx = mFlipAngle & PhysicsAngleMask;
 
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v3);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v3);
 
-        bruce->CSuper.CBody.CItem.mPos.vx = bruce->CSuper.CBody.CItem.mPos.vx + v2.vx - v3.vx;
-        bruce->CSuper.CBody.CItem.mPos.vy = bruce->CSuper.CBody.CItem.mPos.vy + v2.vy - v3.vy;
-        bruce->CSuper.CBody.CItem.mPos.vz = bruce->CSuper.CBody.CItem.mPos.vz + v2.vz - v3.vz;
+        PhysicsKeepPivot(this, v2, v3);
     }
 
-    if (bruce->mManualLean)
+    if (mManualLean)
     {
         MATRIX Rail_RotMatrix;
         SVECTOR RotAngle;
 
         RotAngle.vy = 0;
         RotAngle.vz = 0;
-        RotAngle.vx = (bruce->mManualLean / 10) & 0xFFF;
+        RotAngle.vx = (mManualLean / 10) & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &Rail_RotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &Rail_RotMatrix);
-        reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+        MulMatrix(&mRotationMatrix, &Rail_RotMatrix);
+        this->FRUVectorsFromRotMatrix();
     }
 
-    // CBruce begins with the target-proven inherited CSuper object.
-    M3d_BuildTransform(reinterpret_cast<CSuper *>(bruce));
+    // Rebuild the skater's world transform.
+    M3d_BuildTransform(this);
 }
 
-/* Preserve the target's explicit eight-word copy, including MATRIX padding. */
-#define PHYSICS_RAW_MATRIX_WORD(matrix, index) \
-    (reinterpret_cast<volatile int *>(&(matrix))[(index)])
-
 /**
- * CBruce::TempRestore(void) — restore saved transform data
+ * Restores the rotation matrix and position saved by TempTransform.
  *
  * Address: 0x800102F4
- * Mangled: TempRestore__6CBruce
  */
 void CBruce::TempRestore()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int a;
-    int b;
-    int c;
-    int d;
-    a = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 0);
-    b = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 1);
-    c = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 2);
-    d = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 3);
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 0) = a;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 1) = b;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 2) = c;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 3) = d;
-    a = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 4);
-    b = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 5);
-    c = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 6);
-    d = PHYSICS_RAW_MATRIX_WORD(bruce->mTempRotationMatrix, 7);
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 4) = a;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 5) = b;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 6) = c;
-    PHYSICS_RAW_MATRIX_WORD(bruce->mRotationMatrix, 7) = d;
-    a = *(volatile int *)&bruce->mTempPos.x;
-    b = *(volatile int *)&bruce->mTempPos.y;
-    c = *(volatile int *)&bruce->mTempPos.z;
-    *(volatile int *)&bruce->CSuper.CBody.CItem.mPos.x = a;
-    *(volatile int *)&bruce->CSuper.CBody.CItem.mPos.y = b;
-    *(volatile int *)&bruce->CSuper.CBody.CItem.mPos.z = c;
+    mRotationMatrix = mTempRotationMatrix;
+    mPos = mTempPos;
 }
 
-#undef PHYSICS_RAW_MATRIX_WORD
-
 /**
- * CBruce::Trick_PlayerInit(unsigned short) — wrapper for Panel_PlayerInit
+ * Assigns this skater a score-panel slot through Panel_PlayerInit: slot 0 for
+ * the skater at the head of MechList, slot 1 otherwise.
  *
  * Address: 0x80010354
- * Mangled: Trick_PlayerInit__6CBruceUs
  *
- * @param player_num  Player index whose panel state is initialized.
+ * @param player_num  Player number; Panel_PlayerInit ignores it.
  */
 void CBruce::Trick_PlayerInit(unsigned short player_num)
 {
@@ -1374,65 +375,64 @@ void CBruce::Trick_PlayerInit(unsigned short player_num)
 }
 
 /**
- * Trick_TakeOff__6CBruce
+ * Begin a new trick sequence as the skater leaves the ground.  Clears the
+ * landing and no-trick flags, marks the take-off, resets the tap-turn buffer
+ * (unless on an invisible face) and the spin locks, and tells the panel; in
+ * game mode 2 the trick history is also cleared.  Does nothing while wall
+ * riding or when the skater has no play time.
  *
  * Address:   0x8001037C
- * Mangled:   Trick_TakeOff__6CBruce
- * Demangled: CBruce::Trick_TakeOff(void)
- *
+ * CBruce::Trick_TakeOff(void)
  */
 void CBruce::Trick_TakeOff()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int state = bruce->mPhysicsState;
+    int state = mPhysicsState;
     if (state == 5)
         return;
-    int playTime = bruce->mPlayTime;
+    int playTime = mPlayTime;
     if (playTime == 0)
         return;
-    bruce->mPerfectLanding = 0;
-    bruce->mSloppyLanding = 0;
-    bruce->mTrickTookOff = 1;
-    bruce->mNoTrick = 0;
-    bruce->mAutoTurn = 0xF;
+    mPerfectLanding = 0;
+    mSloppyLanding = 0;
+    mTrickTookOff = 1;
+    mNoTrick = 0;
+    mAutoTurn = 15;
     if (state != 2)
     {
-        reinterpret_cast<CBruce *>(bruce)->ResetTrickBuffers();
+        this->ResetTrickBuffers();
     }
-    bruce->mNoSpin = 0;
-    bruce->mNoSpinScore = 0;
-    Panel_TakeOff(reinterpret_cast<CBruce *>(bruce));
+    mNoSpin = 0;
+    mNoSpinScore = 0;
+    Panel_TakeOff(this);
     if (GGame == 2)
     {
-        reinterpret_cast<CBruce *>(bruce)->History_Reset();
+        this->History_Reset();
     }
 }
 
 /**
- * Trick_Trick__6CBrucePcii
+ * Records a trick with the panel.  A negative score is recorded as positive
+ * with repeat-score depreciation turned off.  Ignored unless the skater has
+ * taken off; in HORSE (game mode 7) it also ends the skater's play time.
  *
  * Address:   0x80010418
- * Mangled:   Trick_Trick__6CBrucePcii
- * Demangled: CBruce::Trick_Trick(char *, int, int)
- *            Records a trick with the panel, normalizing negative scores as non-flip tricks.
+ * CBruce::Trick_Trick(char *, int, int)
  *
- * @param bruce  Owner-local view of the implicit `this` pointer.
- * @param pName  Asset / object name string.
- * @param Points  Trick score; a negative value marks a non-flip trick.
- * @param Lock  Panel trick-lock mode.
+ * @param pName  Trick name.
+ * @param Points  Trick score; a negative value exempts the trick from
+ *                repeat-score depreciation.
+ * @param Lock  Panel spin lock: 0 leaves the spins to the next trick, 1 takes
+ *              the skater's spins now, 2 records the trick with no spins.
  */
 void CBruce::Trick_Trick(char *pName, int Points, int Lock)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mTrickTookOff == 0)
+    if (mTrickTookOff == 0)
         return;
 
     int game = GGame;
     if (game != 7)
         goto score_phase;
-    bruce->mPlayTime = 0;
+    mPlayTime = 0;
 
 score_phase:
     int flip;
@@ -1445,16 +445,15 @@ score_phase:
         Points = -Points;
         flip = 0;
     }
-    bruce->mPanelData.Trick(pName, Points, Lock, flip);
+    mPanelData.Trick(pName, Points, Lock, flip);
 }
 
 /**
- * CBruce::Trick_HoldTrick(int) — wrapper for Panel_HoldTrick
+ * Adds points to the trick being held and refreshes its panel message.
  *
  * Address: 0x80010474
- * Mangled: Trick_HoldTrick__6CBrucei
  *
- * @param Points  Score accumulated for this held trick.
+ * @param Points  Points to add to the held trick.
  */
 void CBruce::Trick_HoldTrick(int Points)
 {
@@ -1462,181 +461,161 @@ void CBruce::Trick_HoldTrick(int Points)
 }
 
 /**
- * CBruce::EndManual(void) — end manual if active, call Trick_Land
+ * Ends a manual in progress and lands its trick sequence.
  *
  * Address: 0x80010494
- * Mangled: EndManual__6CBruce
- *
  */
 void CBruce::EndManual()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mManual != 0)
+    if (mManual != 0)
     {
-        bruce->mManual = 0;
+        mManual = 0;
         Trick_Land();
     }
 }
 
 /**
- * CBruce::Get180s(void) — count completed 180-degree rotations
+ * Counts the half turns spun this trick.  Outside a manual, with spin scoring
+ * allowed, more than 1500 units of rotation (about 132 degrees) count as
+ * one more half turn and clear the tally.
  *
  * Address: 0x800104BC
- * Mangled: Get180s__6CBruce
  *
- * @return count
+ * @return mNum180Spins plus any half turn completed from the tally.
  */
 int CBruce::Get180s()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int count = bruce->mNum180Spins;
-    if (bruce->mManual == 0)
+    int spins = mNum180Spins;
+    if (!mManual && !mNoSpinScore && PhysicsAbsolute(mTallyAngles) > 1500)
     {
-        if (bruce->mNoSpinScore == 0)
-        {
-            int rot = bruce->mTallyAngles;
-            int sign = rot >> 31;
-            int absRot = (rot ^ sign) - sign;
-            if (absRot >= 0x5DD)
-            {
-                count++;
-                bruce->mTallyAngles = 0;
-            }
-        }
+        spins++;
+        mTallyAngles = 0;
     }
-    return count;
+    return spins;
 }
 
 /**
- * Trick_Land__6CBruce
- *
- * Address:   0x8001050C
- * Mangled:   Trick_Land__6CBruce
- * Demangled: CBruce::Trick_Land(void)
- *
  * Finalize spin and landing bonuses, refresh the panel's trick queue, award
  * crowd/special-meter feedback, and reset the per-air trick state.
  *
+ * Address:   0x8001050C
+ * CBruce::Trick_Land(void)
  */
 void CBruce::Trick_Land()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    bruce->mFlipNum = 0;
-    bruce->mTricks++;
-    bruce->mNum180Spins = Get180s();
-    if (bruce->mNum180Spins == 1 && bruce->mOldPhysicsState == 2)
-        bruce->mNum180Spins = 0;
+    mFlipNum = 0;
+    mTricks++;
+    mNum180Spins = Get180s();
+    if (mNum180Spins == 1 && mOldPhysicsState == PHYSICS_ON_INVISIBLE)
+        mNum180Spins = 0;
 
-    if (bruce->mNum180Spins == 0)
+    if (mNum180Spins == 0)
     {
-        bruce->mPerfectLanding = 0;
-        bruce->mSloppyLanding = 0;
+        mPerfectLanding = 0;
+        mSloppyLanding = 0;
     }
-    if (bruce->mPerfectLanding)
-        SFX_PlayX(0xBC, 0x2000, 0);
-    if (bruce->mSloppyLanding)
-        SFX_PlayX(0xBD, 0x2000, 0);
+    if (mPerfectLanding)
+        SFX_PlayX(188, SkaterSoundVolume, 0);
+    if (mSloppyLanding)
+        SFX_PlayX(189, SkaterSoundVolume, 0);
 
-    bruce->mPanelData.TrickMessageRefresh();
-    int trick_count = bruce->mPanelData.mTQStack;
+    mPanelData.TrickMessageRefresh();
+    int trick_count = mPanelData.mTQStack;
     if ((trick_count == 0
          || (trick_count > 0
-             && bruce->mPanelData.mTQ[trick_count - 1].locked != 0))
-        && bruce->mNum180Spins != 0
-        && (bruce->mOldPhysicsState != 2 || bruce->mNum180Spins > 1))
+             && mPanelData.mTQ[trick_count - 1].locked != 0))
+        && mNum180Spins != 0
+        && (mOldPhysicsState != PHYSICS_ON_INVISIBLE || mNum180Spins > 1))
     {
-        reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-            PhysicsTrickNames.Ollie, bruce->mNum180Spins * -50, 0);
-        bruce->mTrickAwarded = 1;
+        this->Trick_Trick(
+            "OLLIE", mNum180Spins * -50, 0);
+        mTrickAwarded = 1;
     }
 
-    Panel_Land(reinterpret_cast<CBruce *>(bruce));
-    bruce->mNoSpinScore = 0;
-    bruce->mNoSpin = 0;
-    if (bruce->mTrickAwarded && bruce->mLastSItem)
-        bruce->mLastSItem = 0;
-    if (bruce->mTrickAwarded && GGame == 7)
-        bruce->mPlayTime = 0;
+    Panel_Land(this);
+    mNoSpinScore = 0;
+    mNoSpin = 0;
+    if (mTrickAwarded && mLastSItem)
+        mLastSItem = 0;
+    if (mTrickAwarded && GGame == 7)
+        mPlayTime = 0;
 
-    Crowd_Cheer(bruce->mPanelData.mLandedTotal);
-    if (bruce->mTrickAwarded)
+    Crowd_Cheer(mPanelData.mLandedTotal);
+    if (mTrickAwarded)
     {
-        if (bruce->mMagicTime == 0)
+        if (mMagicTime == 0)
         {
-            bruce->mMagicPoints += bruce->mPanelData.mLandedTotal;
-            if (bruce->mMagicPoints >= 3000)
+            mMagicPoints += mPanelData.mLandedTotal;
+            if (mMagicPoints >= 3000)
             {
-                bruce->mMagicPoints = 0;
-                bruce->mMagicTime = 750;
+                mMagicPoints = 0;
+                mMagicTime = 750;
             }
         }
         else
         {
-            bruce->mMagicTime += bruce->mPanelData.mLandedTotal / 5;
-            if (bruce->mMagicTime >= 751)
-                bruce->mMagicTime = 750;
+            mMagicTime += mPanelData.mLandedTotal / 5;
+            if (mMagicTime >= 751)
+                mMagicTime = 750;
         }
     }
 
-    bruce->mTrickAwarded = 0;
-    bruce->mDoingWhatTrick = 0;
-    bruce->mNum180Spins = 0;
-    bruce->mTallyAngles = 0;
-    bruce->mTrickTookOff = 0;
-}
-
-// ====== 0x80010730 Trick_Bail__6CBruce =========================================
-// Trick_Bail__6CBruce
-// Address: 0x80010730
-// Demangled: CBruce::Trick_Bail(void)
-void CBruce::Trick_Bail()
-{
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int game = GGame;
-    if (game == 7)
-    {
-        bruce->mPlayTime = 0;
-    }
-    int *vel = (int *)&bruce->CSuper.CBody.mVel;
-    bruce->mTrickTookOff = 0;
-    bruce->mNum180Spins = 0;
-    bruce->mTallyAngles = 0;
-    bruce->mGaps = 0;
-    bruce->mpGrindGapTrick = 0;
-    bruce->mFlipNum = 0;
-    bruce->mNoSpinScore = 0;
-    bruce->mNoSpin = 0;
-    bruce->mMagicPoints = 0;
-    bruce->mMagicTime = 0;
-    int dot = Mips_CVecDotProd((CVector *)vel, (CVector *)vel);
-    int root = M3dMaths_SquareRoot0(dot);
-    int s1 = root << 6;
-    int score = bruce->mPanelData.TotalScore();
-    if (score != 0)
-    {
-        Crowd_Ahh(score);
-    }
-    else
-    {
-        Crowd_Oww(s1 >> 12);
-    }
-    ((Blood *)&bruce->mBlood)->Reset();
-    Panel_Bail(reinterpret_cast<CBruce *>(bruce));
-    bruce->mTrickAwarded = 0;
-    bruce->mDoingWhatTrick = 0;
-    reinterpret_cast<CBruce *>(bruce)->Vibrate(8, 1, 0x96);
+    mTrickAwarded = 0;
+    mDoingWhatTrick = 0;
+    mNum180Spins = 0;
+    mTallyAngles = 0;
+    mTrickTookOff = 0;
 }
 
 /**
- * Vibrate__6CBruceiii
+ * Ends the trick sequence with a bail: clears the take-off, spin, gap and
+ * special-meter state, has the crowd react (to the lost score, or to the bail
+ * speed when there was none), deletes the blood particles, tells the panel and
+ * vibrates the pad.  In HORSE (game mode 7) it also ends the play time.
+ *
+ * Address:   0x80010730
+ * CBruce::Trick_Bail(void)
+ */
+void CBruce::Trick_Bail()
+{
+    if (GGame == 7)
+    {
+        mPlayTime = 0;
+    }
+    mTrickTookOff = 0;
+    mNum180Spins = 0;
+    mTallyAngles = 0;
+    mGaps = 0;
+    mpGrindGapTrick = 0;
+    mFlipNum = 0;
+    mNoSpinScore = 0;
+    mNoSpin = 0;
+    mMagicPoints = 0;
+    mMagicTime = 0;
+    int Speed = FixedVectorLength(mVel);
+    int Score = mPanelData.TotalScore();
+    if (Score != 0)
+    {
+        Crowd_Ahh(Score);
+    }
+    else
+    {
+        Crowd_Oww(Speed >> 12);
+    }
+    mBlood.Reset();
+    Panel_Bail(this);
+    mTrickAwarded = 0;
+    mDoingWhatTrick = 0;
+    this->Vibrate(8, 1, 150);
+}
+
+/**
+ * Switch on a vibration motor in this skater's controller.  Nothing happens
+ * when vibration is disabled for the player in the options or while a replay
+ * is playing back; in HORSE (game mode 7) the pad index follows GHorsePlayer.
  *
  * Address:   0x80010800
- * Mangled:   Vibrate__6CBruceiii
- * Demangled: CBruce::Vibrate(int, int, int)
+ * CBruce::Vibrate(int, int, int)
  *
  * @param time  Vibration duration.
  * @param motor  Controller actuator index.
@@ -1644,15 +623,13 @@ void CBruce::Trick_Bail()
  */
 void CBruce::Vibrate(int time, int motor, int value)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int game = GGame;
-    int index = bruce->mIndex;
+    int index = mIndex;
     if (game == 7)
     {
         index ^= GHorsePlayer;
     }
-    int padPtr = reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->VibrationEnabled[index];
+    int padPtr = GCareer.Options.VibrationEnabled[index];
     if (padPtr != 0)
     {
         if (*(int *)&GVInfo1 != 2 && *(int *)&GVInfo2 != 2)
@@ -1663,285 +640,262 @@ void CBruce::Vibrate(int time, int motor, int value)
 }
 
 /**
- * StateTransition__6CBruce13EPhysicsStatei — apply transition counters, velocity swap, and matrix setup
+ * Moves the skater into a new physics state.  Entering the air or an
+ * invisible face from anything but the other counts one more air; entering an
+ * invisible face records the fall line from the front vector; leaving a
+ * wallride for the air awards WALL RIDE and swaps the right and up axes back.
+ * The rotation matrix is then rebuilt from the axes.
  *
  * Address:   0x80010890
- * Mangled:   StateTransition__6CBruce13EPhysicsStatei
- * Demangled: CBruce::StateTransition(EPhysicsState, int)
+ * CBruce::StateTransition(EPhysicsState, int)
  *
- * @param bruce  Owner-local view of the implicit `this` pointer.
  * @param NewState  Destination physics state.
- * @param line  Source-line diagnostic token supplied by the caller.
+ * @param line  Debug source line supplied by the caller and unused in this build.
  */
-void Physics_StateTransition(CBrucePhysicsSlice *bruce, int NewState, int line)
+void CBruce::StateTransition(EPhysicsState NewState, int line)
 {
-    (void)line;
-    if (bruce->mPhysicsState != NewState)
+    if (mPhysicsState != NewState)
     {
-        if (NewState == 1 && bruce->mPhysicsState != 2)
+        if (NewState == PHYSICS_IN_AIR && mPhysicsState != PHYSICS_ON_INVISIBLE)
         {
-            bruce->mAirs = bruce->mAirs + 1;
+            mAirs++;
         }
-        if (NewState == 2 && bruce->mPhysicsState != 1)
+        if (NewState == PHYSICS_ON_INVISIBLE && mPhysicsState != PHYSICS_IN_AIR)
         {
-            bruce->mAirs = bruce->mAirs + 1;
+            mAirs++;
         }
     }
 
-    if (bruce->mPhysicsState != 2 && NewState == 2)
+    if (mPhysicsState != PHYSICS_ON_INVISIBLE && NewState == PHYSICS_ON_INVISIBLE)
     {
-        bruce->mLastFallLine = bruce->mFront;
-        bruce->mLastFallLine.x = -Mips_FixMul(bruce->mLastFallLine.x, 0x32C8);
-        bruce->mLastFallLine.y = Mips_FixMul(bruce->mLastFallLine.y, 0x32C8);
-        bruce->mLastFallLine.z = -Mips_FixMul(bruce->mLastFallLine.z, 0x32C8);
+        const int FallLineScale = 13000;
+        mLastFallLine = mFront;
+        mLastFallLine.vx = -Mips_FixMul(mLastFallLine.vx, FallLineScale);
+        mLastFallLine.vy = Mips_FixMul(mLastFallLine.vy, FallLineScale);
+        mLastFallLine.vz = -Mips_FixMul(mLastFallLine.vz, FallLineScale);
     }
 
-    if (bruce->mPhysicsState == 5 && NewState == 1)
+    if (mPhysicsState == PHYSICS_IN_WALLRIDE && NewState == PHYSICS_IN_AIR)
     {
-        CVector v40;
-        CVector v30;
-        CVector v20;
-        reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-            PhysicsTrickNames.WallRide, 0x1F4, 1);
-        if (bruce->CSuper.mAnim == 0x23)
+        Trick_Trick("WALL RIDE", 500, 1);
+        if (mAnim == WallOnLeftAnim)
         {
-            if ((bruce->CSuper.mExtraFlags & 2) == 0)
+            if ((mExtraFlags & CSuper::Mirrored) != 0)
             {
-                v40 = *(CVector *)&bruce->mRight;
-                bruce->mRight = bruce->mUp;
-                __mi__C7CVector(&v20, &v40);
-                *(CVector *)&bruce->mUp = v20;
-                goto done;
+                CVector Temp = mRight;
+                mRight = -mUp;
+                mUp = Temp;
+            }
+            else
+            {
+                CVector Temp = mRight;
+                mRight = mUp;
+                mUp = -Temp;
             }
         }
-        else if ((bruce->CSuper.mExtraFlags & 2) != 0)
+        else
         {
-            v40 = *(CVector *)&bruce->mRight;
-            bruce->mRight = bruce->mUp;
-            __mi__C7CVector(&v30, &v40);
-            *(CVector *)&bruce->mUp = v30;
-            goto done;
+            if ((mExtraFlags & CSuper::Mirrored) != 0)
+            {
+                CVector Temp = mRight;
+                mRight = mUp;
+                mUp = -Temp;
+            }
+            else
+            {
+                CVector Temp = mRight;
+                mRight = -mUp;
+                mUp = Temp;
+            }
         }
-        v40 = *(CVector *)&bruce->mRight;
-        __mi__C7CVector(&v30, (CVector *)&bruce->mUp);
-        *(CVector *)&bruce->mRight = v30;
-        *(CVector *)&bruce->mUp = v40;
     }
 
-done:
-    reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
-    bruce->mPhysicsState = NewState;
+    RotMatrixFromFRUVectors();
+    mPhysicsState = NewState;
 }
 
 /**
- * MaybeFlipAnimationTransition__6CBruce — clear markers and flip flags when entering flip states
+ * Applies the stance change or turn-around left pending by the previous
+ * animation.  Animation 0x82 played to frame 16 (which also clears mCess) or a
+ * pending mFlipAfter toggles the model mirror flag. A pending mRotateAfter
+ * turns the skater around by negating his front and right axes.
  *
  * Address:   0x80010AE8
- * Mangled:   MaybeFlipAnimationTransition__6CBruce
- * Demangled: CBruce::MaybeFlipAnimationTransition(void)
- *
+ * CBruce::MaybeFlipAnimationTransition(void)
  */
 void CBruce::MaybeFlipAnimationTransition()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->CSuper.mAnim == 0x82
-        && bruce->CSuper.mFrame >= 0x10)
+    if (mAnim == CessSlideAnim
+        && mFrame >= 16)
     {
-        bruce->mCess = 0;
-        bruce->CSuper.mExtraFlags ^= 2;
+        mCess = 0;
+        mExtraFlags ^= CSuper::Mirrored;
     }
-    if (bruce->mFlipAfter != 0)
+    if (mFlipAfter != 0)
     {
-        bruce->mFlipAfter = 0;
-        bruce->CSuper.mExtraFlags ^= 2;
+        mFlipAfter = 0;
+        mExtraFlags ^= CSuper::Mirrored;
     }
-    if (bruce->mRotateAfter != 0)
+    if (mRotateAfter != 0)
     {
-        bruce->mRotateAfter = 0;
-        bruce->mFront.x = bruce->mRotationMatrix.m[0][2] =
-            -(short)(u16)bruce->mFront.x;
-        bruce->mFront.y = bruce->mRotationMatrix.m[1][2] =
-            -(short)(u16)bruce->mFront.y;
-        bruce->mFront.z = bruce->mRotationMatrix.m[2][2] =
-            -(short)(u16)bruce->mFront.z;
-        bruce->mRight.x = bruce->mRotationMatrix.m[0][0] =
-            -(short)(u16)bruce->mRight.x;
-        bruce->mRight.y = bruce->mRotationMatrix.m[1][0] =
-            -(short)(u16)bruce->mRight.y;
-        bruce->mRight.z = bruce->mRotationMatrix.m[2][0] =
-            -(short)(u16)bruce->mRight.z;
+        mRotateAfter = 0;
+        mFront.vx = mRotationMatrix.m[0][2] =
+            -mFront.vx;
+        mFront.vy = mRotationMatrix.m[1][2] =
+            -mFront.vy;
+        mFront.vz = mRotationMatrix.m[2][2] =
+            -mFront.vz;
+        mRight.vx = mRotationMatrix.m[0][0] =
+            -mRight.vx;
+        mRight.vy = mRotationMatrix.m[1][0] =
+            -mRight.vy;
+        mRight.vz = mRotationMatrix.m[2][0] =
+            -mRight.vz;
     }
 }
 
 /**
- * Debug_RunAnim__6CBruceii
+ * Play an animation from its first frame to its last at normal speed, after
+ * applying any pending flip or turn-around from the previous animation.
  *
  * Address:   0x80010BEC
- * Mangled:   Debug_RunAnim__6CBruceii
- * Demangled: CBruce::Debug_RunAnim(int, int)
+ * CBruce::Debug_RunAnim(int, int)
  *
  * @param x  Animation index.
- * @param line  Source-line diagnostic token supplied by the caller.
+ * @param line  Source line of the call, for debugging; not used.
  */
 void CBruce::Debug_RunAnim(int x, int line)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     MaybeFlipAnimationTransition();
-    int big = 0x10000;
-    int neg = -1;
-    bruce->CSuper.mAnimSpeed = big;
-    reinterpret_cast<CSuper *>(bruce)->RunAnim(x, 0, -1, neg);
+    mAnimSpeed = AnimationFrameUnit;
+    RunAnim(x, 0, -1, -1);
 }
 
 /**
- * Debug_RunAnim1__6CBruceiii
+ * Play an animation from a chosen frame to its last frame at normal speed,
+ * after applying any pending flip or turn-around from the previous animation.
  *
  * Address:   0x80010C40
- * Mangled:   Debug_RunAnim1__6CBruceiii
- * Demangled: CBruce::Debug_RunAnim1(int, int, int)
+ * CBruce::Debug_RunAnim1(int, int, int)
  *
  * @param x  Animation index.
  * @param y  Starting animation frame.
- * @param line  Source-line diagnostic token supplied by the caller.
+ * @param line  Source line of the call, for debugging; not used.
  */
 void CBruce::Debug_RunAnim1(int x, int y, int line)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    (void)line;
     MaybeFlipAnimationTransition();
-    bruce->CSuper.mAnimSpeed = 0x10000;
-    reinterpret_cast<CSuper *>(bruce)->RunAnim(x, y, -1, -1);
+    mAnimSpeed = AnimationFrameUnit;
+    RunAnim(x, y, -1, -1);
 }
 
 /**
- * Debug_RunAnim2__6CBruceiiii
+ * Play an animation over a chosen frame range at normal speed, after applying
+ * any pending flip or turn-around from the previous animation.
  *
  * Address:   0x80010CA0
- * Mangled:   Debug_RunAnim2__6CBruceiiii
- * Demangled: CBruce::Debug_RunAnim2(int, int, int, int)
+ * CBruce::Debug_RunAnim2(int, int, int, int)
  *
  * @param x  Animation index.
  * @param y  Starting animation frame.
  * @param z  Ending animation frame.
- * @param line  Source-line diagnostic token supplied by the caller.
+ * @param line  Source line of the call, for debugging; not used.
  */
 void CBruce::Debug_RunAnim2(int x, int y, int z, int line)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    (void)line;
     MaybeFlipAnimationTransition();
-    bruce->CSuper.mAnimSpeed = 0x10000;
-    reinterpret_cast<CSuper *>(bruce)->RunAnim(x, y, z, -1);
+    mAnimSpeed = AnimationFrameUnit;
+    RunAnim(x, y, z, -1);
 }
 
 /**
- * Debug_RunAnim3__6CBruceiiiii
+ * Play an animation over a chosen frame range at normal speed with an explicit
+ * secondary target frame, after applying any pending flip or turn-around from
+ * the previous animation.
  *
  * Address:   0x80010D0C
- * Mangled:   Debug_RunAnim3__6CBruceiiiii
- * Demangled: CBruce::Debug_RunAnim3(int, int, int, int, int)
+ * CBruce::Debug_RunAnim3(int, int, int, int, int)
  *
  * @param x  Animation index.
  * @param y  Starting animation frame.
  * @param z  Ending animation frame.
- * @param zz  Final animation-control argument passed to RunAnim.
- * @param line  Source-line diagnostic token supplied by the caller.
+ * @param zz  Frame to turn back toward on reaching the ending frame, or 0 or
+ *            less to finish there.
+ * @param line  Source line of the call, for debugging; not used.
  */
 void CBruce::Debug_RunAnim3(int x, int y, int z, int zz, int line)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    (void)line;
     MaybeFlipAnimationTransition();
-    bruce->CSuper.mAnimSpeed = 0x10000;
-    reinterpret_cast<CSuper *>(bruce)->RunAnim(x, y, z, zz);
+    mAnimSpeed = AnimationFrameUnit;
+    RunAnim(x, y, z, zz);
 }
 
 /**
- * CBruce::ResetTrickBuffers(void) — clear trick buffer count
+ * Clears the buffered tap-turn state.
  *
  * Address: 0x80010D80
- *          Target: jr $ra; sw $zero, 0xeb8($a0)
- * Mangled: ResetTrickBuffers__6CBruce
- *
  */
 void CBruce::ResetTrickBuffers()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    bruce->mTapTurn = 0;
+    mTapTurn = 0;
 }
 
 /**
- * Bail__6CBrucei13ELimitBailVel
+ * Reset trick/physics state for a bail, pick the bail script, and trigger it.
  *
  * Address:   0x80010D88
- * Mangled:   Bail__6CBrucei13ELimitBailVel
- * Demangled: CBruce::Bail(int, ELimitBailVel)
- *            Reset trick/physics state for a bail, pick the bail script, and trigger it.
+ * CBruce::Bail(int, ELimitBailVel)
  *
- * @param BailNumber  Bail script/animation selector.
+ * @param BailNumber  Index into GBailsList of the bail trick to run; 0 becomes
+ *                    1 when the skater is moving slowly.
  * @param LimitBailVel  Whether the bail path limits the skater's velocity.
  */
 void CBruce::Bail(int BailNumber, ELimitBailVel LimitBailVel)
 {
-    int frame_pad[2];
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *script =
-        reinterpret_cast<CBruceScriptQueueSlice *>(bruce);
-    int bailCount = bruce->mBails;
-    int maxValue = 0x64;
-
-    bruce->mLimitBailVel = LimitBailVel;
-    bruce->mFlipAngle = 0;
-    script->mpRailTrickQueued = 0;
-    script->mTricksQueued = 0;
-    bruce->mDontStickRail = 0;
-    bruce->mOnRail = 0;
-    script->mpJumpTrick = 0;
-    script->mpOffTrick = 0;
-    script->mBailNumber = 0;
-    script->mTrickGravity = maxValue;
-    bruce->mCess = 0;
-    bruce->mManual = 0;
-    script->mDoingAScript = 0;
-    bruce->mBails = bailCount + 1;
-    reinterpret_cast<CBruce *>(bruce)->Trick_Bail();
-    bruce->mHeadHit = 0;
-    bruce->mInBail = 1;
-    bruce->mJumpPending = 0;
-    bruce->mJumpStrength = 0;
-    reinterpret_cast<CBruce *>(bruce)->ResetTrickBuffers();
-    bruce->mDoingATrick = 0;
-    bruce->mStickToRail = 0;
-    Physics_StateTransition(bruce, 1, 0x411);
+    mLimitBailVel = LimitBailVel;
+    mFlipAngle = 0;
+    mpRailTrickQueued = 0;
+    mTricksQueued = 0;
+    mDontStickRail = 0;
+    mOnRail = 0;
+    mpJumpTrick = 0;
+    mpOffTrick = 0;
+    mBailNumber = 0;
+    mTrickGravity = DefaultTrickGravity;
+    mCess = 0;
+    mManual = 0;
+    mDoingAScript = 0;
+    ++mBails;
+    this->Trick_Bail();
+    mHeadHit = 0;
+    mInBail = 1;
+    mJumpPending = 0;
+    mJumpStrength = 0;
+    this->ResetTrickBuffers();
+    mDoingATrick = 0;
+    mStickToRail = 0;
+    StateTransition(PHYSICS_IN_AIR, 1041);
     if (BailNumber == 0)
     {
-        int dot = Mips_CVecDotProd((CVector *)&bruce->CSuper.CBody.mVel, (CVector *)&bruce->CSuper.CBody.mVel);
-        int Speed = M3dMaths_SquareRoot0(dot);
-        if ((Speed << 6) <= 0x2CFFF)
+        int Speed = FixedVectorLength(mVel);
+        if (Speed < 45 * ONE)
         {
             BailNumber = 1;
         }
     }
-    short val = GBailsList[BailNumber];
-    short half = val / 2;
-    reinterpret_cast<CBruce *>(bruce)->TriggerTrick(GTricks + half);
-    reinterpret_cast<CBruce *>(bruce)->UpdateScript();
-    bruce->mDoingATrick = 0;
+    // Bail entries are signed byte offsets into a table of script words.
+    int Offset = GBailsList[BailNumber] / 2;
+    this->TriggerTrick(GTricks + Offset);
+    this->UpdateScript();
+    mDoingATrick = 0;
 }
 
 /**
- * ProjectCVectorToPlane__FP7CVectorG7SVECTOR
+ * Flatten a vector onto a plane by subtracting its component along the plane's
+ * unit normal.  The result is not rescaled, so the vector loses length.
  *
  * Address:   0x80010EB4
- * Mangled:   ProjectCVectorToPlane__FP7CVectorG7SVECTOR
- * Demangled: ProjectCVectorToPlane(CVector *, SVECTOR)
+ * ProjectCVectorToPlane(CVector *, SVECTOR)
  *
  * @param V  Vector projected in place.
  * @param Normal  Plane normal.
@@ -1965,8 +919,7 @@ void ProjectCVectorToPlane(CVector *V, SVECTOR Normal)
  * Projects a vector onto a plane while preserving its original magnitude.
  *
  * Address:   0x80010F50
- * Mangled:   CVectorRotateToPlane__FP7CVectorP7SVECTORT0
- * Demangled: CVectorRotateToPlane(CVector *, SVECTOR *, CVector *)
+ * CVectorRotateToPlane(CVector *, SVECTOR *, CVector *)
  *
  * @param InVector Source vector.
  * @param Normal Plane normal.
@@ -1974,530 +927,555 @@ void ProjectCVectorToPlane(CVector *V, SVECTOR Normal)
  */
 void CVectorRotateToPlane(CVector *InVector, SVECTOR *Normal, CVector *OutVector)
 {
-    int OldMag = M3dMaths_SquareRoot0(Mips_CVecDotProd(InVector, InVector)) << 6;
+    int OldMag = FixedVectorLength(*InVector);
 
     *OutVector = *InVector;
 
     ProjectCVectorToPlane(OutVector, *Normal);
 
-    int NewMag = M3dMaths_SquareRoot0(Mips_CVecDotProd(OutVector, OutVector)) << 6;
+    int NewMag = FixedVectorLength(*OutVector);
     OldMag >>= 8;
     NewMag >>= 8;
     *OutVector = (*OutVector * OldMag) / NewMag;
 }
 
 /**
- * UberFrig__FP6CBruceG7CVectorPc
+ * Probe for ground below a skater unless the skater is on a rail.
+ * A hit on the first vertical probe from `Pos` applies that face's dynamic
+ * lighting. The second probe places the skater above the hit point. The
+ * third and fourth probes retry from the safe X and then the safe Z
+ * coordinate.  If all four miss, the skater returns to the safe position and
+ * its X and Z velocity are recomputed from the Z velocity.
  *
  * Address: 0x80011070
- * Mangled: UberFrig__FP6CBruceG7CVectorPc
  *
- * @return 0
+ * @param pSkater  Skater to reposition.
+ * @param Pos  Position to probe from.
+ * @param text  Unused collision message.
  */
-void UberFrig(CBruce *pSkater, CVector v, char *pc)
+void UberFrig(CBruce *pSkater, CVector Pos, char *text)
 {
-    (void)pc;
-    CBrucePhysicsSlice *bruce = (CBrucePhysicsSlice *)pSkater;
-    if (bruce->mOnRail != 0)
+    // This collision trace format survives in the demo without a print call.
+    static const char collisionFormat[] = "%d: Collision (%d,%d,%d)\n";
+
+    if (pSkater->mOnRail != 0)
         return;
 
-    SLineInfo li;
+    SLineInfo LInfo;
 
-    // raycast 1
-    li.StartCoords.vx = v.vx;
-    li.StartCoords.vy = v.vy;
-    li.StartCoords.vz = v.vz;
-    li.EndCoords = li.StartCoords;
-    li.EndCoords.vy += 0x1F40000;
-    M3dColij_InitLineInfo(&li);
-    M3dZone_LineToItem(&li, 1);
-    if (li.pItem != 0)
+    // First look for ground below the proposed position.
+    LInfo.StartCoords.vx = Pos.vx;
+    LInfo.StartCoords.vy = Pos.vy;
+    LInfo.StartCoords.vz = Pos.vz;
+    LInfo.EndCoords = LInfo.StartCoords;
+    LInfo.EndCoords.vy += 8000 * ONE;
+    M3dColij_InitLineInfo(&LInfo);
+    M3dZone_LineToItem(&LInfo, 1);
+    if (LInfo.pItem != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->CalculateDynamicLighting(
-            li.pFace, li.pItem);
+        pSkater->CalculateDynamicLighting(
+            LInfo.pFace, LInfo.pItem);
         return;
     }
 
-    // raycast 2
-    li.StartCoords.vx = v.vx;
-    li.StartCoords.vy = v.vy;
-    li.StartCoords.vz = v.vz;
-    li.StartCoords.vy -= 0x12C000;
-    li.EndCoords = li.StartCoords;
-    li.EndCoords.vy += 0x190000;
-    M3dColij_InitLineInfo(&li);
-    M3dZone_LineToItem(&li, 1);
-    if (li.pItem != 0)
+    // Retry from above the position, leaving clearance over a hit.
+    enum { RecoveryProbeLength = 400 * ONE };
+    LInfo.StartCoords.vx = Pos.vx;
+    LInfo.StartCoords.vy = Pos.vy;
+    LInfo.StartCoords.vz = Pos.vz;
+    LInfo.StartCoords.vy -= 300 * ONE;
+    LInfo.EndCoords = LInfo.StartCoords;
+    LInfo.EndCoords.vy += RecoveryProbeLength;
+    M3dColij_InitLineInfo(&LInfo);
+    M3dZone_LineToItem(&LInfo, 1);
+    if (LInfo.pItem != 0)
     {
-        bruce->CSuper.CBody.CItem.mPos.x = li.Position.vx;
-        bruce->CSuper.CBody.CItem.mPos.y = li.Position.vy;
-        bruce->CSuper.CBody.CItem.mPos.z = li.Position.vz;
-        bruce->CSuper.CBody.CItem.mPos.y -= 0x1E000;
-        bruce->CSuper.CBody.mOldPos = bruce->CSuper.CBody.CItem.mPos;
+        pSkater->mPos.vx = LInfo.Position.vx;
+        pSkater->mPos.vy = LInfo.Position.vy;
+        pSkater->mPos.vz = LInfo.Position.vz;
+        pSkater->mPos.vy -= 30 * ONE;
+        pSkater->mOldPos = pSkater->mPos;
         return;
     }
 
-    // raycast 3
-    int startX = bruce->mSafePos.x;
-    li.StartCoords.vx = startX;
-    li.StartCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-    li.StartCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
-    li.EndCoords = li.StartCoords;
-    int OldX = bruce->CSuper.CBody.CItem.mPos.x;
-    int OldOldX = bruce->CSuper.CBody.mOldPos.x;
-    bruce->CSuper.CBody.CItem.mPos.x = startX;
-    bruce->CSuper.CBody.mOldPos.x = startX;
-    li.EndCoords.vy += 0x190000;
-    M3dColij_InitLineInfo(&li);
-    M3dZone_LineToItem(&li, 1);
-    if (li.pItem != 0)
+    // Try the safe X coordinate while keeping the current Z.
+    int safeX = pSkater->mSafePos.vx;
+    LInfo.StartCoords.vx = safeX;
+    LInfo.StartCoords.vy = pSkater->mPos.vy;
+    LInfo.StartCoords.vz = pSkater->mPos.vz;
+    LInfo.EndCoords = LInfo.StartCoords;
+    int OldX = pSkater->mPos.vx;
+    int OldOldX = pSkater->mOldPos.vx;
+    pSkater->mPos.vx = safeX;
+    pSkater->mOldPos.vx = safeX;
+    LInfo.EndCoords.vy += RecoveryProbeLength;
+    M3dColij_InitLineInfo(&LInfo);
+    M3dZone_LineToItem(&LInfo, 1);
+    if (LInfo.pItem != 0)
         return;
 
-    // raycast 4
-    int e4c = bruce->mSafePos.z;
-    li.StartCoords.vx = OldX;
-    li.StartCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-    li.StartCoords.vz = e4c;
-    li.EndCoords = li.StartCoords;
-    bruce->CSuper.CBody.CItem.mPos.x = OldX;
-    bruce->CSuper.CBody.mOldPos.x = OldOldX;
-    bruce->CSuper.CBody.CItem.mPos.z = e4c;
-    bruce->CSuper.CBody.mOldPos.z = e4c;
-    li.EndCoords.vy += 0x190000;
-    M3dColij_InitLineInfo(&li);
-    M3dZone_LineToItem(&li, 1);
-    if (li.pItem != 0)
+    // Try the safe Z coordinate with the original X coordinate.
+    int safeZ = pSkater->mSafePos.vz;
+    LInfo.StartCoords.vx = OldX;
+    LInfo.StartCoords.vy = pSkater->mPos.vy;
+    LInfo.StartCoords.vz = safeZ;
+    LInfo.EndCoords = LInfo.StartCoords;
+    pSkater->mPos.vx = OldX;
+    pSkater->mOldPos.vx = OldOldX;
+    pSkater->mPos.vz = safeZ;
+    pSkater->mOldPos.vz = safeZ;
+    LInfo.EndCoords.vy += RecoveryProbeLength;
+    M3dColij_InitLineInfo(&LInfo);
+    M3dZone_LineToItem(&LInfo, 1);
+    if (LInfo.pItem != 0)
         return;
 
-    // all raycasts missed
-    bruce->CSuper.CBody.CItem.mPos = bruce->mSafePos;
-    bruce->CSuper.CBody.mOldPos = bruce->CSuper.CBody.CItem.mPos;
-    int iv = -bruce->CSuper.CBody.mVel.z;
-    bruce->CSuper.CBody.mVel.x = iv / 2;
-    bruce->CSuper.CBody.mVel.z = bruce->CSuper.CBody.mVel.x / 2;
+    // With no ground under either axis, restore the entire safe position.
+    pSkater->mPos = pSkater->mSafePos;
+    pSkater->mOldPos = pSkater->mPos;
+    int reversedZ = -pSkater->mVel.vz;
+    pSkater->mVel.vx = reversedZ / 2;
+    pSkater->mVel.vz = pSkater->mVel.vx / 2;
 }
 
 /**
- * CBruce::FrigDarkenObject(void) — darken tricked-on object based on score
+ * Reports the item the skater last tricked on to TrickOb_TrickedOnItem with the
+ * current trick score, when there is such an item, mLastPSX is set and the
+ * score is positive.
  *
  * Address: 0x8001131C
- * Mangled: FrigDarkenObject__6CBruce
- *
  */
 void CBruce::FrigDarkenObject()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mLastSItem != 0)
+    if (mLastSItem != 0)
     {
-        if (bruce->mLastPSX != 0)
+        if (mLastPSX != 0)
         {
-            int score = bruce->mPanelData.TotalScore();
-            if (score > 0)
+            int Score = mPanelData.TotalScore();
+            if (Score > 0)
             {
-                // The legacy target return is incidental and intentionally ignored.
+                // The return value is not used.
                 TrickOb_TrickedOnItem(
-                    bruce->mLastSItem, reinterpret_cast<void *>(bruce), score);
+                    mLastSItem, this, Score);
             }
         }
     }
 }
 
 /**
- * CBruce::TrickObRail(void) — empty rail-trick hook that preserves
- * the original compiler's empty stack frame.
+ * Trick-object hook called when a grind or handplant starts; does nothing.
  *
  * Address: 0x80011378
- *          Target: addiu $sp,-0x10; addiu $sp,0x10; jr $ra; nop
- * Mangled: TrickObRail__6CBruce
- *
  */
 void CBruce::TrickObRail()
 {
-    int frame[4];
 }
 
-// ====== 0x80011388 StartHandPlant__6CBruce =====================================
-// StartHandPlant__6CBruce
-// Address: 0x80011388
-// Demangled: CBruce::StartHandPlant(void)
+/** A planted trick still held on landing can trigger a bail. */
+enum { BailIfSquareHeld = 1 << 13, BailIfCircleHeld = 1 << 14 };
+
+/**
+ * Starts a handplant on the rail the skater has reached.  If he has not taken
+ * off and cannot, he just stops sticking to the rail.  Otherwise it awards the
+ * Handplant trick, starts the animation at frame 8, enters
+ * PHYSICS_IN_HANDPLANT, plays the sound, places him at the rail
+ * point, stops him re-sticking to this rail, and reverses his vertical velocity
+ * with the horizontal velocity cleared.
+ *
+ * Address:   0x80011388
+ * CBruce::StartHandPlant(void)
+ */
 void CBruce::StartHandPlant()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    bruce->mHandPlantTweaked = 0;
-    if (bruce->mTrickTookOff == 0)
+    mHandPlantTweaked = 0;
+    if (mTrickTookOff == 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-        if (bruce->mTrickTookOff == 0)
+        this->Trick_TakeOff();
+        if (mTrickTookOff == 0)
         {
-            bruce->mStickToRail = 0;
+            mStickToRail = 0;
             goto epilogue;
         }
     }
-    reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-        PhysicsTrickNames.Handplant, 0x3E8, 1);
-    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(0x22, 8, 0x586);
-    bruce->mDoingWhatTrick = bruce->mDoingWhatTrick | 0x4000;
-    Physics_StateTransition(bruce, 8, 0x588);
-    SFX_PlayX(0xE7, 0x1000, 0);
-    bruce->CSuper.CBody.CItem.mPos = bruce->mRailPos;
-    bruce->CSuper.CBody.CItem.mPos.y =
-        bruce->CSuper.CBody.CItem.mPos.y - 0x1E;
+    this->Trick_Trick("Handplant", 1000, 1);
+    this->Debug_RunAnim1(HandPlantAnim, 8, 1414);
+    mDoingWhatTrick |= BailIfCircleHeld;
+    StateTransition(PHYSICS_IN_HANDPLANT, 1416);
+    SFX_PlayX(231, 4096, 0);
+    mPos = mRailPos;
+    mPos.vy -= 30;
     TrickObRail();
-    bruce->mDontStickRail = bruce->mCurrentRailStart;
-    bruce->CSuper.CBody.mVel.x = 0;
-    bruce->CSuper.CBody.mVel.z = 0;
-    bruce->CSuper.CBody.mVel.y = -bruce->CSuper.CBody.mVel.y;
+    mDontStickRail = mCurrentRailStart;
+    mVel.vx = 0;
+    mVel.vz = 0;
+    mVel.vy = -mVel.vy;
 epilogue:
     ;
 }
 
-/*
- * PHYSICS_RECON_* identifiers are reconstruction-local expression names;
- * original preprocessor identifiers are not present in the target artifacts.
- */
-#define PHYSICS_RECON_EFFECTIVE_BALANCE(self)                                      \
-    (Cheat_StatsOverride != 0                                                \
-         ? Cheat_StatsOverride                                              \
-         : Stats[((CBrucePhysicsSlice *)(self))->mSkaterType].Balance        \
-               + ((((CBrucePhysicsSlice *)(self))->mMagicTime != 0          \
-                   || Cheat_Fire != 0)                                      \
-                      ? 3                                                    \
-                      : 0)                                                   \
-               + (unsigned char)                                             \
-                     ((CBrucePhysicsSlice *)(self))->mpBoardStats->balance)
+#define PHYSICS_BALANCE_POINTS(skater) \
+    PHYSICS_STAT_POINTS(skater, Cheat_StatsOverride, Balance, balance)
+#define PHYSICS_BALANCE_STAT(skater) Sint32(PHYSICS_BALANCE_POINTS(skater))
 
-/** Return the branch-free absolute value used by the rail proximity tests. */
-static inline int PhysicsAbsolute(int value)
+/** Grinds and manuals share a steering step and a limit on total lean. */
+enum { BalanceStep = 20, BalanceLimit = 4000 };
+
+/** Starting lean is 30 units per balance point before damping. */
+#define PHYSICS_MANUAL_LEAN(skater) (PHYSICS_BALANCE_POINTS(skater) * 30u)
+
+/** More balance reduces the drift away from the centre of the meter. */
+#define PHYSICS_BALANCE_RESISTANCE(skater) \
+    Sint32(PHYSICS_BALANCE_POINTS(skater) * 3u + 28u)
+
+/**
+ * Scale a balance change by the duration of the trick. Divide the signed
+ * low word toward zero. Lean and timer updates wrap at 32 bits.
+ */
+#define PHYSICS_TIMED_LEAN(lean, duration) \
+    (Sint32((lean) * (duration)) / 80)
+
+/**
+ * Read the inputs for starting a grind or manual. The trick name selects
+ * the matching lean and timer fields on CBruce.
+ */
+#define PHYSICS_READ_BALANCE(trick, lean, overrideValue, elapsed) \
+    do {                                                          \
+        (lean) = m##trick##LeanDir;                               \
+        (overrideValue) = Cheat_StatsOverride;                    \
+        (elapsed) = m##trick##Time;                               \
+    } while (0)
+
+/**
+ * Damp the starting lean for a grind or manual, then scale it by elapsed time.
+ * The first division rounds toward zero before the time adjustment.
+ */
+static inline int PhysicsDampedLean(const CBruce *skater, const int &direction,
+                                    int overrideValue, int elapsed)
 {
-    int sign = value >> 31;
-    return (value ^ sign) - sign;
+    const Uint32 lean = direction;
+    return PHYSICS_TIMED_LEAN(
+        Sint32(lean * (100u - PHYSICS_STAT_POINTS(
+            skater, overrideValue, Balance, balance) * 15)) / 100,
+        elapsed + 60u);
 }
 
-/** Return the branch-free magnitude of one signed script operand. */
-static inline int PhysicsShortAbsolute(unsigned short value)
+static const Uint32 FastKickSpeedRating = 22;
+static const Uint32 BaseSpeedRating = 39;
+static const Uint32 FinalSpeedRating = 50;
+
+/** Read the stat contribution to movement speed. */
+static inline Uint32 PhysicsSkaterSpeed(const CBruce *bruce)
 {
-    int sign = (short)value >> 31;
-    return (short)((value ^ sign) - sign);
+    return Stats[bruce->mSkaterType].Speed;
+}
+
+/** Read the board contribution to movement speed. */
+static inline Uint8 PhysicsBoardSpeed(const CBruce *bruce)
+{
+    return bruce->mpBoardStats->speed;
+}
+
+/** The skater rides 25 units above the rail. Sparks start at rail height. */
+enum { RailHeightOffset = 25 << 12 };
+
+/**
+ * Play the grind start or end sound selected by the rail's spark setting.
+ * Some materials share a sound across both settings.
+ */
+static inline void PlayGrindTransitionSound(
+    bool sparks, int withSparks, int withoutSparks)
+{
+    if (sparks)
+        SFX_PlayX(withSparks, SkaterSoundVolume, 0);
+    else
+        SFX_PlayX(withoutSparks, SkaterSoundVolume, 0);
 }
 
 /**
- * StartGrind__6CBruce
+ * Put the skater onto the pending rail contact and start a grind.  Snaps him
+ * just above the rail, updates the grind timer and balance lean, plays the
+ * rail material's grind sound, enters PHYSICS_ON_RAIL and adds a speed boost
+ * along the rail.  The grind trick is a rail trick queued in the last 30
+ * frames if there is one, otherwise one picked from the side of the rail,
+ * stance, approach angle and the held or double-tapped direction.
  *
  * Address:   0x80011478
- * Mangled:   StartGrind__6CBruce
- * Demangled: CBruce::StartGrind(void)
- *
+ * CBruce::StartGrind(void)
  */
 void CBruce::StartGrind()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
-    int temp;
-    int FrontDot;
-    int RightDot;
-    int VelDot;
-    int Direction;
-    int RailTrick;
+    mGrindReleasedLR = 0;
+    mPos = mRailPos;
+    mPos.vy = Uint32(mPos.vy) - RailHeightOffset;
+    mStickToRail = 0;
+    mOnRail = 1;
+    mGrindPos = mPos;
+    mGrindStartPos = mPos;
 
-    bruce->mGrindReleasedLR = 0;
-    bruce->CSuper.CBody.CItem.mPos = bruce->mRailPos;
-    bruce->CSuper.CBody.CItem.mPos.y = bruce->CSuper.CBody.CItem.mPos.y - 0x19000;
-    bruce->mStickToRail = 0;
-    bruce->mOnRail = 1;
-    bruce->mGrindPos = bruce->CSuper.CBody.CItem.mPos;
-    bruce->mGrindStartPos = bruce->CSuper.CBody.CItem.mPos;
-
-    /* Same rail as last frame builds the score multiplier; a new one resets it. */
-    if (bruce->mCurrentRailStart != bruce->mLastRailStart)
+    /* Switching rails clears the lean and takes 30 frames off the timer,
+       down to zero. Repeating a rail adds 40 frames before damping. */
+    if (mCurrentRailStart != mLastRailStart)
     {
-        bruce->mGrindTime = bruce->mGrindTime - 0x1E;
-        if (bruce->mGrindTime < 0)
-            bruce->mGrindTime = 0;
-        bruce->mGrindLeanDir = 0;
-        bruce->mLastRailStart = bruce->mCurrentRailStart;
+        mGrindTime -= 30u;
+        if (mGrindTime < 0)
+            mGrindTime = 0;
+        mLastRailStart = mCurrentRailStart;
+        mGrindLeanDir = 0;
     }
     else
     {
-        bruce->mGrindTime = bruce->mGrindTime + 0x28;
+        mGrindTime += 40u;
     }
 
-    bruce->mGrindLeanDir =
-        (bruce->mGrindLeanDir
-         * (100
-            - (Cheat_StatsOverride != 0
-                   ? Cheat_StatsOverride
-                   : Stats[bruce->mSkaterType].Balance
-                         + ((bruce->mMagicTime != 0 || Cheat_Fire != 0)
-                                ? (temp = (unsigned char)
-                                              bruce->mpBoardStats->balance) + 3
-                                : (temp = (unsigned char)
-                                              bruce->mpBoardStats->balance)))
-                * 0xF)
-         / 100
-         * (bruce->mGrindTime + 0x3C))
-        / 0x50;
+    {
+        int lean, overrideValue, elapsed;
+        PHYSICS_READ_BALANCE(Grind, lean, overrideValue, elapsed);
+        mGrindLeanDir = PhysicsDampedLean(this, lean, overrideValue, elapsed);
+    }
 
-    bruce->mNumGrinds = bruce->mNumGrinds + 1;
+    mNumGrinds = mNumGrinds + 1;
 
-    switch (bruce->mRailType)
+    switch (mRailType)
     {
     case 0:
-        /* Both rail-spark variants use the same demo-build sound ID. */
-        if (bruce->mRailSparks != 0)
-            SFX_PlayX(5, 0x2000, 0);
-        else
-            SFX_PlayX(5, 0x2000, 0);
+        PlayGrindTransitionSound(mRailSparks != 0, 5, 5);
         break;
     case 1:
-        if (bruce->mRailSparks != 0)
-            SFX_PlayX(0xD5, 0x2000, 0);
-        else
-            SFX_PlayX(0xD6, 0x2000, 0);
+        PlayGrindTransitionSound(mRailSparks != 0, 213, 214);
         break;
     case 2:
-        /* Both rail-spark variants use the same demo-build sound ID. */
-        if (bruce->mRailSparks != 0)
-            SFX_PlayX(0xC8, 0x2000, 0);
-        else
-            SFX_PlayX(0xC8, 0x2000, 0);
+        PlayGrindTransitionSound(mRailSparks != 0, 200, 200);
         break;
     case 3:
-        if (bruce->mRailSparks != 0)
-            SFX_PlayX(0xD7, 0x2000, 0);
-        else
-            SFX_PlayX(0xD6, 0x2000, 0);
+        PlayGrindTransitionSound(mRailSparks != 0, 215, 214);
         break;
     }
 
-    Physics_StateTransition(bruce, 4, 0x5DE);
-    bruce->mDoingATrick = 1;
-    bruce->mComboCounter = bruce->mComboCounter + 1;
-    bruce->mRails = bruce->mRails + 1;
+    StateTransition(PHYSICS_ON_RAIL, 1502);
+    mDoingATrick = 1;
+    mComboCounter = mComboCounter + 1;
+    mRails = mRails + 1;
     TrickObRail();
 
-    /* Rail right-hand normal, as the cross of the segment with world up. */
+    /* The approach from the last ground position to the rail, flattened and
+       turned a quarter turn; its dot with the rail direction tells which side
+       of the rail the skater came from. */
     CVector mSideVel =
-        *(CVector *)&bruce->mRailPos - *(CVector *)&bruce->mLastGroundPos;
+        mRailPos - mLastGroundPos;
     mSideVel.vy = 0;
-    temp = mSideVel.vx;
+    int temp = mSideVel.vx;
     mSideVel.vx = mSideVel.vz;
-    mSideVel.vz = -temp;
+    mSideVel.vz = 0u - temp;
 
-    FrontDot = Mips_CVecDotProd(
-        (CVector *)&bruce->mRailDir, (CVector *)&bruce->mFront);
-    RightDot = Mips_CVecDotProd(
-        (CVector *)&bruce->mRailDir, (CVector *)&bruce->mRight);
-    VelDot = Mips_CVecDotProd(
-        (CVector *)&bruce->mRailDir, &mSideVel);
+    int FrontDot = Mips_CVecDotProd(
+        &mRailDir, &mFront);
+    int RightDot = Mips_CVecDotProd(
+        &mRailDir, &mRight);
+    int VelDot = Mips_CVecDotProd(
+        &mRailDir, &mSideVel);
 
-    if (bruce->mDontStickRail != bruce->mCurrentRailStart)
+    if (mDontStickRail != mCurrentRailStart)
     {
-        bruce->mRail_RightOfRail = 0;
-        bruce->mRail_FrontSide = 0;
+        mRail_RightOfRail = 0;
+        mRail_FrontSide = 0;
         if (VelDot > 0)
-            bruce->mRail_RightOfRail = 1;
-        bruce->mRail_SkaterFlipped = 0;
-        if ((bruce->CSuper.mExtraFlags & 2) != 0)
-            bruce->mRail_SkaterFlipped = 1;
-        if (bruce->mRail_RightOfRail != bruce->mRail_SkaterFlipped)
-            bruce->mRail_FrontSide = 1;
+            mRail_RightOfRail = 1;
+        mRail_SkaterFlipped = 0;
+        if ((mExtraFlags & CSuper::Mirrored) != 0)
+            mRail_SkaterFlipped = 1;
+        if (mRail_RightOfRail != mRail_SkaterFlipped)
+            mRail_FrontSide = 1;
     }
 
-    bruce->mRail_Backwards = 0;
-    bruce->mRail_Parallel = 0;
-    if (PhysicsAbsolute(RightDot) < 0xB33)
+    mRail_Backwards = 0;
+    mRail_Parallel = 0;
+    if (PhysicsAbsolute(RightDot) < 2867)
     {
-        bruce->mRail_Parallel = 1;
+        mRail_Parallel = 1;
         if (FrontDot > 0)
-            bruce->mRail_Backwards = 1;
+            mRail_Backwards = 1;
     }
     else
     {
-        if ((bruce->CSuper.mExtraFlags & 2) != 0)
-            RightDot = -RightDot;
+        if ((mExtraFlags & CSuper::Mirrored) != 0)
+            RightDot = 0u - RightDot;
         if (RightDot < 0)
-            bruce->mRail_Backwards = 1;
+            mRail_Backwards = 1;
     }
-    bruce->mDontStickRail = bruce->mCurrentRailStart;
+    mDontStickRail = mCurrentRailStart;
 
-    Direction = reinterpret_cast<CBruce *>(bruce)->GetDirection();
-    if ((unsigned int)(Direction - 1) < 4)
+    /* Scan the last 60 frames for two presses of the held cardinal direction.
+       Other buttons may be pressed between the two taps. */
+    const int DoubleTapFrames = 60;
+    const int RailQueueFrames = 30;
+    int Direction = this->GetDirection();
+    if (Direction >= 1 && Direction <= 4)
     {
-        int LastEvent = bruce->mEventQueuePos - 1;
+        int LastEvent = mEventQueuePos - 1;
         int FoundFirst = 0;
         if (LastEvent < 0)
-            LastEvent = 0x1F;
+            LastEvent = ButtonEventCount - 1;
 
-        int Event = reinterpret_cast<CBruce *>(bruce)
-                        ->GetPreviousPressedEvent(
-                            LastEvent, 0, 0x3C, LastEvent);
+        int Event = GetPreviousPressedEvent(
+            LastEvent, 0, DoubleTapFrames, LastEvent);
         while (Event >= 0)
         {
-            if (bruce->mEventQueue[Event].Button == Direction &&
-                FoundFirst)
+            if (mEventQueue[Event].Button == Direction)
             {
-                Direction += 8;
-                break;
-            }
-            if (bruce->mEventQueue[Event].Button == Direction)
+                if (FoundFirst)
+                {
+                    Direction += 8;
+                    break;
+                }
                 FoundFirst = 1;
-            Event = reinterpret_cast<CBruce *>(bruce)
-                        ->GetPreviousPressedEvent(
-                            Event, 1, 0x3C, LastEvent);
+            }
+            Event = GetPreviousPressedEvent(
+                Event, 1, DoubleTapFrames, LastEvent);
         }
     }
 
-    bruce->mRail_BadLedge = 0;
-    if (bruce->mRail_LedgeType != 0)
+    mRail_BadLedge = 0;
+    if (mRail_LedgeType != 0)
     {
-        bruce->mRail_BadLedge =
-            (unsigned int)(bruce->mRail_LedgeType >> 1) ^
-            bruce->mRail_RightOfRail ^
-            (unsigned int)((bruce->mRail_Direction + 1) >> 1);
+        mRail_BadLedge =
+            (unsigned int)(mRail_LedgeType >> 1) ^
+            mRail_RightOfRail ^
+            (unsigned int)((mRail_Direction + 1) >> 1);
     }
 
-    RailTrick =
-        bruce->mRail_RightOfRail
-        + bruce->mRail_Parallel * 2
-        + bruce->mRail_Backwards * 4
-        + bruce->mRail_SkaterFlipped * 8
-        + Direction * 0x10;
-    CVector Vel = *(CVector *)&bruce->mRailDir;
+    int RailTrick =
+        mRail_RightOfRail
+        + mRail_Parallel * 2
+        + mRail_Backwards * 4
+        + mRail_SkaterFlipped * 8
+        + Direction * 16;
+    CVector Vel = mRailDir;
 
-    Vel *=
-        (Cheat_StatsOverride != 0
-             ? Cheat_StatsOverride
-             : Stats[bruce->mSkaterType].Speed
-                   + ((bruce->mMagicTime != 0
-                       || Cheat_Fire != 0)
-                          ? 3
-                          : 0)
-                   + (unsigned char)
-                         bruce->mpBoardStats->speed)
-        + 5;
-    *(CVector *)&bruce->CSuper.CBody.mVel += Vel;
-    bruce->mRailFlip = 1;
-    bruce->mRailSparks = 0;
+    Vel *= Sint32(PHYSICS_STAT_POINTS(
+        this, Cheat_StatsOverride, Speed, speed) + 5u);
+    mVel += Vel;
+    mRailFlip = 1;
+    mRailSparks = 0;
 
-    if (bruce->mpRailTrickQueued != 0 &&
-        XFrames - bruce->mRailTrickTime < 0x1E)
+    if (mpRailTrickQueued != 0 &&
+        Sint32(Uint32(XFrames) - mRailTrickTime) < RailQueueFrames)
     {
-        reinterpret_cast<CBruce *>(bruce)->TriggerTrick(
-            bruce->mpRailTrickQueued);
-        bruce->mpRailTrickQueued = 0;
+        this->TriggerTrick(mpRailTrickQueued);
+        mpRailTrickQueued = 0;
     }
     else
     {
-        reinterpret_cast<CBruce *>(bruce)->TriggerTrick(RailTrick);
+        this->TriggerTrick(RailTrick);
     }
-    reinterpret_cast<CBruce *>(bruce)->UpdateScript();
-#undef bruce
+    this->UpdateScript();
 }
 
 /**
- * CBruce::HandleStickToRail(void) — resolve pending rail adhesion and bail state
+ * Decides whether the skater takes the rail he has reached.  Counts down the
+ * same-rail and don't-stick timers, and lets go of the rail unless Triangle is
+ * held and he is not bailing, falling on an invisible face, rail-inhibited or
+ * already on a rail.  A trick that cannot yet end, or an unfinished flip,
+ * bails him unless the animation is within the rail slack of its target frame.
+ * Moving upward facing straight up a near-vertical surface (up, right and
+ * surface normal all near horizontal) with Up held starts a handplant;
+ * otherwise, once he has taken off, a grind.
  *
  * Address:   0x80011A4C
- * Mangled:   HandleStickToRail__6CBruce
- * Demangled: CBruce::HandleStickToRail(void)
- *
+ * CBruce::HandleStickToRail(void)
  */
 void CBruce::HandleStickToRail()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mPad->Triangle.Pressed == 0)
-        bruce->mJumpInhibit = 0;
+    if (mPad->Triangle.Pressed == 0)
+        mJumpInhibit = 0;
 
-    if (bruce->mSameRailTimer != 0)
-        bruce->mSameRailTimer = bruce->mSameRailTimer - 1;
+    if (mSameRailTimer != 0)
+        mSameRailTimer = mSameRailTimer - 1;
 
-    if (bruce->mDontStickTimer <= 0)
+    if (mDontStickTimer <= 0)
         goto try_stick;
-    bruce->mDontStickTimer = bruce->mDontStickTimer - 1;
-    bruce->mOnRail = 0;
+    mDontStickTimer = mDontStickTimer - 1;
+    mOnRail = 0;
 
 cleanup:
-    bruce->mStickToRail = 0;
+    mStickToRail = 0;
     return;
 
 try_stick:
-    if (bruce->mPad->Triangle.Pressed == 0)
+    if (mPad->Triangle.Pressed == 0)
         goto cleanup;
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
         goto cleanup;
-    if (bruce->mPhysicsState == 2 && bruce->CSuper.CBody.mVel.y > 0)
+    if (mPhysicsState == PHYSICS_ON_INVISIBLE && mVel.vy > 0)
         goto cleanup;
-    if (bruce->mRailInhibit != 0)
+    if (mRailInhibit != 0)
         goto cleanup;
-    if (bruce->mStickToRail == 0)
+    if (mStickToRail == 0)
         return;
-    if (bruce->mOnRail != 0)
+    if (mOnRail != 0)
         goto cleanup;
 
-    bruce->mDontStickTimer = 0;
-    if (bruce->mPhysicsState == 0)
+    mDontStickTimer = 0;
+    if (mPhysicsState == PHYSICS_ON_GROUND)
     {
-        bruce->mNum180Spins = 0;
-        bruce->mTallyAngles = 0;
+        mNum180Spins = 0;
+        mTallyAngles = 0;
     }
 
     int Bailing = 0;
-    if (bruce->mFlipNum != 0)
+    if (mFlipNum != 0)
     {
-        if (bruce->mFlipSpeed > 0)
+        if (mFlipSpeed > 0)
         {
-            int angle = bruce->mFlipAngle;
-            angle &= 0xFFF;
-            Bailing = angle < 0xED4;
+            int angle = mFlipAngle;
+            angle &= PhysicsAngleMask;
+            Bailing = angle < 3796;
         }
-        else if ((bruce->mFlipAngle & 0xFFF) > 300)
+        else if ((mFlipAngle & PhysicsAngleMask) > 300)
         {
             Bailing = 1;
         }
     }
 
-    int d50 = bruce->mDoingATrick;
-    if ((d50 != 0 && bruce->mCanStartNextTrick == 0) || Bailing)
+    int d50 = mDoingATrick;
+    if ((d50 != 0 && mCanStartNextTrick == 0) || Bailing)
     {
-        int e64 = bruce->mRailSlack;
+        int e64 = mRailSlack;
         int bail = 1;
         if (e64 != 0)
         {
-            if (*(signed char *)((int)&bruce->CSuper.mAnimDir) == 1)
+            if (mAnimDir == 1)
             {
-                int current = (int)bruce->CSuper.mFrame;
-                bail = current < ((int)*(signed char *)&bruce->CSuper.mTargetFrame - e64);
+                int current = mFrame;
+                bail = current < (mTargetFrame - e64);
             }
-            else if ((int)bruce->CSuper.mFrame <= ((int)*(signed char *)&bruce->CSuper.mTargetFrame + e64))
+            else if (mFrame <= (mTargetFrame + e64))
             {
                 bail = 0;
             }
         }
         if (bail)
         {
-            reinterpret_cast<CBruce *>(bruce)->Bail(
-                (int)bruce->mRailBailNumber, DO_LIMIT);
-            ++bruce->mTrickBails;
-            bruce->mRailBailNumber = 0;
+            this->Bail(
+                mRailBailNumber, DO_LIMIT);
+            ++mTrickBails;
+            mRailBailNumber = 0;
             return;
         }
     }
 
     if (d50 != 0)
-        bruce->mTrickAwarded = 1;
+        mTrickAwarded = 1;
 
-    if (bruce->CSuper.CBody.mVel.y < 0)
+    if (mVel.vy < 0)
     {
-        int x = PhysicsAbsolute(bruce->mUp.y);
+        int x = PhysicsAbsolute(mUp.vy);
         if (x < 3000)
         {
-            int y = PhysicsAbsolute((int)(short)*(unsigned short *)((int)&bruce->CSuper.CBody.mNormal.y));
-            if (y < 0x5DC)
+            int y = PhysicsAbsolute(mNormal.vy);
+            if (y < 1500)
             {
-                int z = PhysicsAbsolute(bruce->mRight.y);
-                if (z < 0x5DC && (char)bruce->mPad->Up.Pressed != 0)
+                int z = PhysicsAbsolute(mRight.vy);
+                if (z < 1500 && mPad->Up.Pressed != 0)
                 {
                     StartHandPlant();
                     return;
@@ -2506,7 +1484,7 @@ try_stick:
         }
     }
 
-    if (bruce->mTrickTookOff != 0)
+    if (mTrickTookOff != 0)
     {
         StartGrind();
         return;
@@ -2515,61 +1493,40 @@ try_stick:
 }
 
 /**
- * HandleBailOnLanding__6CBrucei
+ * Bails the skater on landing for a plant still held with Square or Circle,
+ * a trick script that cannot yet end, or a flip more than 300 angle units
+ * short of complete. Uses the trick's bail number and counts the bail.
  *
  * Address:   0x80011CF8
- * Mangled:   HandleBailOnLanding__6CBrucei
- * Demangled: CBruce::HandleBailOnLanding(int)
+ * CBruce::HandleBailOnLanding(int)
  *
- * @param line  Source line/debug marker passed by callers.
+ * @param line  Source line of the call, for debugging; not used.
  */
 void CBruce::HandleBailOnLanding(int line)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mInBail != 0)
+    int Bailing = 0;
+    if (mInBail != 0)
         return;
 
-    if (bruce->mDoingATrick == 0)
-    {
-        register int early_landing asm("$5") = bruce->mFlipNum;
-        if (early_landing == 0)
-            return;
-    }
+    if (mDoingATrick == 0 && mFlipNum == 0)
+        return;
 
-    register int flags asm("$6") = bruce->mDoingWhatTrick;
-    register int landing asm("$5") = bruce->mFlipNum;
-    register int bail_a asm("$3") = 0;
-    if ((flags & 0x2000) != 0)
+    Bailing |= (mDoingWhatTrick & BailIfSquareHeld) && mPad->Square.Pressed;
+    Bailing |= (mDoingWhatTrick & BailIfCircleHeld) && mPad->Circle.Pressed;
+    Bailing |= (mCanStartNextTrick == 0);
+    if (mFlipNum != 0)
     {
-        bail_a = bruce->mPad->Square.Pressed != 0;
-    }
-
-    register int Bailing asm("$4") = bail_a;
-    register int bail_b asm("$3") = 0;
-    if ((flags & 0x4000) != 0)
-    {
-        bail_b = bruce->mPad->Circle.Pressed != 0;
-    }
-    asm volatile("" : "+r"(flags));
-
-    register int d54_val asm("$2") = bruce->mCanStartNextTrick;
-    Bailing = Bailing | bail_b;
-    register int d54_zero asm("$2") = (d54_val == 0);
-    Bailing = Bailing | d54_zero;
-    if (landing != 0)
-    {
-        if (bruce->mFlipSpeed > 0)
+        if (mFlipSpeed > 0)
         {
-            int angle = bruce->mFlipAngle & 0xFFF;
-            if (angle < 0xED4)
+            int angle = mFlipAngle & PhysicsAngleMask;
+            if (angle < 3796)
                 goto set_bail;
             goto check_bail;
         }
         else
         {
-            int angle = bruce->mFlipAngle & 0xFFF;
-            if (angle < 0x12D)
+            int angle = mFlipAngle & PhysicsAngleMask;
+            if (angle < 301)
                 goto check_bail;
         }
 set_bail:
@@ -2578,76 +1535,69 @@ set_bail:
 check_bail:
     if (Bailing != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->Bail(
-            (int)bruce->mBailNumber, DO_LIMIT);
-        register int bail_count asm("$2") = bruce->mTrickBails;
-        bruce->mBailNumber = 0;
-        bail_count++;
-        bruce->mTrickBails = bail_count;
+        this->Bail(
+            mBailNumber, DO_LIMIT);
+        mBailNumber = 0;
+        mTrickBails++;
     }
 }
 
 /**
- * HandleBailPerpendicular__6CBruceG7SVECTOR
- *
- * Address: 0x80011E18
- * Mangled: HandleBailPerpendicular__6CBruceG7SVECTOR
- *
  * Projects the skater's velocity and heading into the landing plane, records
  * landing quality, and chooses the lateral bail direction when nearly sideways.
+ * Nothing is rated when the in-plane speed is low.
+ *
+ * Address: 0x80011E18
  *
  * @param Normal  Surface normal used to resolve the perpendicular bail.
  */
 void CBruce::HandleBailPerpendicular(SVECTOR Normal)
 {
     CVector InplaneVel;
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
 
-    bruce->mPerfectLanding = 0;
-    bruce->mSloppyLanding = 0;
+    mPerfectLanding = 0;
+    mSloppyLanding = 0;
 
-    InplaneVel = *(CVector *)&bruce->CSuper.CBody.mVel;
+    InplaneVel = mVel;
     ProjectCVectorToPlane(&InplaneVel, Normal);
 
-    int Speed = M3dMaths_SquareRoot0(
-        Mips_CVecDotProd(&InplaneVel, &InplaneVel)) << 6;
-    if (Speed > 0x1E000)
+    int Speed = FixedVectorLength(InplaneVel);
+    if (Speed > 30 * ONE)
     {
         CVector PlaneUnitVector;
         CVector InplaneFront;
 
         PlaneUnitVector = InplaneVel;
-        M3dUtils_NormaliseVector((CVector *)&PlaneUnitVector);
+        M3dUtils_NormaliseVector(&PlaneUnitVector);
 
-        CVector *Front = (CVector *)&bruce->mFront;
+        CVector *Front = &mFront;
         InplaneFront = *Front;
         ProjectCVectorToPlane(&InplaneFront, Normal);
-        M3dUtils_NormaliseVector((CVector *)&InplaneFront);
+        M3dUtils_NormaliseVector(&InplaneFront);
 
         int rawDot = Mips_CVecDotProd(
             &PlaneUnitVector, &InplaneFront);
         int Dot = PhysicsAbsolute(rawDot);
-        if (Dot >= 0xFC2)
-            bruce->mPerfectLanding = 1;
-        if (Dot < 0xB50)
-            bruce->mSloppyLanding = 1;
+        if (Dot >= 4034)
+            mPerfectLanding = 1;
+        if (Dot < 2896)
+            mSloppyLanding = 1;
 
-        if (Dot < 0x666)
+        if (Dot < 1638)
         {
             VECTOR v;
             CVector vv;
 
-            reinterpret_cast<CBruce *>(bruce)->FlipToVelocity();
-            CVector *Right = (CVector *)&bruce->mRight;
+            this->FlipToVelocity();
+            CVector *Right = &mRight;
             int RightDot = Mips_CVecDotProd(&InplaneVel, Right);
 
-            vv = *(CVector *)&bruce->CSuper.CBody.mOldPos - *(CVector *)&bruce->mOldPos2;
+            vv = mOldPos - mOldPos2;
             v.vx = vv.vx;
             v.vy = vv.vy;
             v.vz = vv.vz;
             int mag = PhysicsAbsolute(vv.vx) + PhysicsAbsolute(vv.vy);
-            if (mag + PhysicsAbsolute(vv.vz) > 0x8000)
+            if (mag + PhysicsAbsolute(vv.vz) > 8 * ONE)
             {
                 v.vx = vv.vx >> 4;
                 v.vy = vv.vy >> 4;
@@ -2655,398 +1605,280 @@ void CBruce::HandleBailPerpendicular(SVECTOR Normal)
             }
             VectorNormal(&v, &v);
 
-            {
-                register int nvx = -v.vx;
-                bruce->mFront.x = nvx;
-            }
-            bruce->mFront.y = -v.vy;
-            bruce->mFront.z = -v.vz;
-            bruce->mUp.x = Normal.vx;
-            bruce->mUp.y = Normal.vy;
-            bruce->mUp.z = Normal.vz;
+            mFront.vx = -v.vx;
+            mFront.vy = -v.vy;
+            mFront.vz = -v.vz;
+            mUp.vx = Normal.vx;
+            mUp.vy = Normal.vy;
+            mUp.vz = Normal.vz;
 
             gte_ldopv1(Front);
-            gte_ldopv2((CVector *)&bruce->mUp);
+            gte_ldopv2(&mUp);
             gte_op12();
             gte_stlvnl(Right);
-            gte_ldopv1((CVector *)&bruce->mUp);
+            gte_ldopv1(&mUp);
             gte_ldopv2(Right);
             gte_op12();
             gte_stlvnl(Front);
-            reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+            this->RotMatrixFromFRUVectors();
 
-            if (bruce->CSuper.mExtraFlags & 2)
+            if (mExtraFlags & CSuper::Mirrored)
                 RightDot = -RightDot;
             if (RightDot <= 0)
-                reinterpret_cast<CBruce *>(bruce)->Bail(2, DO_LIMIT);
+                this->Bail(2, DO_LIMIT);
             else
-                reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
-            bruce->mPerpendicularBails++;
+                this->Bail(0, DO_LIMIT);
+            mPerpendicularBails++;
         }
     }
 }
 
 /**
- * TriggerTrick__6CBrucePs
+ * Start a trick script: mark a trick and script as running at normal animation
+ * speed, clear the script's return, off and jump cursors, bail numbers and rail
+ * slack, and set the default trick points and name.
  *
  * Address:   0x80012194
- * Mangled:   TriggerTrick__6CBrucePs
- * Demangled: CBruce::TriggerTrick(short *)
+ * CBruce::TriggerTrick(short *)
  *
- * @param pTrick  Trick to operate on.
+ * @param pTrick  Trick script to run.
  */
 void CBruce::TriggerTrick(short *pTrick)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *script =
-        reinterpret_cast<CBruceScriptQueueSlice *>(bruce);
-    register int one asm("$2") = 1;
-    bruce->mDoingATrick = one;
-    script->mDoingAScript = one;
-    asm volatile("");
-    script->CSuper.mAnimSpeed = 0x10000;
-    bruce->mCanStartNextTrick = 0;
-    script->mpReturn = 0;
-    script->mpOffTrick = 0;
-    script->mpJumpTrick = 0;
-    script->mpTrick = pTrick;
-    script->mRailBailNumber = 0;
-    script->mBailNumber = 0;
-    bruce->mRailSlack = 0;
-    script->mTrickPoints = 0x7B;
-    script->mpTrickName = PhysicsTrickNames.Trick;
+    mDoingATrick = 1;
+    mCanStartNextTrick = 0;
+    mpReturn = 0;
+    mDoingAScript = 1;
+    mpOffTrick = 0;
+    mpJumpTrick = 0;
+    mpTrick = pTrick;
+    mRailBailNumber = 0;
+    mBailNumber = 0;
+    mRailSlack = 0;
+    mAnimSpeed = AnimationFrameUnit;
+    mTrickPoints = 123;
+    mpTrickName = "Trick";
 }
 
+/** Writable extra-animation cursor. */
+short *pExtraAnim = 0;
+
 /**
- * Trigger indexed grind-table entry by resolving its GTricks script pointer.
+ * Starts a grind trick: looks up its script offset in GGrindTricksList and runs
+ * that script from GTricks.
  *
  * Address:   0x800121E0
- * Mangled:   TriggerTrick__6CBrucei
- * Demangled: CBruce::TriggerTrick(int)
+ * CBruce::TriggerTrick(int)
  *
  * @param Trick  Index into the grind-trick table.
  */
 void CBruce::TriggerTrick(int Trick)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    short *table1 = GGrindTricksList;
-    short val = table1[Trick];
-    short half = val / 2;
-    short *table2 = GTricks;
-    reinterpret_cast<CBruce *>(bruce)->TriggerTrick(table2 + half);
+    // The grind table holds signed byte offsets. Convert to script words.
+    int Offset = GGrindTricksList[Trick] / 2;
+    this->TriggerTrick(GTricks + Offset);
 }
 
 /**
- * ButtonRecord__6CBruceUcUc
+ * Log a change in one button's state.  When the state differs from the one
+ * last recorded, it is stored and an event (button, state, frame time) is
+ * appended to the 32-entry circular button-event queue.
  *
  * Address:   0x80012238
- * Mangled:   ButtonRecord__6CBruceUcUc
- * Demangled: CBruce::ButtonRecord(unsigned char, unsigned char)
- * @param Button  Button identifier to record.
- * @param Pressed  New pressed-state value.
+ * CBruce::ButtonRecord(unsigned char, unsigned char)
+ *
+ * @param Button  Event button number: 1-8 for the directions, 9 Circle,
+ *                10 Square, 11 X, 12 Triangle, 14 L2, 16 R2.
+ * @param Pressed  1 while the button is held, 0 when released.
  */
 void CBruce::ButtonRecord(unsigned char Button, unsigned char Pressed)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue =
-        reinterpret_cast<CBruceScriptQueueSlice *>(bruce);
-    u8 btn = Button & 0xFF;
-    u8 st = Pressed & 0xFF;
-    u8 *buf = queue->mCurrentButtonState;
-    if (buf[btn] == st)
+    if (mCurrentButtonState[Button] == Pressed)
         return;
-    buf[btn] = st;
-    {
-        int idx = queue->mEventQueuePos;
-        queue->mEventQueue[idx].Button = btn;
-    }
-    {
-        int idx = queue->mEventQueuePos;
-        queue->mEventQueue[idx].Pressed = st;
-    }
-    {
-        int idx = queue->mEventQueuePos;
-        int xframes = XFrames;
-        queue->mEventQueue[idx].Time = xframes;
-    }
-    {
-        int limit = 0x20;
-        int idx = queue->mEventQueuePos;
-        idx = idx + 1;
-        queue->mEventQueuePos = idx;
-        if (idx == limit)
-        {
-            queue->mEventQueuePos = 0;
-        }
-    }
+
+    mCurrentButtonState[Button] = Pressed;
+    mEventQueue[mEventQueuePos].Button = Button;
+    mEventQueue[mEventQueuePos].Pressed = Pressed;
+    mEventQueue[mEventQueuePos].Time = XFrames;
+    if (++mEventQueuePos == ButtonEventCount)
+        mEventQueuePos = 0;
 }
 
 /**
- * ButtonRemoveLast__6CBruceUcUc
+ * Walk backward through button history and clear the most recent matching event.
  *
  * Address:   0x800122BC
- * Mangled:   ButtonRemoveLast__6CBruceUcUc
- * Demangled: CBruce::ButtonRemoveLast(unsigned char, unsigned char)
- *            Walk backward through button history and clear the most recent matching event.
+ * CBruce::ButtonRemoveLast(unsigned char, unsigned char)
  *
- * @param Button  Button identifier to find.
- * @param Pressed  Pressed-state value to match.
+ * @param Button  Event button number to find.
+ * @param Pressed  Recorded state to match: 1 for a press, 0 for a release.
  */
 void CBruce::ButtonRemoveLast(unsigned char Button, unsigned char Pressed)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue =
-        reinterpret_cast<CBruceScriptQueueSlice *>(bruce);
-    char *queueBase = reinterpret_cast<char *>(bruce);
-    int idx = queue->mEventQueuePos;
-    Button &= 0xFF;
-    int Event = idx - 1;
-    Pressed &= 0xFF;
+    int Event = mEventQueuePos - 1;
     if (Event < 0)
-        Event = 0x1F;
-    if (Event == idx)
-        return;
-    int origIdx = idx;
-    int offset = Event << 3;
-    u8 *p0 = (u8 *)(offset + (int)&((CBruceScriptQueueSlice *)0)->mEventQueue[0].Button);
-    p0 = (u8 *)(queueBase + (int)p0);
-    offset += (int)&((CBruceScriptQueueSlice *)0)->mEventQueue[0].Pressed;
-    u8 *p1 = (u8 *)(offset + reinterpret_cast<int>(queueBase));
-    do
+        Event = ButtonEventCount - 1;
+    while (Event != mEventQueuePos)
     {
-        if (*p0 == Button)
+        if (mEventQueue[Event].Button == Button && mEventQueue[Event].Pressed == Pressed)
         {
-            if (*p1 == Pressed)
-            {
-                *p0 = 0;
-                return;
-            }
+            mEventQueue[Event].Button = 0;
+            return;
         }
-        p0 -= 8;
         Event--;
-        p1 -= 8;
         if (Event < 0)
-        {
-            p0 = &queue->mEventQueue[31].Button;
-            p1 = &queue->mEventQueue[31].Pressed;
-            Event = 0x1F;
-        }
-    } while (Event != origIdx);
+            Event = ButtonEventCount - 1;
+    }
 }
 
+/** Stick positions from -40 through 40 count as neutral for direction input. */
+enum { StickDeadZone = 40 };
+
 /**
- * GetDirection__6CBruce
+ * Read the direction the player is pushing, combining the D-pad with the
+ * analog stick (dead zone of 40).  Returns 0 for none, 1-4 for up, down, left
+ * and right, and 5-8 for up-left, up-right, down-left and down-right.
  *
  * Address:   0x80012344
- * Mangled:   GetDirection__6CBruce
- * Demangled: CBruce::GetDirection(void)
+ * CBruce::GetDirection(void)
  *
- * @return DirectionTable[dir]
+ * @return The direction number, 0-8 as above.
  */
 int CBruce::GetDirection()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int pad = (int)bruce->mPad;
-    SControl *control = (SControl *)pad;
-    u8 leftX = control->Down.Pressed;
-    u8 dpadUp = control->Up.Pressed;
-    u8 dpadLeft = control->Left.Pressed;
-    u8 dpadRight = control->Right.Pressed;
-    s8 analog1 = bruce->mAY;
-    int idx = dpadUp + leftX * 2 + dpadLeft * 4;
-    int dir = idx + dpadRight * 8;
-    if (analog1 < -40)
-    {
-        dir |= 1;
-    }
-    if (analog1 >= 41)
-    {
-        dir |= 2;
-    }
-    s8 analog2 = bruce->mAX;
-    if (analog2 < -40)
-    {
-        dir |= 4;
-    }
-    if (analog2 >= 41)
-    {
-        dir |= 8;
-    }
-    return PhysicsDirectionTableOwner::DirectionTable[dir];
+    int Direction = mPad->Up.Pressed + mPad->Down.Pressed * 2 + mPad->Left.Pressed * 4 +
+                    mPad->Right.Pressed * 8;
+    if (mAY < -StickDeadZone)
+        Direction |= 1;
+    if (mAY > StickDeadZone)
+        Direction |= 2;
+    if (mAX < -StickDeadZone)
+        Direction |= 4;
+    if (mAX > StickDeadZone)
+        Direction |= 8;
+    return DirectionTable[Direction];
 }
 
 /**
- * UpdateButtons__6CBruce
+ * Record this frame's input in the button-event queue.  The current direction
+ * is logged as one of eight exclusive direction buttons (1-8), followed by
+ * Circle (9), Square (10), X (11), Triangle (12), L2 (14) and R2 (16).
  *
  * Address:   0x800123D4
- * Mangled:   UpdateButtons__6CBruce
- * Demangled: CBruce::UpdateButtons(void)
- *
+ * CBruce::UpdateButtons(void)
  */
 void CBruce::UpdateButtons()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    unsigned int dir = GetDirection();
-    ButtonRecord(1, (dir ^ 1) < 1u);
-    ButtonRecord(2, (dir ^ 2) < 1u);
-    ButtonRecord(3, (dir ^ 3) < 1u);
-    ButtonRecord(4, (dir ^ 4) < 1u);
-    ButtonRecord(5, (dir ^ 5) < 1u);
-    ButtonRecord(6, (dir ^ 6) < 1u);
-    ButtonRecord(7, (dir ^ 7) < 1u);
-    ButtonRecord(8, (dir ^ 8) < 1u);
-    int pad = (int)bruce->mPad;
-    ButtonRecord(9, ((SControl *)pad)->Circle.Pressed);
-    pad = (int)bruce->mPad;
-    ButtonRecord(0xA, ((SControl *)pad)->Square.Pressed);
-    pad = (int)bruce->mPad;
-    ButtonRecord(0xB, ((SControl *)pad)->X.Pressed);
-    pad = (int)bruce->mPad;
-    ButtonRecord(0xC, ((SControl *)pad)->Triangle.Pressed);
-    pad = (int)bruce->mPad;
-    ButtonRecord(0xE, ((SControl *)pad)->LeftTwo.Pressed);
-    pad = (int)bruce->mPad;
-    ButtonRecord(0x10, ((SControl *)pad)->RightTwo.Pressed);
+    int Direction = GetDirection();
+    ButtonRecord(1, Direction == 1);
+    ButtonRecord(2, Direction == 2);
+    ButtonRecord(3, Direction == 3);
+    ButtonRecord(4, Direction == 4);
+    ButtonRecord(5, Direction == 5);
+    ButtonRecord(6, Direction == 6);
+    ButtonRecord(7, Direction == 7);
+    ButtonRecord(8, Direction == 8);
+
+    ButtonRecord(9, mPad->Circle.Pressed);
+    ButtonRecord(10, mPad->Square.Pressed);
+    ButtonRecord(11, mPad->X.Pressed);
+    ButtonRecord(12, mPad->Triangle.Pressed);
+    ButtonRecord(14, mPad->LeftTwo.Pressed);
+    ButtonRecord(16, mPad->RightTwo.Pressed);
 }
 
 /**
- * Adds a trick request to the skater's pending trick queue.
+ * Adds a trick request to the skater's ten-entry pending trick queue, ignoring
+ * it when the queue is full.  A Triangle trick is instead kept as the pending
+ * rail trick.
  *
  * Address:   0x8001251C
- * Mangled:   QueueTrick__6CBrucePsii
- * Demangled: CBruce::QueueTrick(short *, int, int)
+ * CBruce::QueueTrick(short *, int, int)
  *
  * @param pTrick Trick script to queue.
- * @param Button Button associated with the queued trick.
+ * @param Button Event button number that completed the trick (12 is Triangle).
  * @param EventTime Time of the triggering button event.
  */
 void CBruce::QueueTrick(short *pTrick, int Button, int EventTime)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue = (CBruceScriptQueueSlice *)bruce;
-    if (queue->mTricksQueued == 10)
+    if (mTricksQueued == TrickQueueSize)
         return;
     if (Button == 12)
     {
-        queue->mpRailTrickQueued = pTrick;
-        queue->mRailTrickTime = EventTime;
+        mpRailTrickQueued = pTrick;
+        mRailTrickTime = EventTime;
         return;
     }
     {
-        int Head = (queue->mTrickQueueTail + queue->mTricksQueued) % 10;
-        queue->mTrickQueue[Head].pTrick = pTrick;
-        queue->mTrickQueue[Head].Time = XFrames;
-        queue->mTrickQueue[Head].EventTime = EventTime;
-        queue->mTrickQueue[Head].Button = Button;
-        queue->mTricksQueued++;
+        int Head = (mTrickQueueTail + mTricksQueued) % TrickQueueSize;
+        mTrickQueue[Head].pTrick = pTrick;
+        mTrickQueue[Head].Time = XFrames;
+        mTrickQueue[Head].EventTime = EventTime;
+        mTrickQueue[Head].Button = Button;
+        mTricksQueued++;
     }
 }
 
 /**
- * UpdateQueue__6CBruce — process queued tricks when countdown elapses
+ * Takes the oldest trick off the queue once the skater is free to start one.
+ * Nothing happens during a trick or bail; outside the air and invisible faces
+ * the queue is emptied.  The oldest entry is started only if it was queued
+ * less than 180 frames ago.
  *
  * Address:   0x800125B8
- * Mangled:   UpdateQueue__6CBruce
- * Demangled: CBruce::UpdateQueue(void)
- *
+ * CBruce::UpdateQueue(void)
  */
 void CBruce::UpdateQueue()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue = (CBruceScriptQueueSlice *)bruce;
-
-    if (bruce->mDoingATrick != 0)
+    if (mDoingATrick != 0)
         return;
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
         return;
-    if (queue->mTricksQueued == 0)
+    if (mTricksQueued == 0)
         return;
 
-    if ((u32)(bruce->mPhysicsState - 1) >= 2U)
+    if (mPhysicsState != PHYSICS_IN_AIR && mPhysicsState != PHYSICS_ON_INVISIBLE)
     {
-        queue->mTricksQueued = 0;
+        mTricksQueued = 0;
     }
     else
     {
-        int idx = queue->mTrickQueueTail;
-        int xframes = XFrames;
-        if ((u32)(xframes - queue->mTrickQueue[idx].Time) < 0xB4)
+        if (XFrames - mTrickQueue[mTrickQueueTail].Time < 180)
         {
-            queue->mActionButton = queue->mTrickQueue[idx].Button;
-            queue->mActionButtonEventTime = queue->mTrickQueue[idx].EventTime;
-            reinterpret_cast<CBruce *>(bruce)->TriggerTrick(
-                queue->mTrickQueue[idx].pTrick);
-            idx = queue->mTrickQueueTail;
+            mActionButton = mTrickQueue[mTrickQueueTail].Button;
+            mActionButtonEventTime = mTrickQueue[mTrickQueueTail].EventTime;
+            this->TriggerTrick(mTrickQueue[mTrickQueueTail].pTrick);
         }
-        queue->mTrickQueueTail = (idx + 1) % 10;
-        queue->mTricksQueued--;
+        mTrickQueueTail = (mTrickQueueTail + 1) % TrickQueueSize;
+        mTricksQueued--;
     }
 }
 
 /**
- * ActionButtonHeld__6CBruce — detect held-button replay against last queue entry
+ * Reports whether the button that started the current trick is still held,
+ * that is, whether the event queue has no release of it after the triggering
+ * press.
  *
  * Address:   0x800126BC
- * Mangled:   ActionButtonHeld__6CBruce
- * Demangled: CBruce::ActionButtonHeld(void)
+ * CBruce::ActionButtonHeld(void)
  *
  * @return 0 if the action event was released after its trigger time; otherwise 1.
  */
 int CBruce::ActionButtonHeld()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue = (CBruceScriptQueueSlice *)bruce;
-    int obj = (int)bruce;
-    int head = queue->mEventQueuePos;
-    int Event = head - 1;
+    int Event = mEventQueuePos - 1;
     if (Event < 0)
+        Event = ButtonEventCount - 1;
+    while (Event != mEventQueuePos)
     {
-        Event = 0x1F;
-    }
-    if (Event != head)
-    {
-        int last = queue->mActionButton;
-        int *timeBase = (int *)&queue->mEventQueue[0].Time;
-        int originalHead = head;
-        int heldOffset =
-            (Event << 3) +
-            (int)&((CBruceScriptQueueSlice *)0)->mEventQueue[0].Pressed;
-        u8 *heldPtr = (u8 *)(heldOffset + obj);
-        int eventOffset = (Event << 3) + 0xAB4;
-        u8 *eventPtr = (u8 *)(eventOffset + obj);
-        do
+        if (mEventQueue[Event].Button == mActionButton && !mEventQueue[Event].Pressed &&
+            mEventQueue[Event].Time > mActionButtonEventTime)
         {
-            int slot = Event << 3;
-            if (*eventPtr == last)
-            {
-                if (*heldPtr == 0)
-                {
-                    int slotTime = *(int *)((char *)timeBase + slot);
-                    if ((u32)queue->mActionButtonEventTime < (u32)slotTime)
-                    {
-                        return 0;
-                    }
-                }
-            }
-            heldPtr -= 8;
-            Event--;
-            eventPtr -= 8;
-            if (Event < 0)
-            {
-                heldPtr = &queue->mEventQueue[31].Pressed;
-                eventPtr = &queue->mEventQueue[31].Button;
-                Event = 0x1F;
-            }
-        } while (Event != originalHead);
+            return 0;
+        }
+        Event--;
+        if (Event < 0)
+            Event = ButtonEventCount - 1;
     }
     return 1;
 }
@@ -3055,8 +1887,7 @@ int CBruce::ActionButtonHeld()
  * Finds the previous pressed event within a requested time window.
  *
  * Address:   0x80012768
- * Mangled:   GetPreviousPressedEvent__6CBruceiiii
- * Demangled: CBruce::GetPreviousPressedEvent(int, int, int, int)
+ * CBruce::GetPreviousPressedEvent(int, int, int, int)
  *
  * @param Event Event queue position from which to start searching.
  * @param Skip Number of recent events to skip.
@@ -3066,61 +1897,38 @@ int CBruce::ActionButtonHeld()
  */
 int CBruce::GetPreviousPressedEvent(int Event, int Skip, int Time, int Top)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    char *queueBase = reinterpret_cast<char *>(bruce);
     Event -= Skip;
     if (Event < 0)
-    {
-        Event += 0x20;
-    }
-    /* MAIN.SYM records no source locals here; these names are descriptive. */
-    u32 *queueTimeBase =
-        &((CBruceScriptQueueSlice *)bruce)->mEventQueue[0].Time;
-    int current_frame = XFrames;
-    int event_offset = (Event * 8) + 0xAB4;
-    u8 *event_ptr =
-        (u8 *)(event_offset + reinterpret_cast<int>(queueBase));
+        Event += ButtonEventCount;
     for (;;)
     {
-        int slot_offset = Event * 8;
-        char *event_base = queueBase + slot_offset;
-        if (*event_ptr != 0)
+        if (mEventQueue[Event].Button)
         {
-            if ((u32)Time <
-                (u32)(current_frame -
-                      *(u32 *)((char *)queueTimeBase + slot_offset)))
-            {
+            if (Time < XFrames - mEventQueue[Event].Time)
                 return -1;
-            }
-            if (((CBruceScriptQueueSlice *)event_base)
-                    ->mEventQueue[0].Pressed != 0)
-            {
+            if (mEventQueue[Event].Pressed)
                 return Event;
-            }
         }
         Event--;
-        event_ptr -= 8;
         if (Event < 0)
-        {
-            event_ptr =
-                &((CBruceScriptQueueSlice *)bruce)->mEventQueue[31].Button;
-            Event = 0x1F;
-        }
+            Event = ButtonEventCount - 1;
         if (Event == Top)
             return -1;
     }
 }
 
+/** The trick file stores byte offsets to signed 16-bit script entries. */
+#define TRICK_AT_OFFSET(offset) \
+    reinterpret_cast<short *>(reinterpret_cast<unsigned char *>(GTricks) + (offset))
+
 /**
- * Match the recorded button history against the current trick-key table.
+ * Match the recent button-event history against the current skater's trick
+ * key table and queue the tricks whose button sequences are complete.  Only
+ * runs in the air, on an invisible face or in stick-to air, and not while
+ * bailing; special tricks also need magic time.
  *
  * Address:   0x800127FC
- * Mangled:   MaybeTriggerTrick__6CBruce
- * Demangled: CBruce::MaybeTriggerTrick(void)
- *
- * Match the recent button-event history against the current skater's trick
- * key table and queue the first complete sequence.
+ * CBruce::MaybeTriggerTrick(void)
  */
 void CBruce::MaybeTriggerTrick()
 {
@@ -3128,10 +1936,9 @@ void CBruce::MaybeTriggerTrick()
 
     if (mInBail == 0)
     {
-        pKeys = (short *)(reinterpret_cast<unsigned char *>(GTricks) +
-                         *(short *)(reinterpret_cast<unsigned char *>(GTricksKeys) +
-                                   mSkaterType * 2));
-        if ((unsigned int)(mPhysicsState - 1) < 3)
+        pKeys = TRICK_AT_OFFSET(GTricksKeys[mSkaterType]);
+        if (mPhysicsState >= PHYSICS_IN_AIR
+            && mPhysicsState <= PHYSICS_IN_AIR_STICK_TO)
         {
             while (*pKeys != 0)
             {
@@ -3147,7 +1954,7 @@ void CBruce::MaybeTriggerTrick()
 
                 NumButtons = *pKeys++;
                 pKeys += NumButtons;
-                pTrick = (short *)(reinterpret_cast<unsigned char *>(GTricks) + *pKeys++);
+                pTrick = TRICK_AT_OFFSET(*pKeys++);
                 Time = *pKeys++;
                 Special = Time & 0x8000;
                 Time &= 0x0FFF;
@@ -3156,7 +1963,7 @@ void CBruce::MaybeTriggerTrick()
                 Button1 = pKeys[-4];
                 LastEvent = mEventQueuePos - 1;
                 if (LastEvent < 0)
-                    LastEvent = 31;
+                    LastEvent = ButtonEventCount - 1;
 
                 if (Special == 0 || mMagicTime != 0)
                 {
@@ -3296,978 +2103,881 @@ void CBruce::MaybeTriggerTrick()
 }
 
 /**
- * GetScriptFrame__6CBrucei
+ * Turn a frame number from a trick script into a real animation frame.  10001
+ * means the current target frame, a non-negative value is an absolute frame,
+ * and a negative value counts back from the target frame against the
+ * direction of playback.
  *
  * Address:   0x80012CE0
- * Mangled:   GetScriptFrame__6CBrucei
- * Demangled: CBruce::GetScriptFrame(int)
- * @param Frame  Animation frame index.
+ * CBruce::GetScriptFrame(int)
+ *
+ * @param Frame  Script frame value: 10001, an absolute frame, or a negative
+ *               offset from the target frame.
  * @return The resolved frame, clamped to the active animation.
  */
 short CBruce::GetScriptFrame(int Frame)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (Frame == 0x2711)
+    int NewFrame;
+
+    if (Frame == 10001)
     {
-        return (signed char)bruce->CSuper.mTargetFrame;
+        return mTargetFrame;
     }
     if (Frame >= 0)
     {
-        register int max asm("$3") = bruce->CSuper.mNumFrames - 1;
-        if (max < Frame)
+        NewFrame = Frame;
+        if (mNumFrames - 1 < Frame)
         {
-            Frame = max;
+            NewFrame = mNumFrames - 1;
         }
     }
     else
     {
-        int dir = (signed char)bruce->CSuper.mAnimDir;
-        if (dir > 0)
+        if (mAnimDir > 0)
         {
-            int cur = (signed char)bruce->CSuper.mTargetFrame;
-            cur += Frame;
-            Frame = cur;
-            if (Frame < 0)
+            NewFrame = mTargetFrame + Frame;
+            if (NewFrame < 0)
             {
-                Frame = 0;
+                NewFrame = 0;
             }
         }
         else
         {
-            int cur = (signed char)bruce->CSuper.mTargetFrame;
-            Frame = cur - Frame;
-            int max = bruce->CSuper.mNumFrames - 1;
-            if (max < Frame)
+            NewFrame = mTargetFrame - Frame;
+            if (mNumFrames - 1 < NewFrame)
             {
-                Frame = max;
+                NewFrame = mNumFrames - 1;
             }
         }
     }
-    return (short)Frame;
+    return NewFrame;
 }
+
+/**
+ * Command words in tricks.bin. The animation scan skips the same operands
+ * that the skater consumes when running a script.
+ */
+enum TrickScriptCommand {
+    ScriptNoOp = 0x00,
+    ScriptSetAnim = 0x01,
+    ScriptRunAnim = 0x02,
+    ScriptReverseAnim = 0x03,
+    ScriptEnd = 0x07,
+    ScriptAdvanceFrames = 0x09,
+    ScriptSetPoints = 0x0A,
+    ScriptSetName = 0x0B,
+    ScriptAwardTrick = 0x0C,
+    ScriptWaitForFrame = 0x0D,
+    ScriptSetFrozen = 0x0E,
+    ScriptSetVelocity = 0x0F,
+    ScriptWaitWhileHeld = 0x10,
+    ScriptHoldWhilePressed = 0x11,
+    ScriptBranchIfHeld = 0x12,
+    ScriptPauseAnim = 0x13,
+    ScriptClampAnim = 0x14,
+    ScriptBranch = 0x15,
+    ScriptWaitOneFrame = 0x16,
+    ScriptHoldTrick = 0x17,
+    ScriptPingPong = 0x18,
+    ScriptSetOffTrick = 0x19,
+    ScriptWaitForRailExit = 0x1A,
+    ScriptSetRailFlip = 0x1B,
+    ScriptBounceAnim = 0x1C,
+    ScriptSetFrameRate = 0x1D,
+    ScriptBail = 0x1E,
+    ScriptSetDebug = 0x1F,
+    ScriptClearTrick = 0x20,
+    ScriptRotateY = 0x21,
+    ScriptFlipSkater = 0x22,
+    ScriptSetGrindTweak = 0x23,
+    ScriptBranchIfParallel = 0x24,
+    ScriptBranchIfBackwards = 0x25,
+    ScriptBranchIfRightOfRail = 0x26,
+    ScriptBranchIfFrontSide = 0x27,
+    ScriptBranchIfRailFlipped = 0x28,
+    ScriptSetRailSparks = 0x29,
+    ScriptSetJumpTrick = 0x2A,
+    ScriptStartRotation = 0x2B,
+    ScriptWaitForRotation = 0x2C,
+    ScriptSetRailSlack = 0x2D,
+    ScriptSetHeavyFriction = 0x2E,
+    ScriptBranchIfAirborne = 0x2F,
+    ScriptBloodSplat = 0x30,
+    ScriptRecoverFromBail = 0x31,
+    ScriptBoardOn = 0x32,
+    ScriptBoardOff = 0x33,
+    ScriptBranchIfBadLedge = 0x34,
+    ScriptFlipAfter = 0x35,
+    ScriptPlaySound = 0x36,
+    ScriptPlaySoundAtVolume = 0x37,
+    ScriptPlaySoundAtPitch = 0x38,
+    ScriptRandomBranch = 0x39,
+    ScriptBranchIfSwitch = 0x3A,
+    ScriptDisableSpin = 0x3B,
+    ScriptEnableSpin = 0x3C,
+    ScriptCall = 0x3D,
+    ScriptReturn = 0x3E,
+    ScriptSetRailBailNumber = 0x3F,
+    ScriptSetBailNumber = 0x40,
+    ScriptBranchIfLedge = 0x41,
+    ScriptMoveSideways = 0x42,
+    ScriptBranchIfFlipped = 0x43,
+    ScriptSetGravity = 0x44,
+    ScriptVibrate = 0x45,
+    ScriptResetDust = 0x46,
+    ScriptBranchIfFaster = 0x47,
+    ScriptBranchIfFrameReached = 0x48
+};
 
 /**
  * Advance the active skater-animation script until an opcode requests a wait.
  *
  * Script commands update animation frames, velocity, trick state, sounds, and
- * several owner-local gameplay flags.  Branch commands store byte offsets into
- * the loaded `GTricks` image; command 0x3d additionally saves a return cursor
- * for command 0x3e.
+ * several gameplay flags.  Branch commands store byte offsets into
+ * the loaded GTricks image. ScriptCall saves a single return cursor for
+ * ScriptReturn.
  *
  * Address:   0x80012D78
- * Mangled:   UpdateScript__6CBruce
- * Demangled: CBruce::UpdateScript(void)
- *
+ * CBruce::UpdateScript(void)
  */
 void CBruce::UpdateScript()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    // Keep each access tied to the owner field.  A persistent pointer-to-field
-    // local changes the original allocator's treatment of the skater pointer.
-#define scriptCursor (&bruce->mpTrick)
     int Done = 0;
 
     while (!Done)
     {
-        short *command = *scriptCursor;
-        switch (*command)
+        switch (*mpTrick)
         {
-        case 1:
+        case ScriptSetAnim:
         {
-            (*scriptCursor)++;
-            unsigned short animation = (unsigned short)**scriptCursor;
-            (*scriptCursor)++;
-            bruce->CSuper.mFrame = 0;
-            *(short *)((int)&bruce->CSuper.mAnim) = animation;
+            mpTrick++;
+            unsigned short animation = *mpTrick++;
+            mFrame = 0;
+            mAnim = animation;
             break;
         }
 
-        case 10:
-            (*scriptCursor)++;
-            {
-                unsigned short points = (unsigned short)**scriptCursor;
-                (*scriptCursor)++;
-                bruce->mTrickPoints = points;
-            }
+        case ScriptSetPoints:
+            mpTrick++;
+            mTrickPoints = *mpTrick++;
             break;
 
-        case 0xB:
+        case ScriptSetName:
         {
-            (*scriptCursor)++;
-            *(char **)((int)&bruce->mpTrickName) = (char *)*scriptCursor;
-            char *pSkip = (char *)*scriptCursor;
-            if (*pSkip != '\0')
+            mpTrick++;
+            mpTrickName = reinterpret_cast<char *>(mpTrick);
+            char *pSkip = mpTrickName;
+            while (*pSkip != '\0')
+                ++pSkip;
+            // Advance past the terminator and align to the next halfword.
+            pSkip = reinterpret_cast<char *>(
+                (reinterpret_cast<Uint32>(pSkip) + sizeof(short)) & ~1u);
+            mpTrick = reinterpret_cast<short *>(pSkip);
+            break;
+        }
+
+        case ScriptRunAnim:
+            mpTrick++;
+            this->Debug_RunAnim(mAnim, 2660);
+            break;
+
+        case ScriptReverseAnim:
+        {
+            mpTrick++;
+            int temp = mStartFrame;
+            mAnimFinished = 0;
+            mAnimDir = -mAnimDir;
+            mStartFrame = mTargetFrame;
+            mTargetFrame = temp;
+            break;
+        }
+
+        case ScriptAdvanceFrames:
+        {
+            mpTrick++;
+            short frameDelta = *mpTrick++;
+            int Frames = static_cast<unsigned short>(mFrame) + mAnimDir * frameDelta;
+            mFrame = Frames;
+
+            if (mAnimDir > 0)
             {
-                do
+                if (mFrame < mStartFrame)
+                    mFrame = mStartFrame;
+                if (mTargetFrame < mFrame)
                 {
-                    ++pSkip;
-                } while (*pSkip != '\0');
-            }
-            pSkip = (char *)(((unsigned int)pSkip + 2U) & ~1U);
-            *scriptCursor = (short *)pSkip;
-            break;
-        }
-
-        case 2:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(
-                (unsigned short)*(short *)((int)&bruce->CSuper.mAnim), 0xA64);
-            break;
-
-        case 3:
-        {
-            (*scriptCursor)++;
-            short oldEndFrame = bruce->CSuper.mStartFrame;
-            bruce->CSuper.mAnimFinished = 0;
-            bruce->CSuper.mAnimDir =
-                -(signed char)bruce->CSuper.mAnimDir;
-            bruce->CSuper.mStartFrame =
-                (signed char)*(signed char *)((int)&bruce->CSuper.mTargetFrame);
-            *(signed char *)((int)&bruce->CSuper.mTargetFrame) = (signed char)oldEndFrame;
-            break;
-        }
-
-        case 9:
-        {
-            (*scriptCursor)++;
-            short frameDelta = **scriptCursor;
-            (*scriptCursor)++;
-            int Frames = *(unsigned short *)((int)&bruce->CSuper.mFrame)
-                         + bruce->CSuper.mAnimDir * frameDelta;
-            bruce->CSuper.mFrame = Frames;
-
-            if (bruce->CSuper.mAnimDir > 0)
-            {
-                if ((short)Frames < bruce->CSuper.mStartFrame)
-                    bruce->CSuper.mFrame =
-                        bruce->CSuper.mStartFrame;
-                if (*(signed char *)((int)&bruce->CSuper.mTargetFrame)
-                    < bruce->CSuper.mFrame)
-                {
-                    bruce->CSuper.mFrame =
-                        *(signed char *)((int)&bruce->CSuper.mTargetFrame);
+                    mFrame = mTargetFrame;
                 }
             }
             else
             {
-                if (bruce->CSuper.mStartFrame < (short)Frames)
-                    bruce->CSuper.mFrame =
-                        bruce->CSuper.mStartFrame;
-                if (bruce->CSuper.mFrame
-                    < *(signed char *)((int)&bruce->CSuper.mTargetFrame))
+                if (mStartFrame < mFrame)
+                    mFrame = mStartFrame;
+                if (mFrame < mTargetFrame)
                 {
-                    bruce->CSuper.mFrame =
-                        *(signed char *)((int)&bruce->CSuper.mTargetFrame);
+                    mFrame = mTargetFrame;
                 }
             }
             break;
         }
 
-        case 0xC:
-            (*scriptCursor)++;
-            if (bruce->mPhysicsState == 4)
+        case ScriptAwardTrick:
+            mpTrick++;
+            if (mPhysicsState == PHYSICS_ON_RAIL)
             {
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    bruce->mpTrickName,
-                    bruce->mTrickPoints,
-                    1);
+                this->Trick_Trick(mpTrickName, mTrickPoints, 1);
             }
             else
             {
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    bruce->mpTrickName,
-                    bruce->mTrickPoints,
-                    0);
+                this->Trick_Trick(mpTrickName, mTrickPoints, 0);
             }
-            bruce->mTrickAwarded = 1;
+            mTrickAwarded = 1;
             break;
 
-        case 0xD:
+        case ScriptWaitForFrame:
         {
-            int targetFrame = reinterpret_cast<CBruce *>(bruce)
-                                  ->GetScriptFrame((*scriptCursor)[1]);
-            if (bruce->CSuper.mFrame
-                        * bruce->CSuper.mAnimDir
-                    >= targetFrame
-                           * bruce->CSuper.mAnimDir
-                || bruce->CSuper.mAnimFinished != 0)
+            int targetFrame = this->GetScriptFrame(mpTrick[1]);
+            if (mFrame * mAnimDir >= targetFrame * mAnimDir
+                || mAnimFinished != 0)
             {
-                *scriptCursor += 2;
+                mpTrick += 2;
                 break;
             }
             Done = 1;
             break;
         }
 
-        case 7:
-            (*scriptCursor)++;
-            bruce->mDoingATrick = 0;
-            bruce->mDoingAScript = 0;
-            bruce->mCanStartNextTrick = 1;
+        case ScriptEnd:
+            mpTrick++;
+            mDoingATrick = 0;
+            mDoingAScript = 0;
+            mCanStartNextTrick = 1;
             Done = 1;
             break;
 
-        case 0xE:
-            (*scriptCursor)++;
-            {
-                unsigned short value = (unsigned short)**scriptCursor;
-                (*scriptCursor)++;
-                bruce->mFrozen = value;
-            }
+        case ScriptSetFrozen:
+            mpTrick++;
+            mFrozen = *mpTrick++;
             break;
 
-        case 0xF:
-            (*scriptCursor)++;
-            bruce->CSuper.CBody.mVel.x = **scriptCursor << 12;
-            (*scriptCursor)++;
-            bruce->CSuper.CBody.mVel.y = **scriptCursor << 12;
-            (*scriptCursor)++;
-            bruce->CSuper.CBody.mVel.z = **scriptCursor << 12;
-            (*scriptCursor)++;
+        case ScriptSetVelocity:
+            mpTrick++;
+            mVel.vx = *mpTrick * ONE;
+            mpTrick++;
+            mVel.vy = *mpTrick * ONE;
+            mpTrick++;
+            mVel.vz = *mpTrick * ONE;
+            mpTrick++;
             break;
 
-        case 0x10:
+        case ScriptWaitWhileHeld:
         {
-            int targetFrame = reinterpret_cast<CBruce *>(bruce)
-                                  ->GetScriptFrame((*scriptCursor)[1]);
-            if (bruce->CSuper.mFrame
-                        * bruce->CSuper.mAnimDir
-                    < targetFrame
-                          * bruce->CSuper.mAnimDir
-                    && bruce->CSuper.mAnimFinished == 0
-                    && reinterpret_cast<CBruce *>(bruce)
-                           ->ActionButtonHeld() != 0)
+            int targetFrame = this->GetScriptFrame(mpTrick[1]);
+            if (mFrame * mAnimDir < targetFrame * mAnimDir
+                && mAnimFinished == 0
+                && this->ActionButtonHeld() != 0)
             {
                 Done = 1;
             }
             else
             {
-                *scriptCursor += 2;
+                mpTrick += 2;
             }
             break;
         }
 
-        case 0x17:
-            (*scriptCursor)++;
+        case ScriptHoldTrick:
+            mpTrick++;
             {
-                short points = **scriptCursor;
-                (*scriptCursor)++;
-                reinterpret_cast<CBruce *>(bruce)->Trick_HoldTrick(points);
+                this->Trick_HoldTrick(*mpTrick++);
             }
             break;
 
-        case 0x11:
-            if (reinterpret_cast<CBruce *>(bruce)->ActionButtonHeld() != 0)
+        case ScriptHoldWhilePressed:
+            if (this->ActionButtonHeld() != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Trick_HoldTrick(
-                    (*scriptCursor)[1]);
+                this->Trick_HoldTrick(mpTrick[1]);
                 Done = 1;
             }
             else
             {
-                *scriptCursor += 2;
+                mpTrick += 2;
             }
             break;
 
-        case 0x12:
-            (*scriptCursor)++;
+        case ScriptBranchIfHeld:
+            mpTrick++;
             {
-                short branchOffset = **scriptCursor;
-                (*scriptCursor)++;
-                if (reinterpret_cast<CBruce *>(bruce)->ActionButtonHeld() != 0)
-                    *scriptCursor =
-                        (short *)(reinterpret_cast<unsigned char *>(GTricks) + branchOffset);
+                int Offset = *mpTrick++;
+                if (this->ActionButtonHeld() != 0)
+                    mpTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
 
-        case 0x13:
-            (*scriptCursor)++;
-            bruce->CSuper.mAnimMode = 2;
+        case ScriptPauseAnim:
+            mpTrick++;
+            mAnimMode = AnimHold;
             break;
 
-        case 0x14:
-            (*scriptCursor)++;
-            bruce->CSuper.mAnimMode = 0;
+        case ScriptClampAnim:
+            mpTrick++;
+            mAnimMode = AnimRunToTarget;
             break;
 
-        case 0x16:
-            (*scriptCursor)++;
+        case ScriptWaitOneFrame:
+            mpTrick++;
             Done = 1;
             break;
 
-        case 0x15:
-            (*scriptCursor)++;
+        case ScriptBranch:
+            mpTrick++;
             {
-                int Offset = **scriptCursor;
-                (*scriptCursor)++;
-                *scriptCursor = (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                int Offset = *mpTrick++;
+                mpTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
 
-        case 0x18:
-            (*scriptCursor)++;
+        case ScriptPingPong:
+            mpTrick++;
             {
-                short frame = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->CSuper.mPingPongEnd =
-                    reinterpret_cast<CBruce *>(bruce)->GetScriptFrame(frame);
-                bruce->CSuper.mPingPongStart = bruce->CSuper.mFrame;
-                bruce->CSuper.mPingPongFrame = (short)XFrames;
-                bruce->CSuper.mAnimMode = 3;
+                short frame = *mpTrick++;
+                mPingPongEnd = this->GetScriptFrame(frame);
+                mPingPongStart = mFrame;
+                mPingPongFrame = XFrames;
+                mAnimMode = AnimPingPong;
             }
             break;
 
-        case 0x19:
-            (*scriptCursor)++;
+        case ScriptSetOffTrick:
+            mpTrick++;
             {
-                int Offset = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mpOffTrick = (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                int Offset = *mpTrick++;
+                mpOffTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
 
-        case 0x2A:
-            (*scriptCursor)++;
+        case ScriptSetJumpTrick:
+            mpTrick++;
             {
-                int Offset = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mpJumpTrick = (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                int Offset = *mpTrick++;
+                mpJumpTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
 
-        case 0x1A:
-            if (bruce->mOnRail == 0)
+        case ScriptWaitForRailExit:
+            if (mOnRail == 0)
             {
-                (*scriptCursor)++;
+                mpTrick++;
                 break;
             }
             Done = 1;
             break;
 
-        case 0x1B:
-            (*scriptCursor)++;
+        case ScriptSetRailFlip:
+            mpTrick++;
+            mRailFlip = *mpTrick++;
+            break;
+
+        case ScriptBounceAnim:
+            mpTrick++;
+            mAnimMode = AnimBounce;
+            break;
+
+        case ScriptSetFrameRate:
+            mpTrick++;
             {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mRailFlip = value;
+                int fps = *mpTrick++;
+                mAnimSpeed = (fps * (2 * AnimationFrameUnit)) / 60;
             }
             break;
 
-        case 0x1C:
-            (*scriptCursor)++;
-            bruce->CSuper.mAnimMode = 4;
+        case ScriptBail:
+            mpTrick++;
+            this->Bail(0, DO_LIMIT);
             break;
 
-        case 0x1D:
-            (*scriptCursor)++;
-            {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->CSuper.mAnimSpeed =
-                    (value * 0x20000) / 0x3C;
-            }
+        case ScriptSetDebug:
+            mpTrick++;
+            mDebugScript = *mpTrick++;
             break;
 
-        case 0x1E:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
+        case ScriptClearTrick:
+            mpTrick++;
+            mDoingATrick = 0;
             break;
 
-        case 0x1F:
-            (*scriptCursor)++;
-            {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mDebugScript = value;
-            }
-            break;
-
-        case 0x20:
-            (*scriptCursor)++;
-            bruce->mDoingATrick = 0;
-            break;
-
-        case 0x21:
+        case ScriptRotateY:
         {
             SVECTOR RotAngle;
             MATRIX RotMatrix;
-            MATRIX *pRotation = &RotMatrix;
-            (*scriptCursor)++;
-            short rotationY = *(*scriptCursor)++;
+            mpTrick++;
+            short rotationY = *mpTrick++;
             RotAngle.vx = RotAngle.vz = 0;
-            RotAngle.vy = rotationY & 0xFFF;
-            RotMatrixYXZ(&RotAngle, pRotation);
-            MulMatrix(&bruce->mRotationMatrix, pRotation);
-            reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+            RotAngle.vy = rotationY & PhysicsAngleMask;
+            RotMatrixYXZ(&RotAngle, &RotMatrix);
+            MulMatrix(&mRotationMatrix, &RotMatrix);
+            this->FRUVectorsFromRotMatrix();
             break;
         }
 
-        case 0x22:
+        case ScriptFlipSkater:
         {
-            unsigned int flags = bruce->CSuper.mExtraFlags;
-            (*scriptCursor)++;
-            bruce->CSuper.mExtraFlags = flags ^ 2;
+            unsigned int flags = mExtraFlags;
+            mpTrick++;
+            mExtraFlags = flags ^ CSuper::Mirrored;
             break;
         }
 
-        case 0x32:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->BoardOn();
+        case ScriptBoardOn:
+            mpTrick++;
+            this->BoardOn();
             break;
 
-        case 0x33:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->BoardOff();
+        case ScriptBoardOff:
+            mpTrick++;
+            this->BoardOff();
             break;
 
-        case 0x23:
-            (*scriptCursor)++;
-            {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mGrindTweak = value;
-            }
+        case ScriptSetGrindTweak:
+            mpTrick++;
+            mGrindTweak = *mpTrick++;
             break;
 
-        case 0x2D:
+        case ScriptSetRailSlack:
         {
-            (*scriptCursor)++;
-            unsigned short encodedValue = (unsigned short)**scriptCursor;
-            (*scriptCursor)++;
-            int value = (short)encodedValue;
-            unsigned int sign = (unsigned int)(value >> 31);
-            bruce->mRailSlack = (value ^ sign) - sign;
+            mpTrick++;
+            int value = *mpTrick++;
+            mRailSlack = PhysicsAbsolute(value);
             break;
         }
 
-        case 0x24:
+        case ScriptBranchIfParallel:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_Parallel;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_Parallel != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x25:
+        case ScriptBranchIfBackwards:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_Backwards;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_Backwards != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x26:
+        case ScriptBranchIfRightOfRail:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_RightOfRail;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_RightOfRail != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x27:
+        case ScriptBranchIfFrontSide:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_FrontSide;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_FrontSide != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x28:
+        case ScriptBranchIfRailFlipped:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_SkaterFlipped;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_SkaterFlipped != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x3A:
+        case ScriptBranchIfSwitch:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            (*scriptCursor)++;
-            int Flipped =
-                (bruce->CSuper.mExtraFlags >> 1) & 1;
-            if (Flipped
-                != (Stats[bruce->mSkaterType].Ability[0xB] == 0))
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            int Flipped = (mExtraFlags & CSuper::Mirrored) != 0;
+            if (Flipped != (Stats[mSkaterType].Ability[SkaterStanceSlot] == 0))
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x29:
-            (*scriptCursor)++;
-            {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mRailSparks = value;
-            }
+        case ScriptSetRailSparks:
+            mpTrick++;
+            mRailSparks = *mpTrick++;
             break;
 
-        case 0x2B:
+        case ScriptStartRotation:
         {
-            *scriptCursor = command + 1;
-            short slot = command[1];
-            *scriptCursor = command + 2;
-            bruce->mRotateCount[slot] = command[2];
-            *scriptCursor = command + 3;
-            bruce->mRotateSpeed[slot] = command[3];
-            *scriptCursor = command + 4;
-            bruce->mRotateTotal[slot] = 0;
+            mpTrick++;
+            short slot = *mpTrick++;
+            mRotateCount[slot] = *mpTrick++;
+            mRotateSpeed[slot] = *mpTrick++;
+            mRotateTotal[slot] = 0;
             break;
         }
 
-        case 0x2C:
-            if (bruce->mRotateCount[0] != 0
-                || bruce->mRotateCount[1] != 0
-                || bruce->mRotateCount[2] != 0)
+        case ScriptWaitForRotation:
+            if (mRotateCount[0] != 0
+                || mRotateCount[1] != 0
+                || mRotateCount[2] != 0)
             {
                 Done = 1;
             }
             else
             {
-                (*scriptCursor)++;
+                mpTrick++;
             }
             break;
 
-        case 0:
-            (*scriptCursor)++;
+        case ScriptNoOp:
+            mpTrick++;
             break;
 
-        case 0x2E:
-            (*scriptCursor)++;
-            {
-                short value = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mHeavyFriction = value;
-            }
+        case ScriptSetHeavyFriction:
+            mpTrick++;
+            mHeavyFriction = *mpTrick++;
             break;
 
-        case 0x2F:
+        case ScriptBranchIfAirborne:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int state =
-                (unsigned int)(bruce->mPhysicsState - 1);
-            (*scriptCursor)++;
-            if (state < 2)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mPhysicsState == PHYSICS_IN_AIR
+                || mPhysicsState == PHYSICS_ON_INVISIBLE)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x30:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->BloodSplat(0, 0x32);
+        case ScriptBloodSplat:
+            mpTrick++;
+            this->BloodSplat(0, 50);
             break;
 
-        case 0x46:
-            (*scriptCursor)++;
-            ((Dust *)&bruce->mDust[0])->Reset(bruce->mTerrain, 1);
+        case ScriptResetDust:
+            mpTrick++;
+            mDust.Reset(mTerrain, 1);
             break;
 
-        case 0x45:
-            (*scriptCursor)++;
-            reinterpret_cast<CBruce *>(bruce)->Vibrate(
-                PhysicsShortAbsolute((unsigned short)*(*scriptCursor)++),
-                *(*scriptCursor)++,
-                *(*scriptCursor)++);
-            break;
-
-        case 0x31:
+        case ScriptVibrate:
         {
-            (*scriptCursor)++;
-            bruce->mInBail = 0;
-            bruce->mHeavyFriction = 0;
-            bruce->mKickLockout = 4;
-            if (bruce->mManIsCrouched != 0
-                && bruce->mPad->Square.Pressed != 0)
+            mpTrick++;
+            unsigned short time = *mpTrick++;
+            int motor = *mpTrick++;
+            int value = *mpTrick++;
+            this->Vibrate(PhysicsShortAbsolute(time), motor, value);
+            break;
+        }
+
+        case ScriptRecoverFromBail:
+        {
+            mpTrick++;
+            mInBail = 0;
+            mHeavyFriction = 0;
+            mKickLockout = 4;
+            if (mManIsCrouched != 0
+                && mPad->Square.Pressed != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0, 0x1A, 0x13, 0xCBE);
+                this->Debug_RunAnim3(CrouchAnim, 0, 26, 19, 3262);
             }
             else
             {
-                bruce->mManIsCrouched = 0;
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0xCC3);
+                mManIsCrouched = 0;
+                this->Debug_RunAnim(RollAnim, 3267);
             }
-            bruce->mInBail = 0;
-            bruce->CSuper.CBody.mVel.z = 0;
-            bruce->CSuper.CBody.mVel.y = 0;
-            bruce->CSuper.CBody.mVel.x = 0;
-            reinterpret_cast<CBruce *>(bruce)->BoardOn();
+            mInBail = 0;
+            mVel.vz = 0;
+            mVel.vy = 0;
+            mVel.vx = 0;
+            this->BoardOn();
             break;
         }
 
-        case 0x34:
+        case ScriptBranchIfBadLedge:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            (*scriptCursor)++;
-            if (bruce->mRail_BadLedge != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
-            bruce->mRail_BadLedge = 0;
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_BadLedge != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
+            mRail_BadLedge = 0;
             break;
         }
 
-        case 0x35:
-            (*scriptCursor)++;
-            bruce->mFlipAfter = 1;
+        case ScriptFlipAfter:
+            mpTrick++;
+            mFlipAfter = 1;
             break;
 
-        case 0x36:
+        case ScriptPlaySound:
         {
-            (*scriptCursor)++;
-            int sfx = **scriptCursor;
-            (*scriptCursor)++;
-            SFX_PlayX(sfx, 0x2000, 0);
+            mpTrick++;
+            int sfx = *mpTrick++;
+            SFX_PlayX(sfx, SkaterSoundVolume, 0);
             break;
         }
 
-        case 0x37:
+        case ScriptPlaySoundAtVolume:
         {
-            (*scriptCursor)++;
-            int sfx = **scriptCursor;
-            (*scriptCursor)++;
-            int vol = **scriptCursor;
-            (*scriptCursor)++;
+            mpTrick++;
+            int sfx = *mpTrick++;
+            int vol = *mpTrick++;
             SFX_PlayX(sfx, vol, 0);
             break;
         }
 
-        case 0x38:
+        case ScriptPlaySoundAtPitch:
         {
-            (*scriptCursor)++;
-            int sfx = **scriptCursor;
-            (*scriptCursor)++;
-            int vol = **scriptCursor;
-            (*scriptCursor)++;
-            int pitch = **scriptCursor;
-            (*scriptCursor)++;
+            mpTrick++;
+            int sfx = *mpTrick++;
+            int vol = *mpTrick++;
+            int pitch = *mpTrick++;
             SFX_PlayX(sfx, vol, pitch);
             break;
         }
 
-        case 0x39:
+        case ScriptRandomBranch:
         {
-            (*scriptCursor)++;
-            int narg = **scriptCursor;
-            (*scriptCursor)++;
+            mpTrick++;
+            int narg = *mpTrick++;
+            // This command consumes two random draws and uses the second.
             Rnd(narg);
             int index = Rnd(narg);
-            int Offset = (*scriptCursor)[index];
-            *scriptCursor =
-                (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            int Offset = mpTrick[index];
+            mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x3B:
-            (*scriptCursor)++;
-            bruce->mNoSpin = 1;
+        case ScriptDisableSpin:
+            mpTrick++;
+            mNoSpin = 1;
             break;
 
-        case 0x3C:
-            (*scriptCursor)++;
-            bruce->mNoSpin = 0;
+        case ScriptEnableSpin:
+            mpTrick++;
+            mNoSpin = 0;
             break;
 
-        case 0x3D:
-            (*scriptCursor)++;
+        case ScriptCall:
+            mpTrick++;
             {
-                int Offset = **scriptCursor;
-                (*scriptCursor)++;
-                bruce->mpReturn = *scriptCursor;
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                int Offset = *mpTrick++;
+                mpReturn = mpTrick;
+                mpTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
 
-        case 0x3E:
+        case ScriptReturn:
         {
-            short *returnAddress = bruce->mpReturn;
-            bruce->mpReturn = 0;
-            *scriptCursor = returnAddress;
+            mpTrick = mpReturn;
+            mpReturn = 0;
             break;
         }
 
-        case 0x41:
+        case ScriptBranchIfLedge:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->mRail_LedgeType;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if (mRail_LedgeType != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x3F:
-            (*scriptCursor)++;
-            {
-                unsigned short value = (unsigned short)**scriptCursor;
-                (*scriptCursor)++;
-                bruce->mRailBailNumber = value;
-            }
+        case ScriptSetRailBailNumber:
+            mpTrick++;
+            mRailBailNumber = *mpTrick++;
             break;
 
-        case 0x40:
-            (*scriptCursor)++;
-            {
-                unsigned short value = (unsigned short)**scriptCursor;
-                (*scriptCursor)++;
-                bruce->mBailNumber = value;
-            }
+        case ScriptSetBailNumber:
+            mpTrick++;
+            mBailNumber = *mpTrick++;
             break;
 
-        case 0x42:
+        case ScriptMoveSideways:
         {
-            (*scriptCursor)++;
-            int side = **scriptCursor;
-            (*scriptCursor)++;
-            CVector sidevec = *(CVector *)&bruce->mRight;
+            mpTrick++;
+            int side = *mpTrick++;
+            CVector sidevec = mRight;
             sidevec.vy = 0;
-            M3dUtils_NormaliseVector((CVector *)&sidevec);
-            *(CVector *)&bruce->CSuper.CBody.CItem.mPos =
-                *(CVector *)&bruce->CSuper.CBody.CItem.mPos + sidevec * side;
+            M3dUtils_NormaliseVector(&sidevec);
+            mPos = mPos + sidevec * side;
             break;
         }
 
-        case 0x43:
+        case ScriptBranchIfFlipped:
         {
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            unsigned int condition =
-                bruce->CSuper.mExtraFlags & 2;
-            (*scriptCursor)++;
-            if (condition != 0)
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+            mpTrick++;
+            int Offset = *mpTrick++;
+            if ((mExtraFlags & CSuper::Mirrored) != 0)
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x44:
-            (*scriptCursor)++;
-            {
-                unsigned short value = (unsigned short)**scriptCursor;
-                (*scriptCursor)++;
-                bruce->mTrickGravity = value;
-            }
+        case ScriptSetGravity:
+            mpTrick++;
+            mTrickGravity = *mpTrick++;
             break;
 
-        case 0x47:
+        case ScriptBranchIfFaster:
         {
-            (*scriptCursor)++;
-            int Value = **scriptCursor;
-            (*scriptCursor)++;
-            int Offset = **scriptCursor;
-            (*scriptCursor)++;
-            int Spd = M3dMaths_SquareRoot0(
-                            Mips_CVecDotProd(
-                                (CVector *)&bruce->CSuper.CBody.mVel,
-                                (CVector *)&bruce->CSuper.CBody.mVel))
-                        << 6;
+            mpTrick++;
+            int Value = *mpTrick++;
+            int Offset = *mpTrick++;
+            int Spd = FixedVectorLength(mVel);
             if (Value < (Spd >> 12))
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                mpTrick = TRICK_AT_OFFSET(Offset);
             break;
         }
 
-        case 0x48:
+        case ScriptBranchIfFrameReached:
         {
-            int targetFrame = reinterpret_cast<CBruce *>(bruce)
-                                  ->GetScriptFrame((*scriptCursor)[1]);
-            short *currentCursor = *scriptCursor;
-            *scriptCursor = currentCursor + 2;
-            int Offset = **scriptCursor;
-            (*scriptCursor)++;
-            if (bruce->CSuper.mFrame
-                        * bruce->CSuper.mAnimDir
-                    >= targetFrame
-                           * bruce->CSuper.mAnimDir
-                    || bruce->CSuper.mAnimFinished != 0)
+            int targetFrame = this->GetScriptFrame(mpTrick[1]);
+            mpTrick += 2;
+            int Offset = *mpTrick++;
+            if (mFrame * mAnimDir >= targetFrame * mAnimDir
+                || mAnimFinished != 0)
             {
-                *scriptCursor =
-                    (short *)(reinterpret_cast<unsigned char *>(GTricks) + Offset);
+                mpTrick = TRICK_AT_OFFSET(Offset);
             }
             break;
         }
 
         default:
         {
-            short *pCommand = *scriptCursor;
             printf(
-                PhysicsDiagnosticPool.script,
-                pCommand[-4], pCommand[-3], pCommand[-2], pCommand[-1],
-                pCommand[0], pCommand[1], pCommand[2], pCommand[3]);
-            bruce->mDoingATrick = 0;
+                "%d %d %d %d (%d) %d %d %d\n",
+                mpTrick[-4], mpTrick[-3], mpTrick[-2], mpTrick[-1],
+                mpTrick[0], mpTrick[1], mpTrick[2], mpTrick[3]);
+            mDoingATrick = 0;
             break;
         }
         }
     }
-#undef scriptCursor
-#undef object
 }
 
 /**
  * Advance a trick-script cursor past one encoded command.
  *
  * Address:   0x80013B28
- * Mangled:   Trick_Skip__FPs
- * Demangled: Trick_Skip(short *)
+ * Trick_Skip(short *)
  *
  * @param pTrick  Cursor at the command opcode.
  * @return Cursor at the following command.
  */
 short *Trick_Skip(short *pTrick)
 {
-    short opcode = *pTrick;
-    unsigned short uopcode = *(unsigned short *)pTrick;
-    switch (opcode)
+    switch (*pTrick)
     {
-    case 1:
-    case 9:
-    case 10:
-    case 0xD:
-    case 0xE:
-    case 0x10:
-    case 0x11:
-    case 0x12:
-    case 0x15:
-    case 0x17:
-    case 0x18:
-    case 0x19:
-    case 0x1B:
-    case 0x1D:
-    case 0x1F:
-    case 0x21:
-    case 0x23:
-    case 0x24:
-    case 0x25:
-    case 0x26:
-    case 0x27:
-    case 0x28:
-    case 0x29:
-    case 0x2A:
-    case 0x2D:
-    case 0x2E:
-    case 0x2F:
-    case 0x34:
-    case 0x36:
-    case 0x3A:
-    case 0x3D:
-    case 0x3F:
-    case 0x40:
-    case 0x41:
-    case 0x42:
-    case 0x43:
-    case 0x44:
-        pTrick = (short *)((int)pTrick + 4);
+    case ScriptSetAnim:
+    case ScriptAdvanceFrames:
+    case ScriptSetPoints:
+    case ScriptWaitForFrame:
+    case ScriptSetFrozen:
+    case ScriptWaitWhileHeld:
+    case ScriptHoldWhilePressed:
+    case ScriptBranchIfHeld:
+    case ScriptBranch:
+    case ScriptHoldTrick:
+    case ScriptPingPong:
+    case ScriptSetOffTrick:
+    case ScriptSetRailFlip:
+    case ScriptSetFrameRate:
+    case ScriptSetDebug:
+    case ScriptRotateY:
+    case ScriptSetGrindTweak:
+    case ScriptBranchIfParallel:
+    case ScriptBranchIfBackwards:
+    case ScriptBranchIfRightOfRail:
+    case ScriptBranchIfFrontSide:
+    case ScriptBranchIfRailFlipped:
+    case ScriptSetRailSparks:
+    case ScriptSetJumpTrick:
+    case ScriptSetRailSlack:
+    case ScriptSetHeavyFriction:
+    case ScriptBranchIfAirborne:
+    case ScriptBranchIfBadLedge:
+    case ScriptPlaySound:
+    case ScriptBranchIfSwitch:
+    case ScriptCall:
+    case ScriptSetRailBailNumber:
+    case ScriptSetBailNumber:
+    case ScriptBranchIfLedge:
+    case ScriptMoveSideways:
+    case ScriptBranchIfFlipped:
+    case ScriptSetGravity:
+        pTrick += 2;
         break;
-    case 0x37:
-    case 0x47:
-    case 0x48:
-        pTrick = (short *)((int)pTrick + 6);
+    case ScriptPlaySoundAtVolume:
+    case ScriptBranchIfFaster:
+    case ScriptBranchIfFrameReached:
+        pTrick += 3;
         break;
-    case 0xF:
-    case 0x2B:
-    case 0x38:
-    case 0x45:
-        pTrick = (short *)((int)pTrick + 8);
+    case ScriptSetVelocity:
+    case ScriptStartRotation:
+    case ScriptPlaySoundAtPitch:
+    case ScriptVibrate:
+        pTrick += 4;
         break;
-    case 0xB:
+    case ScriptSetName:
     {
-        pTrick = (short *)((int)pTrick + 2);
-        char *pSkip = (char *)pTrick;
-        asm volatile("" : "+r"(pSkip));
-        char *v1 = pSkip + 2;
-        if (*(unsigned char *)pSkip != 0)
+        pTrick++;
+        char *pSkip = reinterpret_cast<char *>(pTrick);
+        while (*pSkip != 0)
         {
-            pSkip = pSkip + 1;
-            while (*(unsigned char *)pSkip != 0)
-            {
-                pSkip = pSkip + 1;
-            }
-            v1 = pSkip + 2;
+            pSkip++;
         }
-        pTrick = (short *)((int)v1 & -2);
+        pTrick = reinterpret_cast<short *>(
+            (reinterpret_cast<Uint32>(pSkip) + sizeof(short)) & ~1u);
         break;
     }
-    case 0x39:
+    case ScriptRandomBranch:
     {
-        pTrick = (short *)((int)pTrick + 2);
-        short v0 = *pTrick;
-        pTrick = (short *)((int)pTrick + 2);
-        pTrick = (short *)((int)pTrick + (v0 << 1));
+        pTrick++;
+        int narg = *pTrick++;
+        pTrick += narg;
         break;
     }
-    case 0:
-    case 2:
-    case 3:
-    case 7:
-    case 0xC:
-    case 0x13:
-    case 0x14:
-    case 0x16:
-    case 0x1A:
-    case 0x1C:
-    case 0x1E:
-    case 0x20:
-    case 0x22:
-    case 0x2C:
-    case 0x30:
-    case 0x31:
-    case 0x32:
-    case 0x33:
-    case 0x35:
-    case 0x3B:
-    case 0x3C:
-    case 0x3E:
-    case 0x46:
-        pTrick = (short *)((int)pTrick + 2);
+    case ScriptNoOp:
+    case ScriptRunAnim:
+    case ScriptReverseAnim:
+    case ScriptEnd:
+    case ScriptAwardTrick:
+    case ScriptPauseAnim:
+    case ScriptClampAnim:
+    case ScriptWaitOneFrame:
+    case ScriptWaitForRailExit:
+    case ScriptBounceAnim:
+    case ScriptBail:
+    case ScriptClearTrick:
+    case ScriptFlipSkater:
+    case ScriptWaitForRotation:
+    case ScriptBloodSplat:
+    case ScriptRecoverFromBail:
+    case ScriptBoardOn:
+    case ScriptBoardOff:
+    case ScriptFlipAfter:
+    case ScriptDisableSpin:
+    case ScriptEnableSpin:
+    case ScriptReturn:
+    case ScriptResetDust:
+        pTrick++;
         break;
     default:
-        printf(PhysicsDiagnosticPool.scriptError,
-               (int)(short)uopcode);
-        pTrick = (short *)((int)pTrick + 2);
+        printf("Script Error %d\n", *pTrick);
+        pTrick++;
         break;
     }
     return pTrick;
 }
 
 /**
- * EnsureGTricksLoaded__Fv — cache GTricks tables and offsets on first load
+ * Loads the trick file if it is not already in memory, and points GTricksKeys,
+ * GGrindTricksList and GBailsList at the tables its header offsets name.
  *
  * Address:   0x80013C04
- * Mangled:   EnsureGTricksLoaded__Fv
- * Demangled: EnsureGTricksLoaded(void)
+ * EnsureGTricksLoaded(void)
  *
  * @return 1 when the tables were loaded, or 0 when already resident.
  */
@@ -4275,106 +2985,78 @@ int EnsureGTricksLoaded(void)
 {
     if (!GTricks)
     {
-        printf(PhysicsDiagnosticPool.loadTricks);
-        short *base = reinterpret_cast<short *>(
-            FileIO_OpenLoad(GTricksFilename));
-        register int ret asm("$2") = 1;
-        GTricks = base;
-        register int a asm("$4") = base[0];
-        register int b asm("$5") = base[1];
-        int c = base[2];
-        asm volatile("" : "+r"(a), "+r"(b), "+r"(c), "+r"(ret));
-        GTricksKeys = (short *)(reinterpret_cast<unsigned char *>(base) + a);
-        GGrindTricksList = (short *)(reinterpret_cast<unsigned char *>(base) + b);
-        GBailsList = (short *)(reinterpret_cast<unsigned char *>(base) + c);
-        return ret;
+        printf("Loading GTricks\n");
+        GTricks = reinterpret_cast<short *>(FileIO_OpenLoad("tricks.bin"));
+        GTricksKeys = TRICK_AT_OFFSET(GTricks[0]);
+        GGrindTricksList = TRICK_AT_OFFSET(GTricks[1]);
+        GBailsList = TRICK_AT_OFFSET(GTricks[2]);
+        return 1;
     }
     return 0;
 }
 
 /**
- * UnloadGTricks__Fv — release cached GTricks table memory
+ * Release cached GTricks table memory
  *
  * Address: 0x80013C88
- * Mangled: UnloadGTricks__Fv
  */
 void UnloadGTricks(void)
 {
     if (GTricks)
     {
-        printf(PhysicsDiagnosticPool.unloadTricks);
-        Mem_Delete((void *)GTricks);
+        printf("UnLoading GTricks\n");
+        Mem_Delete(GTricks);
         GTricks = 0;
     }
 }
 
 /**
- * ExtraAnims_Reset(void) — reset extra anims pointer to after default anims
+ * Empties the extra-animation list, which starts just after the -1 that ends
+ * the default animations in DefaultAnimations.
  *
  * Address: 0x80013CD0
- * Mangled: ExtraAnims_Reset__Fv
- *
  */
 void ExtraAnims_Reset(void)
 {
     pExtraAnim = DefaultAnimations;
-    if (*pExtraAnim != -1)
+    while (*pExtraAnim != -1)
     {
-        do
-        {
-            pExtraAnim++;
-        } while (*pExtraAnim != -1);
+        pExtraAnim++;
     }
-    short *p = pExtraAnim;
-    pExtraAnim = p + 1;
-    *(p + 1) = -1;
-    asm volatile("");
+    pExtraAnim++;
+    *pExtraAnim = -1;
     NumExtraAnims = 0;
 }
 
 /**
- * ExtraAnims_Add(short) — add anim to list and write sentinel
+ * Appends an animation to the extra-animation list and ends the list with -1.
  *
  * Address: 0x80013D2C
- * Mangled: ExtraAnims_Add__Fs
  *
  * @param Anim  Animation index.
  */
 void ExtraAnims_Add(short Anim)
 {
-    short *p = pExtraAnim;
     NumExtraAnims++;
-    *p = Anim;
-    p++;
-    pExtraAnim = p;
-    *p = -1;
+    *pExtraAnim++ = Anim;
+    *pExtraAnim = -1;
 }
 
 /**
- * ExtraAnims_AddTrick(short *) — walk trick entries and add anim IDs
+ * Adds every animation a trick script plays to the extra-animation list.
  *
  * Address: 0x80013D54
- * Mangled: ExtraAnims_AddTrick__FPs
- * @param pTrick  Trick to operate on.
+ *
+ * @param pTrick  Trick script to scan up to its end command (7); each
+ *                animation command (1) adds its animation.
  */
 void ExtraAnims_AddTrick(short *pTrick)
 {
-    short *p = pTrick;
-    short val = *p;
-    u16 uval = *(u16 *)p;
-    if (val != 7)
+    while (*pTrick != ScriptEnd)
     {
-        do
-        {
-            int sval = (s16)(u16)uval;
-            if (sval == 1)
-            {
-                ExtraAnims_Add(*(p + 1));
-            }
-            p = Trick_Skip(p);
-            val = *p;
-            uval = *(u16 *)p;
-        } while (val != 7);
+        if (*pTrick == ScriptSetAnim)
+            ExtraAnims_Add(pTrick[1]);
+        pTrick = Trick_Skip(pTrick);
     }
 }
 
@@ -4382,60 +3064,41 @@ void ExtraAnims_AddTrick(short *pTrick)
  * Walk the trick key table and add each trick's animation entries
  *
  * Address: 0x80013DD4
- * Mangled: ExtraAnims_AddTrickTable__FPs
  *
- * @param pKeys  Keys to operate on.
+ * @param pKeys  Trick key table, terminated by a zero word; each entry's trick
+ *               offset is relative to GTricks.
  */
 void ExtraAnims_AddTrickTable(short *pKeys)
 {
-    short test;
-    short trickOffset;
-    u16 step;
-
-    goto check;
-loop:
-    pKeys += (s16)step;
-    trickOffset = *pKeys;
-    pKeys++;
-    ExtraAnims_AddTrick((short *)(reinterpret_cast<unsigned char *>(GTricks) + trickOffset));
-    pKeys++;
-check:
-    test = *pKeys;
-    step = *(u16 *)pKeys;
-    if (test != 0)
+    while (*pKeys != 0)
     {
-        pKeys++;
-        goto loop;
+        const int NumButtons = *pKeys++;
+        pKeys += NumButtons;
+        ExtraAnims_AddTrick(TRICK_AT_OFFSET(*pKeys++));
+        ++pKeys; // Skip the time window.
     }
 }
 
 /**
- * ExtraAnims_AddSkatersAnims__Fv
+ * Rebuild the extra-animation list from every animation used by the selected
+ * skater's trick table, and the second player's in a two-player game.  The
+ * trick file is loaded for the scan and unloaded again if it was not already
+ * in memory.
  *
  * Address:   0x80013E30
- * Mangled:   ExtraAnims_AddSkatersAnims__Fv
- * Demangled: ExtraAnims_AddSkatersAnims(void)
- *
+ * ExtraAnims_AddSkatersAnims(void)
  */
 void ExtraAnims_AddSkatersAnims(void)
 {
     int Loaded = EnsureGTricksLoaded();
-    printf(PhysicsDiagnosticPool.extraAnimations);
+    printf("Adding Extra animations......\n");
     ExtraAnims_Reset();
 
-    {
-        int sel = SelectedSkater;
-        unsigned char *tricks = reinterpret_cast<unsigned char *>(GTricks);
-        register int offset asm("$5") = GTricksKeys[sel];
-        ExtraAnims_AddTrickTable((short *)(tricks + offset));
-    }
+    ExtraAnims_AddTrickTable(TRICK_AT_OFFSET(GTricksKeys[SelectedSkater]));
 
     if (GNumberOfPlayers == 2)
     {
-        int sel = SelectedSkater2;
-        unsigned char *tricks = reinterpret_cast<unsigned char *>(GTricks);
-        register int offset asm("$5") = GTricksKeys[sel];
-        ExtraAnims_AddTrickTable((short *)(tricks + offset));
+        ExtraAnims_AddTrickTable(TRICK_AT_OFFSET(GTricksKeys[SelectedSkater2]));
     }
 
     if (Loaded != 0)
@@ -4444,22 +3107,20 @@ void ExtraAnims_AddSkatersAnims(void)
     }
 }
 
+#undef TRICK_AT_OFFSET
+
 /**
- * CBruce::HandleTricksNew(void) — update tricks pipeline
+ * Runs one frame of trick input: records the buttons, matches trick sequences,
+ * starts a queued trick and advances any running trick script.
  *
  * Address: 0x80013EE4
- * Mangled: HandleTricksNew__6CBruce
- *
  */
 void CBruce::HandleTricksNew()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *queue = (CBruceScriptQueueSlice *)bruce;
     UpdateButtons();
     MaybeTriggerTrick();
     UpdateQueue();
-    int scriptState = queue->mDoingAScript;
+    int scriptState = mDoingAScript;
     if (scriptState)
     {
         UpdateScript();
@@ -4467,93 +3128,78 @@ void CBruce::HandleTricksNew()
 }
 
 /**
- * InterpolateFrame__Fii — Interpolate toward target frame
- * Given current frame and target frame, returns an interpolated frame index.
- * The step size depends on distance: if far (>= 13), steps by 5.
- * If medium (4-12), steps by 3. If close (< 4), steps by 1.
- * Direction is determined by sign of (target - current).
+ * Steps an animation frame toward a destination frame: by 5 when 13 or more
+ * frames away, by 3 when 4 to 12 away, and by 1 when closer.
  *
- * Address:   0x80013F30, Size: 100 bytes (25 instructions)
- * Mangled:   InterpolateFrame__Fii
- * Demangled: int InterpolateFrame(int, int)
+ * Address:   0x80013F30
+ * int InterpolateFrame(int, int)
+ *
  * @param Current  Current animation frame.
  * @param Dest  Destination animation frame.
  * @return The next frame after stepping toward Dest.
  */
 int InterpolateFrame(int Current, int Dest)
 {
-    int cur = Current;
-    int step;
-    register int diff asm("$3");
+    int Diff = Dest - Current;
+    int Sign;
 
-    diff = Dest - cur;
-
-    if (cur == Dest)
+    if (Current == Dest)
     {
-        return cur;
+        return Current;
     }
 
-    if (diff < 0)
+    if (Diff < 0)
     {
-        step = -1;
+        Sign = -1;
     }
     else
     {
-        step = 1;
+        Sign = 1;
     }
 
+    Diff = PhysicsAbsolute(Diff);
+
+    if (Diff >= 13)
     {
-        register int sign asm("$2") = diff >> 31;
-        diff = diff ^ sign;
-        diff = diff - sign;
+        return Current + Sign * 5;
     }
 
-    if (diff >= 13)
-    {
-        return cur + step * 5;
-    }
-
-    register int small asm("$2") = (diff < 4);
+    int small = (Diff < 4);
 
     if (small == 0)
     {
-        int step2 = step * 2;
-        step2 = step2 + step;
-        return cur + step2;
+        int step2 = Sign * 2;
+        step2 = step2 + Sign;
+        return Current + step2;
     }
 
-    return cur + step;
+    return Current + Sign;
 }
 
 /**
- * CalcAnimLeanFrame__6CBruce
+ * Selects and interpolates the regular and crouched lean animation frames,
+ * including truck-squeak triggers at the animation limits.  With no lean, a
+ * lean animation returns to animation 0 (upright) or 8 (crouched).
  *
  * Address:   0x80013F94
- * Mangled:   CalcAnimLeanFrame__6CBruce
- * Demangled: CBruce::CalcAnimLeanFrame(void)
- *
- * Selects and interpolates the regular and crouched lean animation frames,
- * including truck-squeak triggers at the animation limits.
+ * CBruce::CalcAnimLeanFrame(void)
  */
 void CBruce::CalcAnimLeanFrame()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int MaxLeanAngle;
     int mode;
 
-    MaxLeanAngle = 0x2d000;
-    if (!(*(signed char *)((int)&bruce->mAY) < 31 &&
-          bruce->mPad->Down.Pressed == 0))
-        MaxLeanAngle = 0x5a000;
+    MaxLeanAngle = GroundLeanLimit;
+    if (!(mAY < 31 && mPad->Down.Pressed == 0))
+        MaxLeanAngle = 2 * GroundLeanLimit;
 
-    if (bruce->mAnimLeanAngle == 0)
+    if (mAnimLeanAngle == 0)
         goto final_block;
 
-    if (bruce->mManIsCrouched != 0)
+    if (mManIsCrouched != 0)
         goto after_region1;
 
-    mode = bruce->CSuper.mAnim;
+    mode = mAnim;
     if (mode == 0)
         goto region1_body;
     if (mode < 0)
@@ -4567,73 +3213,73 @@ region1_body:
 {
     int Frame;
 
-    if (bruce->CSuper.mExtraFlags & 2)
+    if (mExtraFlags & CSuper::Mirrored)
     {
-        if (bruce->mAnimLeanAngle < 0)
+        if (mAnimLeanAngle < 0)
         {
-            Frame = -22 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = -22 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 23)
                 Frame = 22;
-            if (mode != 7)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(7, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf0c);
+            if (mode != StandingPositiveLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(StandingPositiveLeanAnim, mFrame,
+                mFrame, 3852);
         }
         else
         {
-            Frame = 22 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = 22 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 23)
                 Frame = 22;
-            if (mode != 6)
-                bruce->CSuper.mFrame = 0;
-            if (bruce->CSuper.mFrame < Frame)
-                bruce->CSuper.mFrame = bruce->CSuper.mFrame + 1;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(6, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf16);
+            if (mode != StandingNegativeLeanAnim)
+                mFrame = 0;
+            if (mFrame < Frame)
+                mFrame = mFrame + 1;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(StandingNegativeLeanAnim, mFrame,
+                mFrame, 3862);
         }
     }
     else
     {
-        if (bruce->mAnimLeanAngle < 0)
+        if (mAnimLeanAngle < 0)
         {
-            Frame = -22 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = -22 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 23)
                 Frame = 22;
-            if (mode != 6)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(6, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf23);
+            if (mode != StandingNegativeLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(StandingNegativeLeanAnim, mFrame,
+                mFrame, 3875);
         }
         else
         {
-            Frame = 22 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = 22 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 23)
                 Frame = 22;
-            if (mode != 7)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(7, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf2c);
+            if (mode != StandingPositiveLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(StandingPositiveLeanAnim, mFrame,
+                mFrame, 3884);
         }
     }
 }
 
 after_region1:
-    if (bruce->mAnimLeanAngle == 0)
+    if (mAnimLeanAngle == 0)
         goto final_block;
 
 region2_start:
-    if (bruce->mManIsCrouched == 0)
+    if (mManIsCrouched == 0)
         goto after_region2;
 
-    mode = bruce->CSuper.mAnim;
+    mode = mAnim;
     if (mode == 0)
         goto region2_body;
     if (mode < 0)
@@ -4647,124 +3293,135 @@ region2_body:
 {
     int Frame;
 
-    if (bruce->CSuper.mExtraFlags & 2)
+    if (mExtraFlags & CSuper::Mirrored)
     {
-        if (bruce->mAnimLeanAngle < 0)
+        if (mAnimLeanAngle < 0)
         {
-            Frame = -12 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = -12 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 13)
                 Frame = 12;
             if (mode == 7)
             {
-                bruce->CSuper.mAnim = 10;
-                bruce->CSuper.mFrame = Frame;
+                mAnim = CrouchedPositiveLeanAnim;
+                mFrame = Frame;
             }
-            if (bruce->CSuper.mAnim != 10)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(10, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf50);
-            if (bruce->CSuper.mFrame == 12)
-                reinterpret_cast<CBruce *>(bruce)->HandleTruckSqueakSound();
+            if (mAnim != CrouchedPositiveLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(CrouchedPositiveLeanAnim, mFrame,
+                mFrame, 3920);
+            if (mFrame == 12)
+                this->HandleTruckSqueakSound();
         }
         else
         {
-            Frame = 15 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = 15 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 16)
                 Frame = 15;
             if (mode == 6)
             {
-                bruce->CSuper.mAnim = 9;
-                bruce->CSuper.mFrame = Frame;
+                mAnim = CrouchedNegativeLeanAnim;
+                mFrame = Frame;
             }
-            if (bruce->CSuper.mAnim != 9)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(9, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf60);
-            if (bruce->CSuper.mFrame == 15)
-                reinterpret_cast<CBruce *>(bruce)->HandleTruckSqueakSound();
+            if (mAnim != CrouchedNegativeLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(CrouchedNegativeLeanAnim, mFrame,
+                mFrame, 3936);
+            if (mFrame == 15)
+                this->HandleTruckSqueakSound();
         }
     }
     else
     {
-        if (bruce->mAnimLeanAngle < 0)
+        if (mAnimLeanAngle < 0)
         {
-            Frame = -15 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = -15 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 16)
                 Frame = 15;
             if (mode == 6)
             {
-                bruce->CSuper.mAnim = 9;
-                bruce->CSuper.mFrame = Frame;
+                mAnim = CrouchedNegativeLeanAnim;
+                mFrame = Frame;
             }
-            if (bruce->CSuper.mAnim != 9)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(9, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf75);
-            if (bruce->CSuper.mFrame == 15)
-                reinterpret_cast<CBruce *>(bruce)->HandleTruckSqueakSound();
+            if (mAnim != CrouchedNegativeLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(CrouchedNegativeLeanAnim, mFrame,
+                mFrame, 3957);
+            if (mFrame == 15)
+                this->HandleTruckSqueakSound();
         }
         else
         {
-            Frame = 12 * bruce->mAnimLeanAngle / MaxLeanAngle;
+            Frame = 12 * mAnimLeanAngle / MaxLeanAngle;
             if (Frame >= 13)
                 Frame = 12;
             if (mode == 7)
             {
-                bruce->CSuper.mAnim = 10;
-                bruce->CSuper.mFrame = Frame;
+                mAnim = CrouchedPositiveLeanAnim;
+                mFrame = Frame;
             }
-            if (bruce->CSuper.mAnim != 10)
-                bruce->CSuper.mFrame = 0;
-            bruce->CSuper.mFrame =
-                InterpolateFrame(bruce->CSuper.mFrame, Frame);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(10, bruce->CSuper.mFrame,
-                bruce->CSuper.mFrame, 0xf85);
-            if (bruce->CSuper.mFrame == 12)
-                reinterpret_cast<CBruce *>(bruce)->HandleTruckSqueakSound();
+            if (mAnim != CrouchedPositiveLeanAnim)
+                mFrame = 0;
+            mFrame =
+                InterpolateFrame(mFrame, Frame);
+            this->Debug_RunAnim2(CrouchedPositiveLeanAnim, mFrame,
+                mFrame, 3973);
+            if (mFrame == 12)
+                this->HandleTruckSqueakSound();
         }
     }
 }
 
 after_region2:
-    if (bruce->mAnimLeanAngle != 0)
+    if (mAnimLeanAngle != 0)
         return;
 
 final_block:
     {
-        int st = bruce->CSuper.mAnim;
+        int st = mAnim;
         if (st < 6)
             return;
         if (st < 8)
         {
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0xf94);
+            this->Debug_RunAnim(RollAnim, 3988);
             return;
         }
         if (st >= 11)
             return;
         if (st < 9)
             return;
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1a, 0x13, 0xf9a);
+        this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 3994);
     }
 }
 
 /**
- * HandleSpin__6CBruce
+ * Update rotation and steering for this frame.  Advances script-driven timed
+ * rotations about the board pivot and, in the air or on an invisible face,
+ * queued 180-degree tap turns; while a tap turn is under way the lean is
+ * cleared and nothing more is done.  Otherwise steers the lean angle from the
+ * D-pad, stick and L1/R1 with separate on-ground and off-ground turn rates
+ * (holding down on the ground turns sharply and scrubs speed).  Finally
+ * refreshes the lean animation frame and, in the air, sets the pitch from
+ * up/down while Square and Circle are not held.
  *
  * Address:   0x800144F8
- * Mangled:   HandleSpin__6CBruce
- * Demangled: CBruce::HandleSpin(void)
- *
+ * CBruce::HandleSpin(void)
  */
 void CBruce::HandleSpin()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
+    enum { TapTurnRate = 150, AirPitchRate = 20 };
+    // Lean angles are kept in 20.12 fixed point until the turn is applied.
+    enum {
+        AirLeanLimit = 160 * ONE,
+        AirLeanRate = 10 * ONE,
+        FastAirLeanRate = 100 * ONE
+    };
+
     int DeltaAngle;
     int MaxLeanAngle;
     MATRIX SurfaceRotMatrix;
@@ -4772,9 +3429,11 @@ void CBruce::HandleSpin()
     int LeftPressed;
     int RightPressed;
 
-    /* Apply the three timed auto-rotation channels around the board pivot. */
-    if (bruce->mRotateCount[0] != 0 || bruce->mRotateCount[1] != 0 ||
-        bruce->mRotateCount[2] != 0)
+    /* Advance the three timed rotation channels; the Y channel turns the
+       skater about a point 70 units up, and TempTransform applies the X and Z
+       totals. */
+    if (mRotateCount[0] != 0 || mRotateCount[1] != 0 ||
+        mRotateCount[2] != 0)
     {
         int ActualRot[3];
         VECTOR zero;
@@ -4783,9 +3442,9 @@ void CBruce::HandleSpin()
         VECTOR v3;
 
         int i = 0;
-        int *pCount = &bruce->mRotateCount[0];
+        int *pCount = &mRotateCount[0];
         int *pActual = &ActualRot[0];
-        int *pSpeed = &bruce->mRotateSpeed[0];
+        int *pSpeed = &mRotateSpeed[0];
 
         for (; i < 3; i++)
         {
@@ -4793,11 +3452,11 @@ void CBruce::HandleSpin()
             *pActual = 0;
             if (*pCount != 0)
             {
-                int *pTotalBase = bruce->mRotateTotal;
+                int *pTotalBase = mRotateTotal;
                 int Scale = TimeScale;
                 int Speed =
                     (PhysicsAbsolute(*pSpeed) * Scale)
-                    >> 8;
+                    >> TimeScaleShift;
                 int Sign = 1;
                 if (*pSpeed < 0)
                     Sign = -1;
@@ -4805,7 +3464,7 @@ void CBruce::HandleSpin()
                 if (*pCount >= Speed)
                 {
                     *pCount -= Speed;
-                    *pActual = (*pSpeed * Scale) >> 8;
+                    *pActual = (*pSpeed * Scale) >> TimeScaleShift;
                     *(int *)((char *)pTotalBase + Ofs) += *pActual;
                 }
                 else
@@ -4823,138 +3482,128 @@ void CBruce::HandleSpin()
         zero.vz = 0;
         zero.vy = 0;
         zero.vx = 0;
-        TransMatrix(&bruce->mRotationMatrix, &zero);
+        TransMatrix(&mRotationMatrix, &zero);
         TransMatrix(&SurfaceRotMatrix, &zero);
 
         v.vx = 0;
-        v.vy = 0x46000;
+        v.vy = SpinPivotHeight;
         v.vz = 0;
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v2);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v2);
 
         RotAngle.vx = 0;
         RotAngle.vz = 0;
-        RotAngle.vy = (unsigned short)ActualRot[1] & 0xFFF;
+        RotAngle.vy = ActualRot[1] & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v3);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v3);
 
-        bruce->CSuper.CBody.CItem.mPos.x =
-            (bruce->CSuper.CBody.CItem.mPos.x + v2.vx) - v3.vx;
-        bruce->CSuper.CBody.CItem.mPos.y =
-            (bruce->CSuper.CBody.CItem.mPos.y + v2.vy) - v3.vy;
-        bruce->CSuper.CBody.CItem.mPos.z =
-            (bruce->CSuper.CBody.CItem.mPos.z + v2.vz) - v3.vz;
+        PhysicsKeepPivot(this, v2, v3);
     }
 
-    /* Queued quarter-spins while grinding or lip-stalling. */
-    if ((unsigned int)(bruce->mPhysicsState - 1) < 2)
+    /* Queued 180-degree tap turns while airborne or on an invisible face. */
+    if (mPhysicsState == PHYSICS_IN_AIR || mPhysicsState == PHYSICS_ON_INVISIBLE)
     {
-        if (bruce->mTapTurn > 0)
+        if (mTapTurn > 0)
         {
-            reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
-                (TimeScale * 0x96) >> 8, 0, 0);
-            bruce->mTallyAngles += (TimeScale * 0x96) >> 8;
-            if (bruce->mTallyAngles >= 0x800)
+            this->RotateHeadingAndVelocity(
+                (TimeScale * TapTurnRate) >> TimeScaleShift, 0, 0);
+            mTallyAngles += (TimeScale * TapTurnRate) >> TimeScaleShift;
+            if (mTallyAngles >= PhysicsHalfTurn)
             {
-                bruce->mTallyAngles -= 0x800;
-                bruce->mTapTurn--;
-                if (bruce->mNoSpinScore == 0)
-                    bruce->mNum180Spins++;
+                mTallyAngles -= PhysicsHalfTurn;
+                mTapTurn--;
+                if (mNoSpinScore == 0)
+                    mNum180Spins++;
             }
         }
 
-        if (bruce->mTapTurn < 0)
+        if (mTapTurn < 0)
         {
-            reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
-                -((TimeScale * 0x96) >> 8), 0, 0);
-            bruce->mTallyAngles -= (TimeScale * 0x96) >> 8;
-            if (bruce->mTallyAngles < -0x7FF)
+            this->RotateHeadingAndVelocity(
+                -((TimeScale * TapTurnRate) >> TimeScaleShift), 0, 0);
+            mTallyAngles -= (TimeScale * TapTurnRate) >> TimeScaleShift;
+            if (mTallyAngles <= -PhysicsHalfTurn)
             {
-                bruce->mTallyAngles += 0x800;
-                bruce->mTapTurn++;
-                if (bruce->mNoSpinScore == 0)
-                    bruce->mNum180Spins++;
+                mTallyAngles += PhysicsHalfTurn;
+                mTapTurn++;
+                if (mNoSpinScore == 0)
+                    mNum180Spins++;
             }
         }
     }
     else
     {
-        bruce->mTapTurn = 0;
+        mTapTurn = 0;
     }
 
-    if (bruce->mTapTurn != 0)
+    if (mTapTurn != 0)
     {
-        bruce->mLeanAngle = 0;
+        mLeanAngle = 0;
         return;
     }
 
-    bruce->mTurning = 0;
+    mTurning = 0;
 
-    if (bruce->mPhysicsState == 0 || bruce->mPhysicsState == 7)
+    if (mPhysicsState == PHYSICS_ON_GROUND || mPhysicsState == PHYSICS_STOPPED)
     {
         int RawDelta;
-        if (bruce->mpBoardStats->turning != 1)
+        if (mpBoardStats->turning != 1)
         {
-            if (bruce->mpBoardStats->turning == 3)
-                RawDelta = TimeScale * 0x3E00;
+            if (mpBoardStats->turning == 3)
+                RawDelta = TimeScale * (31 * ONE / 8);
             else
-                RawDelta = (TimeScale * 0xF) << 11;
+                RawDelta = TimeScale * (15 * ONE / 2);
         }
         else
         {
-            RawDelta = (TimeScale * 5) << 11;
+            RawDelta = TimeScale * (5 * ONE / 2);
         }
-        DeltaAngle = RawDelta >> 8;
+        DeltaAngle = RawDelta >> TimeScaleShift;
 
-        MaxLeanAngle = 0x2D000;
+        MaxLeanAngle = GroundLeanLimit;
         LeftPressed =
-            ((SControl *)bruce->mPad)->Left.Pressed;
+            mPad->Left.Pressed;
         RightPressed =
-            ((SControl *)bruce->mPad)->Right.Pressed;
-        bruce->mFirstLeftRightPressed = 0;
+            mPad->Right.Pressed;
+        mFirstLeftRightPressed = 0;
         if (LeftPressed == 0 && RightPressed == 0)
-            bruce->mTruckSqueak = 0;
+            mTruckSqueak = 0;
 
-        if ((signed char)bruce->mAY >= 0x1F ||
-            ((SControl *)bruce->mPad)->Down.Pressed != 0)
+        if (mAY >= 31 ||
+            mPad->Down.Pressed != 0)
         {
-            bruce->mDoingSharpTurn = 1;
-            int Speed =
-                (M3dMaths_SquareRoot0(Mips_CVecDotProd(
-                     (CVector *)&bruce->CSuper.CBody.mVel,
-                     (CVector *)&bruce->CSuper.CBody.mVel))
-                 << 6)
-                >> 12;
+            mDoingSharpTurn = 1;
+            int Speed = FixedVectorLength(mVel) >> 12;
             DeltaAngle *= 2;
             MaxLeanAngle *= 2;
-            bruce->CSuper.CBody.mAcc.x -= bruce->CSuper.CBody.mVel.x / Speed;
-            bruce->CSuper.CBody.mAcc.y -= bruce->CSuper.CBody.mVel.y / Speed;
-            bruce->CSuper.CBody.mAcc.z -= bruce->CSuper.CBody.mVel.z / Speed;
+            mAcc.vx -= mVel.vx / Speed;
+            mAcc.vy -= mVel.vy / Speed;
+            mAcc.vz -= mVel.vz / Speed;
         }
     }
     else
     {
         int RawDelta;
         if (Pad[0].LeftOne.Pressed != 0 || Pad[0].RightOne.Pressed != 0)
-            RawDelta = TimeScale * 0x64000;
+            RawDelta = TimeScale * FastAirLeanRate;
         else
-            RawDelta = TimeScale * 0xA000;
-        DeltaAngle = RawDelta >> 8;
-        MaxLeanAngle = 0xA0000;
+            RawDelta = TimeScale * AirLeanRate;
+        DeltaAngle = RawDelta >> TimeScaleShift;
+        MaxLeanAngle = AirLeanLimit;
 
         LeftPressed = 0;
-        if (((SControl *)bruce->mPad)->Left.Pressed != 0 ||
-            ((SControl *)bruce->mPad)->LeftOne.Pressed != 0)
+        if (mPad->Left.Pressed != 0 ||
+            mPad->LeftOne.Pressed != 0)
             LeftPressed = 1;
         RightPressed = 0;
-        if (((SControl *)bruce->mPad)->Right.Pressed != 0 ||
-            ((SControl *)bruce->mPad)->RightOne.Pressed != 0)
+        if (mPad->Right.Pressed != 0 ||
+            mPad->RightOne.Pressed != 0)
             RightPressed = 1;
 
         if (LeftPressed != 0 || RightPressed != 0)
         {
-            if (bruce->mFirstLeftRightPressed > 0 &&
-                XFrames - bruce->mFirstLeftRightPressed < 8)
+            if (mFirstLeftRightPressed > 0 &&
+                XFrames - mFirstLeftRightPressed < 8)
             {
                 LeftPressed = 0;
                 RightPressed = 0;
@@ -4962,175 +3611,170 @@ void CBruce::HandleSpin()
         }
         else
         {
-            bruce->mFirstLeftRightPressed = XFrames;
+            mFirstLeftRightPressed = XFrames;
         }
 
-        LeftPressed |= ((SControl *)bruce->mPad)->LeftOne.Pressed;
-        RightPressed |= ((SControl *)bruce->mPad)->RightOne.Pressed;
-        if (bruce->mNoSpin != 0)
+        LeftPressed |= mPad->LeftOne.Pressed;
+        RightPressed |= mPad->RightOne.Pressed;
+        if (mNoSpin != 0)
         {
             RightPressed = 0;
             LeftPressed = 0;
         }
         if (LeftPressed == 0 && RightPressed == 0 &&
-            (signed char)bruce->mAX == 0)
-            bruce->mLeanAngle = 0;
-        bruce->mDoingSharpTurn = 0;
+            mAX == 0)
+            mLeanAngle = 0;
+        mDoingSharpTurn = 0;
     }
 
-    if ((signed char)bruce->mAX != 0 &&
+    if (mAX != 0 &&
         LeftPressed == 0 && RightPressed == 0)
     {
-        int TargetAngle =
-            ((signed char)bruce->mAX * MaxLeanAngle) / 128;
+        int TargetAngle = (mAX * MaxLeanAngle) / 128;
         if (TargetAngle < -MaxLeanAngle)
             TargetAngle = -MaxLeanAngle;
         if (TargetAngle > MaxLeanAngle)
             TargetAngle = MaxLeanAngle;
 
-        if (bruce->mLeanAngle < TargetAngle)
+        if (mLeanAngle < TargetAngle)
         {
-            bruce->mTurning = 1;
+            mTurning = 1;
             int Diff =
                 DeltaAngle
-                + (DeltaAngle * ((TargetAngle - bruce->mLeanAngle) >> 12))
+                + (DeltaAngle * ((TargetAngle - mLeanAngle) >> 12))
                       / ((MaxLeanAngle >> 12) / 2);
-            bruce->mLeanAngle += Diff;
-            if (bruce->mLeanAngle > TargetAngle)
-                bruce->mLeanAngle = TargetAngle;
-            bruce->mAnimLeanAngle += DeltaAngle;
-            if (bruce->mAnimLeanAngle > TargetAngle)
-                bruce->mAnimLeanAngle = TargetAngle;
+            mLeanAngle += Diff;
+            if (mLeanAngle > TargetAngle)
+                mLeanAngle = TargetAngle;
+            mAnimLeanAngle += DeltaAngle;
+            if (mAnimLeanAngle > TargetAngle)
+                mAnimLeanAngle = TargetAngle;
         }
 
-        if (bruce->mLeanAngle > TargetAngle)
+        if (mLeanAngle > TargetAngle)
         {
-            bruce->mTurning = 1;
+            mTurning = 1;
             int Diff =
                 DeltaAngle
-                + (DeltaAngle * ((bruce->mLeanAngle - TargetAngle) >> 12))
+                + (DeltaAngle * ((mLeanAngle - TargetAngle) >> 12))
                       / ((MaxLeanAngle >> 12) / 2);
-            bruce->mLeanAngle -= Diff;
-            if (bruce->mLeanAngle < TargetAngle)
-                bruce->mLeanAngle = TargetAngle;
-            bruce->mAnimLeanAngle -= DeltaAngle;
-            if (bruce->mAnimLeanAngle < TargetAngle)
-                bruce->mAnimLeanAngle = TargetAngle;
+            mLeanAngle -= Diff;
+            if (mLeanAngle < TargetAngle)
+                mLeanAngle = TargetAngle;
+            mAnimLeanAngle -= DeltaAngle;
+            if (mAnimLeanAngle < TargetAngle)
+                mAnimLeanAngle = TargetAngle;
         }
     }
     else if (LeftPressed != 0)
     {
-        bruce->mTurning = 1;
-        bruce->mLeanAngle -= DeltaAngle;
-        if (bruce->mLeanAngle < -MaxLeanAngle)
-            bruce->mLeanAngle = -MaxLeanAngle;
-        if (bruce->mAnimLeanAngle - DeltaAngle >= -MaxLeanAngle)
-            bruce->mAnimLeanAngle -= DeltaAngle;
+        mTurning = 1;
+        mLeanAngle -= DeltaAngle;
+        if (mLeanAngle < -MaxLeanAngle)
+            mLeanAngle = -MaxLeanAngle;
+        if (mAnimLeanAngle - DeltaAngle >= -MaxLeanAngle)
+            mAnimLeanAngle -= DeltaAngle;
     }
     else if (RightPressed != 0)
     {
-        bruce->mTurning = 1;
-        bruce->mLeanAngle += DeltaAngle;
-        if (bruce->mLeanAngle > MaxLeanAngle)
-            bruce->mLeanAngle = MaxLeanAngle;
-        if (bruce->mAnimLeanAngle + DeltaAngle <= MaxLeanAngle)
-            bruce->mAnimLeanAngle += DeltaAngle;
+        mTurning = 1;
+        mLeanAngle += DeltaAngle;
+        if (mLeanAngle > MaxLeanAngle)
+            mLeanAngle = MaxLeanAngle;
+        if (mAnimLeanAngle + DeltaAngle <= MaxLeanAngle)
+            mAnimLeanAngle += DeltaAngle;
     }
     else
     {
         int LeanBack;
-        if (bruce->mDoingSharpTurn != 0)
-            bruce->mLeanAngle -= bruce->mLeanAngle >> 1;
+        if (mDoingSharpTurn != 0)
+            mLeanAngle -= mLeanAngle >> 1;
         else
-            bruce->mLeanAngle -= bruce->mLeanAngle >> 2;
-        if ((bruce->mLeanAngle + 0x800) >> 12 == 0)
-            bruce->mLeanAngle = 0;
+            mLeanAngle -= mLeanAngle >> 2;
+        if ((mLeanAngle + ONE / 2) >> 12 == 0)
+            mLeanAngle = 0;
 
-        LeanBack = bruce->mAnimLeanAngle >> 4;
+        LeanBack = mAnimLeanAngle >> 4;
         if (LeanBack < 0)
         {
             if (LeanBack >= -0x3FF)
-                LeanBack = -0x400;
+                LeanBack = -1024;
         }
         if ((unsigned int)(LeanBack - 1) < 0x3FF)
-            LeanBack = 0x400;
-        bruce->mAnimLeanAngle -= LeanBack;
-        if ((bruce->mAnimLeanAngle + 0x800) >> 12 == 0)
-            bruce->mAnimLeanAngle = 0;
+            LeanBack = 1024;
+        mAnimLeanAngle -= LeanBack;
+        if ((mAnimLeanAngle + ONE / 2) >> 12 == 0)
+            mAnimLeanAngle = 0;
     }
 
-    bruce->mAnimLeanAngle = bruce->mLeanAngle;
+    mAnimLeanAngle = mLeanAngle;
     CalcAnimLeanFrame();
 
-    /* Nose/tail shift while grinding without grabs. */
-    bruce->mPitchAngle = 0;
-    if (bruce->mPhysicsState == 1)
+    /* While airborne, pitch the board with up/down or the stick unless Square or Circle is held. */
+    mPitchAngle = 0;
+    if (mPhysicsState == PHYSICS_IN_AIR)
     {
-        if (((SControl *)bruce->mPad)->Square.Pressed == 0 &&
-            ((SControl *)bruce->mPad)->Circle.Pressed == 0)
+        if (mPad->Square.Pressed == 0 &&
+            mPad->Circle.Pressed == 0)
         {
-            if (((SControl *)bruce->mPad)->Up.Pressed != 0 ||
-                (signed char)bruce->mAY < -0x28)
-                bruce->mPitchAngle = -((TimeScale * 0x14) >> 8);
-            if (((SControl *)bruce->mPad)->Down.Pressed != 0 ||
-                (signed char)bruce->mAY >= 0x29)
-                bruce->mPitchAngle = (TimeScale * 0x14) >> 8;
+            if (mPad->Up.Pressed != 0 ||
+                mAY < -StickDeadZone)
+                mPitchAngle = -((TimeScale * AirPitchRate) >> TimeScaleShift);
+            if (mPad->Down.Pressed != 0 ||
+                mAY > StickDeadZone)
+                mPitchAngle = (TimeScale * AirPitchRate) >> TimeScaleShift;
         }
     }
 }
 
 /**
- * AlignHeadingOnRail__6CBruce
+ * Stands the skater upright along his heading on a rail: with world up as the
+ * reference, rebuilds the right axis as the normalised cross product of front
+ * and up, then the up axis from right and front, and the rotation matrix.
  *
  * Address:   0x80014E7C
- * Mangled:   AlignHeadingOnRail__6CBruce
- * Demangled: CBruce::AlignHeadingOnRail(void)
- *            Align heading on rail: rebuild Right/Up vectors orthogonal to Front
- *            using GTE OP (cross product) twice with a world-up reference.
- *
+ * CBruce::AlignHeadingOnRail(void)
  */
 void CBruce::AlignHeadingOnRail()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CVector *up = (CVector *)&bruce->mUp;
-    bruce->mUp.x = 0;
-    up->vy = -0x1000;
+    CVector *up = &mUp;
+    mUp.vx = 0;
+    up->vy = -ONE;
     up->vz = 0;
-    gte_ldopv1((CVector *)&bruce->mFront);
+    gte_ldopv1(&mFront);
     gte_ldopv2(up);
     gte_op12();
-    gte_stlvnl((CVector *)&bruce->mRight);
-    M3dUtils_NormaliseVector((CVector *)&bruce->mRight);
-    gte_ldopv1((CVector *)&bruce->mRight);
-    gte_ldopv2((CVector *)&bruce->mFront);
+    gte_stlvnl(&mRight);
+    M3dUtils_NormaliseVector(&mRight);
+    gte_ldopv1(&mRight);
+    gte_ldopv2(&mFront);
     gte_op12();
     gte_stlvnl(up);
-    reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+    this->RotMatrixFromFRUVectors();
 }
 
-// ====== 0x80014F58 CreateRailSparks__6CBruce ===================================
-// CreateRailSparks__6CBruce
-// Address: 0x80014F58
-// Demangled: CBruce::CreateRailSparks(void)
-#include "BIT2.h"
+/**
+ * Throw a burst of nine grind sparks off the skater while he grinds a sparking
+ * rail.  The spark trajectory is aimed along his heading; nothing is spawned
+ * once 200 or more bits are active.
+ *
+ * Address:   0x80014F58
+ * CBruce::CreateRailSparks(void)
+ */
 void CBruce::CreateRailSparks()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (BitCount >= 0xC8)
+    if (BitCount >= 200)
         return;
     int i = 0;
-    reinterpret_cast<CBruce *>(bruce)->SetAnglesFromHeading();
-    Bit_SetSparkTrajectory(*reinterpret_cast<const CSVector *>(
-        &bruce->CSuper.CBody.CItem.mAngles));
+    this->SetAnglesFromHeading();
+    Bit_SetSparkTrajectory(mAngles);
     CSVector cone;
     CSVector *conePtr = &cone;
-    cone.vx = 0x1C2;
-    conePtr->vy = 0x384;
+    cone.vx = 450;
+    conePtr->vy = 900;
     conePtr->vz = 0;
     Bit_SetSparkTrajectoryCone(*conePtr);
-    int sparkY = 0x19000;
+    int sparkY = RailHeightOffset;
     CVector SparkPos;
     UseCacheForBits = 0;
     SparkPos.vz = 0;
@@ -5138,138 +3782,137 @@ void CBruce::CreateRailSparks()
     SparkPos.vy = sparkY;
     do
     {
-        CGrindSpark *bit = static_cast<CGrindSpark *>(
-            CBit::operator new(BIT2_GRIND_SPARK_STORAGE_SIZE));
-        if (bit != 0)
-        {
-            Bit2_ConstructGrindSpark(
-                bit, reinterpret_cast<CBody *>(bruce),
-                SparkPos,
-                -0x28, 0x1000, 5);
-        }
+        new CGrindSpark(this, SparkPos, -40, ONE, 5);
         i++;
     } while (i < 9);
     UseCacheForBits = 1;
 }
 
 /**
- * TweakRailScore__6CBruce
+ * Award grind points as the skater travels along a rail.  Each time he has
+ * moved at least 31 units since the last award, the script-set grind tweak
+ * value is added to the held trick and the award position is reset.
  *
  * Address:   0x80015034
- * Mangled:   TweakRailScore__6CBruce
- * Demangled: CBruce::TweakRailScore(void)
- *
+ * CBruce::TweakRailScore(void)
  */
 void CBruce::TweakRailScore()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CVector localVec =
-        *(CVector *)&bruce->CSuper.CBody.CItem.mPos -
-        *(CVector *)&bruce->mGrindPos;
-    int len = localVec.Length();
-    if (len >= 0x1F)
+    CVector RailMove =
+        mPos -
+        mGrindPos;
+    int len = RailMove.Length();
+    if (len >= 31)
     {
-        reinterpret_cast<CBruce *>(bruce)->Trick_HoldTrick(
-            bruce->mGrindTweak);
-        bruce->mGrindPos = bruce->CSuper.CBody.CItem.mPos;
+        this->Trick_HoldTrick(
+            mGrindTweak);
+        mGrindPos = mPos;
     }
 }
 
 /**
- * Play the grind-off sound that matches the current rail type
+ * Play the grind-off sound that matches the current rail type and whether it
+ * was sparking.
  *
  * Address:   0x8001509C
- * Mangled:   HandleGrindOffSound__6CBruce
- * Demangled: CBruce::HandleGrindOffSound(void)
- *
+ * CBruce::HandleGrindOffSound(void)
  */
 void CBruce::HandleGrindOffSound()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int sfx;
-    switch (bruce->mRailType)
+    switch (mRailType)
     {
     case 0:
-        if (bruce->mRailSparks == 0) { SFX_PlayX(6, 0x2000, 0); return; }
-        sfx = 6; break;
+        PlayGrindTransitionSound(mRailSparks != 0, 6, 6);
+        break;
     case 1:
-        if (bruce->mRailSparks == 0)
-            sfx = -1;
-        else
-            sfx = 0x10;
+        PlayGrindTransitionSound(mRailSparks != 0, 16, -1);
         break;
     case 2:
-        (void)*(volatile int *)&bruce->mRailSparks;
-        sfx = 0xC6;
+        PlayGrindTransitionSound(mRailSparks != 0, 198, 198);
         break;
     case 3:
-        sfx = 0x10;
+        SFX_PlayX(16, SkaterSoundVolume, 0);
         break;
-    default:
-        return;
     }
-    SFX_PlayX(sfx, 0x2000, 0);
 }
 
 /**
- * LeaveRail__6CBruce
+ * Drop the skater off the rail he is grinding and put him in the air.  Starts
+ * the timers that stop him re-sticking straight away, clears the rail and spin
+ * state, plays the grind-off sound, then starts the queued off-rail trick or,
+ * if none is queued, the default airborne animation.
  *
  * Address:   0x8001513C
- * Mangled:   LeaveRail__6CBruce
- * Demangled: CBruce::LeaveRail(void)
- *
+ * CBruce::LeaveRail(void)
  */
 void CBruce::LeaveRail()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CBruceScriptQueueSlice *script = (CBruceScriptQueueSlice *)bruce;
-    Physics_StateTransition(bruce, 1, 0x1152);
-    bruce->mDontStickTimer = 5;
-    bruce->mSameRailTimer = 0xF;
-    bruce->mOnRail = 0;
-    bruce->mStickToRail = 0;
-    bruce->mManIsJumping = 1;
-    bruce->mDoingATrick = 0;
-    bruce->mNum180Spins = 0;
-    bruce->mTallyAngles = 0;
-    reinterpret_cast<CBruce *>(bruce)->HandleGrindOffSound();
-    short *trick = script->mpOffTrick;
-    script->mpJumpTrick = 0;
+    StateTransition(PHYSICS_IN_AIR, 4434);
+    mDontStickTimer = 5;
+    mSameRailTimer = 15;
+    mOnRail = 0;
+    mStickToRail = 0;
+    mManIsJumping = 1;
+    mDoingATrick = 0;
+    mNum180Spins = 0;
+    mTallyAngles = 0;
+    this->HandleGrindOffSound();
+    short *trick = mpOffTrick;
+    mpJumpTrick = 0;
     if (trick != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->TriggerTrick(trick);
-        script->mpOffTrick = 0;
+        this->TriggerTrick(trick);
+        mpOffTrick = 0;
     }
     else
     {
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xE, 0x1168);
-        script->mDoingAScript = 0;
+        this->Debug_RunAnim(JumpAirAnim, 4456);
+        mDoingAScript = 0;
     }
 }
 
+/** Start a collision probe along the skater's movement this frame. */
+static inline void PhysicsSetMovementLine(const CBruce *bruce, SLineInfo &line)
+{
+    line.StartCoords.Set(bruce->mOldPos.vx, bruce->mOldPos.vy, bruce->mOldPos.vz);
+    line.EndCoords.Set(bruce->mPos.vx, bruce->mPos.vy, bruce->mPos.vz);
+}
+
 /**
- * CBruce::DoOnRailPhysics(void) — advance the skater along the rail he is grinding
+ * Short movements still sweep 30 units, or 100 during a bail. Speed is
+ * in 20.12 units. Use at least half a unit when dividing by it.
+ */
+static const Uint32 ProbeUnit = ONE;
+static const Uint32 ProbeReach = 30;
+static const Uint32 BailProbeReach = 100;
+static const int ProbeDistance = ProbeReach * ProbeUnit;
+static const int BailProbeDistance = BailProbeReach * ProbeUnit;
+static const int MinProbeSpeed = ONE / 2;
+
+/**
+ * Multiply by the unsigned reach so the product wraps. Divide the signed
+ * low word by speed, then convert back to a wrapping 20.12 coordinate.
+ */
+#define PHYSICS_PROBE_END(origin, delta, speed, inBail)                      \
+    ((origin) + (Sint32((delta) * ((inBail) ? BailProbeReach : ProbeReach)) \
+                 / (speed)) * ProbeUnit)
+
+/**
+ * Advance the skater along the rail he is grinding.  Each pass round the loop
+ * rebuilds the current segment's unit direction, re-projects velocity and
+ * acceleration onto it and works out where along the segment the requested
+ * movement lands.  Running off either end walks to the neighbouring node when
+ * the joint is close enough to parallel and carries the leftover speed into
+ * another pass; anything sharper drops the skater off the rail.  Once the
+ * position has settled the grind direction, the balance meter and the
+ * rail-lean rotation are updated, and the segment just travelled is probed for
+ * geometry that should knock the skater off.
  *
  * Address:   0x800151D0
- * Mangled:   DoOnRailPhysics__6CBruce
- * Demangled: CBruce::DoOnRailPhysics(void)
- *
- * Each pass round the loop rebuilds the current segment's unit direction,
- * re-projects velocity and acceleration onto it and works out where along the
- * segment the requested movement lands.  Running off either end walks to the
- * neighbouring node when the joint is close enough to parallel and carries the
- * leftover speed into another pass; anything sharper drops the skater off the
- * rail.  Once the position has settled the grind direction, the balance meter
- * and the rail-lean rotation are updated, and the segment just travelled is
- * probed for geometry that should knock the skater off.
- *
+ * CBruce::DoOnRailPhysics(void)
  */
 void CBruce::DoOnRailPhysics()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
     CVector SegStart;
     CVector SegEnd;
     CVector SegDir;
@@ -5284,41 +3927,42 @@ void CBruce::DoOnRailPhysics()
     CVector Gravity;
     int AccMagnitude;
 
-    bruce->mManualLean = 0;
-    reinterpret_cast<CBruce *>(bruce)->Vibrate(2, 0, 1);
+    mManualLean = 0;
+    this->Vibrate(2, 0, 1);
     FirstTimeThroughLoop = 1;
-    if (bruce->mRailSparks != 0)
-        reinterpret_cast<CBruce *>(bruce)->CreateRailSparks();
+    if (mRailSparks != 0)
+        this->CreateRailSparks();
 
-    ((CVectorPhysicsOwner *)((int)&bruce->CSuper.CBody.mAcc))->Set(0, 0, 0);
+    mAcc.Set(0, 0, 0);
 
     Gravity.vx = 0;
-    Gravity.vy = 0x32C8;
+    Gravity.vy = RailGravity;
     Gravity.vz = 0;
 
-    reinterpret_cast<CBruce *>(bruce)->TweakRailScore();
+    this->TweakRailScore();
 
     do
     {
-        NextSegment = Rail_NextNode(*(unsigned short *)((int)&bruce->mCurrentRailSegment));
-        Trig_GetPosition(SegStart, bruce->mCurrentRailSegment);
+        NextSegment = Rail_NextNode(mCurrentRailSegment);
+        Trig_GetPosition(SegStart, mCurrentRailSegment);
         Trig_GetPosition(SegEnd, NextSegment);
 
         SegDir = SegEnd - SegStart;
-        M3dUtils_NormaliseVector((CVector *)&SegDir);
+        M3dUtils_NormaliseVector(&SegDir);
 
         Speed = Mips_CVecDotProd(
-            &SegDir, (CVector *)&bruce->CSuper.CBody.mVel);
+            &SegDir, &mVel);
 
         if (FirstTimeThroughLoop)
         {
             FirstTimeThroughLoop = 0;
-            *(CVector *)&bruce->CSuper.CBody.mAcc += Gravity;
+            mAcc += Gravity;
 
             if (Speed == 0)
                 Speed = 1000;
 
-            /* Ease the grind speed while it is still inside the sane range. */
+            /* Below 60000, push the grind along: a sloped segment gains 2000
+               towards its lower end, a level one a quarter more speed. */
             if (PhysicsAbsolute(Speed) < 60000)
             {
                 if (SegDir.vy != 0)
@@ -5337,13 +3981,13 @@ void CBruce::DoOnRailPhysics()
 
         /* Keep only the component of the motion that runs along the rail. */
         AccMagnitude = Mips_CVecDotProd(
-            &SegDir, (CVector *)&bruce->CSuper.CBody.mAcc);
-        bruce->CSuper.CBody.mAcc.x = Mips_FixMul(SegDir.vx, AccMagnitude);
-        bruce->CSuper.CBody.mAcc.y = Mips_FixMul(SegDir.vy, AccMagnitude);
-        bruce->CSuper.CBody.mAcc.z = Mips_FixMul(SegDir.vz, AccMagnitude);
-        bruce->CSuper.CBody.mVel.x = Mips_FixMul(SegDir.vx, Speed);
-        bruce->CSuper.CBody.mVel.y = Mips_FixMul(SegDir.vy, Speed);
-        bruce->CSuper.CBody.mVel.z = Mips_FixMul(SegDir.vz, Speed);
+            &SegDir, &mAcc);
+        mAcc.vx = Mips_FixMul(SegDir.vx, AccMagnitude);
+        mAcc.vy = Mips_FixMul(SegDir.vy, AccMagnitude);
+        mAcc.vz = Mips_FixMul(SegDir.vz, AccMagnitude);
+        mVel.vx = Mips_FixMul(SegDir.vx, Speed);
+        mVel.vy = Mips_FixMul(SegDir.vy, Speed);
+        mVel.vz = Mips_FixMul(SegDir.vz, Speed);
 
         MajorAxis = 0;
         if (PhysicsAbsolute(SegDir.vy) > PhysicsAbsolute(SegDir.vx))
@@ -5366,16 +4010,16 @@ void CBruce::DoOnRailPhysics()
         {
         case 0:
             Length = ((SegEnd.vx - SegStart.vx) / SegDir.vx) << 12;
-            t = ((bruce->CSuper.CBody.CItem.mPos.x - SegStart.vx) / SegDir.vx) << 12;
+            t = ((mPos.vx - SegStart.vx) / SegDir.vx) << 12;
             break;
         case 1:
             Length = ((SegEnd.vy - SegStart.vy) / SegDir.vy) << 12;
-            t = ((bruce->CSuper.CBody.CItem.mPos.y - SegStart.vy) / SegDir.vy) << 12;
+            t = ((mPos.vy - SegStart.vy) / SegDir.vy) << 12;
             break;
         case 2:
         default:
             Length = ((SegEnd.vz - SegStart.vz) / SegDir.vz) << 12;
-            t = ((bruce->CSuper.CBody.CItem.mPos.z - SegStart.vz) / SegDir.vz) << 12;
+            t = ((mPos.vz - SegStart.vz) / SegDir.vz) << 12;
             break;
         }
 
@@ -5385,15 +4029,14 @@ void CBruce::DoOnRailPhysics()
         {
             CVector Old = mPos;
             mPos +=
-                ((mVel * TimeScale) >> 8)
-                + (((mAcc * TimeScaleSquared) >> 8) / 2);
+                ((mVel * TimeScale) >> TimeScaleShift)
+                + (((mAcc * TimeScaleSquared) >> TimeScaleShift) / 2);
             RemainingSpeed = 0;
         }
         else if (t < 0)
         {
             /* Off the near end: step back a node if the joint is shallow. */
-            int PreviousSegment =
-                Rail_PrevNode(*(unsigned short *)((int)&bruce->mCurrentRailSegment));
+            int PreviousSegment = Rail_PrevNode(mCurrentRailSegment);
             if (PreviousSegment != 0)
             {
                 CVector SegStart2;
@@ -5402,28 +4045,28 @@ void CBruce::DoOnRailPhysics()
 
                 Trig_GetPosition(SegStart2, PreviousSegment);
                 Trig_GetPosition(
-                    SegEnd2, bruce->mCurrentRailSegment);
+                    SegEnd2, mCurrentRailSegment);
                 SegDir2 = SegEnd2 - SegStart2;
-                M3dUtils_NormaliseVector((CVector *)&SegDir2);
-                if (Mips_CVecDotProd(&SegDir, &SegDir2) > 0xA48)
+                M3dUtils_NormaliseVector(&SegDir2);
+                if (Mips_CVecDotProd(&SegDir, &SegDir2) > 2632)
                 {
                     RemainingSpeed = t;
-                    bruce->mCurrentRailSegment = PreviousSegment;
-                    *(CVector *)&bruce->CSuper.CBody.CItem.mPos = SegStart;
-                    bruce->CSuper.CBody.CItem.mPos.y = bruce->CSuper.CBody.CItem.mPos.y - 0x19000;
+                    mCurrentRailSegment = PreviousSegment;
+                    mPos = SegStart;
+                    mPos.vy -= RailHeightOffset;
                     continue;
                 }
             }
-            reinterpret_cast<CBruce *>(bruce)->LeaveRail();
+            this->LeaveRail();
             RemainingSpeed = 0;
         }
         else
         {
             /* Off the far end: step forward a node if the joint is shallow. */
-            int NextSegment2 = Rail_NextNode((unsigned short)NextSegment);
+            int NextSegment2 = Rail_NextNode(NextSegment);
             if (NextSegment2 == 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->LeaveRail();
+                this->LeaveRail();
                 RemainingSpeed = 0;
             }
             else
@@ -5435,18 +4078,18 @@ void CBruce::DoOnRailPhysics()
                 Trig_GetPosition(SegStart2, NextSegment);
                 Trig_GetPosition(SegEnd2, NextSegment2);
                 SegDir2 = SegEnd2 - SegStart2;
-                M3dUtils_NormaliseVector((CVector *)&SegDir2);
-                if (Mips_CVecDotProd(&SegDir, &SegDir2) < 0xA49)
+                M3dUtils_NormaliseVector(&SegDir2);
+                if (Mips_CVecDotProd(&SegDir, &SegDir2) < 2633)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->LeaveRail();
+                    this->LeaveRail();
                     RemainingSpeed = 0;
                 }
                 else
                 {
                     RemainingSpeed = t - Length;
-                    bruce->mCurrentRailSegment = NextSegment;
-                    *(CVector *)&bruce->CSuper.CBody.CItem.mPos = SegEnd;
-                    bruce->CSuper.CBody.CItem.mPos.y = bruce->CSuper.CBody.CItem.mPos.y - 0x19000;
+                    mCurrentRailSegment = NextSegment;
+                    mPos = SegEnd;
+                    mPos.vy -= RailHeightOffset;
                 }
             }
         }
@@ -5455,81 +4098,78 @@ void CBruce::DoOnRailPhysics()
     /* The grind direction always opposes the signed travel along the rail. */
     if (LastSpeed >= 0)
     {
-        CVector Negated;
-
-        __mi__C7CVector(&Negated, &SegDir);
-        *(CVector *)&bruce->mRailDir = Negated;
+        mRailDir = -SegDir;
     }
     else
     {
-        *(CVector *)&bruce->mRailDir = SegDir;
+        mRailDir = SegDir;
     }
 
-    *(CVector *)&bruce->mFront =
-        *(CVector *)&bruce->mRailDir * bruce->mRailFlip;
+    mFront =
+        mRailDir * mRailFlip;
 
-    reinterpret_cast<CBruce *>(bruce)->AlignHeadingOnRail();
+    this->AlignHeadingOnRail();
 
-    /* Balance meter: decay the lean, then nudge it by the current tilt. */
-    bruce->mGrindLean +=
-        ((bruce->mGrindLean / (PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3 + 0x1C))
-         * (bruce->mGrindTime + 0x3C)) / 0x50;
-    bruce->mGrindLean +=
-        (bruce->mGrindLeanDir * (bruce->mGrindTime + 0x3C)) / 0x50;
+    /* Apply the drift from the current lean, then the change in direction.
+       Both contributions grow with time on the rail. */
+    mGrindLean += Uint32(PHYSICS_TIMED_LEAN(
+        mGrindLean / PHYSICS_BALANCE_RESISTANCE(this), mGrindTime + 60u));
+    mGrindLean += Uint32(PHYSICS_TIMED_LEAN(
+        mGrindLeanDir, mGrindTime + 60u));
 
-    bruce->mGrindLeanDir +=
-        (Rnd(PhysicsAbsolute(bruce->mGrindLeanDir))
-         - PhysicsAbsolute(bruce->mGrindLeanDir) / 2) / 10;
+    mGrindLeanDir +=
+        (Rnd(PhysicsAbsolute(mGrindLeanDir))
+         - PhysicsAbsolute(mGrindLeanDir) / 2) / 10;
 
     if (Cheat_L2KillsBaddies != 0)
     {
-        bruce->mGrindLean = 0;
+        mGrindLean = 0;
     }
 
-    if (bruce->mPad->Left.Pressed == 0
-        && (signed char)bruce->mAX >= -0x28
-        && bruce->mPad->Right.Pressed == 0
-        && (signed char)bruce->mAX < 0x29)
+    if (mPad->Left.Pressed == 0
+        && mAX >= -StickDeadZone
+        && mPad->Right.Pressed == 0
+        && mAX <= StickDeadZone)
     {
-        bruce->mGrindReleasedLR = 1;
+        mGrindReleasedLR = 1;
     }
-    if ((bruce->mPad->Left.Pressed != 0
-         || (signed char)bruce->mAX < -0x28)
-        && bruce->mGrindReleasedLR != 0)
+    if ((mPad->Left.Pressed != 0
+         || mAX < -StickDeadZone)
+        && mGrindReleasedLR != 0)
     {
-        bruce->mGrindLeanDir = bruce->mGrindLeanDir - 0x14;
+        mGrindLeanDir -= BalanceStep;
     }
-    else if ((bruce->mPad->Right.Pressed != 0
-              || (signed char)bruce->mAX >= 0x29)
-             && bruce->mGrindReleasedLR != 0)
+    else if ((mPad->Right.Pressed != 0
+              || mAX > StickDeadZone)
+             && mGrindReleasedLR != 0)
     {
-        bruce->mGrindLeanDir = bruce->mGrindLeanDir + 0x14;
+        mGrindLeanDir += BalanceStep;
     }
-    else if (PhysicsAbsolute(bruce->mGrindLeanDir)
-             < 0x14 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce))
+    else if (PhysicsAbsolute(mGrindLeanDir)
+             < 20 - PHYSICS_BALANCE_STAT(this))
     {
         /*
-         * The spread is re-expanded on both sides of the call: the original
-         * recomputes the balance stat after `Rnd` rather than holding it.
+         * Pick a random lean direction centred on zero; its range narrows as
+         * the effective balance increases.
          */
-        bruce->mGrindLeanDir =
-            Rnd(0x50 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3)
-            - (0x50 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3) / 2;
+        mGrindLeanDir =
+            Rnd(80 - PHYSICS_BALANCE_STAT(this) * 3)
+            - (80 - PHYSICS_BALANCE_STAT(this) * 3) / 2;
     }
 
-    if (PhysicsAbsolute(bruce->mGrindLean) > 4000)
+    if (PhysicsAbsolute(mGrindLean) > BalanceLimit)
     {
-        reinterpret_cast<CBruce *>(bruce)->Bail(
-            bruce->mRailBailNumber, DO_LIMIT);
-        bruce->mRailBailNumber = 0;
-        bruce->mRailBails = bruce->mRailBails + 1;
+        this->Bail(
+            mRailBailNumber, DO_LIMIT);
+        mRailBailNumber = 0;
+        mRailBails = mRailBails + 1;
     }
 
-    if (bruce->mInBail == 0 && PhysicsAbsolute(LastSpeed) < 7000)
+    if (mInBail == 0 && PhysicsAbsolute(LastSpeed) < 7000)
     {
-        reinterpret_cast<CBruce *>(bruce)->Bail(
-            bruce->mRailBailNumber, DO_LIMIT);
-        bruce->mRailBailNumber = 0;
+        this->Bail(
+            mRailBailNumber, DO_LIMIT);
+        mRailBailNumber = 0;
     }
 
     {
@@ -5538,55 +4178,41 @@ void CBruce::DoOnRailPhysics()
 
         RotAngle.vy = 0;
         RotAngle.vx = 0;
-        RotAngle.vz = (bruce->mGrindLean / 10) & 0xFFF;
+        RotAngle.vz = (mGrindLean / 10) & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &Rail_RotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &Rail_RotMatrix);
-        reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+        MulMatrix(&mRotationMatrix, &Rail_RotMatrix);
+        this->FRUVectorsFromRotMatrix();
 
         /* Probe the segment just travelled for geometry that blocks the grind. */
-        if (bruce->mOnRail != 0 && bruce->mGrindTime >= 3)
+        if (mOnRail != 0 && mGrindTime >= 3)
         {
             SLineInfo line_info;
 
-            line_info.StartCoords.Set(
-                bruce->CSuper.CBody.mOldPos.x,
-                bruce->CSuper.CBody.mOldPos.y,
-                bruce->CSuper.CBody.mOldPos.z);
-            line_info.EndCoords.Set(
-                bruce->CSuper.CBody.CItem.mPos.x, bruce->CSuper.CBody.CItem.mPos.y, bruce->CSuper.CBody.CItem.mPos.z);
-            line_info.StartCoords.vy -= 0x19000;
-            line_info.EndCoords.vy -= 0x19000;
+            PhysicsSetMovementLine(this, line_info);
+            const Uint32 probeHeight = 25 * ProbeUnit;
+            line_info.StartCoords.vy -= probeHeight;
+            line_info.EndCoords.vy -= probeHeight;
 
             CVector vMovement =
-                *(CVector *)&bruce->CSuper.CBody.CItem.mPos - *(CVector *)&bruce->CSuper.CBody.mOldPos;
+                mPos - mOldPos;
 
             if (vMovement != ZeroVector)
             {
-                int Speed = M3dMaths_SquareRoot0(
-                                Mips_CVecDotProd(
-                                    &vMovement, &vMovement))
-                            << 6;
+                int Speed = FixedVectorLength(vMovement);
 
-                if (Speed < (bruce->mInBail != 0 ? 0x64000 : 0x1E000))
+                if (Speed < (mInBail ? BailProbeDistance : ProbeDistance))
                 {
-                    if (Speed < 0x800)
-                        Speed = 0x800;
+                    if (Speed < MinProbeSpeed)
+                        Speed = MinProbeSpeed;
 
-                    line_info.EndCoords.vx =
-                        bruce->CSuper.CBody.mOldPos.x
-                        + ((vMovement.vx
-                            * (bruce->mInBail != 0 ? 100 : 30))
-                           / Speed) * 0x1000;
-                    line_info.EndCoords.vy =
-                        bruce->CSuper.CBody.mOldPos.y
-                        + ((vMovement.vy
-                            * (bruce->mInBail != 0 ? 100 : 30))
-                           / Speed) * 0x1000;
-                    line_info.EndCoords.vz =
-                        bruce->CSuper.CBody.mOldPos.z
-                        + ((vMovement.vz
-                            * (bruce->mInBail != 0 ? 100 : 30))
-                           / Speed) * 0x1000;
+                    // Short sweeps replace all three end coordinates from mOldPos.
+                    // Only the start keeps the 25-unit lift in this case.
+                    line_info.EndCoords.vx = PHYSICS_PROBE_END(
+                        mOldPos.vx, vMovement.vx, Speed, mInBail);
+                    line_info.EndCoords.vy = PHYSICS_PROBE_END(
+                        mOldPos.vy, vMovement.vy, Speed, mInBail);
+                    line_info.EndCoords.vz = PHYSICS_PROBE_END(
+                        mOldPos.vz, vMovement.vz, Speed, mInBail);
                 }
 
                 int OldBul = BulletCollisionCheck;
@@ -5597,83 +4223,82 @@ void CBruce::DoOnRailPhysics()
 
                 if (line_info.pItem != 0)
                 {
-                    bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
-                    reinterpret_cast<CBruce *>(bruce)->LeaveRail();
+                    mPos = mOldPos;
+                    this->LeaveRail();
                 }
             }
         }
     }
 }
-#undef bruce
 
 /**
- * SkateOffGround__6CBruce
+ * Switch the skater to airborne physics when he rolls off the ground.  From an
+ * invisible face this is only a state change; otherwise a take-off is started,
+ * the spin tally, manual and powerslide are cleared and, unless bailing, the
+ * crouched or standing airborne animation begins.
  *
  * Address:   0x80015F04
- * Mangled:   SkateOffGround__6CBruce
- * Demangled: CBruce::SkateOffGround(void)
- *
+ * CBruce::SkateOffGround(void)
  */
 void CBruce::SkateOffGround()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mPhysicsState == 2)
+    if (mPhysicsState == PHYSICS_ON_INVISIBLE)
     {
-        Physics_StateTransition(bruce, 1, 0x12E0);
+        StateTransition(PHYSICS_IN_AIR, 4832);
         return;
     }
-    Physics_StateTransition(bruce, 1, 0x12E6);
-    reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-    int bailOnLand = bruce->mInBail;
-    bruce->mTallyAngles = 0;
-    bruce->mNum180Spins = 0;
-    bruce->mDoingATrick = 0;
-    bruce->mManIsJumping = 1;
-    bruce->mManual = 0;
-    bruce->mCess = 0;
+    StateTransition(PHYSICS_IN_AIR, 4838);
+    this->Trick_TakeOff();
+    int bailOnLand = mInBail;
+    mTallyAngles = 0;
+    mNum180Spins = 0;
+    mDoingATrick = 0;
+    mManIsJumping = 1;
+    mManual = 0;
+    mCess = 0;
     if (bailOnLand != 0)
         return;
-    if (bruce->mManIsCrouched != 0)
+    if (mManIsCrouched != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x1A, 0x12F9);
+        this->Debug_RunAnim(CrouchedAirAnim, 4857);
     }
     else
     {
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x1B, 0x12FB);
+        this->Debug_RunAnim(StandingAirAnim, 4859);
     }
 }
 
 /**
- * CheckSide__6CBruceiii
+ * Probe sideways from the skater for a wall and push him clear of it.  On a
+ * wall hit he returns to last frame's position and can be bounced off it (a
+ * fast, square-on hit outside a trick also ends any manual and plays a recoil
+ * animation with a grunt), then is moved out along the wall normal if that
+ * path is clear.
  *
  * Address:   0x80015FA8
- * Mangled:   CheckSide__6CBruceiii
- * Demangled: CBruce::CheckSide(int, int, int)
+ * CBruce::CheckSide(int, int, int)
  *
- * @param Side  Signed side of the skater to probe.
- * @param SideCol  Probe distance along the skater's right vector.
+ * @param Side  1 or -1: which side of the skater to probe along his right vector.
+ * @param SideCol  Probe distance, also used to push the skater out from the wall.
  * @param BounceOff  Whether a collision reflects the skater away from the wall.
- * @return 1 when the skater can be moved to the resolved side position; otherwise 0.
+ * @return 1 when a wall was hit and the skater was pushed clear of it; otherwise 0.
  */
 int CBruce::CheckSide(int Side, int SideCol, int BounceOff)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     SLineInfo line_info;
 
     line_info.StartCoords.vx =
-        bruce->CSuper.CBody.CItem.mPos.x + bruce->mUp.x * 0x1E;
+        mPos.vx + mUp.vx * 30;
     line_info.EndCoords.vx =
-        line_info.StartCoords.vx + Side * bruce->mRight.x * SideCol;
+        line_info.StartCoords.vx + Side * mRight.vx * SideCol;
     line_info.StartCoords.vy =
-        bruce->CSuper.CBody.CItem.mPos.y + bruce->mUp.y * 0x1E;
+        mPos.vy + mUp.vy * 30;
     line_info.EndCoords.vy =
-        line_info.StartCoords.vy + Side * bruce->mRight.y * SideCol;
+        line_info.StartCoords.vy + Side * mRight.vy * SideCol;
     line_info.StartCoords.vz =
-        bruce->CSuper.CBody.CItem.mPos.z + bruce->mUp.z * 0x1E;
+        mPos.vz + mUp.vz * 30;
     line_info.EndCoords.vz =
-        line_info.StartCoords.vz + Side * bruce->mRight.z * SideCol;
+        line_info.StartCoords.vz + Side * mRight.vz * SideCol;
 
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
@@ -5685,38 +4310,38 @@ int CBruce::CheckSide(int Side, int SideCol, int BounceOff)
         WallFloorNormal.vx = line_info.Normal.vx;
         WallFloorNormal.vy = line_info.Normal.vy;
         WallFloorNormal.vz = line_info.Normal.vz;
-        if ((unsigned int)(Mips_CVecDotProd(&WallFloorNormal, (CVector *)&bruce->mUp) + 0x3FF) < 0x7FF)
+        if ((unsigned int)(Mips_CVecDotProd(&WallFloorNormal, &mUp) + 0x3FF) < 0x7FF)
         {
             int TurnAway = 0;
-            bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
-            CVector OldVel = *(CVector *)&bruce->CSuper.CBody.mVel;
+            mPos = mOldPos;
+            CVector OldVel = mVel;
 
             if (BounceOff != 0)
             {
-                if (bruce->CSuper.mAnim != 0xC
+                if (mAnim != WallBounceAnim
                     && OldVel.Length() > 6
-                    && bruce->mInBail == 0
-                    && bruce->mDoingWhatTrick == 0)
+                    && mInBail == 0
+                    && mDoingWhatTrick == 0)
                 {
                     CVector WallFloorNormal;
                     WallFloorNormal.vx = line_info.Normal.vx;
                     WallFloorNormal.vy = line_info.Normal.vy;
                     WallFloorNormal.vz = line_info.Normal.vz;
-                    if (Mips_CVecDotProd(&WallFloorNormal, (CVector *)&bruce->mFront) > 0xB50)
+                    if (Mips_CVecDotProd(&WallFloorNormal, &mFront) > 2896)
                     {
-                        reinterpret_cast<CBruce *>(bruce)->EndManual();
-                        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xC, 0x1338);
-                        TurnAway = 0xC8;
-                        SFX_Grunt(reinterpret_cast<CBruce *>(bruce));
+                        this->EndManual();
+                        this->Debug_RunAnim(WallBounceAnim, 4920);
+                        TurnAway = 200;
+                        SFX_Grunt(this);
                     }
                 }
-                reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
+                this->ReflectHeadingVelocityInPlane(
                     line_info.Normal, TurnAway);
             }
 
-            line_info.StartCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
-            line_info.StartCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-            line_info.StartCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+            line_info.StartCoords.vx = mPos.vx;
+            line_info.StartCoords.vy = mPos.vy;
+            line_info.StartCoords.vz = mPos.vz;
             line_info.EndCoords.vx =
                 line_info.StartCoords.vx + line_info.Normal.vx * SideCol;
             line_info.EndCoords.vy =
@@ -5728,9 +4353,9 @@ int CBruce::CheckSide(int Side, int SideCol, int BounceOff)
             GetFaceFlags(&line_info);
             if (line_info.pItem != 0)
                 return 0;
-            bruce->CSuper.CBody.CItem.mPos.x = line_info.EndCoords.vx;
-            bruce->CSuper.CBody.CItem.mPos.y = line_info.EndCoords.vy;
-            bruce->CSuper.CBody.CItem.mPos.z = line_info.EndCoords.vz;
+            mPos.vx = line_info.EndCoords.vx;
+            mPos.vy = line_info.EndCoords.vy;
+            mPos.vz = line_info.EndCoords.vz;
             return 1;
         }
     }
@@ -5738,93 +4363,63 @@ int CBruce::CheckSide(int Side, int SideCol, int BounceOff)
 }
 
 /**
- * DoTerrainEffects__6CBruce
+ * Terrain feedback while skating.  On terrain types 3, 5 and 6, moving faster
+ * than 16 units throws six terrain-coloured sparks off the skater (while fewer
+ * than 200 bits are live and memory allows) and vibrates the pad with a
+ * strength set by the terrain that falls as speed rises.
  *
  * Address:   0x800162CC
- * Mangled:   DoTerrainEffects__6CBruce
- * Demangled: CBruce::DoTerrainEffects(void)
- *
- * Emit terrain-colored landing sparks and scale controller vibration by the
- * skater's current speed.
- *
+ * CBruce::DoTerrainEffects(void)
  */
 void CBruce::DoTerrainEffects()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CVector *a = (CVector *)&bruce->CSuper.CBody.mVel;
-    int Speed = M3dMaths_SquareRoot0(
-                    Mips_CVecDotProd(a, a))
-                << 6;
+    enum { TerrainFeedbackSpeed = 16 * ONE };
+    int Speed = FixedVectorLength(mVel);
 
-    if (((unsigned int)(bruce->mTerrain - 5) < 2 || bruce->mTerrain == 3)
+    if ((mTerrain == 5 || mTerrain == 6 || mTerrain == 3)
         && BitCount < 200)
     {
-        reinterpret_cast<CBruce *>(bruce)->SetAnglesFromHeading();
-        Bit_SetSparkTrajectory(*reinterpret_cast<const CSVector *>(
-            &bruce->CSuper.CBody.CItem.mAngles));
-        CSVectorPhysicsOwner cone;
-        cone.Set(0x200, 0x1000, 0);
-        Bit_SetSparkTrajectoryCone(
-            *reinterpret_cast<const CSVector *>(&cone));
+        SetAnglesFromHeading();
+        Bit_SetSparkTrajectory(mAngles);
+        CSVector cone;
+        cone.Set(PhysicsFullTurn / 8, PhysicsFullTurn, 0);
+        Bit_SetSparkTrajectoryCone(cone);
         Bit_SetSparkSize(1);
-        if (Speed < 0x10001)
+        if (Speed <= TerrainFeedbackSpeed)
             return;
 
-        unsigned char r;
-        unsigned char g;
-        unsigned char b;
-        switch (bruce->mTerrain)
+        switch (mTerrain)
         {
         case 5:
-            r = 2;
-            g = 0xA0;
-            goto common_blue;
+            Bit_SetSparkRGB(2, 160, 32);
+            break;
         case 6:
-            r = 0xA0;
-            g = 0xA0;
-            b = 0xA0;
-            goto set_spark_rgb;
+            Bit_SetSparkRGB(160, 160, 160);
+            break;
         case 3:
-            r = 0x80;
-            g = 0x40;
-            goto common_blue;
-        default:
-            goto fade_spark;
+            Bit_SetSparkRGB(128, 64, 32);
+            break;
         }
-    common_blue:
-        b = 0x20;
-    set_spark_rgb:
-        Bit_SetSparkRGB(r, g, b);
-    fade_spark:
         Bit_SetSparkFadeRGB(0, 0, 0);
 
         UseCacheForBits = 0;
-        int i = 0;
-        do
+        for (int i = 0; i < 6; i++)
         {
             if (Mem_GetFree(1) > 10000)
             {
-                CSpark *pSpark =
-                    static_cast<CSpark *>(
-                        CBit::operator new(BIT_SPARK_STORAGE_SIZE));
-                if (pSpark != 0)
-                    pSpark = ::new (pSpark) CSpark(
-                        *(CVector *)&bruce->CSuper.CBody.CItem.mPos,
-                        0x14, Speed >> 0x10, 0x14);
-                pSpark->mVel += *a;
+                CSpark *pSpark = new CSpark(mPos, 20, Speed >> 16, 20);
+                pSpark->mVel += mVel;
             }
-            i++;
-        } while (i < 6);
+        }
         UseCacheForBits = 1;
     }
 
-    if (0x10000 < Speed)
+    if (Speed > TerrainFeedbackSpeed)
     {
-        Speed >>= 0xC;
-        if (0x40 < Speed)
-            Speed = 0x40;
-        switch (bruce->mTerrain)
+        Speed >>= 12;
+        if (Speed > 64)
+            Speed = 64;
+        switch (mTerrain)
         {
         case 0:
         case 1:
@@ -5832,13 +4427,13 @@ void CBruce::DoTerrainEffects()
         case 4:
             return;
         case 5:
-            reinterpret_cast<CBruce *>(bruce)->Vibrate(8, 1, 0x2580 / Speed);
+            Vibrate(8, 1, 9600 / Speed);
             break;
         case 6:
-            reinterpret_cast<CBruce *>(bruce)->Vibrate(8, 1, 0x1180 / Speed);
+            Vibrate(8, 1, 4480 / Speed);
             break;
         case 3:
-            reinterpret_cast<CBruce *>(bruce)->Vibrate(8, 1, 0x3FC0 / Speed);
+            Vibrate(8, 1, 16320 / Speed);
             break;
         default:
             return;
@@ -5847,257 +4442,295 @@ void CBruce::DoTerrainEffects()
 }
 
 /**
- * DoManualPhysics__6CBruce
+ * Run the balance meter while the skater holds a manual.  Each frame scores
+ * the held trick and lets the lean drift further off centre, faster for low
+ * balance stats and long manuals; up and down push it back and a random wobble
+ * is added otherwise.  Past the limit a manual leaning positive or a nose
+ * manual leaning negative bails, and any other overbalance just ends the
+ * manual.
  *
  * Address:   0x800164FC
- * Mangled:   DoManualPhysics__6CBruce
- * Demangled: CBruce::DoManualPhysics(void)
- *
+ * CBruce::DoManualPhysics(void)
  */
 void CBruce::DoManualPhysics()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-
-    if (bruce->mManual == 0)
+    if (mManual == 0)
     {
         return;
     }
 
-    /* Bleed the manual's stored score off while it is held. */
-    if (bruce->mManualCheese != 0)
+    /* The extra starting lean given to a manual begun soon after the last one
+       wears off by 200 a frame. */
+    if (mManualCheese != 0)
     {
-        int decayed = bruce->mManualCheese - 200;
-        bruce->mManualCheese = decayed;
-        if (decayed < 0)
+        mManualCheese -= 200u;
+        if (mManualCheese < 0)
         {
-            bruce->mManualCheese = 0;
+            mManualCheese = 0;
         }
     }
 
-    reinterpret_cast<CBruce *>(bruce)->Trick_HoldTrick(1);
+    this->Trick_HoldTrick(1);
 
-    int manualTime = bruce->mManualTime;
-    bruce->mManualTime = manualTime + 1;
+    mManualTime += 1u;
 
-    /* Balance stat plus the board's contribution, boosted while fire is lit. */
-    int lean = bruce->mManualLean;
-    lean = lean +
-        ((lean /
-          (PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3 + 0x1C)) *
-         (manualTime + 0x1F)) / 0x50;
-    bruce->mManualLean = lean;
-
-    bruce->mManualLean = lean +
-        (bruce->mManualLeanDir * (bruce->mManualTime + 0x1E)) / 0x50;
+    /* Both drift and steering use the updated timer plus 30 frames.
+       The on-rail calculation uses the grind timer plus 60 frames. */
+    mManualLean += Uint32(PHYSICS_TIMED_LEAN(
+        mManualLean / PHYSICS_BALANCE_RESISTANCE(this), mManualTime + 30u));
+    mManualLean += Uint32(PHYSICS_TIMED_LEAN(
+        mManualLeanDir, mManualTime + 30u));
     if (Cheat_L2KillsBaddies != 0)
     {
-        bruce->mManualLean = 0;
+        mManualLean = 0;
     }
 
-    if (bruce->mPad->Up.Pressed == 0)
+    if (mPad->Up.Pressed == 0)
     {
-        if (*(signed char *)((int)&bruce->mAY) >= -0x28 &&
-            bruce->mPad->Down.Pressed == 0 &&
-            *(signed char *)((int)&bruce->mAY) < 0x29)
+        if (mAY >= -StickDeadZone &&
+            mPad->Down.Pressed == 0 &&
+            mAY <= StickDeadZone)
         {
-            bruce->mManualReleasedLR = 1;
+            mManualReleasedLR = 1;
         }
     }
 
-    if ((bruce->mPad->Up.Pressed != 0 ||
-         *(signed char *)((int)&bruce->mAY) < -0x28) &&
-        bruce->mManualReleasedLR != 0)
+    if ((mPad->Up.Pressed != 0 ||
+         mAY < -StickDeadZone) &&
+        mManualReleasedLR != 0)
     {
-        bruce->mManualLeanDir -= 0x14;
+        mManualLeanDir -= BalanceStep;
     }
-    else if ((bruce->mPad->Down.Pressed != 0 ||
-              *(signed char *)((int)&bruce->mAY) >= 0x29) &&
-             bruce->mManualReleasedLR != 0)
+    else if ((mPad->Down.Pressed != 0 ||
+              mAY > StickDeadZone) &&
+             mManualReleasedLR != 0)
     {
-        bruce->mManualLeanDir += 0x14;
+        mManualLeanDir += BalanceStep;
     }
-    else if (PhysicsAbsolute(bruce->mManualLeanDir) <
-             0x14 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce))
+    else if (PhysicsAbsolute(mManualLeanDir) <
+             20 - PHYSICS_BALANCE_STAT(this))
     {
-        bruce->mManualLeanDir =
-            Rnd(0x50 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3) -
-            (0x50 - PHYSICS_RECON_EFFECTIVE_BALANCE(bruce) * 3) / 2;
+        mManualLeanDir =
+            Rnd(80 - PHYSICS_BALANCE_STAT(this) * 3) -
+            (80 - PHYSICS_BALANCE_STAT(this) * 3) / 2;
     }
     else
     {
-        bruce->mManualLeanDir += Rnd(4) - 2;
+        mManualLeanDir += Rnd(4) - 2;
     }
 
-    if (PhysicsAbsolute(bruce->mManualLean) > 4000)
+    if (PhysicsAbsolute(mManualLean) > BalanceLimit)
     {
-        if (bruce->mManual == 1 && bruce->mManualLean > 0)
+        if (mManual == 1 && mManualLean > 0)
         {
-            bruce->mManualLean = 0;
-            reinterpret_cast<CBruce *>(bruce)->Bail(6, DO_LIMIT);
+            mManualLean = 0;
+            this->Bail(6, DO_LIMIT);
         }
-        else if (bruce->mManual == 2 && bruce->mManualLean < 0)
+        else if (mManual == 2 && mManualLean < 0)
         {
-            bruce->mManualLean = 0;
-            reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
+            mManualLean = 0;
+            this->Bail(0, DO_LIMIT);
         }
         else
         {
-            bruce->mManualLean = 0;
-            reinterpret_cast<CBruce *>(bruce)->EndManual();
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(5, 0x1408);
+            mManualLean = 0;
+            this->EndManual();
+            this->Debug_RunAnim(LandAnim, 5128);
             return;
         }
     }
 }
 
 /**
- * MoveOriginTo__6CBruceiii - Move CBruce's origin toward a requested XYZ using
- * line collision probes, progressively falling back through axis subsets and
- * restoring BulletCollisionCheck before committing the best non-colliding end.
+ * Moves the skater to a position if a line probe from where he stands reaches
+ * it unblocked.  Otherwise it tries moving in Y and Z, X and Y, X and Z, then
+ * X, Z and Y alone, taking the first unblocked move, and leaves him where he is
+ * if every probe is blocked.  The probes run with BulletCollisionCheck set.
  *
  * Address:   0x800169F4
- * Mangled:   MoveOriginTo__6CBruceiii
- * Demangled: CBruce::MoveOriginTo(int, int, int)
- *            SLineInfo: StartCoords[0..2] at +0, EndCoords[0..2] at +12, pItem at +104
+ * CBruce::MoveOriginTo(int, int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param z  Z coordinate.
+ * @param x  World X to move to.
+ * @param y  World Y to move to.
+ * @param z  World Z to move to.
  */
-/** Per-skater head-blood frame table addressed absolutely by DoPhysics. */
-#define HEADBLOODATFRAME_CONSUMER_DECLARATION
-#include "HEADBLOODATFRAME.h"
-
 void CBruce::MoveOriginTo(int x, int y, int z)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     SLineInfo line_info;
-    int old_bcc = BulletCollisionCheck;
+    int OldBul = BulletCollisionCheck;
     BulletCollisionCheck = 1;
 
     // Iter 1: Full 3D move (XYZ)
     line_info.EndCoords.vx = x;
     line_info.EndCoords.vy = y;
-    line_info.StartCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
-    line_info.StartCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-    line_info.StartCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+    line_info.StartCoords.vx = mPos.vx;
+    line_info.StartCoords.vy = mPos.vy;
+    line_info.StartCoords.vz = mPos.vz;
     line_info.EndCoords.vz = z;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 2: YZ only (reset X to current)
-    line_info.EndCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
+    line_info.EndCoords.vx = mPos.vx;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 3: XY only (restore X, reset Z to current)
     line_info.EndCoords.vx = x;
-    line_info.EndCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+    line_info.EndCoords.vz = mPos.vz;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 4: XZ (reset Y to current, restore Z to new)
     line_info.EndCoords.vz = z;
-    line_info.EndCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
+    line_info.EndCoords.vy = mPos.vy;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 5: X only (reset Y and Z to current)
     line_info.EndCoords.vx = x;
-    line_info.EndCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-    line_info.EndCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+    line_info.EndCoords.vy = mPos.vy;
+    line_info.EndCoords.vz = mPos.vz;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 6: Z only (reset X to current, keep Y current, restore Z to new)
-    line_info.EndCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
-    line_info.EndCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
+    line_info.EndCoords.vx = mPos.vx;
+    line_info.EndCoords.vy = mPos.vy;
     line_info.EndCoords.vz = z;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // Iter 7: Y only (keep X current, set Y to new, reset Z to current)
-    line_info.EndCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
+    line_info.EndCoords.vx = mPos.vx;
     line_info.EndCoords.vy = y;
-    line_info.EndCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+    line_info.EndCoords.vz = mPos.vz;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
     if (line_info.pItem == 0) goto done;
 
     // No movement possible — reset Y to current
-    line_info.EndCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
+    line_info.EndCoords.vy = mPos.vy;
 
 done:
-    BulletCollisionCheck = old_bcc;
-    bruce->CSuper.CBody.CItem.mPos.x = line_info.EndCoords.vx;
-    bruce->CSuper.CBody.CItem.mPos.y = line_info.EndCoords.vy;
-    bruce->CSuper.CBody.CItem.mPos.z = line_info.EndCoords.vz;
+    BulletCollisionCheck = OldBul;
+    mPos.vx = line_info.EndCoords.vx;
+    mPos.vy = line_info.EndCoords.vy;
+    mPos.vz = line_info.EndCoords.vz;
 }
 
 /**
- * HandleTruckSqueakSound__6CBruce
+ * Play the truck squeak when a lean animation reaches its full lean.  It plays
+ * once per lean (the latch is cleared when left and right are released) and
+ * not at all while the skater is almost stationary.
  *
  * Address:   0x80016BE4
- * Mangled:   HandleTruckSqueakSound__6CBruce
- * Demangled: CBruce::HandleTruckSqueakSound(void)
- *
+ * CBruce::HandleTruckSqueakSound(void)
  */
 void CBruce::HandleTruckSqueakSound()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    int shouldSkip = 0;
-    int val54 = bruce->CSuper.CBody.mVel.x >> 12;
-    if ((u32)(val54 + 1) < 3)
+    int stopped = 0;
+    int speedX = mVel.vx >> 12;
+    if (speedX >= -1 && speedX <= 1)
     {
-        int val5C = bruce->CSuper.CBody.mVel.z >> 12;
-        if (val5C < 2)
+        int speedZ = mVel.vz >> 12;
+        if (speedZ < 2)
         {
-            int tmp = val5C < -1;
-            shouldSkip = (u32)tmp < 1;
+            int movingInNegativeZ = speedZ < -1;
+            stopped = !movingInNegativeZ;
         }
     }
-    int snd = bruce->mTruckSqueak;
-    if (snd != 0)
+    if (mTruckSqueak || stopped)
         return;
-    if (shouldSkip != 0)
-        return;
-    SFX_PlayX(0xE8, 0x2000, 0);
-    bruce->mTruckSqueak = 1;
+    SFX_PlayX(232, SkaterSoundVolume, 0);
+    mTruckSqueak = 1;
 }
 
-#define PHYSICS_RECON_SKATER_STATS_SPEED                                                  \
-    ((((Cheat_StatsOverride != 0                                            \
-            ? Cheat_StatsOverride                                          \
-            : Stats[bruce->mSkaterType].Speed                              \
-                  + ((bruce->mMagicTime != 0 || Cheat_Fire != 0)            \
-                         ? 3                                                \
-                         : 0)                                               \
-                  + (unsigned char)bruce->mpBoardStats->speed)              \
-          + 0x27)                                                           \
-         << 12)                                                             \
-        * 45 / 28)
+/** The skater stays 30 units off the surface. Keep offsets in one unsigned word. */
+static const Uint32 SurfaceClearance = 30;
+
+/** Measure ground and wall contacts from 70 units above the skater. */
+static const Uint32 SurfaceProbeHeight = 70;
+static const Uint32 ShortProbeDepth = 128;
+static const Uint32 GroundProbeDepth = 256;
+enum { SurfaceContactDistance = 116 };
+
+/** Probe opposite the skater's up vector. Unsigned distances keep offsets in 32 bits. */
+static inline void PhysicsSetSurfaceProbe(SLineInfo &line, const CBruce *bruce,
+                                          Uint32 depth)
+{
+    line.StartCoords.vx = bruce->mPos.vx + bruce->mUp.vx * SurfaceProbeHeight;
+    line.StartCoords.vy = bruce->mPos.vy + bruce->mUp.vy * SurfaceProbeHeight;
+    line.StartCoords.vz = bruce->mPos.vz + bruce->mUp.vz * SurfaceProbeHeight;
+    line.EndCoords.vx = line.StartCoords.vx - bruce->mUp.vx * depth;
+    line.EndCoords.vy = line.StartCoords.vy - bruce->mUp.vy * depth;
+    line.EndCoords.vz = line.StartCoords.vz - bruce->mUp.vz * depth;
+}
+
+/** Set the skater at the same clearance from every ground or wall contact. */
+static inline void PhysicsMoveToSurface(CBruce *skater, const SLineInfo &line)
+{
+    skater->MoveOriginTo(
+        line.Position.vx + line.Normal.vx * SurfaceClearance,
+        line.Position.vy + line.Normal.vy * SurfaceClearance,
+        line.Position.vz + line.Normal.vz * SurfaceClearance);
+}
+
+/**
+ * Set the packed contact normal. A new contact also initializes its full-width
+ * history. Following a surface preserves the previous normal.
+ */
+static inline void PhysicsSetContactNormal(CBruce *bruce, const SVECTOR &normal,
+                                           bool remember = true)
+{
+    int _x = normal.vx;
+    int _y = normal.vy;
+    int _z = normal.vz;
+    setVector(&bruce->mNormal, _x, _y, _z);
+    if (remember)
+    {
+        setVector(&bruce->mOldNormal, _x, _y, _z);
+    }
+}
+
+/** Track how long the normal stays the same before aligning the skater. */
+static inline void PhysicsOrientToSurface(CBruce *bruce, const SLineInfo &line)
+{
+    if (line.Normal.vx == bruce->mNormal.vx
+        && line.Normal.vy == bruce->mNormal.vy
+        && line.Normal.vz == bruce->mNormal.vz)
+    {
+        bruce->mSameNormal++;
+    }
+    else
+    {
+        bruce->mSameNormal = 0;
+        PhysicsSetContactNormal(bruce, line.Normal, false);
+    }
+    bruce->OrientToNormal();
+}
+
+/** Scale a turn by frame time. Restore the sign before shifting by eight bits. */
+static inline int PhysicsScaledTurn(int angle, Uint32 timeScale)
+{
+    return Sint32(angle * timeScale) >> TimeScaleShift;
+}
 
 /**
  * Advance ground movement, resolve wall and floor collisions, and apply the
  * acceleration that keeps the skater aligned to the current riding surface.
  *
  * Address:   0x80016C68
- * Mangled:   DoOnGroundPhysics__6CBruce
- * Demangled: CBruce::DoOnGroundPhysics(void)
- *
+ * CBruce::DoOnGroundPhysics(void)
  */
 void CBruce::DoOnGroundPhysics()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
     int NewMag;
     CVector vMovement;
     CVector InplaneGravity;
@@ -6105,147 +4738,124 @@ void CBruce::DoOnGroundPhysics()
     int TurnAngle;
     int dot;
     SLineInfo line_info;
-    int OnInvisible = bruce->mPhysicsState == 2;
+    int OnInvisible = mPhysicsState == PHYSICS_ON_INVISIBLE;
     int AutoKickEnabled;
     CVector Gravity;
     CVector Old;
 
-    if (XFrames - bruce->mLandedTime > 20 && GState != 1)
-        reinterpret_cast<CBruce *>(bruce)->MaybeManual(15, 1);
+    if (XFrames - mLandedTime > 20 && GState != 1)
+        this->MaybeManual(15, 1);
 
-    bruce->mLastGroundPos = *(CVectorOwner *)&mPos;
+    mLastGroundPos = mPos;
 
     if (GGame != 7)
-        AutoKickEnabled = reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex];
+        AutoKickEnabled = GCareer.Options.AutoKickEnabled[mIndex];
     else
         AutoKickEnabled =
-            reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex ^ GHorsePlayer];
+            GCareer.Options.AutoKickEnabled[mIndex ^ GHorsePlayer];
 
     Gravity.vx = 0;
-    Gravity.vy = 0x1964;
+    Gravity.vy = GroundGravity;
     Gravity.vz = 0;
 
-    if (bruce->mPhysicsState == 0)
-        bruce->mFlipAngle = 0;
+    if (mPhysicsState == PHYSICS_ON_GROUND)
+        mFlipAngle = 0;
 
-    reinterpret_cast<CBruce *>(bruce)->DoTerrainEffects();
+    this->DoTerrainEffects();
     CVector &velocity = mVel;
     Old = mPos;
 
-    mPos +=
-        ((velocity * TimeScale) >> 8)
-        + (((mAcc
-             * TimeScaleSquared) >> 8) / 2);
+    mPos += ((velocity * TimeScale) >> TimeScaleShift)
+        + (((mAcc * TimeScaleSquared) >> TimeScaleShift) / 2);
 
-    Platform_HandleBounce((CBruce *)bruce);
+    Platform_HandleBounce(this);
 
     if (!OnInvisible
-        && bruce->mInBail == 0
-        && reinterpret_cast<CBruce *>(bruce)->FlipToVelocity() != 0
-        && bruce->mPhysicsState == 0
-        && XFrames - bruce->mLandedTime > 5
-        && bruce->mManual != 0)
+        && mInBail == 0
+        && this->FlipToVelocity() != 0
+        && mPhysicsState == PHYSICS_ON_GROUND
+        && XFrames - mLandedTime > 5
+        && mManual != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->EndManual();
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(5, 0x14BF);
+        this->EndManual();
+        this->Debug_RunAnim(LandAnim, 5311);
     }
 
-    if (bruce->mFlipNum != 0
-        || bruce->mTapTurn != 0
-        || bruce->mNoSpin != 0)
+    if (mFlipNum != 0
+        || mTapTurn != 0
+        || mNoSpin != 0)
     {
-        bruce->mAutoTurn = 0;
+        mAutoTurn = 0;
     }
 
-    TurnAngle = bruce->mLeanAngle >> 12;
-    bruce->mFallLineAdjustment = 0;
-    if (bruce->mAutoTurn != 0)
+    TurnAngle = mLeanAngle >> 12;
+    mFallLineAdjustment = 0;
+    if (mAutoTurn != 0)
     {
         if (TurnAngle == 0)
         {
-            reinterpret_cast<CBruce *>(bruce)->AlignToFallLine(40);
+            this->AlignToFallLine(40);
         }
         else
         {
-            SControl *pad = (SControl *)bruce->mPad;
+            SControl *pad = mPad;
             if (pad->Square.Pressed != 0 || pad->Circle.Pressed != 0)
             {
-                bruce->mAutoTurn--;
+                mAutoTurn--;
             }
             else
             {
-                bruce->mAutoTurn -= 3;
-                if (bruce->mAutoTurn < 0)
-                    bruce->mAutoTurn = 0;
+                mAutoTurn -= 3;
+                if (mAutoTurn < 0)
+                    mAutoTurn = 0;
             }
         }
-        TurnAngle += bruce->mFallLineAdjustment;
+        TurnAngle += mFallLineAdjustment;
     }
     else
     {
-        bruce->mAutoTurn = 0;
+        mAutoTurn = 0;
     }
 
-    reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
-        (TurnAngle * TimeScale) >> 8,
+    this->RotateHeadingAndVelocity(
+        PhysicsScaledTurn(TurnAngle, TimeScale),
         OnInvisible ^ 1,
         0);
 
-    if (bruce->mManual == 0)
-        bruce->mTallyAngles +=
-            (TurnAngle * TimeScale) >> 8;
+    if (mManual == 0)
+        mTallyAngles +=
+            PhysicsScaledTurn(TurnAngle, TimeScale);
 
-    if (bruce->mTallyAngles >= 0x800)
+    if (mTallyAngles >= PhysicsHalfTurn)
     {
-        bruce->mTallyAngles -= 0x800;
-        if (bruce->mNoSpinScore == 0)
-            bruce->mNum180Spins++;
+        mTallyAngles -= PhysicsHalfTurn;
+        if (mNoSpinScore == 0)
+            mNum180Spins++;
     }
-    if (bruce->mTallyAngles < -0x7FF)
+    if (mTallyAngles <= -PhysicsHalfTurn)
     {
-        bruce->mTallyAngles += 0x800;
-        if (bruce->mNoSpinScore == 0)
-            bruce->mNum180Spins++;
+        mTallyAngles += PhysicsHalfTurn;
+        if (mNoSpinScore == 0)
+            mNum180Spins++;
     }
 
-    line_info.StartCoords.Set(
-        mOldPos.vx,
-        mOldPos.vy,
-        mOldPos.vz);
-    line_info.EndCoords.Set(
-        mPos.vx,
-        mPos.vy,
-        mPos.vz);
-
+    PhysicsSetMovementLine(this, line_info);
     vMovement = mPos - mOldPos;
 
     if (vMovement != ZeroVector)
     {
-        Speed = M3dMaths_SquareRoot0(
-                    Mips_CVecDotProd(
-                        &vMovement, &vMovement))
-                << 6;
-        if ((bruce->mInBail != 0 && Speed < 0x64000)
-            || (bruce->mInBail == 0 && Speed < 0x1E000))
+        Speed = FixedVectorLength(vMovement);
+        if (Speed < (mInBail ? BailProbeDistance : ProbeDistance))
         {
-            if (Speed < 0x800)
-                Speed = 0x800;
+            if (Speed < MinProbeSpeed)
+                Speed = MinProbeSpeed;
 
-            line_info.EndCoords.vx =
-                mOldPos.vx
-                + ((vMovement.vx
-                    * (bruce->mInBail != 0 ? 100 : 30))
-                   / Speed) * 0x1000;
-            line_info.EndCoords.vy =
-                mOldPos.vy
-                + ((vMovement.vy
-                    * (bruce->mInBail != 0 ? 100 : 30))
-                   / Speed) * 0x1000;
-            line_info.EndCoords.vz =
-                mOldPos.vz
-                + ((vMovement.vz
-                    * (bruce->mInBail != 0 ? 100 : 30))
-                   / Speed) * 0x1000;
+            line_info.EndCoords.vx = PHYSICS_PROBE_END(
+                mOldPos.vx, vMovement.vx, Speed, mInBail);
+            line_info.EndCoords.vy = PHYSICS_PROBE_END(
+                mOldPos.vy, vMovement.vy, Speed, mInBail);
+            line_info.EndCoords.vz = PHYSICS_PROBE_END(
+                mOldPos.vz, vMovement.vz, Speed, mInBail);
         }
 
         M3dColij_InitLineInfo(&line_info);
@@ -6261,9 +4871,9 @@ void CBruce::DoOnGroundPhysics()
                     mOldPos;
 
                 int TurnAway = 0;
-                if (mAnim != 12
-                    && bruce->mInBail == 0
-                    && bruce->mDoingWhatTrick == 0)
+                if (mAnim != WallBounceAnim
+                    && mInBail == 0
+                    && mDoingWhatTrick == 0)
                 {
                     CVector WallFloorNormal;
                     WallFloorNormal.vx = line_info.Normal.vx;
@@ -6271,15 +4881,15 @@ void CBruce::DoOnGroundPhysics()
                     WallFloorNormal.vz = line_info.Normal.vz;
                     if (Mips_CVecDotProd(
                             &WallFloorNormal,
-                            (CVector *)&bruce->mFront) > 0xB50)
+                            &mFront) > 2896)
                     {
-                        reinterpret_cast<CBruce *>(bruce)->EndManual();
-                        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(12, 0x153C);
+                        this->EndManual();
+                        this->Debug_RunAnim(WallBounceAnim, 5436);
                         TurnAway = 200;
-                        SFX_Grunt(reinterpret_cast<CBruce *>(bruce));
+                        SFX_Grunt(this);
                     }
                 }
-                reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
+                this->ReflectHeadingVelocityInPlane(
                     line_info.Normal, TurnAway);
         }
         else if (line_info.pItem != 0
@@ -6289,84 +4899,73 @@ void CBruce::DoOnGroundPhysics()
                 WallFloorNormal.vx = line_info.Normal.vx;
                 WallFloorNormal.vy = line_info.Normal.vy;
                 WallFloorNormal.vz = line_info.Normal.vz;
-                CVector *up = (CVector *)&bruce->mUp;
+                CVector *up = &mUp;
                 int UpDot = Mips_CVecDotProd(
                     &WallFloorNormal, up);
 
                 if ((unsigned int)(UpDot + 0x7FF) < 0xFFF)
                 {
                     int normalY = -line_info.Normal.vy;
-                    if (normalY > PhysicsAbsolute(
-                                      (short)(unsigned short)
-                                          line_info.Normal.vx)
-                        && normalY > PhysicsAbsolute(
-                                          (short)(unsigned short)
-                                              line_info.Normal.vz))
+                    if (normalY > PhysicsAbsolute(line_info.Normal.vx)
+                        && normalY > PhysicsAbsolute(line_info.Normal.vz))
                     {
-                        reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                            line_info.Position.vx
-                                + line_info.Normal.vx * 30,
-                            line_info.Position.vy
-                                + line_info.Normal.vy * 30,
-                            line_info.Position.vz
-                                + line_info.Normal.vz * 30);
+                        PhysicsMoveToSurface(this, line_info);
                         int normalX = line_info.Normal.vx;
                         int normalY = line_info.Normal.vy;
                         int normalZ = line_info.Normal.vz;
-                        bruce->mSameNormal = 0;
+                        mSameNormal = 0;
                         mNormal.vx =
                             normalX;
                         mNormal.vy =
                             normalY;
                         mNormal.vz =
                             normalZ;
-                        reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+                        this->OrientToNormal();
 
-                        if (bruce->mPhysicsState == 2)
+                        if (mPhysicsState == PHYSICS_ON_INVISIBLE)
                         {
                             int normalX = line_info.Normal.vx;
                             int normalY = line_info.Normal.vy;
                             int normalZ = line_info.Normal.vz;
-                            bruce->mSameNormal = 25;
+                            mSameNormal = 25;
                             mNormal.vx = normalX;
                             mNormal.vy = normalY;
                             mNormal.vz = normalZ;
-                            bruce->mOldNormal.vx = normalX;
-                            bruce->mOldNormal.vy = normalY;
-                            bruce->mOldNormal.vz = normalZ;
+                            mOldNormal.vx = normalX;
+                            mOldNormal.vy = normalY;
+                            mOldNormal.vz = normalZ;
 
                             ProjectCVectorToPlane(
-                                (CVector *)&bruce->mFront,
+                                &mFront,
                                 line_info.Normal);
                             M3dUtils_NormaliseVector(
-                                (CVector *)&bruce->mFront);
-                            bruce->mUp.vx = line_info.Normal.vx;
-                            bruce->mUp.vy = line_info.Normal.vy;
-                            bruce->mUp.vz = line_info.Normal.vz;
+                                &mFront);
+                            mUp.vx = line_info.Normal.vx;
+                            mUp.vy = line_info.Normal.vy;
+                            mUp.vz = line_info.Normal.vz;
 
                             CVector *front =
-                                (CVector *)&bruce->mFront;
+                                &mFront;
                             gte_ldopv1(front);
                             gte_ldopv2(up);
                             gte_op12();
-                            gte_stlvnl((CVector *)&bruce->mRight);
-                            reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+                            gte_stlvnl(&mRight);
+                            this->RotMatrixFromFRUVectors();
                         }
-                        Physics_StateTransition(
-                            bruce, 0, 0x1576);
+                        StateTransition(PHYSICS_ON_GROUND, 5494);
                     }
                     else
                     {
                         mPos =
                             mOldPos;
                         CVector OldVel =
-                            *(CVector *)&mVel;
+                            mVel;
                         int TurnAway = 0;
 
-                        if (mAnim != 12
+                        if (mAnim != WallBounceAnim
                             && OldVel.Length() > 6
-                            && bruce->mInBail == 0
-                            && bruce->mDoingWhatTrick == 0)
+                            && mInBail == 0
+                            && mDoingWhatTrick == 0)
                         {
                             CVector WallFloorNormal;
                             WallFloorNormal.vx = line_info.Normal.vx;
@@ -6374,78 +4973,35 @@ void CBruce::DoOnGroundPhysics()
                             WallFloorNormal.vz = line_info.Normal.vz;
                             if (Mips_CVecDotProd(
                                     &WallFloorNormal,
-                                    (CVector *)&bruce->mFront) > 0xB50)
+                                    &mFront) > 2896)
                             {
-                                reinterpret_cast<CBruce *>(bruce)->EndManual();
-                                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(12, 0x1589);
-                                SFX_Grunt(reinterpret_cast<CBruce *>(bruce));
+                                this->EndManual();
+                                this->Debug_RunAnim(WallBounceAnim, 5513);
+                                SFX_Grunt(this);
                                 TurnAway = 200;
                             }
                         }
 
-                        reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
+                        this->ReflectHeadingVelocityInPlane(
                             line_info.Normal, TurnAway);
                     }
                 }
                 else if (line_info.Distance <= (Speed >> 12))
                 {
-                    reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                        line_info.Position.vx
-                            + line_info.Normal.vx * 30,
-                        line_info.Position.vy
-                            + line_info.Normal.vy * 30,
-                        line_info.Position.vz
-                            + line_info.Normal.vz * 30);
-
-                    if (line_info.Normal.vx
-                                == mNormal.vx
-                        && line_info.Normal.vy
-                                == mNormal.vy
-                        && line_info.Normal.vz
-                                == mNormal.vz)
-                    {
-                        bruce->mSameNormal++;
-                    }
-                    else
-                    {
-                        int normalX = line_info.Normal.vx;
-                        int normalY = line_info.Normal.vy;
-                        int normalZ = line_info.Normal.vz;
-                        bruce->mSameNormal = 0;
-                        mNormal.vx =
-                            normalX;
-                        mNormal.vy =
-                            normalY;
-                        mNormal.vz =
-                            normalZ;
-                    }
-                    reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+                    PhysicsMoveToSurface(this, line_info);
+                    PhysicsOrientToSurface(this, line_info);
                 }
         }
     }
 
-    NewMag = M3dMaths_SquareRoot0(
-                 Mips_CVecDotProd(
-                     &velocity, &velocity))
-             << 6;
-    if (PHYSICS_RECON_SKATER_STATS_SPEED < NewMag)
-        bruce->mTooFast = 1;
+    NewMag = FixedVectorLength(velocity);
+    if (PHYSICS_SPEED_LIMIT(this, BaseSpeedRating) < NewMag)
+        mTooFast = 1;
     else
-        bruce->mTooFast = 0;
+        mTooFast = 0;
 
-    reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
-    line_info.StartCoords.vx =
-        mPos.vx + bruce->mUp.vx * 70;
-    line_info.StartCoords.vy =
-        mPos.vy + bruce->mUp.vy * 70;
-    line_info.StartCoords.vz =
-        mPos.vz + bruce->mUp.vz * 70;
-    line_info.EndCoords.vx =
-        line_info.StartCoords.vx - bruce->mUp.vx * 256;
-    line_info.EndCoords.vy =
-        line_info.StartCoords.vy - bruce->mUp.vy * 256;
-    line_info.EndCoords.vz =
-        line_info.StartCoords.vz - bruce->mUp.vz * 256;
+    this->FRUVectorsFromRotMatrix();
+    PhysicsSetSurfaceProbe(line_info, this, GroundProbeDepth);
 
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
@@ -6457,13 +5013,12 @@ void CBruce::DoOnGroundPhysics()
     }
     else
     {
-        bruce->mTerrain = Face_Terrain;
+        mTerrain = Face_Terrain;
         if (Face_Skateable == 0
             && Face_WallRide == 0
             && Face_Air == 0)
         {
-            Physics_StateTransition(
-                bruce, 1, 0x15ED);
+            StateTransition(PHYSICS_IN_AIR, 5613);
         }
         else if (line_info.pItem == 0)
         {
@@ -6474,19 +5029,19 @@ void CBruce::DoOnGroundPhysics()
             int d;
             int CheckDist;
             d = line_info.Distance;
-            if (bruce->mPhysicsState == 2)
+            if (mPhysicsState == PHYSICS_ON_INVISIBLE)
             {
-                bruce->mWasAir = 20;
+                mWasAir = 20;
                 CheckDist = 160;
             }
             else
             {
-                CheckDist = bruce->mWasAir + 0x74;
+                CheckDist = mWasAir + SurfaceContactDistance;
             }
 
             if (CheckDist < d)
             {
-                SControl *pad = (SControl *)bruce->mPad;
+                SControl *pad = mPad;
                 if (pad->Up.Pressed != 0)
                 {
                     CVector TmpCV;
@@ -6499,37 +5054,36 @@ void CBruce::DoOnGroundPhysics()
                     LastNormal.vz = mNormal.vz;
                     dot = Mips_CVecDotProd(
                         &LastNormal, &TmpCV);
-                    if ((unsigned int)(dot - 1) < 0xED7)
+                    if ((unsigned int)(dot - 1) < 3799)
                         CheckDist *= 2;
                 }
             }
 
             if (CheckDist >= d)
             {
-                bruce->mIsOnTaggedPoly =
-                    ((unsigned short *)line_info.pFace)[7] & 0x20;
+                mIsOnTaggedPoly = PhysicsFaceTag(line_info.pFace);
 
                 CVector Orig =
-                    *(CVector *)&mPos;
-                reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                    line_info.Position.vx + bruce->mUp.vx * 30,
-                    line_info.Position.vy + bruce->mUp.vy * 30,
-                    line_info.Position.vz + bruce->mUp.vz * 30);
+                    mPos;
+                this->MoveOriginTo(
+                    line_info.Position.vx + mUp.vx * 30,
+                    line_info.Position.vy + mUp.vy * 30,
+                    line_info.Position.vz + mUp.vz * 30);
                 CVector Move = Orig - mPos;
                 if (Mips_CVecDotProd(
-                        &Move, &Move) < 0x1000)
+                        &Move, &Move) < ONE)
                 {
                     mPos = Orig;
                 }
 
                 if (Face_Air != 0)
                 {
-                    if (bruce->mPhysicsState != 2)
+                    if (mPhysicsState != PHYSICS_ON_INVISIBLE)
                     {
-                        if (bruce->mJustUp != 0
-                            && XFrames - bruce->mJustUp >= 5
+                        if (mJustUp != 0
+                            && XFrames - mJustUp >= 5
                             && Face_Visible == 0
-                            && bruce->mInBail == 0)
+                            && mInBail == 0)
                         {
                             SVECTOR Push = line_info.Normal;
                             mVel.vx -= Mips_FixMul(
@@ -6537,31 +5091,29 @@ void CBruce::DoOnGroundPhysics()
                             mVel.vz -= Mips_FixMul(
                                 Push.vz, NewMag / 4);
                             mVel.vy /= 2;
-                            if (bruce->mPhysicsState == 0)
+                            if (mPhysicsState == PHYSICS_ON_GROUND)
                             {
-                                bruce->mNum180Spins = 0;
-                                bruce->mTallyAngles = 0;
+                                mNum180Spins = 0;
+                                mTallyAngles = 0;
                             }
-                            Physics_StateTransition(
-                                bruce, 1, 0x1646);
-                            reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-                            bruce->mIsOnTaggedPoly = 0;
-                            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(14, 0x1649);
-                            bruce->mManIsJumping = 1;
+                            StateTransition(PHYSICS_IN_AIR, 5702);
+                            this->Trick_TakeOff();
+                            mIsOnTaggedPoly = 0;
+                            this->Debug_RunAnim(JumpAirAnim, 5705);
+                            mManIsJumping = 1;
                         }
                         else
                         {
-                            if (bruce->mManIsJumping == 0
-                                && bruce->mInBail == 0)
+                            if (mManIsJumping == 0
+                                && mInBail == 0)
                             {
-                                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(14, 0x1651);
-                                bruce->mManIsJumping = 1;
+                                this->Debug_RunAnim(JumpAirAnim, 5713);
+                                mManIsJumping = 1;
                             }
-                            reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-                            bruce->mTallyAngles = 0;
-                            bruce->mNum180Spins = 0;
-                            Physics_StateTransition(
-                                bruce, 2, 0x1658);
+                            this->Trick_TakeOff();
+                            mTallyAngles = 0;
+                            mNum180Spins = 0;
+                            StateTransition(PHYSICS_ON_INVISIBLE, 5720);
                         }
                     }
                     else
@@ -6571,9 +5123,9 @@ void CBruce::DoOnGroundPhysics()
                         NewNormal.vy = line_info.Normal.vy;
                         NewNormal.vz = line_info.Normal.vz;
                         CVector VelNormal =
-                            *(CVector *)&mVel;
+                            mVel;
                         M3dUtils_NormaliseVector(
-                            (CVector *)&VelNormal);
+                            &VelNormal);
                         int Angle = Utils_ArcCos(
                                     Mips_CVecDotProd(
                                             &VelNormal, &NewNormal))
@@ -6581,20 +5133,19 @@ void CBruce::DoOnGroundPhysics()
                         int absAngle = PhysicsAbsolute(Angle);
                         if (absAngle >= 3
                             && (Angle < 0 ? -1 : 1)
-                                != (bruce->mTotalAirSnap < 0 ? -1 : 1))
-                            bruce->mTotalAirSnap = Angle;
+                                != (mTotalAirSnap < 0 ? -1 : 1))
+                            mTotalAirSnap = Angle;
                         else
-                            bruce->mTotalAirSnap += Angle;
-                        if (bruce->mTotalAirSnap < -0x400)
+                            mTotalAirSnap += Angle;
+                        if (mTotalAirSnap < -1024)
                         {
-                            Physics_StateTransition(
-                                bruce, 1, 0x1670);
+                            StateTransition(PHYSICS_IN_AIR, 5744);
                         }
                     }
                 }
                 else if (Face_Skateable != 0)
                 {
-                    if (bruce->mPhysicsState == 0)
+                    if (mPhysicsState == PHYSICS_ON_GROUND)
                     {
                         CVector NewNormal;
                         CVector LastNormal;
@@ -6608,24 +5159,23 @@ void CBruce::DoOnGroundPhysics()
                             Mips_CVecDotProd(
                                 &LastNormal, &NewNormal);
                         dot = Mips_CVecDotProd(
-                            (CVector *)&bruce->mFront,
+                            &mFront,
                             &NewNormal);
                         if (dot < 0
                             && mVel.vy <= 0
                             && UpDot > 0
                             && UpDot < 3000)
                         {
-                            reinterpret_cast<CBruce *>(bruce)->
+                            this->
                                 SkateOffGround();
                         }
                     }
-                    else if (bruce->mPhysicsState != 7)
+                    else if (mPhysicsState != PHYSICS_STOPPED)
                     {
-                        reinterpret_cast<CBruce *>(bruce)->
+                        this->
                             HandleBailPerpendicular(line_info.Normal);
-                        Physics_StateTransition(
-                            bruce, 0, 0x16A5);
-                        bruce->mLandedTime = XFrames;
+                        StateTransition(PHYSICS_ON_GROUND, 5797);
+                        mLandedTime = XFrames;
                     }
                     else
                     {
@@ -6636,50 +5186,24 @@ void CBruce::DoOnGroundPhysics()
 
                     if (!OnInvisible)
                     {
-                        CItemOwner *item =
-                            (CItemOwner *)line_info.pItem;
-                        bruce->mLastSItem = line_info.pItem;
-                        bruce->mLastPSX =
-                            PSXRegion[item->mRegion].pPSX;
+                        mLastSItem = line_info.pItem;
+                        mLastPSX = PSXRegion[mLastSItem->Region].pPSX;
                     }
                 }
                 else
                 {
-                    reinterpret_cast<CBruce *>(bruce)->SkateOffGround();
+                    this->SkateOffGround();
                 }
 
-                if (bruce->mPhysicsState != 1)
+                if (mPhysicsState != PHYSICS_IN_AIR)
                 {
-                    if (line_info.Normal.vx
-                                == mNormal.vx
-                        && line_info.Normal.vy
-                                == mNormal.vy
-                        && line_info.Normal.vz
-                                == mNormal.vz)
-                    {
-                        bruce->mSameNormal++;
-                    }
-                    else
-                    {
-                        int normalX = line_info.Normal.vx;
-                        int normalY = line_info.Normal.vy;
-                        int normalZ = line_info.Normal.vz;
-                        bruce->mSameNormal = 0;
-                        mNormal.vx =
-                            normalX;
-                        mNormal.vy =
-                            normalY;
-                        mNormal.vz =
-                            normalZ;
-                    }
-                    reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+                    PhysicsOrientToSurface(this, line_info);
                 }
             }
             else
             {
-                bruce->mIsOnTaggedPoly =
-                    ((unsigned short *)line_info.pFace)[7] & 0x20;
-                reinterpret_cast<CBruce *>(bruce)->SkateOffGround();
+                mIsOnTaggedPoly = PhysicsFaceTag(line_info.pFace);
+                this->SkateOffGround();
             }
         }
     }
@@ -6687,56 +5211,56 @@ void CBruce::DoOnGroundPhysics()
     goto ground_probe_done;
 
 missed_ground:
-    reinterpret_cast<CBruce *>(bruce)->SkateOffGround();
+    this->SkateOffGround();
 
 ground_probe_done:
 
-    if (bruce->mPhysicsState != 1 && line_info.pItem != 0)
+    if (mPhysicsState != PHYSICS_IN_AIR && line_info.pItem != 0)
     {
-        if (bruce->mPhysicsState == 2)
+        if (mPhysicsState == PHYSICS_ON_INVISIBLE)
             InplaneGravity =
-                *(CVector *)&bruce->mAirGravity;
+                mAirGravity;
         else
-            InplaneGravity.Set(0, 0x1964, 0);
+            InplaneGravity.Set(0, GroundGravity, 0);
 
         ProjectCVectorToPlane(&InplaneGravity, line_info.Normal);
-        *(CVector *)&mAcc += InplaneGravity;
-        if (bruce->mPhysicsState != 2)
-            bruce->mLastFallLine = *(CVectorOwner *)&InplaneGravity;
-        bruce->mLastPolyNormal = line_info.Normal;
+        mAcc += InplaneGravity;
+        if (mPhysicsState != PHYSICS_ON_INVISIBLE)
+            mLastFallLine = InplaneGravity;
+        mLastPolyNormal = line_info.Normal;
         CVectorRotateToPlane(
             &velocity, &line_info.Normal, &velocity);
     }
     else
     {
-        *(CVector *)&mAcc += Gravity;
+        mAcc += Gravity;
     }
 
-    if (bruce->mPhysicsState == 2 || bruce->mInBail != 0)
+    if (mPhysicsState == PHYSICS_ON_INVISIBLE || mInBail != 0)
         return;
 
     CVector SideVelocity;
     dot = Mips_CVecDotProd(
-        &velocity, (CVector *)&bruce->mRight);
+        &velocity, &mRight);
     SideVelocity.vx =
-        Mips_FixMul(dot, bruce->mRight.vx);
+        Mips_FixMul(dot, mRight.vx);
     SideVelocity.vy =
-        Mips_FixMul(dot, bruce->mRight.vy);
+        Mips_FixMul(dot, mRight.vy);
     SideVelocity.vz =
-        Mips_FixMul(dot, bruce->mRight.vz);
+        Mips_FixMul(dot, mRight.vz);
     velocity -= SideVelocity;
 
     CVector ForwardsVelocity;
     dot = Mips_CVecDotProd(
-        &velocity, (CVector *)&bruce->mFront);
+        &velocity, &mFront);
     ForwardsVelocity.vx =
-        Mips_FixMul(dot, bruce->mFront.vx);
+        Mips_FixMul(dot, mFront.vx);
     ForwardsVelocity.vy =
-        Mips_FixMul(dot, bruce->mFront.vy);
+        Mips_FixMul(dot, mFront.vy);
     ForwardsVelocity.vz =
-        Mips_FixMul(dot, bruce->mFront.vz);
+        Mips_FixMul(dot, mFront.vz);
 
-    if (bruce->mTooFast == 0)
+    if (mTooFast == 0)
     {
         if (AutoKickEnabled != 0)
         {
@@ -6751,61 +5275,58 @@ ground_probe_done:
     else
     {
         mAcc.vx -=
-            Mips_FixMul(0x52, ForwardsVelocity.vx);
+            Mips_FixMul(82, ForwardsVelocity.vx);
         mAcc.vy -=
-            Mips_FixMul(0x52, ForwardsVelocity.vy);
+            Mips_FixMul(82, ForwardsVelocity.vy);
         mAcc.vz -=
-            Mips_FixMul(0x52, ForwardsVelocity.vz);
+            Mips_FixMul(82, ForwardsVelocity.vz);
     }
 
-    if (bruce->mTerrain == 5)
+    if (mTerrain == 5)
     {
         mAcc.vx -=
-            Mips_FixMul(0x78, ForwardsVelocity.vx);
+            Mips_FixMul(120, ForwardsVelocity.vx);
         mAcc.vy -=
-            Mips_FixMul(0x78, ForwardsVelocity.vy);
+            Mips_FixMul(120, ForwardsVelocity.vy);
         mAcc.vz -=
-            Mips_FixMul(0x78, ForwardsVelocity.vz);
+            Mips_FixMul(120, ForwardsVelocity.vz);
     }
-    if (bruce->mTerrain == 6)
+    if (mTerrain == 6)
     {
         mAcc.vx -=
-            Mips_FixMul(0x78, ForwardsVelocity.vx);
+            Mips_FixMul(120, ForwardsVelocity.vx);
         mAcc.vy -=
-            Mips_FixMul(0x78, ForwardsVelocity.vy);
+            Mips_FixMul(120, ForwardsVelocity.vy);
         mAcc.vz -=
-            Mips_FixMul(0x78, ForwardsVelocity.vz);
+            Mips_FixMul(120, ForwardsVelocity.vz);
     }
-    if (bruce->mTerrain == 3)
+    if (mTerrain == 3)
     {
         mAcc.vx -=
-            Mips_FixMul(0xB4, ForwardsVelocity.vx);
+            Mips_FixMul(180, ForwardsVelocity.vx);
         mAcc.vy -=
-            Mips_FixMul(0xB4, ForwardsVelocity.vy);
+            Mips_FixMul(180, ForwardsVelocity.vy);
         mAcc.vz -=
-            Mips_FixMul(0xB4, ForwardsVelocity.vz);
+            Mips_FixMul(180, ForwardsVelocity.vz);
     }
-    if (bruce->mManual != 0)
+    if (mManual != 0)
     {
         mAcc.vx -=
-            Mips_FixMul(0x14, ForwardsVelocity.vx);
+            Mips_FixMul(20, ForwardsVelocity.vx);
         mAcc.vy -=
-            Mips_FixMul(0x14, ForwardsVelocity.vy);
+            Mips_FixMul(20, ForwardsVelocity.vy);
         mAcc.vz -=
-            Mips_FixMul(0x14, ForwardsVelocity.vz);
+            Mips_FixMul(20, ForwardsVelocity.vz);
     }
-#undef bruce
 }
 
 /**
- * arccos(int) — always returns 0
+ * Arc-cosine stub that ignores its argument.
  *
  * Address: 0x8001832C
- *          Target: jr $ra; move $v0, $zero
- * Mangled: arccos__Fi
  *
- * @param a  Unused cosine value retained by the original interface.
- * @return 0
+ * @param a  Cosine value; unused.
+ * @return Always 0.
  */
 int arccos(int a)
 {
@@ -6813,119 +5334,114 @@ int arccos(int a)
 }
 
 /**
- * HandleLeaningBail__6CBruceG7SVECTOR
+ * Bail when the skater's up axis leans too far from the supplied surface
+ * normal and he is not standing upright, then pitch him onto the surface (his
+ * front becomes his old down and his up his old front) and give him a small
+ * horizontal velocity against the new front.  Not checked while bailing or on
+ * an invisible face.
  *
  * Address: 0x80018334
- * Mangled: HandleLeaningBail__6CBruceG7SVECTOR
  *
- * Bail when the skater leans too far into the supplied surface normal, then
- * rebuild the front/up basis and redirect velocity along the new front.
- *
- * @param v     Surface normal used for the lean test.
+ * @param Normal     Surface normal used for the lean test.
  */
-void CBruce::HandleLeaningBail(SVECTOR v)
+void CBruce::HandleLeaningBail(SVECTOR Normal)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mInBail == 0 && bruce->mPhysicsState != 2)
+    if (mInBail == 0 && mPhysicsState != PHYSICS_ON_INVISIBLE)
     {
         CVector TmpCV;
-        TmpCV.vx = v.vx;
-        TmpCV.vy = v.vy;
-        TmpCV.vz = v.vz;
+        TmpCV.vx = Normal.vx;
+        TmpCV.vy = Normal.vy;
+        TmpCV.vz = Normal.vz;
 
-        CVector *up = (CVector *)&bruce->mUp;
+        CVector *up = &mUp;
         if (Mips_CVecDotProd(up, &TmpCV) < 2000
-            && bruce->mUp.vy > -2000)
+            && mUp.vy > -2000)
         {
-            reinterpret_cast<CBruce *>(bruce)->Bail(3, DO_LIMIT);
+            this->Bail(3, DO_LIMIT);
 
-            CVector Temp = *(CVector *)&bruce->mFront;
-            CVector negated;
-            __mi__C7CVector(&negated, up);
-            *(CVector *)&bruce->mFront = negated;
-            *(CVector *)&bruce->mUp = Temp;
+            CVector Temp = mFront;
+            mFront = -*up;
+            mUp = Temp;
 
-            reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+            this->RotMatrixFromFRUVectors();
 
-            CVector negatedFront;
-            __mi__C7CVector(&negatedFront, (CVector *)&bruce->mFront);
-            int scale = 10;
-            Physics_VectorMultiply(&negated, &negatedFront, &scale);
-            *(CVector *)&bruce->CSuper.CBody.mVel = negated;
-            bruce->CSuper.CBody.mVel.vy = 0;
+            mVel = -mFront * 10;
+            mVel.vy = 0;
         }
     }
 }
 
 /**
- * HitAirPoly__6CBruceR9SLineInfo
+ * React to the skater hitting a face flagged as air.  If he can stick to
+ * invisible faces he enters PHYSICS_ON_INVISIBLE, unless the face is not
+ * visible and up has been held for 5 or more frames.  Otherwise he goes
+ * airborne, holding up takes a quarter of his speed off his horizontal
+ * velocity along the face normal, and a take-off with the default airborne
+ * animation starts unless he is already jumping and doing a trick.
  *
  * Address:   0x80018484
- * Mangled:   HitAirPoly__6CBruceR9SLineInfo
- * Demangled: CBruce::HitAirPoly(SLineInfo &)
+ * CBruce::HitAirPoly(SLineInfo &)
  *
  * @param line_info  Collision query containing the face normal.
  */
 void CBruce::HitAirPoly(SLineInfo &line_info)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int NewMag;
 
-    if (bruce->mStickToInvisible != 0)
+    if (mStickToInvisible != 0)
     {
-        if (bruce->mJustUp == 0
-            || (XFrames - bruce->mJustUp) < 5
+        if (mJustUp == 0
+            || (XFrames - mJustUp) < 5
             || Face_Visible != 0)
         {
-            Physics_StateTransition(bruce, 2, 0x17E0);
+            StateTransition(PHYSICS_ON_INVISIBLE, 6112);
             return;
         }
     }
 
-    Physics_StateTransition(bruce, 1, 0x17E7);
+    StateTransition(PHYSICS_IN_AIR, 6119);
 
-    if (bruce->mPad->Up.Pressed != 0
-        || *(signed char *)((int)&bruce->mAY) < -0x28)
+    if (mPad->Up.Pressed != 0
+        || mAY < -StickDeadZone)
     {
-        NewMag = M3dMaths_SquareRoot0(
-                     Mips_CVecDotProd((CVector *)&bruce->CSuper.CBody.mVel,
-                                                    (CVector *)&bruce->CSuper.CBody.mVel)) << 6;
+        NewMag = FixedVectorLength(mVel);
         SVECTOR Push = line_info.Normal;
-        bruce->CSuper.CBody.mVel.x -= Mips_FixMul(Push.vx, NewMag / 4);
-        bruce->CSuper.CBody.mVel.z -= Mips_FixMul(Push.vz, NewMag / 4);
+        mVel.vx -= Mips_FixMul(Push.vx, NewMag / 4);
+        mVel.vz -= Mips_FixMul(Push.vz, NewMag / 4);
     }
 
-    bruce->mIsOnTaggedPoly = 0;
-    if (bruce->mManIsJumping == 0 || bruce->mDoingATrick == 0)
+    mIsOnTaggedPoly = 0;
+    if (mManIsJumping == 0 || mDoingATrick == 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xE, 0x17FC);
-        bruce->mManIsJumping = 1;
+        this->Trick_TakeOff();
+        this->Debug_RunAnim(JumpAirAnim, 6140);
+        mManIsJumping = 1;
     }
 }
 
 /**
- * MaybeManual__6CBruceii
+ * Start a manual if the recent button events end in up then down (manual,
+ * mManual 1) or down then up (nose manual, mManual 2).  The two events are
+ * consumed, the balance lean is seeded from the balance stat, and on the
+ * ground the matching animation starts.  Ignored while bailing,
+ * powersliding, already in a manual or on an invisible face.
  *
  * Address:   0x80018610
- * Mangled:   MaybeManual__6CBruceii
- * Demangled: CBruce::MaybeManual(int, int)
+ * CBruce::MaybeManual(int, int)
  *
- * @param Time  Manual-input timing window.
- * @param FromGround  Whether the manual attempt began on the ground.
+ * @param Time  Maximum age, in frames, of the button presses that count.
+ * @param FromGround  Nonzero when starting from the ground, which also clears
+ *                    the spin tally.
  */
 void CBruce::MaybeManual(int Time, int FromGround)
 {
-#define bruce ((CBrucePhysicsSlice *)this)
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
         return;
-    if (bruce->CSuper.mAnim == 0x82)
+    if (mAnim == CessSlideAnim)
         return;
-    if (bruce->mManual != 0)
+    if (mManual != 0)
         return;
-    if (bruce->mPhysicsState == 2)
+    if (mPhysicsState == PHYSICS_ON_INVISIBLE)
         return;
 
     int Direction;
@@ -6933,12 +5449,12 @@ void CBruce::MaybeManual(int Time, int FromGround)
     int FoundFirst = 0;
 
     /* Walk back through the input ring for a matching up/down pair. */
-    int LastEvent = bruce->mEventQueuePos - 1;
+    int LastEvent = mEventQueuePos - 1;
     if (LastEvent < 0)
-        LastEvent = 0x1F;
+        LastEvent = ButtonEventCount - 1;
 
     int FirstEvent = -1;
-    int Event = reinterpret_cast<CBruce *>(bruce)
+    int Event = this
                     ->GetPreviousPressedEvent(
                         LastEvent, 0, Time, LastEvent);
 
@@ -6946,14 +5462,10 @@ void CBruce::MaybeManual(int Time, int FromGround)
     {
         if (FoundFirst == 0)
         {
-            /*
-             * The original tests `FoundFirst` with `bnez $s3` and lets the
-             * first-time block fall through, so the zero case is the `if`
-             * arm here, not an early `break` after the paired case.
-             */
-            if ((unsigned char)(bruce->mEventQueue[Event].Button - 1) > 1)
+            /* The most recent press must be button 1 or 2 to start a pair. */
+            if ((unsigned char)(mEventQueue[Event].Button - 1) > 1)
                 break;
-            Direction = bruce->mEventQueue[Event].Button;
+            Direction = mEventQueue[Event].Button;
             OtherDirection = 1;
             if (Direction == 1)
                 OtherDirection = 2;
@@ -6962,122 +5474,123 @@ void CBruce::MaybeManual(int Time, int FromGround)
         }
         else
         {
-            if (bruce->mEventQueue[Event].Button == OtherDirection)
+            if (mEventQueue[Event].Button == OtherDirection)
             {
-                bruce->mManual = (OtherDirection == 1) ? 1 : 2;
+                mManual = (OtherDirection == 1) ? 1 : 2;
                 if (FromGround != 0)
                 {
-                    bruce->mNum180Spins = 0;
-                    bruce->mTallyAngles = 0;
+                    mNum180Spins = 0;
+                    mTallyAngles = 0;
                 }
-                if (bruce->mNum180Spins == 0)
-                    bruce->mPerfectLanding = 0;
-                bruce->mEventQueue[FirstEvent].Button = 0;
-                bruce->mEventQueue[Event].Button = 0;
+                if (mNum180Spins == 0)
+                    mPerfectLanding = 0;
+                mEventQueue[FirstEvent].Button = 0;
+                mEventQueue[Event].Button = 0;
             }
             break;
         }
 
-        Event = reinterpret_cast<CBruce *>(bruce)
+        Event = this
                     ->GetPreviousPressedEvent(
                         Event, 1, Time, LastEvent);
     }
 
-    if (bruce->mManual == 0)
+    if (mManual == 0)
         return;
 
-    bruce->mManualPos = bruce->CSuper.CBody.CItem.mPos;
-    bruce->mManualReleasedLR = 0;
+    mManualPos = mPos;
+    mManualReleasedLR = 0;
 
-    if (bruce->mManual == 1)
+    // Keep any stronger lean in the requested direction before damping.
+    if (mManual == 1)
     {
-        if (bruce->mManualLeanDir
-            < PHYSICS_RECON_EFFECTIVE_BALANCE((int)bruce) * 0x1E)
-        {
-            bruce->mManualLeanDir =
-                (PHYSICS_RECON_EFFECTIVE_BALANCE((int)bruce) * 0xF) << 1;
-        }
+        if (mManualLeanDir < Sint32(PHYSICS_MANUAL_LEAN(this)))
+            mManualLeanDir = Sint32(PHYSICS_MANUAL_LEAN(this));
     }
-    else
+    else if (mManualLeanDir > Sint32(0u - PHYSICS_MANUAL_LEAN(this)))
     {
-        if (bruce->mManualLeanDir
-            > PHYSICS_RECON_EFFECTIVE_BALANCE((int)bruce) * -0x1E)
-        {
-            bruce->mManualLeanDir =
-                (PHYSICS_RECON_EFFECTIVE_BALANCE((int)bruce) * 0xF) * -2;
-        }
+        mManualLeanDir = Sint32(0u - PHYSICS_MANUAL_LEAN(this));
     }
 
-    /* Damp the lean by the remaining balance headroom. */
-    bruce->mManualLeanDir =
-        (bruce->mManualLeanDir
-         * (100 - PHYSICS_RECON_EFFECTIVE_BALANCE((int)bruce) * 0xF) / 100
-         * (bruce->mManualTime + 0x3C)) / 0x50;
-
-    bruce->mManualLean +=
-        bruce->mManualCheese
-        * (bruce->mManualLean < 0 ? -1 : 1);
-    bruce->mManualLean =
-        PhysicsAbsolute(bruce->mManualLean)
-        * (bruce->mManualLeanDir < 0 ? -1 : 1);
-    bruce->mManualCheese = 4000;
-
-    if (bruce->mPhysicsState == 0)
     {
-        if (bruce->mManual == 1)
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x28, 0x188D);
+        int lean, overrideValue, elapsed;
+        PHYSICS_READ_BALANCE(Manual, lean, overrideValue, elapsed);
+        mManualLeanDir = PhysicsDampedLean(this, lean, overrideValue, elapsed);
+    }
+
+    mManualLean += Uint32(mManualCheese) * (mManualLean < 0 ? -1 : 1);
+    mManualLean = Uint32(PhysicsAbsolute(mManualLean)) * (mManualLeanDir < 0 ? -1 : 1);
+    mManualCheese = 4000;
+
+    if (mPhysicsState == PHYSICS_ON_GROUND)
+    {
+        if (mManual == 1)
+            this->Debug_RunAnim(ManualAnim, 6285);
         else
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x29, 0x188F);
+            this->Debug_RunAnim(NoseManualAnim, 6287);
     }
     else
     {
-        printf(PhysicsDiagnosticPool.manualAnimation);
-    }
-#undef bruce
-}
-
-/** Return the skater's current fixed-point top speed, including board boosts. */
-static inline int PhysicsMaxSpeed(CBrucePhysicsSlice *bruce)
-{
-    if (Cheat_StatsOverride == 0)
-    {
-        int stat = Stats[bruce->mSkaterType].Speed;
-        int board = (unsigned char)bruce->mpBoardStats->speed;
-        if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
-            return ((board + stat + 0x2A) << 12) * 45 / 28;
-        return ((stat + board + 0x27) << 12) * 45 / 28;
-    }
-    else
-    {
-        return ((Cheat_StatsOverride + 0x27) << 12) * 45 / 28;
+        printf("Need manual anim!!!!!!!!!!!!!!!!!!!!!!!\n");
     }
 }
 
-/** Report whether a wall normal is steep enough to throw the skater off. */
-static inline bool PhysicsWallNormalIsSteep(short normalY)
+#undef PHYSICS_READ_BALANCE
+#undef PHYSICS_TIMED_LEAN
+#undef PHYSICS_BALANCE_RESISTANCE
+#undef PHYSICS_MANUAL_LEAN
+#undef PHYSICS_BALANCE_STAT
+#undef PHYSICS_BALANCE_POINTS
+
+/** A steep downward normal throws a wall-riding skater off. */
+static inline bool PhysicsNormalFacesDown(short normalY)
 {
-    return normalY >= 0xCCE;
+    enum { DownwardNormalThreshold = 3278 };
+    return normalY >= DownwardNormalThreshold;
+}
+
+/** Expand a signed surface normal into the skater's up vector. */
+static inline void PhysicsSetSurfaceUp(CBruce *bruce, const SVECTOR &normal)
+{
+    int _x = normal.vx;
+    int _y = normal.vy;
+    int _z = normal.vz;
+    setVector(&bruce->mUp, _x, _y, _z);
+}
+
+/** Remember the current surface normal at full width. */
+static inline void PhysicsRememberContactNormal(CBruce *bruce)
+{
+    int _x = bruce->mNormal.vx;
+    int _y = bruce->mNormal.vy;
+    int _z = bruce->mNormal.vz;
+    setVector(&bruce->mOldNormal, _x, _y, _z);
 }
 
 /**
- * DoInAirPhysics__6CBruce
- *
- * Address:   0x80018BD8
- * Mangled:   DoInAirPhysics__6CBruce
- * Demangled: CBruce::DoInAirPhysics(void)
- *
  * Integrates the airborne skater one frame, spins the board through the pitch
  * and lean angles, then sweeps the travelled segment for a collision.  A wall
- * becomes a wall ride — or a bail when the approach is too flat, too oblique,
- * or too soon after the last one — a skateable or air poly becomes a landing,
- * and anything else is a crash that reflects the skater off the surface.  On
- * the way down a second short probe along the board's up axis catches air
- * polys the movement segment missed.
+ * becomes a wall ride — or a bail when the face points downward, the approach
+ * is too square-on, or it comes too soon after the last one — a skateable or
+ * air poly becomes a landing, and anything else is a crash that reflects the
+ * skater off the surface.  While rising in the first 30 frames of a stick-to
+ * jump, a second short probe below the board catches air polys the movement
+ * segment missed.
  *
+ * Address:   0x80018BD8
+ * CBruce::DoInAirPhysics(void)
  */
 void CBruce::DoInAirPhysics()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
+    enum {
+        WallRideReleaseWindow = 20,
+        WallRideCooldown = 40,
+        WallRideApproachLimit = 3547,
+        LandingManualWindow = 40,
+        DeflectionAngle = PhysicsFullTurn / 16,
+        DeflectionSpeed = 2 * ONE,
+        StickToFrames = 30
+    };
     CVector vMovement;
     int Speed;
     int TurnAngle;
@@ -7085,18 +5598,15 @@ void CBruce::DoInAirPhysics()
     SVECTOR RotAngle;
     SLineInfo line_info;
     CVector Old;
-    CVector &position = *(CVector *)&bruce->CSuper.CBody.CItem.mPos;
 
-    Old = position;
+    Old = mPos;
 
-    position +=
-        ((*(CVector *)&bruce->CSuper.CBody.mVel * TimeScale) >> 8)
-        + (((*(CVector *)&bruce->CSuper.CBody.mAcc
-              * TimeScaleSquared) >> 8) / 2);
+    mPos += ((mVel * TimeScale) >> TimeScaleShift)
+        + (((mAcc * TimeScaleSquared) >> TimeScaleShift) / 2);
 
-    Platform_HandleBounce((CBruce *)bruce);
+    Platform_HandleBounce(this);
 
-    if (bruce->mPitchAngle != 0)
+    if (mPitchAngle != 0)
     {
         VECTOR zero;
         VECTOR v;
@@ -7106,72 +5616,62 @@ void CBruce::DoInAirPhysics()
         zero.vz = 0;
         zero.vy = 0;
         zero.vx = 0;
-        TransMatrix(&bruce->mRotationMatrix, &zero);
+        TransMatrix(&mRotationMatrix, &zero);
         TransMatrix(&SurfaceRotMatrix, &zero);
 
         v.vx = 0;
-        v.vy = 70 << 12;
+        v.vy = SpinPivotHeight;
         v.vz = 0;
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v2);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v2);
 
         RotAngle.vz = 0;
         RotAngle.vy = 0;
-        RotAngle.vx = bruce->mPitchAngle & 0xFFF;
+        RotAngle.vx = mPitchAngle & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
-        ApplyMatrixLV(&bruce->mRotationMatrix, &v, &v3);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
+        ApplyMatrixLV(&mRotationMatrix, &v, &v3);
 
-        *(int *)((int)bruce + 4) = *(int *)((int)bruce + 4) + v2.vx - v3.vx;
-        *(int *)((int)bruce + 8) = *(int *)((int)bruce + 8) + v2.vy - v3.vy;
-        bruce->CSuper.CBody.CItem.mPos.z = bruce->CSuper.CBody.CItem.mPos.z + v2.vz - v3.vz;
+        PhysicsKeepPivot(this, v2, v3);
     }
 
-    vMovement = position - *(CVector *)&bruce->CSuper.CBody.mOldPos;
-    Speed = M3dMaths_SquareRoot0(
-                Mips_CVecDotProd(&vMovement, &vMovement))
-            << 6;
+    // This speed check has no effect on steering in the demo.
+    vMovement = mPos - mOldPos;
+    Speed = FixedVectorLength(vMovement);
 
-    if (Speed > PhysicsMaxSpeed(bruce))
-        Speed = PhysicsMaxSpeed(bruce);
+    if (Speed > PHYSICS_SPEED_LIMIT(this, BaseSpeedRating))
+        Speed = PHYSICS_SPEED_LIMIT(this, BaseSpeedRating);
 
-    TurnAngle = bruce->mLeanAngle >> 12;
-    Mips_FixMul(TurnAngle, 0xC00);
+    TurnAngle = mLeanAngle >> 12;
+    Mips_FixMul(TurnAngle, 3 * ONE / 4);
 
     if (TurnAngle != 0)
     {
         RotAngle.vz = 0;
         RotAngle.vx = 0;
-        RotAngle.vy = TurnAngle & 0xFFF;
+        RotAngle.vy = TurnAngle & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
 
-        bruce->mTallyAngles += TurnAngle;
-        if (bruce->mTallyAngles >= 0x800)
+        mTallyAngles += TurnAngle;
+        if (mTallyAngles >= PhysicsHalfTurn)
         {
-            bruce->mTallyAngles -= 0x800;
-            if (bruce->mNoSpinScore == 0)
-                bruce->mNum180Spins++;
+            mTallyAngles -= PhysicsHalfTurn;
+            if (mNoSpinScore == 0)
+                mNum180Spins++;
         }
-        if (bruce->mTallyAngles < -0x7FF)
+        if (mTallyAngles <= -PhysicsHalfTurn)
         {
-            bruce->mTallyAngles += 0x800;
-            if (bruce->mNoSpinScore == 0)
-                bruce->mNum180Spins++;
+            mTallyAngles += PhysicsHalfTurn;
+            if (mNoSpinScore == 0)
+                mNum180Spins++;
         }
     }
 
-    if (bruce->mPhysicsState != 2)
-        reinterpret_cast<CBruce *>(bruce)->UprightSideways();
+    if (mPhysicsState != PHYSICS_ON_INVISIBLE)
+        this->UprightSideways();
 
-    line_info.StartCoords.Set(
-        bruce->CSuper.CBody.mOldPos.x,
-        bruce->CSuper.CBody.mOldPos.y,
-        bruce->CSuper.CBody.mOldPos.z);
-    line_info.EndCoords.Set(
-        *(int *)((int)bruce + 4),
-        *(int *)((int)bruce + 8),
-        bruce->CSuper.CBody.CItem.mPos.z);
-    vMovement = position - *(CVector *)&bruce->CSuper.CBody.mOldPos;
+    PhysicsSetMovementLine(this, line_info);
+    vMovement = mPos - mOldPos;
 
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
@@ -7180,7 +5680,7 @@ void CBruce::DoInAirPhysics()
     if (line_info.pItem != 0
         && Face_Air != 0
         && Face_Visible == 0
-        && bruce->mPhysicsState != 3)
+        && mPhysicsState != PHYSICS_IN_AIR_STICK_TO)
     {
         BulletCollisionCheck = 1;
         M3dColij_InitLineInfo(&line_info);
@@ -7193,358 +5693,302 @@ void CBruce::DoInAirPhysics()
     {
         if ((Face_Skateable == 0 || (Face_Air != 0 && Face_Visible != 0))
             && Face_WallRide != 0
-            && bruce->mInBail == 0
-            && (((SControl *)bruce->mPad)->Triangle.Pressed != 0
-                || ((SControl *)bruce->mPad)->Triangle.ReleasedTime < 0x14))
+            && mInBail == 0
+            && (mPad->Triangle.Pressed != 0
+                || mPad->Triangle.ReleasedTime < WallRideReleaseWindow))
         {
             CVector UnitVel;
             CVector FaceNormal;
 
-            int TooFlat = line_info.Normal.vy >= 0xCCE;
+            int TooFlat = PhysicsNormalFacesDown(line_info.Normal.vy);
 
-            UnitVel = *(CVector *)&bruce->CSuper.CBody.mVel;
+            UnitVel = mVel;
             UnitVel.vy = 0;
-            M3dUtils_NormaliseVector((CVector *)&UnitVel);
+            M3dUtils_NormaliseVector(&UnitVel);
 
             FaceNormal.vx = line_info.Normal.vx;
             FaceNormal.vy = 0;
             FaceNormal.vz = line_info.Normal.vz;
-            M3dUtils_NormaliseVector((CVector *)&FaceNormal);
+            M3dUtils_NormaliseVector(&FaceNormal);
 
             int VelNormal =
                 Mips_CVecDotProd(&FaceNormal, &UnitVel);
 
             if (!TooFlat
-                && PhysicsAbsolute(VelNormal) < 0xDDB
-                && XFrames - bruce->mWallrideTime > 0x28)
+                && PhysicsAbsolute(VelNormal) < WallRideApproachLimit
+                && XFrames - mWallrideTime > WallRideCooldown)
             {
-                if (bruce->mDoingATrick != 0
-                    && bruce->mCanStartNextTrick == 0
-                    && bruce->CSuper.mFrame < 10000)
+                if (mDoingATrick != 0
+                    && mCanStartNextTrick == 0
+                    && mFrame < 10000)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
-                    bruce->mTrickBails++;
+                    this->Bail(0, DO_LIMIT);
+                    mTrickBails++;
                 }
                 else
                 {
-                    bruce->mCanStartNextTrick = 1;
+                    mCanStartNextTrick = 1;
                 }
 
-                if (bruce->mInBail == 0)
+                if (mInBail == 0)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->FrigDarkenObject();
-                    Physics_StateTransition(bruce, 5, 0x19B8);
-                    SFX_PlayX(0xB3, 0x2000, 0);
+                    this->FrigDarkenObject();
+                    StateTransition(PHYSICS_IN_WALLRIDE, 6584);
+                    SFX_PlayX(179, SkaterSoundVolume, 0);
 
-                    bruce->mWallrideTime = XFrames;
-                    reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                        line_info.Position.vx + line_info.Normal.vx * 30,
-                        line_info.Position.vy + line_info.Normal.vy * 30,
-                        line_info.Position.vz + line_info.Normal.vz * 30);
+                    mWallrideTime = XFrames;
+                    PhysicsMoveToSurface(this, line_info);
 
-                    ProjectCVectorToPlane((CVector *)&bruce->mFront,
-                                          line_info.Normal);
-                    M3dUtils_NormaliseVector((CVector *)&bruce->mFront);
-                    bruce->mUp.vx = line_info.Normal.vx;
-                    bruce->mUp.vy = line_info.Normal.vy;
-                    bruce->mUp.vz = line_info.Normal.vz;
-                    gte_ldopv1((CVector *)&bruce->mFront);
-                    gte_ldopv2((CVector *)&bruce->mUp);
+                    ProjectCVectorToPlane(&mFront, line_info.Normal);
+                    M3dUtils_NormaliseVector(&mFront);
+                    PhysicsSetSurfaceUp(this, line_info.Normal);
+                    gte_ldopv1(&mFront);
+                    gte_ldopv2(&mUp);
                     gte_op12();
-                    gte_stlvnl((CVector *)&bruce->mRight);
-                    reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
-                    reinterpret_cast<CBruce *>(bruce)->FlipToVelocity();
+                    gte_stlvnl(&mRight);
+                    this->RotMatrixFromFRUVectors();
+                    this->FlipToVelocity();
 
-                    int nx = line_info.Normal.vx;
-                    int ny = line_info.Normal.vy;
-                    int nz = line_info.Normal.vz;
-                    bruce->mSameNormal = 0;
-                    bruce->CSuper.CBody.mNormal.vx = nx;
-                    bruce->CSuper.CBody.mNormal.vy = ny;
-                    bruce->CSuper.CBody.mNormal.vz = nz;
-                    bruce->mOldNormal.vx = nx;
-                    bruce->mOldNormal.vy = ny;
-                    bruce->mOldNormal.vz = nz;
-                    ProjectCVectorToPlane(
-                        (CVector *)&bruce->CSuper.CBody.mVel,
-                        line_info.Normal);
+                    mSameNormal = 0;
+                    PhysicsSetContactNormal(this, line_info.Normal);
+                    ProjectCVectorToPlane(&mVel, line_info.Normal);
 
                     gte_ldopv1(&WorldUp);
-                    gte_ldopv2((CVector *)&bruce->mUp);
+                    gte_ldopv2(&mUp);
                     gte_op12();
                     CVector WallRight;
                     gte_stlvnl(&WallRight);
-                    reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+                    this->RotMatrixFromFRUVectors();
 
-                    if ((bruce->CSuper.mExtraFlags & 2) != 0)
+                    // Mirroring exchanges the two wall-ride animations.
+                    if ((mExtraFlags & CSuper::Mirrored) != 0)
                     {
-                        if (Mips_CVecDotProd(
-                                &WallRight,
-                                (CVector *)&bruce->CSuper.CBody.mVel) >= 0)
-                            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x23, 0x19DF);
+                        if (Mips_CVecDotProd(&WallRight, &mVel) >= 0)
+                            this->Debug_RunAnim(WallOnLeftAnim, 6623);
                         else
-                            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x24, 0x19E3);
+                            this->Debug_RunAnim(WallOnRightAnim, 6627);
                     }
                     else
                     {
-                        if (Mips_CVecDotProd(
-                                &WallRight,
-                                (CVector *)&bruce->CSuper.CBody.mVel) >= 0)
-                            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x24, 0x19EA);
+                        if (Mips_CVecDotProd(&WallRight, &mVel) >= 0)
+                            this->Debug_RunAnim(WallOnRightAnim, 6634);
                         else
-                            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x23, 0x19EE);
+                            this->Debug_RunAnim(WallOnLeftAnim, 6638);
                     }
                 }
                 else
                 {
-                    bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
+                    mPos = mOldPos;
                 }
             }
             else
             {
-                bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
-                printf(PhysicsDiagnosticPool.newBail);
-                reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
+                mPos = mOldPos;
+                printf("...............New Bail..............\n");
+                this->Bail(0, DO_LIMIT);
             }
         }
         else if (Face_Skateable == 0
-                 && (Face_Air == 0 || bruce->mPhysicsState != 3))
+                 && (Face_Air == 0 || mPhysicsState != PHYSICS_IN_AIR_STICK_TO))
         {
             switch (Face_Terrain)
             {
             case 7:
-                SFX_PlayX(0x35, 0x2000, 0);
+                SFX_PlayX(53, SkaterSoundVolume, 0);
                 break;
             case 9:
                 if (GLevel == 8)
-                    SFX_PlayX(0x89, 0x2000, 0);
+                    SFX_PlayX(137, SkaterSoundVolume, 0);
                 else
-                    SFX_PlayX(0x28, 0x2000, 0);
+                    SFX_PlayX(40, SkaterSoundVolume, 0);
                 break;
             }
 
-            if (bruce->mDontStickTimer != 0)
+            if (mDontStickTimer != 0)
             {
-                bruce->mDontStickTimer = 10;
-                reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
-                    Rnd(2) * 0x200 - 0x100, 1, 0);
+                mDontStickTimer = 10;
+                this->RotateHeadingAndVelocity(
+                    Rnd(2) * (2 * DeflectionAngle) - DeflectionAngle, 1, 0);
             }
 
-            bruce->CSuper.CBody.mNormal.vx = 0;
-            bruce->CSuper.CBody.mNormal.vy = -0x1000;
-            bruce->CSuper.CBody.mNormal.vz = 0;
-            setVector(&bruce->mOldNormal, 0, -0x1000, 0);
-            bruce->mSameNormal = 0;
-            reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+            setVector(&mNormal, 0, -ONE, 0);
+            PhysicsRememberContactNormal(this);
+            mSameNormal = 0;
+            this->OrientToNormal();
 
-            bruce->mNoTrick = 15;
-            reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
+            mNoTrick = 15;
+            this->MoveOriginTo(
                 line_info.Position.vx + line_info.Normal.vx,
                 line_info.Position.vy + line_info.Normal.vy,
                 line_info.Position.vz + line_info.Normal.vz);
-            bruce->mNoTrick = 15;
-            Physics_StateTransition(bruce, 1, 0x1A5B);
+            mNoTrick = 15;
+            StateTransition(PHYSICS_IN_AIR, 6747);
 
-            bruce->mManIsJumping = 1;
-            reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
+            mManIsJumping = 1;
+            this->ReflectHeadingVelocityInPlane(
                 line_info.Normal, 0);
 
-            bruce->CSuper.CBody.mVel.vx += line_info.Normal.vx / 4;
-            bruce->CSuper.CBody.mVel.vy += line_info.Normal.vy / 4;
-            bruce->CSuper.CBody.mVel.vz += line_info.Normal.vz / 4;
+            mVel.vx += line_info.Normal.vx / 4;
+            mVel.vy += line_info.Normal.vy / 4;
+            mVel.vz += line_info.Normal.vz / 4;
 
             if (Rnd(3) == 0)
             {
-                bruce->CSuper.CBody.mVel.vx += Rnd(0x4000) - 0x2000;
-                bruce->CSuper.CBody.mVel.vz += Rnd(0x4000) - 0x2000;
+                mVel.vx += Rnd(2 * DeflectionSpeed) - DeflectionSpeed;
+                mVel.vz += Rnd(2 * DeflectionSpeed) - DeflectionSpeed;
             }
             return;
         }
         else
         {
-            reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                line_info.Position.vx + line_info.Normal.vx * 30,
-                line_info.Position.vy + line_info.Normal.vy * 30,
-                line_info.Position.vz + line_info.Normal.vz * 30);
+            PhysicsMoveToSurface(this, line_info);
 
-            if (bruce->mInBail == 0 && Face_Air != 0)
+            if (mInBail == 0 && Face_Air != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->HitAirPoly(line_info);
+                this->HitAirPoly(line_info);
             }
             else
             {
-                bruce->mLeanAngle = 0;
-                bruce->mpRailTrickQueued = 0;
+                mLeanAngle = 0;
+                mpRailTrickQueued = 0;
 
-                if (bruce->mPhysicsState != 3
-                    || XFrames - bruce->mJumpFrame > 0x1E)
+                if (mPhysicsState != PHYSICS_IN_AIR_STICK_TO
+                    || XFrames - mJumpFrame > StickToFrames)
                 {
-                    bruce->mTerrain = Face_Terrain;
-                    Physics_StateTransition(bruce, 0, 0x1AA3);
+                    mTerrain = Face_Terrain;
+                    StateTransition(PHYSICS_ON_GROUND, 6819);
 
-                    if (bruce->mInBail == 0)
+                    if (mInBail == 0)
                     {
-                        reinterpret_cast<CBruce *>(bruce)->
-                            HandleBailPerpendicular(line_info.Normal);
-                        reinterpret_cast<CBruce *>(bruce)->HandleLeaningBail(
-                            line_info.Normal);
-                        reinterpret_cast<CBruce *>(bruce)->HandleBailOnLanding(
-                            0x1AA9);
-                        reinterpret_cast<CBruce *>(bruce)->MaybeManual(0x28, 0);
+                        this->HandleBailPerpendicular(line_info.Normal);
+                        this->HandleLeaningBail(line_info.Normal);
+                        this->HandleBailOnLanding(6825);
+                        this->MaybeManual(LandingManualWindow, 0);
                     }
 
-                    bruce->mLandedTime = XFrames;
+                    mLandedTime = XFrames;
                 }
             }
 
-            bruce->mIsOnTaggedPoly =
-                *(unsigned short *)((char *)line_info.pFace + 0xE) & 0x20;
+            mIsOnTaggedPoly = PhysicsFaceTag(line_info.pFace);
 
-            if (bruce->mPhysicsState != 1)
+            if (mPhysicsState != PHYSICS_IN_AIR)
             {
-                ProjectCVectorToPlane(
-                    (CVector *)&bruce->CSuper.CBody.mVel,
-                    line_info.Normal);
-                int nx = line_info.Normal.vx;
-                int ny = line_info.Normal.vy;
-                int nz = line_info.Normal.vz;
-                bruce->mSameNormal = 0;
-                bruce->CSuper.CBody.mNormal.vx = nx;
-                bruce->CSuper.CBody.mNormal.vy = ny;
-                bruce->CSuper.CBody.mNormal.vz = nz;
-                bruce->mOldNormal.vx = nx;
-                bruce->mOldNormal.vy = ny;
-                bruce->mOldNormal.vz = nz;
-                reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+                ProjectCVectorToPlane(&mVel, line_info.Normal);
+                PhysicsSetContactNormal(this, line_info.Normal);
+                mSameNormal = 0;
+                this->OrientToNormal();
             }
         }
     }
     else
     {
-        *(CVector *)&bruce->CSuper.CBody.mAcc +=
-            *(CVector *)&bruce->mAirGravity;
+        mAcc += mAirGravity;
     }
 
-    if (bruce->CSuper.CBody.mVel.vy < 0
-        && bruce->mPhysicsState == 3
-        && XFrames - bruce->mJumpFrame < 0x1E
-        && bruce->mInBail == 0)
+    if (mVel.vy < 0
+        && mPhysicsState == PHYSICS_IN_AIR_STICK_TO
+        && XFrames - mJumpFrame < StickToFrames
+        && mInBail == 0)
     {
-        line_info.StartCoords.Set(
-            bruce->CSuper.CBody.CItem.mPos.x,
-            bruce->CSuper.CBody.CItem.mPos.y,
-            bruce->CSuper.CBody.CItem.mPos.z);
-        line_info.EndCoords.Set(
-            bruce->CSuper.CBody.CItem.mPos.x - (bruce->mUp.vx << 7),
-            bruce->CSuper.CBody.CItem.mPos.y - (bruce->mUp.vy << 7),
-            bruce->CSuper.CBody.CItem.mPos.z - (bruce->mUp.vz << 7));
+        copyVector(&line_info.StartCoords, &mPos);
+        setVector(&line_info.EndCoords,
+            mPos.vx - mUp.vx * ShortProbeDepth,
+            mPos.vy - mUp.vy * ShortProbeDepth,
+            mPos.vz - mUp.vz * ShortProbeDepth);
 
         M3dColij_InitLineInfo(&line_info);
         M3dZone_LineToItem(&line_info, 1);
         GetFaceFlags(&line_info);
 
         if (line_info.pItem != 0 && Face_Air != 0)
-            reinterpret_cast<CBruce *>(bruce)->HitAirPoly(line_info);
+            this->HitAirPoly(line_info);
     }
-#undef bruce
 }
 
-#undef PHYSICS_RECON_SKATER_STATS_SPEED
+/** Ollie strength uses the skater's toughness and the board's ollie stat. */
+#define PHYSICS_OLLIE_STAT(skater) \
+    PHYSICS_EFFECTIVE_STAT(skater, Cheat_StatsOverride, Toughness, ollie)
+#define PHYSICS_AIR_STAT(skater) \
+    PHYSICS_EFFECTIVE_STAT(skater, Cheat_StatsOverride, Air, air)
 
-#define PHYSICS_RECON_SKATER_STATS_OLLIE                                             \
-    (Cheat_StatsOverride                                              \
-         ? Cheat_StatsOverride                                        \
-         : (Stats[bruce->mSkaterType].Toughness                       \
-            + ((bruce->mMagicTime || Cheat_Fire) ? 3 : 0))            \
-               + (unsigned char)bruce->mpBoardStats->ollie)
+/** Jump charge time depends on both stats. Launch strength uses one of them. */
+#define PHYSICS_JUMP_CHARGE_FRAMES(skater) \
+    (15 - (PHYSICS_OLLIE_STAT(skater) + PHYSICS_AIR_STAT(skater)) / 2)
+#define PHYSICS_JUMP_MIN(stat) (18 - (10 - (stat)) / 3)
+#define PHYSICS_JUMP_MAX(stat) (32 - (10 - (stat)) / 2)
 
-#define PHYSICS_RECON_SKATER_STATS_AIR                                               \
-    (Cheat_StatsOverride                                              \
-         ? Cheat_StatsOverride                                        \
-         : (Stats[bruce->mSkaterType].Air                             \
-            + ((bruce->mMagicTime || Cheat_Fire) ? 3 : 0))            \
-               + (unsigned char)bruce->mpBoardStats->air)
-
-#define PHYSICS_RECON_JUMP_MIN (18 - (10 - PHYSICS_RECON_SKATER_STATS_OLLIE) / 3)
-#define PHYSICS_RECON_JUMP_MAX (32 - (10 - PHYSICS_RECON_SKATER_STATS_OLLIE) / 2)
-#define PHYSICS_RECON_FRAMES_TO_MAX_JUMP_STRENGTH                                    \
-    (15 - (PHYSICS_RECON_SKATER_STATS_OLLIE + PHYSICS_RECON_SKATER_STATS_AIR) / 2)
+/** Apply the charged jump using the air or ollie stat for this surface. */
+#define PHYSICS_JUMP_BOOST(skater, stat)                                  \
+    ((((skater)->mJumpStrength *                                          \
+       ((PHYSICS_JUMP_MAX(stat) - PHYSICS_JUMP_MIN(stat)) << 10))         \
+      / PHYSICS_JUMP_CHARGE_FRAMES(skater)                                \
+      + PHYSICS_JUMP_MAX(stat) * 1024) * 3)
 
 /**
- * Apply the launch velocity and stat-scaled jump force for a foot plant.
+ * Award FOOTPLANT and launch the skater into the air at full jump strength.
+ * His velocity keeps its speed but points against his front axis, is nudged
+ * slightly back toward his front in X and Z, and gains three times the upward
+ * speed of a full-strength jump, which his ollie and air stats scale.
  *
  * Address:   0x80019A34
- * Mangled:   DoFootPlantPhysics__6CBruce
- * Demangled: CBruce::DoFootPlantPhysics(void)
- *
+ * CBruce::DoFootPlantPhysics(void)
  */
 void CBruce::DoFootPlantPhysics()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CVector launchVelocity;
-    CVector reverseHeading;
-    int speed[2];
+    this->Trick_Trick("FOOTPLANT", 100, 0);
 
-    // "FOOTPLANT" follows "tricks.bin" in PHYSICS's original string table.
-    reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-        GTricksFilename + 12, 100, 0);
+    mJumpStrength = PHYSICS_JUMP_CHARGE_FRAMES(this);
+    StateTransition(PHYSICS_IN_AIR, 6948);
+    mManIsJumping = 1;
 
-    bruce->mJumpStrength = PHYSICS_RECON_FRAMES_TO_MAX_JUMP_STRENGTH;
-    Physics_StateTransition(bruce, 1, 0x1B24);
-    bruce->mManIsJumping = 1;
+    mVel = -mFront * mVel.Length();
+    mVel.vx += mFront.vx * 5;
+    mVel.vz += mFront.vz * 5;
 
-    __mi__C7CVector(&reverseHeading, (CVector *)&bruce->mFront);
-    speed[0] = reinterpret_cast<const CVector &>(
-        bruce->CSuper.CBody.mVel).Length();
-    Physics_VectorMultiply(&launchVelocity, &reverseHeading, speed);
-    *(CVector *)&bruce->CSuper.CBody.mVel = launchVelocity;
-    bruce->CSuper.CBody.mVel.vx += bruce->mFront.vx * 5;
-    bruce->CSuper.CBody.mVel.vz += bruce->mFront.vz * 5;
-
-    bruce->CSuper.CBody.mVel.vy -=
-        ((bruce->mJumpStrength * ((PHYSICS_RECON_JUMP_MAX - PHYSICS_RECON_JUMP_MIN) << 10))
-              / PHYSICS_RECON_FRAMES_TO_MAX_JUMP_STRENGTH
-          + PHYSICS_RECON_JUMP_MAX * 0x400)
-        * 3;
+    mVel.vy -= PHYSICS_JUMP_BOOST(this, PHYSICS_OLLIE_STAT(this));
 }
 
-#undef PHYSICS_RECON_FRAMES_TO_MAX_JUMP_STRENGTH
-#undef PHYSICS_RECON_JUMP_MAX
-#undef PHYSICS_RECON_JUMP_MIN
-#undef PHYSICS_RECON_SKATER_STATS_AIR
-#undef PHYSICS_RECON_SKATER_STATS_OLLIE
-
 /**
- * DoHandPlantPhysics__6CBruce
+ * Update the skater during a hand-plant animation.  Holding Triangle through
+ * the hold frames loops them and scores the plant, bailing if held too long;
+ * when the animation ends he drops back onto the ground and lands the trick,
+ * and after the second plant animation he is also turned to face the other
+ * way.  Any other animation in this state is a bail.
  *
  * Address:   0x80019F4C
- * Mangled:   DoHandPlantPhysics__6CBruce
- * Demangled: CBruce::DoHandPlantPhysics(void)
- *
+ * CBruce::DoHandPlantPhysics(void)
  */
 void CBruce::DoHandPlantPhysics()
 {
-    CBrucePhysicsSlice *bruce = (CBrucePhysicsSlice *)this;
-    bruce->mDontStickTimer = 5;
+    enum {
+        ReverseAnimThreshold = 62,
+        HoldStart = 20,
+        HoldEnd = 24,
+        MaxHoldFrames = 20,
+        LatestPlantFrame = 30,
+        ExitOffset = 30
+    };
 
-    if (bruce->CSuper.mAnim != 0x22 && bruce->CSuper.mAnim != 0x3F)
+    mDontStickTimer = 5;
+
+    if (mAnim != HandPlantAnim && mAnim != ReverseHandPlantAnim)
     {
         Bail(0, DO_LIMIT);
         return;
     }
 
-    if (bruce->CSuper.mAnim < 0x3E
-        && bruce->CSuper.mFrame > 0x13
-        && bruce->CSuper.mFrame < 0x19
-        && bruce->mHandPlantTweaked >= 0)
+    if (mAnim < ReverseAnimThreshold
+        && mFrame >= HoldStart
+        && mFrame <= HoldEnd
+        && mHandPlantTweaked >= 0)
     {
-        if (*(char *)bruce->mPad != 0)
+        if (mPad->Triangle.Pressed != 0)
         {
-            bruce->CSuper.mFrame = (short)PingPong(0x14, 0x16, 0xF);
-            Trick_HoldTrick(0x14);
-            bruce->mHandPlantTweaked++;
-            if (bruce->mHandPlantTweaked > 0x14)
+            mFrame = PingPong(HoldStart, 22, 15);
+            Trick_HoldTrick(20);
+            mHandPlantTweaked++;
+            if (mHandPlantTweaked > MaxHoldFrames)
             {
                 Bail(3, DO_LIMIT);
                 return;
@@ -7552,58 +5996,90 @@ void CBruce::DoHandPlantPhysics()
         }
         else
         {
-            bruce->mHandPlantTweaked = -bruce->mHandPlantTweaked;
+            mHandPlantTweaked = -mHandPlantTweaked;
         }
     }
 
-    if (bruce->CSuper.mAnimFinished != 0
-        || (bruce->CSuper.mAnim < 0x3E && bruce->CSuper.mFrame > 0x1E))
+    if (mAnimFinished != 0
+        || (mAnim < ReverseAnimThreshold && mFrame > LatestPlantFrame))
     {
-        bruce->mManIsJumping = 0;
-        bruce->CSuper.CBody.mVel.y =
-            (0x28 - bruce->mHandPlantTweaked * 3) * 0x1000;
-        Physics_StateTransition((CBrucePhysicsSlice *)this, 0, 0x1B65);
-        bruce->mTrickAwarded = 1;
-        reinterpret_cast<CBruce *>(bruce)->Trick_Land();
-        bruce->CSuper.CBody.CItem.mPos.x += bruce->mUp.x * 0x1E;
-        bruce->CSuper.CBody.CItem.mPos.y += bruce->mUp.y * 0x1E;
-        bruce->CSuper.CBody.CItem.mPos.z += bruce->mUp.z * 0x1E;
-        if (bruce->CSuper.mAnim >= 0x3E)
+        mManIsJumping = 0;
+        mVel.vy = (40 - mHandPlantTweaked * 3) * ONE;
+        StateTransition(PHYSICS_ON_GROUND, 7013);
+        mTrickAwarded = 1;
+        this->Trick_Land();
+        mPos.vx += mUp.vx * ExitOffset;
+        mPos.vy += mUp.vy * ExitOffset;
+        mPos.vz += mUp.vz * ExitOffset;
+        if (mAnim >= ReverseAnimThreshold)
         {
-            bruce->mFlipAfter = 0;
-            bruce->mRotateAfter = 0;
-            bruce->CSuper.mExtraFlags ^= 2;
-            bruce->mFront.x = bruce->mRotationMatrix.m[0][2] = -bruce->mFront.x;
-            bruce->mFront.y = bruce->mRotationMatrix.m[1][2] = -bruce->mFront.y;
-            bruce->mFront.z = bruce->mRotationMatrix.m[2][2] = -bruce->mFront.z;
-            bruce->mRight.x = bruce->mRotationMatrix.m[0][0] = -bruce->mRight.x;
-            bruce->mRight.y = bruce->mRotationMatrix.m[1][0] = -bruce->mRight.y;
-            bruce->mRight.z = bruce->mRotationMatrix.m[2][0] = -bruce->mRight.z;
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1B7C);
+            mFlipAfter = 0;
+            mRotateAfter = 0;
+            mExtraFlags ^= CSuper::Mirrored;
+            mFront.vx = mRotationMatrix.m[0][2] = -mFront.vx;
+            mFront.vy = mRotationMatrix.m[1][2] = -mFront.vy;
+            mFront.vz = mRotationMatrix.m[2][2] = -mFront.vz;
+            mRight.vx = mRotationMatrix.m[0][0] = -mRight.vx;
+            mRight.vy = mRotationMatrix.m[1][0] = -mRight.vy;
+            mRight.vz = mRotationMatrix.m[2][0] = -mRight.vz;
+            this->Debug_RunAnim(RollAnim, 7036);
         }
     }
 }
 
+/** Project the skater's heading and velocity onto the landing surface. */
+static inline void PhysicsLandOnFace(CBruce *bruce,
+                                     const SVECTOR &normal, int line)
+{
+    bruce->StateTransition(PHYSICS_ON_GROUND, line);
+    ProjectCVectorToPlane(&bruce->mFront, normal);
+    M3dUtils_NormaliseVector(&bruce->mFront);
+    PhysicsSetSurfaceUp(bruce, normal);
+    gte_ldopv1(&bruce->mFront);
+    gte_ldopv2(&bruce->mUp);
+    gte_op12();
+    gte_stlvnl(&bruce->mRight);
+    bruce->RotMatrixFromFRUVectors();
+
+    bruce->mSameNormal = 0;
+    PhysicsSetContactNormal(bruce, normal);
+    ProjectCVectorToPlane(&bruce->mVel, normal);
+}
+
+/** Position and orient the skater against the wall. */
+static inline void PhysicsApplyWallContact(CBruce *bruce,
+                                           const SLineInfo &line_info,
+                                           int OnInvisible)
+{
+    bruce->MoveOriginTo(
+        line_info.Position.vx + bruce->mUp.vx * SurfaceClearance,
+        line_info.Position.vy + bruce->mUp.vy * SurfaceClearance,
+        line_info.Position.vz + bruce->mUp.vz * SurfaceClearance);
+
+    if (!OnInvisible)
+    {
+        bruce->mLastSItem = line_info.pItem;
+        bruce->mLastPSX = PSXRegion[bruce->mLastSItem->Region].pPSX;
+    }
+
+    PhysicsOrientToSurface(bruce, line_info);
+}
+
 /**
- * DoWallRidePhysics__6CBruce
- *
- * Address:   0x8001A1C8
- * Mangled:   DoWallRidePhysics__6CBruce
- * Demangled: CBruce::DoWallRidePhysics(void)
- *
  * Advance the skater along the wall he is riding.  Position is integrated from
  * the time-scaled velocity plus half the time-scaled acceleration, the heading
  * is steered toward the last fall line, and the travelled segment is swept for
  * the wall face: on a hit the skater is re-seated on the surface and, when the
- * face is skateable, the front/right/up basis is rebuilt with the GTE outer
- * product.  A second probe down the wall's own up vector then decides whether
- * the ride continues, whether a near-vertical face throws the skater off, or
- * whether he has left the surface entirely and falls.
+ * face is skateable, he goes back to ground physics with his front/right/up
+ * axes rebuilt on it.  A second probe down the wall's own up vector then
+ * decides whether the ride continues, whether a downward-facing face throws
+ * the skater off, or whether he has left the surface entirely and falls.
  *
+ * Address:   0x8001A1C8
+ * CBruce::DoWallRidePhysics(void)
  */
 void CBruce::DoWallRidePhysics()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
     CVector vMovement;
     CVector InplaneGravity;
     int Speed;
@@ -7612,70 +6088,54 @@ void CBruce::DoWallRidePhysics()
     int OnInvisible;
     CVector Gravity;
 
-    ((CVectorPhysicsOwner *)&Gravity)->Set(0, 0x2328, 0);
+    Gravity.Set(0, WallRideGravity, 0);
 
-    OnInvisible = bruce->mPhysicsState == 2;
+    OnInvisible = mPhysicsState == PHYSICS_ON_INVISIBLE;
 
-    if (bruce->CSuper.mAnimFinished != 0)
+    if (mAnimFinished != 0)
     {
-        if (bruce->CSuper.mAnim == 0x24)
-            bruce->CSuper.mFrame = PingPong(7, 9, 0xF);
-        else if (bruce->CSuper.mAnim == 0x23)
-            bruce->CSuper.mFrame = PingPong(7, 9, 0xF);
+        if (mAnim == WallOnRightAnim)
+            mFrame = PingPong(7, 9, 15);
+        else if (mAnim == WallOnLeftAnim)
+            mFrame = PingPong(7, 9, 15);
     }
 
-    *(CVector *)&bruce->CSuper.CBody.CItem.mPos +=
-        ((*(CVector *)&bruce->CSuper.CBody.mVel * TimeScale) >> 8)
-            + (((*(CVector *)&bruce->CSuper.CBody.mAcc
-                  * TimeScaleSquared) >> 8) / 2);
+    mPos += ((mVel * TimeScale) >> TimeScaleShift)
+        + (((mAcc * TimeScaleSquared) >> TimeScaleShift) / 2);
 
-    vMovement = *(CVector *)&bruce->CSuper.CBody.CItem.mPos
-              - *(CVector *)&bruce->CSuper.CBody.mOldPos;
-    Speed = M3dMaths_SquareRoot0(
-                Mips_CVecDotProd(&vMovement, &vMovement))
-            << 6;
-    if (Speed > PhysicsMaxSpeed(bruce))
-        Speed = PhysicsMaxSpeed(bruce);
+    // The wall probe measures speed again after turning.
+    vMovement = mPos - mOldPos;
+    Speed = FixedVectorLength(vMovement);
+    if (Speed > PHYSICS_SPEED_LIMIT(this, BaseSpeedRating))
+        Speed = PHYSICS_SPEED_LIMIT(this, BaseSpeedRating);
+
     TurnAngle = 0;
-    if (bruce->mFlipNum == 0 && bruce->mTapTurn == 0)
+    if (mFlipNum == 0 && mTapTurn == 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->AlignToFallLine(4);
-        TurnAngle = bruce->mFallLineAdjustment;
+        this->AlignToFallLine(4);
+        TurnAngle = mFallLineAdjustment;
     }
-    Mips_FixMul(TurnAngle, 0xC00);
-    reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
-        (TurnAngle * TimeScale) >> 8, OnInvisible ^ 1, 0);
+    Mips_FixMul(TurnAngle, 3 * ONE / 4);
+    const int rotation = PhysicsScaledTurn(TurnAngle, TimeScale);
+    this->RotateHeadingAndVelocity(rotation, !OnInvisible, 0);
 
-    line_info.StartCoords.Set(bruce->CSuper.CBody.mOldPos.x,
-                              bruce->CSuper.CBody.mOldPos.y,
-                              bruce->CSuper.CBody.mOldPos.z);
-    line_info.EndCoords.Set(bruce->CSuper.CBody.CItem.mPos.x,
-                            bruce->CSuper.CBody.CItem.mPos.y,
-                            bruce->CSuper.CBody.CItem.mPos.z);
-    vMovement = *(CVector *)&bruce->CSuper.CBody.CItem.mPos
-              - *(CVector *)&bruce->CSuper.CBody.mOldPos;
+    PhysicsSetMovementLine(this, line_info);
+    vMovement = mPos - mOldPos;
 
     if (vMovement != ZeroVector)
     {
-        Speed = M3dMaths_SquareRoot0(
-                    Mips_CVecDotProd(&vMovement, &vMovement))
-                << 6;
-        if (Speed < (bruce->mInBail != 0 ? 0x64000 : 0x1E000))
+        Speed = FixedVectorLength(vMovement);
+        if (Speed < (mInBail ? BailProbeDistance : ProbeDistance))
         {
-            if (Speed < 0x800)
-                Speed = 0x800;
-            line_info.EndCoords.vx =
-                bruce->CSuper.CBody.mOldPos.x
-                + ((vMovement.vx * (bruce->mInBail != 0 ? 100 : 30)) / Speed)
-                      * 0x1000;
-            line_info.EndCoords.vy =
-                bruce->CSuper.CBody.mOldPos.y
-                + ((vMovement.vy * (bruce->mInBail != 0 ? 100 : 30)) / Speed)
-                      * 0x1000;
-            line_info.EndCoords.vz =
-                bruce->CSuper.CBody.mOldPos.z
-                + ((vMovement.vz * (bruce->mInBail != 0 ? 100 : 30)) / Speed)
-                      * 0x1000;
+            if (Speed < MinProbeSpeed)
+                Speed = MinProbeSpeed;
+
+            line_info.EndCoords.vx = PHYSICS_PROBE_END(
+                mOldPos.vx, vMovement.vx, Speed, mInBail);
+            line_info.EndCoords.vy = PHYSICS_PROBE_END(
+                mOldPos.vy, vMovement.vy, Speed, mInBail);
+            line_info.EndCoords.vz = PHYSICS_PROBE_END(
+                mOldPos.vz, vMovement.vz, Speed, mInBail);
         }
 
         M3dColij_InitLineInfo(&line_info);
@@ -7684,86 +6144,17 @@ void CBruce::DoWallRidePhysics()
 
         if (line_info.pItem != 0 && (Face_Visible != 0 || Face_Air == 0))
         {
-            reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                line_info.Position.vx + bruce->mUp.vx * 30,
-                line_info.Position.vy + bruce->mUp.vy * 30,
-                line_info.Position.vz + bruce->mUp.vz * 30);
-
-            if (!OnInvisible)
-            {
-                CItemOwner *item = (CItemOwner *)line_info.pItem;
-                bruce->mLastSItem = line_info.pItem;
-                bruce->mLastPSX = PSXRegion[item->mRegion].pPSX;
-            }
-
-            if (line_info.Normal.vx == bruce->CSuper.CBody.mNormal.vx
-                && line_info.Normal.vy == bruce->CSuper.CBody.mNormal.vy
-                && line_info.Normal.vz == bruce->CSuper.CBody.mNormal.vz)
-            {
-                bruce->mSameNormal++;
-            }
-            else
-            {
-                bruce->mSameNormal = 0;
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->CSuper.CBody.mNormal.vx = _x;
-                    bruce->CSuper.CBody.mNormal.vy = _y;
-                    bruce->CSuper.CBody.mNormal.vz = _z;
-                }
-            }
-            reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+            PhysicsApplyWallContact(this, line_info, OnInvisible);
 
             if (Face_Skateable != 0)
             {
-                Physics_StateTransition(bruce, 0, 0x1C19);
-                ProjectCVectorToPlane(
-                    (CVector *)&bruce->mFront, line_info.Normal);
-                M3dUtils_NormaliseVector((CVector *)&bruce->mFront);
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->mUp.vx = _x;
-                    bruce->mUp.vy = _y;
-                    bruce->mUp.vz = _z;
-                }
-                gte_ldopv1(&bruce->mFront);
-                gte_ldopv2(&bruce->mUp);
-                gte_op12();
-                gte_stlvnl(&bruce->mRight);
-                reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
-
-                bruce->mSameNormal = 0;
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->CSuper.CBody.mNormal.vx = _x;
-                    bruce->CSuper.CBody.mNormal.vy = _y;
-                    bruce->CSuper.CBody.mNormal.vz = _z;
-                }
-                bruce->mOldNormal.vx = line_info.Normal.vx;
-                bruce->mOldNormal.vy = line_info.Normal.vy;
-                bruce->mOldNormal.vz = line_info.Normal.vz;
-                ProjectCVectorToPlane(
-                    (CVector *)&bruce->CSuper.CBody.mVel, line_info.Normal);
+                PhysicsLandOnFace(this, line_info.Normal, 7193);
             }
         }
     }
 
-    reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
-    line_info.StartCoords.vx =
-        bruce->CSuper.CBody.CItem.mPos.x + bruce->mUp.vx * 70;
-    line_info.StartCoords.vy =
-        bruce->CSuper.CBody.CItem.mPos.y + bruce->mUp.vy * 70;
-    line_info.StartCoords.vz =
-        bruce->CSuper.CBody.CItem.mPos.z + bruce->mUp.vz * 70;
-    line_info.EndCoords.vx = line_info.StartCoords.vx - bruce->mUp.vx * 128;
-    line_info.EndCoords.vy = line_info.StartCoords.vy - bruce->mUp.vy * 128;
-    line_info.EndCoords.vz = line_info.StartCoords.vz - bruce->mUp.vz * 128;
+    this->FRUVectorsFromRotMatrix();
+    PhysicsSetSurfaceProbe(line_info, this, ShortProbeDepth);
 
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
@@ -7771,261 +6162,174 @@ void CBruce::DoWallRidePhysics()
 
     if (line_info.pItem != 0)
     {
-        int CheckDist = 0x74;
         int d = line_info.Distance;
+        int CheckDist = SurfaceContactDistance;
         if (CheckDist >= d)
         {
-            bruce->mIsOnTaggedPoly =
-                ((unsigned short *)line_info.pFace)[7] & 0x20;
-            reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(
-                line_info.Position.vx + bruce->mUp.vx * 30,
-                line_info.Position.vy + bruce->mUp.vy * 30,
-                line_info.Position.vz + bruce->mUp.vz * 30);
-
-            if (!OnInvisible)
-            {
-                CItemOwner *item = (CItemOwner *)line_info.pItem;
-                bruce->mLastSItem = line_info.pItem;
-                bruce->mLastPSX = PSXRegion[item->mRegion].pPSX;
-            }
-
-            if (line_info.Normal.vx == bruce->CSuper.CBody.mNormal.vx
-                && line_info.Normal.vy == bruce->CSuper.CBody.mNormal.vy
-                && line_info.Normal.vz == bruce->CSuper.CBody.mNormal.vz)
-            {
-                bruce->mSameNormal++;
-            }
-            else
-            {
-                bruce->mSameNormal = 0;
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->CSuper.CBody.mNormal.vx = _x;
-                    bruce->CSuper.CBody.mNormal.vy = _y;
-                    bruce->CSuper.CBody.mNormal.vz = _z;
-                }
-            }
-            reinterpret_cast<CBruce *>(bruce)->OrientToNormal();
+            mIsOnTaggedPoly = PhysicsFaceTag(line_info.pFace);
+            PhysicsApplyWallContact(this, line_info, OnInvisible);
 
             if (Face_Skateable != 0)
             {
-                Physics_StateTransition(bruce, 0, 0x1C76);
-                ProjectCVectorToPlane(
-                    (CVector *)&bruce->mFront, line_info.Normal);
-                M3dUtils_NormaliseVector((CVector *)&bruce->mFront);
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->mUp.vx = _x;
-                    bruce->mUp.vy = _y;
-                    bruce->mUp.vz = _z;
-                }
-                gte_ldopv1(&bruce->mFront);
-                gte_ldopv2(&bruce->mUp);
-                gte_op12();
-                gte_stlvnl(&bruce->mRight);
-                reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
-
-                bruce->mSameNormal = 0;
-                {
-                    int _x = line_info.Normal.vx;
-                    int _y = line_info.Normal.vy;
-                    int _z = line_info.Normal.vz;
-                    bruce->CSuper.CBody.mNormal.vx = _x;
-                    bruce->CSuper.CBody.mNormal.vy = _y;
-                    bruce->CSuper.CBody.mNormal.vz = _z;
-                }
-                bruce->mOldNormal.vx = line_info.Normal.vx;
-                bruce->mOldNormal.vy = line_info.Normal.vy;
-                bruce->mOldNormal.vz = line_info.Normal.vz;
-                ProjectCVectorToPlane(
-                    (CVector *)&bruce->CSuper.CBody.mVel, line_info.Normal);
+                PhysicsLandOnFace(this, line_info.Normal, 7286);
             }
-            else if (PhysicsWallNormalIsSteep(line_info.Normal.vy))
+            else if (PhysicsNormalFacesDown(line_info.Normal.vy))
             {
-                bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
-                Physics_StateTransition(bruce, 1, 0x1C9C);
-                bruce->mManIsJumping = 1;
-                *(CVector *)&bruce->CSuper.CBody.mAcc += Gravity;
-                reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
+                mPos = mOldPos;
+                StateTransition(PHYSICS_IN_AIR, 7324);
+                mManIsJumping = 1;
+                mAcc += Gravity;
+                this->ReflectHeadingVelocityInPlane(
                     line_info.Normal, 200);
-                SFX_Grunt(reinterpret_cast<CBruce *>(bruce));
+                SFX_Grunt(this);
             }
         }
 
         InplaneGravity = Gravity;
         ProjectCVectorToPlane(&InplaneGravity, line_info.Normal);
-        *(CVector *)&bruce->CSuper.CBody.mAcc += InplaneGravity;
-        bruce->mLastFallLine = *(CVectorOwner *)&InplaneGravity;
-        bruce->mLastPolyNormal = line_info.Normal;
+        mAcc += InplaneGravity;
+        mLastFallLine = InplaneGravity;
+        mLastPolyNormal = line_info.Normal;
         CVectorRotateToPlane(
-            (CVector *)&bruce->CSuper.CBody.mVel,
+            &mVel,
             &line_info.Normal,
-            (CVector *)&bruce->CSuper.CBody.mVel);
+            &mVel);
     }
     else
     {
-        Physics_StateTransition(bruce, 1, 0x1CC6);
-        reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-        bruce->mTallyAngles = 0;
-        bruce->mNum180Spins = 0;
-        bruce->mDoingATrick = 0;
-        bruce->mManIsJumping = 1;
-        bruce->mManual = 0;
-        if (bruce->mInBail == 0)
+        StateTransition(PHYSICS_IN_AIR, 7366);
+        this->Trick_TakeOff();
+        mTallyAngles = 0;
+        mNum180Spins = 0;
+        mDoingATrick = 0;
+        mManIsJumping = 1;
+        mManual = 0;
+        if (mInBail == 0)
         {
-            if (bruce->mManIsCrouched != 0)
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x1A, 0x1CE5);
+            if (mManIsCrouched != 0)
+                this->Debug_RunAnim(CrouchedAirAnim, 7397);
             else
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x1B, 0x1CE7);
+                this->Debug_RunAnim(StandingAirAnim, 7399);
         }
-        *(CVector *)&bruce->CSuper.CBody.mAcc += Gravity;
+        mAcc += Gravity;
     }
-#undef bruce
 }
 
-#define PHYSICS_RECON_HANDLE_JUMP_OLLIE                                                \
-    (Cheat_StatsOverride                                                \
-         ? Cheat_StatsOverride                                          \
-         : (Stats[bruce->mSkaterType].Toughness                         \
-            + ((bruce->mMagicTime || Cheat_Fire) ? 3 : 0))              \
-               + (unsigned char)bruce->mpBoardStats->ollie)
-
-#define PHYSICS_RECON_HANDLE_JUMP_AIR                                                  \
-    (Cheat_StatsOverride                                                \
-         ? Cheat_StatsOverride                                          \
-         : (Stats[bruce->mSkaterType].Air                               \
-            + ((bruce->mMagicTime || Cheat_Fire) ? 3 : 0))              \
-               + (unsigned char)bruce->mpBoardStats->air)
-
-#define PHYSICS_RECON_HANDLE_JUMP_FRAMES                                               \
-    (15 - (PHYSICS_RECON_HANDLE_JUMP_OLLIE + PHYSICS_RECON_HANDLE_JUMP_AIR) / 2)
-#define PHYSICS_RECON_HANDLE_JUMP_OLLIE_MIN (18 - (10 - PHYSICS_RECON_HANDLE_JUMP_OLLIE) / 3)
-#define PHYSICS_RECON_HANDLE_JUMP_OLLIE_MAX (32 - (10 - PHYSICS_RECON_HANDLE_JUMP_OLLIE) / 2)
-#define PHYSICS_RECON_HANDLE_JUMP_AIR_MIN (18 - (10 - PHYSICS_RECON_HANDLE_JUMP_AIR) / 3)
-#define PHYSICS_RECON_HANDLE_JUMP_AIR_MAX (32 - (10 - PHYSICS_RECON_HANDLE_JUMP_AIR) / 2)
+#undef PHYSICS_PROBE_END
 
 /**
- * HandleJump__6CBruce - Process jump charging and release, landing
- * recovery, rail exits, and the resulting stat-scaled launch velocity.
+ * Process jump charging and release, landing recovery, rail exits, and the
+ * resulting stat-scaled launch velocity.
  *
  * Address:   0x8001AD9C
- * Mangled:   HandleJump__6CBruce
- * Demangled: CBruce::HandleJump(void)
- *
+ * CBruce::HandleJump(void)
  */
 void CBruce::HandleJump()
 {
-#define bruce ((CBrucePhysicsSlice *)this)
     int Speed;
 
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
     {
         return;
     }
 
-    if (bruce->mManIsCrouched != 0)
+    if (mManIsCrouched != 0)
     {
-        if (bruce->CSuper.mAnim == 0)
+        if (mAnim == RollAnim)
         {
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0, 0x1A, 0x13, 0x1D05);
+            this->Debug_RunAnim3(CrouchAnim, 0, 26, 19, 7429);
         }
     }
-    else if (bruce->CSuper.mAnim == 8)
+    else if (mAnim == CrouchAnim)
     {
-        if ((signed char)bruce->CSuper.mTargetFrame2 == -1)
+        if (mTargetFrame2 == -1)
         {
-            if (bruce->CSuper.mFrame == 0)
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1D0D);
+            if (mFrame == 0)
+                this->Debug_RunAnim(RollAnim, 7437);
         }
         else
         {
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(8, 0x13, 0, 0x1D10);
+            this->Debug_RunAnim2(CrouchAnim, 19, 0, 7440);
         }
     }
 
-    if (bruce->CSuper.mAnimFinished != 0)
+    if (mAnimFinished != 0)
     {
-        switch (bruce->CSuper.mAnim)
+        switch (mAnim)
         {
-        case 0x28:
-        case 0x29:
-            reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-            if (bruce->mManual == 1)
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    GTricksFilename + 0x18, 100, 1);
+        case ManualAnim:
+        case NoseManualAnim:
+            this->Trick_TakeOff();
+            if (mManual == 1)
+                this->Trick_Trick("MANUAL", 100, 1);
             else
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    GTricksFilename + 0x20, 100, 1);
-            bruce->CSuper.mAnimMode = 3;
-            bruce->CSuper.mPingPongStart = 5;
-            bruce->CSuper.mAnimDir = -1;
-            bruce->CSuper.mAnimFinished = 0;
-            bruce->CSuper.mPingPongEnd = bruce->CSuper.mFrame;
-            bruce->CSuper.mPingPongFrame = bruce->CSuper.mFrame;
+                this->Trick_Trick("NOSE MANUAL", 100, 1);
+            mAnimMode = AnimPingPong;
+            mPingPongStart = 5;
+            mAnimDir = -1;
+            mAnimFinished = 0;
+            mPingPongEnd = mFrame;
+            mPingPongFrame = mFrame;
             break;
 
-        case 8:
-            if (bruce->CSuper.mFrame == 0)
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1D3D);
+        case CrouchAnim:
+            if (mFrame == 0)
+                this->Debug_RunAnim(RollAnim, 7485);
             break;
 
-        case 5:
-        case 0x19:
-            if (bruce->mManIsCrouched != 0)
+        case LandAnim:
+        case CrouchedLandAnim:
+            if (mManIsCrouched != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1A, 0x13, 0x1D4A);
+                this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 7498);
             }
             else
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1D4E);
+                this->Debug_RunAnim(RollAnim, 7502);
             }
             break;
 
-        case 0x82:
-            bruce->mCess = 0;
-            if (bruce->mManIsCrouched != 0)
+        case CessSlideAnim:
+            mCess = 0;
+            if (mManIsCrouched != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0, 0x1A, 0x13, 0x1D56);
+                this->Debug_RunAnim3(CrouchAnim, 0, 26, 19, 7510);
             }
             else
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1D5A);
+                this->Debug_RunAnim(RollAnim, 7514);
             }
             break;
 
-        case 4:
-        case 0xD:
-            if (bruce->mManIsCrouched == 0)
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xE, 0x1D65);
+        case OllieAnim:
+        case NollieAnim:
+            if (mManIsCrouched == 0)
+                this->Debug_RunAnim(JumpAirAnim, 7525);
             break;
 
-        case 0xE:
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xE, 0x1D6A);
+        case JumpAirAnim:
+            this->Debug_RunAnim(JumpAirAnim, 7530);
             break;
 
-        case 0x22:
-            if (bruce->mManIsCrouched != 0)
+        case HandPlantAnim:
+            if (mManIsCrouched != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1A, 0x13, 0x1D72);
-            }
-            else
-            {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(8, 0x13, 0, 0x1D75);
-            }
-            break;
-
-        case 0:
-            if (bruce->mManIsCrouched != 0)
-            {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1A, 0x13, 0x1D81);
+                this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 7538);
             }
             else
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1D84);
+                this->Debug_RunAnim2(CrouchAnim, 19, 0, 7541);
+            }
+            break;
+
+        case RollAnim:
+            if (mManIsCrouched != 0)
+            {
+                this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 7553);
+            }
+            else
+            {
+                this->Debug_RunAnim(RollAnim, 7556);
             }
             break;
 
@@ -8033,26 +6337,26 @@ void CBruce::HandleJump()
             break;
         }
     }
-    if (((bruce->mManIsJumping != 0) && (bruce->mOldPhysicsState != 0)) &&
-        ((bruce->mPhysicsState == 0 || (bruce->mPhysicsState == 7))))
+    if (mManIsJumping != 0 && mOldPhysicsState != PHYSICS_ON_GROUND
+        && (mPhysicsState == PHYSICS_ON_GROUND || mPhysicsState == PHYSICS_STOPPED))
     {
-        bruce->mDoingAScript = 0;
-        bruce->mManIsJumping = 0;
-        bruce->mStickToInvisible = 0;
-        if (bruce->mInBail == 0)
+        mDoingAScript = 0;
+        mManIsJumping = 0;
+        mStickToInvisible = 0;
+        if (mInBail == 0)
         {
-            switch (bruce->mTerrain)
+            switch (mTerrain)
             {
             case 2:
-                SFX_PlayX(200, 0x2000, 0);
+                SFX_PlayX(200, SkaterSoundVolume, 0);
                 break;
             case 10:
             case 0xC:
-                SFX_PlayX(0xCB, 0x2000, 0);
+                SFX_PlayX(203, SkaterSoundVolume, 0);
                 break;
             case 3:
             case 5:
-                SFX_PlayX(0xCA, 0x2000, 0);
+                SFX_PlayX(202, SkaterSoundVolume, 0);
                 break;
             case 6:
                 break;
@@ -8066,108 +6370,108 @@ void CBruce::HandleJump()
             case 0xE:
             case 0xF:
             default:
-                SFX_PlayX(5, 0x2000, 0);
+                SFX_PlayX(5, SkaterSoundVolume, 0);
                 break;
             }
-            reinterpret_cast<CBruce *>(bruce)->Vibrate(2, 1, 0xFF);
-            if (bruce->mManual != 0)
+            this->Vibrate(2, 1, 0xFF);
+            if (mManual != 0)
             {
-                if (bruce->mManual == 1)
+                if (mManual == 1)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x28, 0x1DC3);
+                    this->Debug_RunAnim(ManualAnim, 7619);
                 }
                 else
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x29, 0x1DC5);
+                    this->Debug_RunAnim(NoseManualAnim, 7621);
                 }
             }
             else
             {
-                if (bruce->mManIsCrouched != 0)
+                if (mManIsCrouched != 0)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(0x19, 3, 0x1DCC);
+                    this->Debug_RunAnim1(CrouchedLandAnim, 3, 7628);
                 }
                 else
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(5, 0, 0x1DD0);
+                    this->Debug_RunAnim1(LandAnim, 0, 7632);
                 }
             }
-            reinterpret_cast<CBruce *>(bruce)->HandleBailOnLanding(0x1DD4);
-            if (bruce->mInBail == 0)
+            this->HandleBailOnLanding(7636);
+            if (mInBail == 0)
             {
                 int Boost =
-                    bruce->mPanelData.TotalScore() / 100;
-                if (Boost > 0x14)
-                    Boost = 0x14;
-                bruce->mSpeedBoost += Boost;
-                if (bruce->mManual == 0)
+                    mPanelData.TotalScore() / 100;
+                if (Boost > 20)
+                    Boost = 20;
+                mSpeedBoost += Boost;
+                if (mManual == 0)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Trick_Land();
-                    ((Dust *)&bruce->mDust[0])->Reset(
-                        bruce->mTerrain, 0);
+                    this->Trick_Land();
+                    mDust.Reset(
+                        mTerrain, 0);
                 }
             }
         }
-        bruce->mDoingATrick = 0;
+        mDoingATrick = 0;
     }
-    if ((bruce->mPad->X.Pressed != 0) &&
-        (bruce->mInBail == 0))
+    if ((mPad->X.Pressed != 0) &&
+        (mInBail == 0))
     {
-        bruce->mJumpStrength++;
-        if (PHYSICS_RECON_HANDLE_JUMP_FRAMES < bruce->mJumpStrength)
-            bruce->mJumpStrength = PHYSICS_RECON_HANDLE_JUMP_FRAMES;
+        mJumpStrength++;
+        if (PHYSICS_JUMP_CHARGE_FRAMES(this) < mJumpStrength)
+            mJumpStrength = PHYSICS_JUMP_CHARGE_FRAMES(this);
 
-        int physicsState = bruce->mPhysicsState;
-        if ((physicsState == 0 || physicsState == 7) &&
-            bruce->mJumpInhibit == 0)
+        int physicsState = mPhysicsState;
+        if ((physicsState == PHYSICS_ON_GROUND || physicsState == PHYSICS_STOPPED) &&
+            mJumpInhibit == 0)
         {
-            bruce->mJumpPending = 1;
-            if (bruce->mManIsCrouched == 0)
+            mJumpPending = 1;
+            if (mManIsCrouched == 0)
             {
-                int lean = bruce->mLeanAngle;
+                int lean = mLeanAngle;
                 int sign = lean >> 31;
-                if (((lean ^ sign) - sign) < 0xA000 &&
-                    (bruce->mLeanAngle = 0,
-                     bruce->mManual == 0))
+                if (((lean ^ sign) - sign) < 10 * ONE &&
+                    (mLeanAngle = 0,
+                     mManual == 0))
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0, 0x1A, 0x13, 0x1E04);
+                    this->Debug_RunAnim3(CrouchAnim, 0, 26, 19, 7684);
                 }
             }
         }
         else
         {
-            if (physicsState != 4 || bruce->mJumpInhibit != 0)
+            if (physicsState != PHYSICS_ON_RAIL || mJumpInhibit != 0)
             {
-                if (physicsState != 5)
+                if (physicsState != PHYSICS_IN_WALLRIDE)
                     goto LAB_8001b5a0;
-                if (bruce->mJumpInhibit != 0)
+                if (mJumpInhibit != 0)
                 {
                     return;
                 }
             }
-            bruce->mJumpPending = 1;
+            mJumpPending = 1;
         }
     LAB_8001b5a0:
-        if (bruce->mJumpInhibit != 0)
+        if (mJumpInhibit != 0)
         {
             return;
         }
-        bruce->mManIsCrouched = 1;
+        mManIsCrouched = 1;
         return;
     }
-    bruce->mJumpInhibit = 0;
-    bruce->mManIsCrouched = 0;
-    if ((0 < bruce->mAirTime) && (0x14 < XFrames - bruce->mAirTime))
+    mJumpInhibit = 0;
+    mManIsCrouched = 0;
+    if ((0 < mAirTime) && (20 < XFrames - mAirTime))
     {
-        bruce->mJumpPending = 0;
+        mJumpPending = 0;
     }
-    if (bruce->mJumpPending != 0)
+    if (mJumpPending != 0)
     {
-    if ((((GState == 1) && (bruce->mPhysicsState != 4)) && (bruce->mPhysicsState != 5)) &&
-        (bruce->mManual == 0))
+    if (GState == 1 && mPhysicsState != PHYSICS_ON_RAIL
+        && mPhysicsState != PHYSICS_IN_WALLRIDE && mManual == 0)
     {
-        bruce->mJumpPending = 0;
-        reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1E24);
+        mJumpPending = 0;
+        this->Debug_RunAnim(RollAnim, 7716);
     }
     else
     {
@@ -8175,264 +6479,231 @@ void CBruce::HandleJump()
     int playedGrindOffSound;
     int JumpBoost;
 
-    bruce->mJumpPending = 0;
-    bruce->mManIsJumping = 1;
-    bruce->mLastJumpStrength = bruce->mJumpStrength;
-    Speed = Mips_CVecDotProd(
-        (CVector *)&bruce->CSuper.CBody.mVel,
-        (CVector *)&bruce->CSuper.CBody.mVel);
-    bruce->mJumpSpeed = M3dMaths_SquareRoot0(Speed) << 6;
-    if (bruce->mOnRail != 0)
+    mJumpPending = 0;
+    mManIsJumping = 1;
+    mLastJumpStrength = mJumpStrength;
+    mJumpSpeed = FixedVectorLength(mVel);
+    if (mOnRail != 0)
     {
-        bruce->mDoingAScript = 0;
-        bruce->mDontStickTimer = 5;
-        bruce->mSameRailTimer = 5;
-        bruce->mOnRail = 0;
-        bruce->mStickToRail = 0;
-        bruce->mDoingATrick = 0;
-        bruce->mFront = bruce->mRailDir;
-        reinterpret_cast<CBruce *>(bruce)->AlignHeadingOnRail();
+        mDoingAScript = 0;
+        mDontStickTimer = 5;
+        mSameRailTimer = 5;
+        mOnRail = 0;
+        mStickToRail = 0;
+        mDoingATrick = 0;
+        mFront = mRailDir;
+        this->AlignHeadingOnRail();
         Speed = Mips_CVecDotProd(
-            (CVector *)&bruce->mRailDir,
-            (CVector *)&bruce->CSuper.CBody.mVel);
-        bruce->CSuper.CBody.mVel.x = Mips_FixMul(bruce->mRailDir.vx, Speed);
-        bruce->CSuper.CBody.mVel.y = Mips_FixMul(bruce->mRailDir.vy, Speed);
-        bruce->CSuper.CBody.mVel.z = Mips_FixMul(bruce->mRailDir.vz, Speed);
+            &mRailDir,
+            &mVel);
+        mVel.vx = Mips_FixMul(mRailDir.vx, Speed);
+        mVel.vy = Mips_FixMul(mRailDir.vy, Speed);
+        mVel.vz = Mips_FixMul(mRailDir.vz, Speed);
         int Rotate = 0;
-        if (bruce->mPad->Left.Pressed != 0)
+        if (mPad->Left.Pressed != 0)
             Rotate = -200;
-        if (bruce->mPad->Right.Pressed != 0)
+        if (mPad->Right.Pressed != 0)
             Rotate = 200;
-        reinterpret_cast<CBruce *>(bruce)->RotateHeadingAndVelocity(
+        this->RotateHeadingAndVelocity(
             Rotate, 1, 0);
     }
-    bruce->mStickToInvisible = bruce->mIsOnTaggedPoly;
-    bruce->mJumpsOffWallRide = (bruce->mPhysicsState == 5);
-    LastPhysics = bruce->mPhysicsState;
-    if (LastPhysics == 5)
+    mStickToInvisible = mIsOnTaggedPoly;
+    mJumpsOffWallRide = (mPhysicsState == PHYSICS_IN_WALLRIDE);
+    LastPhysics = mPhysicsState;
+    if (LastPhysics == PHYSICS_IN_WALLRIDE)
     {
         CVector SurfaceNormal;
 
-        bruce->mJumpStrength = PHYSICS_RECON_HANDLE_JUMP_FRAMES;
-        SurfaceNormal.vx = (int)bruce->mLastPolyNormal.vx;
-        SurfaceNormal.vy = (int)bruce->mLastPolyNormal.vy;
-        SurfaceNormal.vz = (int)bruce->mLastPolyNormal.vz;
-        *(CVector *)&bruce->CSuper.CBody.mAcc += SurfaceNormal * 2;
-        bruce->CSuper.CBody.mVel.vy += -0xF000;
+        mJumpStrength = PHYSICS_JUMP_CHARGE_FRAMES(this);
+        SurfaceNormal.vx = mLastPolyNormal.vx;
+        SurfaceNormal.vy = mLastPolyNormal.vy;
+        SurfaceNormal.vz = mLastPolyNormal.vz;
+        mAcc += SurfaceNormal * 2;
+        mVel.vy -= 15 * ONE;
     }
     playedGrindOffSound = 0;
-    if ((bruce->mPhysicsState == 4) && (*(short **)((int)&bruce->mpJumpTrick) != (short *)0x0))
+    if (mPhysicsState == PHYSICS_ON_RAIL && mpJumpTrick != 0)
     {
-        reinterpret_cast<CBruce *>(bruce)->TriggerTrick(
-            *(short **)((int)&bruce->mpJumpTrick));
-        bruce->mpJumpTrick = 0;
-        reinterpret_cast<CBruce *>(bruce)->HandleGrindOffSound();
+        this->TriggerTrick(mpJumpTrick);
+        mpJumpTrick = 0;
+        this->HandleGrindOffSound();
         playedGrindOffSound = 1;
     }
-    if (PhysicsAbsolute(bruce->mUp.vy) < 0x9C4)
+    if (PhysicsAbsolute(mUp.vy) < 2500)
     {
-        JumpBoost =
-            -(((bruce->mJumpStrength
-                   * ((PHYSICS_RECON_HANDLE_JUMP_AIR_MAX - PHYSICS_RECON_HANDLE_JUMP_AIR_MIN) << 10))
-                  / PHYSICS_RECON_HANDLE_JUMP_FRAMES
-              + PHYSICS_RECON_HANDLE_JUMP_AIR_MAX * 0x400)
-             * 3);
+        JumpBoost = -PHYSICS_JUMP_BOOST(this, PHYSICS_AIR_STAT(this));
     }
     else
     {
-        JumpBoost =
-            -(((bruce->mJumpStrength
-                   * ((PHYSICS_RECON_HANDLE_JUMP_OLLIE_MAX - PHYSICS_RECON_HANDLE_JUMP_OLLIE_MIN) << 10))
-                  / PHYSICS_RECON_HANDLE_JUMP_FRAMES
-              + PHYSICS_RECON_HANDLE_JUMP_OLLIE_MAX * 0x400)
-             * 3);
+        JumpBoost = -PHYSICS_JUMP_BOOST(this, PHYSICS_OLLIE_STAT(this));
     }
-    bruce->CSuper.CBody.mVel.vy += JumpBoost;
-    bruce->mJumps++;
-    if (bruce->mJumpStrength < PHYSICS_RECON_HANDLE_JUMP_FRAMES)
-        bruce->mWeakJumps++;
-    bruce->mTallyAngles = 0;
-    bruce->mNum180Spins = 0;
-    if (bruce->mPhysicsState != 2)
+    mVel.vy += JumpBoost;
+    mJumps++;
+    if (mJumpStrength < PHYSICS_JUMP_CHARGE_FRAMES(this))
+        mWeakJumps++;
+    mTallyAngles = 0;
+    mNum180Spins = 0;
+    if (mPhysicsState != PHYSICS_ON_INVISIBLE)
     {
-        if ((bruce->mStickToInvisible != 0) &&
-            (bruce->mPhysicsState == 0))
+        if ((mStickToInvisible != 0) &&
+            (mPhysicsState == PHYSICS_ON_GROUND))
         {
-            Physics_StateTransition(bruce, 3, 0x1E9E);
-            bruce->mInAirStickToStart = XFrames;
+            StateTransition(PHYSICS_IN_AIR_STICK_TO, 7838);
+            mInAirStickToStart = XFrames;
         }
         else
         {
-            Physics_StateTransition(bruce, 1, 0x1EA3);
+            StateTransition(PHYSICS_IN_AIR, 7843);
         }
     }
-    if (bruce->mDoingAScript == 0)
+    if (mDoingAScript == 0)
     {
-        CBruceScriptQueueSlice *script =
-            (CBruceScriptQueueSlice *)bruce;
-        int Time = 0x14;
-        int LastEvent = script->mEventQueuePos - 1;
+        int Time = 20;
+        int LastEvent = mEventQueuePos - 1;
         if (LastEvent < 0)
-            LastEvent = 0x1F;
+            LastEvent = ButtonEventCount - 1;
 
         int FirstEvent = -1;
         int SecondEvent = -1;
-        int Event = reinterpret_cast<CBruce *>(bruce)
+        int Event = this
                         ->GetPreviousPressedEvent(
-                            LastEvent, 0, 0x14, LastEvent);
+                            LastEvent, 0, 20, LastEvent);
         while (Event >= 0)
         {
             if (FirstEvent != -1)
             {
-                if (script->mEventQueue[Event].Button == 1)
+                if (mEventQueue[Event].Button == 1)
                 {
                     SecondEvent = Event;
                     break;
                 }
             }
-            else if (script->mEventQueue[Event].Button == 1)
+            else if (mEventQueue[Event].Button == 1)
             {
                 FirstEvent = Event;
-                Time = 0x23;
+                Time = 35;
             }
 
-            Event = reinterpret_cast<CBruce *>(bruce)
+            Event = this
                         ->GetPreviousPressedEvent(
                             Event, 1, Time, LastEvent);
         }
 
-        if ((((bruce->mPad->LeftTwo.Pressed == 0) && (bruce->mManual == 0)) &&
+        if ((((mPad->LeftTwo.Pressed == 0) && (mManual == 0)) &&
              (FirstEvent != -1)) &&
-            (LastPhysics != 5))
+            (LastPhysics != PHYSICS_IN_WALLRIDE))
         {
-            bruce->mTallyAngles = 0;
-            bruce->mNum180Spins = 0;
+            mTallyAngles = 0;
+            mNum180Spins = 0;
+
+            // The demo stores this jump name alongside the two awarded below.
+            static const char fastplantName[] = "FASTPLANT";
+
             if (SecondEvent != -1)
             {
-                reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-                bruce->CSuper.CBody.mVel.y = bruce->CSuper.CBody.mVel.y + -0x5000;
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    GTricksFilename + 0x38, 0xFA, 0);
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(0x91, 5, 0x1EE1);
-                SFX_PlayX(0xB4, 0x2000, 0);
-                reinterpret_cast<CBruce *>(bruce)->ButtonRemoveLast(1, 1);
+                this->Trick_TakeOff();
+                mVel.vy -= 5 * ONE;
+                this->Trick_Trick("BONELESS", 250, 0);
+                this->Debug_RunAnim1(BonelessAnim, 5, 7905);
+                SFX_PlayX(180, SkaterSoundVolume, 0);
+                this->ButtonRemoveLast(1, 1);
             }
             else
             {
-                reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-                reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                    GTricksFilename + 0x44, 200, 0);
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xD, 0x1EED);
+                this->Trick_TakeOff();
+                this->Trick_Trick("NOLLIE", 200, 0);
+                this->Debug_RunAnim(NollieAnim, 7917);
             }
-            reinterpret_cast<CBruce *>(bruce)->ButtonRemoveLast(1, 1);
-            bruce->mTrickAwarded = 1;
+            this->ButtonRemoveLast(1, 1);
+            mTrickAwarded = 1;
         }
         else
         {
-            reinterpret_cast<CBruce *>(bruce)->Trick_TakeOff();
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(4, 0x1EF6);
+            this->Trick_TakeOff();
+            this->Debug_RunAnim(OllieAnim, 7926);
         }
     }
     if (!playedGrindOffSound)
     {
         SFX_PlayX(
-            (bruce->mTerrain == 0xC) ? 199 : 6,
-            0x2000,
+            (mTerrain == 12) ? 199 : 6,
+            SkaterSoundVolume,
             0);
     }
-    bruce->mJumpFrame = XFrames;
+    mJumpFrame = XFrames;
     }
     }
-    bruce->mJumpStrength = 0;
-#undef bruce
+    mJumpStrength = 0;
     return;
 }
 
-#undef PHYSICS_RECON_HANDLE_JUMP_AIR_MAX
-#undef PHYSICS_RECON_HANDLE_JUMP_AIR_MIN
-#undef PHYSICS_RECON_HANDLE_JUMP_OLLIE_MAX
-#undef PHYSICS_RECON_HANDLE_JUMP_OLLIE_MIN
-#undef PHYSICS_RECON_HANDLE_JUMP_FRAMES
-#undef PHYSICS_RECON_HANDLE_JUMP_AIR
-#undef PHYSICS_RECON_HANDLE_JUMP_OLLIE
-
-#define PHYSICS_RECON_KICK_SPEED_VALUE(base)                                      \
-    ((((Cheat_StatsOverride != 0                                            \
-             ? Cheat_StatsOverride                                         \
-             : Stats[((CBrucePhysicsSlice *)(PHYSICS_KICK_ABI_RECEIVER))->mSkaterType].Speed \
-                   + ((((CBrucePhysicsSlice *)(PHYSICS_KICK_ABI_RECEIVER))->mMagicTime != 0 \
-                           || Cheat_Fire != 0)                              \
-                          ? 3                                               \
-                          : 0)                                              \
-                   + (unsigned char)((CBrucePhysicsSlice *)(PHYSICS_KICK_ABI_RECEIVER))->mpBoardStats->speed) \
-           + (base))                                                       \
-          << 12)                                                           \
-         * 45 / 28)
+#undef PHYSICS_JUMP_BOOST
+#undef PHYSICS_JUMP_MAX
+#undef PHYSICS_JUMP_MIN
+#undef PHYSICS_JUMP_CHARGE_FRAMES
+#undef PHYSICS_AIR_STAT
+#undef PHYSICS_OLLIE_STAT
 
 /**
  * Apply the current kick input and kick-animation impulse.
  *
  * Address:   0x8001C368
- * Mangled:   HandleKick__6CBruce
- * Demangled: CBruce::HandleKick(void)
+ * CBruce::HandleKick(void)
  */
 void CBruce::HandleKick()
 {
-#define PHYSICS_KICK_ABI_RECEIVER ((int)this)
-#define bruce ((CBrucePhysicsSlice *)this)
+    const int KickAnimSpeed = 5 * AnimationFrameUnit / 4;
     int AutoKickEnabled;
 
     if (GGame != 7)
-        AutoKickEnabled = reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex];
+        AutoKickEnabled = GCareer.Options.AutoKickEnabled[mIndex];
     else
         AutoKickEnabled =
-            reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex ^ GHorsePlayer];
+            GCareer.Options.AutoKickEnabled[mIndex ^ GHorsePlayer];
 
-    if (bruce->mManual != 0)
+    if (mManual != 0)
         return;
 
-    if (bruce->CSuper.mAnimFinished != 0)
+    if (mAnimFinished != 0)
     {
-        switch (bruce->CSuper.mAnim)
+        switch (mAnim)
         {
-        case 1:
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(3, 0x1F21);
-            bruce->CSuper.mAnimSpeed = 0x14000;
+        case KickAnim:
+            this->Debug_RunAnim(KickFinishAnim, 7969);
+            mAnimSpeed = KickAnimSpeed;
             break;
-        case 3:
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x1F26);
+        case KickFinishAnim:
+            this->Debug_RunAnim(RollAnim, 7974);
             break;
         }
     }
 
-    if (bruce->mPhysicsState != 0)
+    if (mPhysicsState != PHYSICS_ON_GROUND)
         return;
 
-    if (bruce->mKickLockout > 0)
-        bruce->mKickLockout = bruce->mKickLockout - 1;
+    if (mKickLockout > 0)
+        mKickLockout = mKickLockout - 1;
 
-    int Speed =
-        M3dMaths_SquareRoot0(
-            Mips_CVecDotProd(&mVel, &mVel)) << 6;
+    int Speed = FixedVectorLength(mVel);
 
     CVector mVel2 = mVel;
-    ProjectCVectorToPlane(&mVel2, bruce->mLastPolyNormal);
-    int x = Mips_CVecDotProd((CVector *)&bruce->mLastFallLine, &mVel2);
+    ProjectCVectorToPlane(&mVel2, mLastPolyNormal);
+    int x = Mips_CVecDotProd(&mLastFallLine, &mVel2);
 
-    if ((char)bruce->mPad->Square.Pressed != 0 || AutoKickEnabled != 0)
+    if (mPad->Square.Pressed != 0 || AutoKickEnabled != 0)
     {
-        if (bruce->mDoingSharpTurn == 0 || bruce->mTurning == 0)
+        if (mDoingSharpTurn == 0 || mTurning == 0)
         {
-            if (bruce->mKickLockout == 0)
+            if (mKickLockout == 0)
             {
-                if ((x >= -0x4CC && Speed > bruce->mMaxKickSpeed / 2) ||
-                    bruce->mManIsCrouched != 0)
+                if ((x >= -1228 && Speed > mMaxKickSpeed / 2) ||
+                    mManIsCrouched != 0)
                 {
-                    bruce->mKickLockout = 0x14;
+                    mKickLockout = 20;
                 }
                 else
                 {
-                    if (bruce->mPhysicsState != 0)
+                    if (mPhysicsState != PHYSICS_ON_GROUND)
                         goto recompute_speed;
 
                     {
@@ -8447,57 +6718,55 @@ void CBruce::HandleKick()
                                 goto recompute_speed;
                         }
                     }
-                    bruce->mMaxKickSpeed =
-                        PHYSICS_RECON_KICK_SPEED_VALUE(0x11);
-                    bruce->mKickLockout = 0x14;
-                    bruce->mFootSound = 1;
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(1, 0, 0x1F59);
-                    bruce->CSuper.mAnimSpeed = 0x14000;
+                    mMaxKickSpeed =
+                        PHYSICS_SPEED_LIMIT(this, KickSpeedRating);
+                    mKickLockout = 20;
+                    mFootSound = 1;
+                    this->Debug_RunAnim1(KickAnim, 0, 8025);
+                    mAnimSpeed = KickAnimSpeed;
                 }
             }
 
         recompute_speed:
-            Speed =
-                M3dMaths_SquareRoot0(
-                    Mips_CVecDotProd(&mVel, &mVel)) << 6;
-            if ((unsigned short)(bruce->CSuper.mAnim - 2) < 2)
+            Speed = FixedVectorLength(mVel);
+            if ((unsigned short)(mAnim - 2) < 2)
             {
                 int KickVal = 4;
-                if (bruce->CSuper.mFrame > 10 && bruce->mFootSound != 0)
+                if (mFrame > 10 && mFootSound != 0)
                 {
-                    int s = 0x22;
-                    bruce->mFootSFX = s;
-                    SFX_PlayX(s, 0x2000, 0);
-                    bruce->mFootSound = 0;
+                    int s = 34;
+                    mFootSFX = s;
+                    SFX_PlayX(s, SkaterSoundVolume, 0);
+                    mFootSound = 0;
                 }
-                if ((unsigned short)(*(unsigned short *)((int)&bruce->CSuper.mFrame) - 0xB) < 5)
+                if ((unsigned short)(mFrame - 11) < 5)
                 {
-                    if ((char)bruce->mPad->Square.Pressed != 0)
+                    if (mPad->Square.Pressed != 0)
                         KickVal = 8;
-                    if (Speed < bruce->mMaxKickSpeed &&
-                        bruce->mPhysicsState != 2)
+                    if (Speed < mMaxKickSpeed &&
+                        mPhysicsState != PHYSICS_ON_INVISIBLE)
                     {
-                        bruce->CSuper.CBody.mAcc.x = -bruce->mFront.x * KickVal;
-                        bruce->CSuper.CBody.mAcc.y = -bruce->mFront.y * KickVal;
-                        bruce->CSuper.CBody.mAcc.z = -bruce->mFront.z * KickVal;
+                        mAcc.vx = -mFront.vx * KickVal;
+                        mAcc.vy = -mFront.vy * KickVal;
+                        mAcc.vz = -mFront.vz * KickVal;
                     }
                 }
             }
-            else if ((unsigned int)(bruce->mKickLockout - 0xB) < 5 &&
-                     Speed < bruce->mMaxKickSpeed &&
-                     bruce->mPhysicsState != 2)
+            else if ((unsigned int)(mKickLockout - 11) < 5 &&
+                     Speed < mMaxKickSpeed &&
+                     mPhysicsState != PHYSICS_ON_INVISIBLE)
             {
-                bruce->CSuper.CBody.mAcc.x = -bruce->mFront.x * 4;
-                bruce->CSuper.CBody.mAcc.y = -bruce->mFront.y * 4;
-                bruce->CSuper.CBody.mAcc.z = -bruce->mFront.z * 4;
+                mAcc.vx = -mFront.vx * 4;
+                mAcc.vy = -mFront.vy * 4;
+                mAcc.vz = -mFront.vz * 4;
             }
         }
         if (AutoKickEnabled != 0)
             return;
     }
 
-    if ((char)bruce->mPad->Square.Pressed == 0 || x < -0x4CC ||
-        bruce->mManIsCrouched != 0 || bruce->mPhysicsState != 0)
+    if (mPad->Square.Pressed == 0 || x < -1228 ||
+        mManIsCrouched != 0 || mPhysicsState != PHYSICS_ON_GROUND)
     {
         goto tail;
     }
@@ -8513,133 +6782,121 @@ void CBruce::HandleKick()
                 goto tail;
         }
     }
-    bruce->mMaxKickSpeed = PHYSICS_RECON_KICK_SPEED_VALUE(0x16);
-    bruce->mKickLockout = 0x14;
-    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim1(1, 0, 0x1FAC);
-    bruce->CSuper.mAnimSpeed = 0x14000;
-    bruce->mFootSound = 1;
+    mMaxKickSpeed = PHYSICS_SPEED_LIMIT(this, FastKickSpeedRating);
+    mKickLockout = 20;
+    this->Debug_RunAnim1(KickAnim, 0, 8108);
+    mAnimSpeed = KickAnimSpeed;
+    mFootSound = 1;
 
 tail:
     {
-        Speed =
-            M3dMaths_SquareRoot0(
-                Mips_CVecDotProd(&mVel, &mVel)) << 6;
-        if ((unsigned short)(bruce->CSuper.mAnim - 2) < 2)
+        Speed = FixedVectorLength(mVel);
+        if ((unsigned short)(mAnim - 2) < 2)
         {
             int KickVal = 4;
-            if ((unsigned short)(*(unsigned short *)((int)&bruce->CSuper.mFrame) - 0xB) < 5)
+            if ((unsigned short)(mFrame - 11) < 5)
             {
-                if ((char)bruce->mPad->Square.Pressed != 0)
+                if (mPad->Square.Pressed != 0)
                     KickVal = 8;
-                if (Speed < bruce->mMaxKickSpeed &&
-                    bruce->mPhysicsState != 2)
+                if (Speed < mMaxKickSpeed &&
+                    mPhysicsState != PHYSICS_ON_INVISIBLE)
                 {
-                    bruce->CSuper.CBody.mAcc.x = -bruce->mFront.x * KickVal;
-                    bruce->CSuper.CBody.mAcc.y = -bruce->mFront.y * KickVal;
-                    bruce->CSuper.CBody.mAcc.z = -bruce->mFront.z * KickVal;
+                    mAcc.vx = -mFront.vx * KickVal;
+                    mAcc.vy = -mFront.vy * KickVal;
+                    mAcc.vz = -mFront.vz * KickVal;
                 }
             }
         }
     }
 }
 
-#undef bruce
-#undef PHYSICS_KICK_ABI_RECEIVER
-#undef PHYSICS_RECON_KICK_SPEED_VALUE
 /**
- * Rotate the skater heading and optionally rotate the current velocity.
+ * Rotate the skater heading and optionally rotate the current velocity, which
+ * keeps its speed.  Does nothing while bailing.
  *
  * Address:   0x8001CA84
- * Mangled:   RotateHeadingAndVelocity__6CBruceiii
- * Demangled: CBruce::RotateHeadingAndVelocity(int, int, int)
+ * CBruce::RotateHeadingAndVelocity(int, int, int)
  *
  * @param TurnAngle Heading rotation in PSX angle units.
  * @param RotateVelocity Whether the velocity should follow the new heading.
- * @param SlipAngle Heading offset retained by the velocity vector.
+ * @param SlipAngle Part of the turn, in angle units, the velocity does not
+ *                  follow.
  */
 void CBruce::RotateHeadingAndVelocity(
     int TurnAngle, int RotateVelocity, int SlipAngle)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int OldMag;
     int NewMag;
     MATRIX SurfaceRotMatrix;
     SVECTOR RotAngle;
 
-    if (TurnAngle != 0 && bruce->mInBail == 0)
+    if (TurnAngle != 0 && mInBail == 0)
     {
         RotAngle.vz = 0;
         RotAngle.vx = 0;
-        RotAngle.vy = (unsigned short)TurnAngle & 0xFFF;
+        RotAngle.vy = TurnAngle & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
-        reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
+        this->FRUVectorsFromRotMatrix();
 
         if (RotateVelocity != 0)
         {
-            CVector *velocity = (CVector *)&bruce->CSuper.CBody.mVel;
-            OldMag = M3dMaths_SquareRoot0(
-                Mips_CVecDotProd(velocity, velocity)) << 6;
+            OldMag = FixedVectorLength(mVel);
 
             MATRIX m;
             MATRIX m2;
             CVector mv;
             CVector NewVel1;
 
-            TransposeMatrix(&bruce->mOldRotationMatrix, &m2);
+            TransposeMatrix(&mOldRotationMatrix, &m2);
             RotAngle.vz = 0;
             RotAngle.vx = 0;
-            RotAngle.vy = (unsigned short)(TurnAngle - SlipAngle) & 0xFFF;
+            RotAngle.vy = (TurnAngle - SlipAngle) & PhysicsAngleMask;
             RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
             MulMatrix(&m2, &SurfaceRotMatrix);
 
-            m = bruce->mOldRotationMatrix;
+            m = mOldRotationMatrix;
             MulMatrix(&m, &m2);
 
             mv.vx = m.m[0][0];
             mv.vy = m.m[0][1];
             mv.vz = m.m[0][2];
-            NewVel1.vx = Mips_CVecDotProd(&mv, velocity);
+            NewVel1.vx = Mips_CVecDotProd(&mv, &mVel);
 
             mv.vx = m.m[1][0];
             mv.vy = m.m[1][1];
             mv.vz = m.m[1][2];
-            NewVel1.vy = Mips_CVecDotProd(&mv, velocity);
+            NewVel1.vy = Mips_CVecDotProd(&mv, &mVel);
 
             mv.vx = m.m[2][0];
             mv.vy = m.m[2][1];
             mv.vz = m.m[2][2];
-            NewVel1.vz = Mips_CVecDotProd(&mv, velocity);
+            NewVel1.vz = Mips_CVecDotProd(&mv, &mVel);
 
-            *velocity = NewVel1;
+            mVel = NewVel1;
 
-            NewMag = M3dMaths_SquareRoot0(
-                Mips_CVecDotProd(velocity, velocity)) << 6;
+            NewMag = FixedVectorLength(mVel);
             OldMag >>= 8;
             NewMag >>= 8;
-            *velocity = (*velocity * OldMag) / NewMag;
+            mVel = (mVel * OldMag) / NewMag;
         }
     }
 }
 
 /**
- * ReflectHeadingVelocityInPlane__6CBruceG7SVECTORi
+ * Removes inward velocity, adding a small push out of the plane, and when the
+ * skater is heading into a collision plane turns his heading to run along it,
+ * angled away from it, while preserving an orthonormal front/right/up frame.
  *
  * Address: 0x8001CCCC
- * Mangled: ReflectHeadingVelocityInPlane__6CBruceG7SVECTORi
- *
- * Removes inward velocity and rotates the skater's heading basis away from a
- * collision plane while preserving an orthonormal front/right/up frame.
  *
  * @param Normal  Plane normal used for the reflection.
- * @param Angle  Reflection adjustment.
+ * @param Angle  How far, in angle units, the new heading turns away from the
+ *               plane; 0 means 25.
  */
 void CBruce::ReflectHeadingVelocityInPlane(SVECTOR Normal, int Angle)
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    CVectorPhysicsOwner TmpCV;
+    CVector TmpCV;
     int dot;
     MATRIX SurfaceRotMatrix;
 
@@ -8650,29 +6907,29 @@ void CBruce::ReflectHeadingVelocityInPlane(SVECTOR Normal, int Angle)
     TmpCV.vy = Normal.vy;
     TmpCV.vz = Normal.vz;
     dot = Mips_CVecDotProd(
-        (CVector *)&bruce->CSuper.CBody.mVel, (CVector *)&TmpCV);
+        &mVel, &TmpCV);
     if (dot < 0)
     {
-        bruce->CSuper.CBody.mVel.x -= Mips_FixMul(Normal.vx, dot);
-        bruce->CSuper.CBody.mVel.y -= Mips_FixMul(Normal.vy, dot);
-        bruce->CSuper.CBody.mVel.z -= Mips_FixMul(Normal.vz, dot);
-        bruce->CSuper.CBody.mVel.x += Mips_FixMul(Normal.vx, 205);
-        bruce->CSuper.CBody.mVel.y += Mips_FixMul(Normal.vy, 205);
-        bruce->CSuper.CBody.mVel.z += Mips_FixMul(Normal.vz, 205);
+        mVel.vx -= Mips_FixMul(Normal.vx, dot);
+        mVel.vy -= Mips_FixMul(Normal.vy, dot);
+        mVel.vz -= Mips_FixMul(Normal.vz, dot);
+        mVel.vx += Mips_FixMul(Normal.vx, 205);
+        mVel.vy += Mips_FixMul(Normal.vy, 205);
+        mVel.vz += Mips_FixMul(Normal.vz, 205);
     }
 
     TmpCV.vx = -Normal.vx;
     TmpCV.vy = -Normal.vy;
     TmpCV.vz = -Normal.vz;
     dot = Mips_CVecDotProd(
-        (CVector *)&bruce->mFront, (CVector *)&TmpCV);
+        &mFront, &TmpCV);
     if (dot < 0)
     {
-        int sin = M3dMaths_SquareRoot0(0x1000000 - dot * dot);
+        int sin = M3dMaths_SquareRoot0(ONE * ONE - dot * dot);
         int cos = dot;
         short *pShort = (short *)&SurfaceRotMatrix;
         dot = Mips_CVecDotProd(
-            (CVector *)&bruce->mRight, (CVector *)&TmpCV);
+            &mRight, &TmpCV);
 
         if (dot > 0)
             sin = -sin;
@@ -8681,171 +6938,129 @@ void CBruce::ReflectHeadingVelocityInPlane(SVECTOR Normal, int Angle)
         pShort[1] = 0;
         pShort[2] = -sin;
         pShort[3] = 0;
-        pShort[4] = 0x1000;
+        pShort[4] = ONE;
         pShort[5] = 0;
         pShort[6] = sin;
         pShort[7] = 0;
         pShort[8] = cos;
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
 
         SVECTOR RotAngle;
         RotAngle.vz = 0;
         RotAngle.vx = 0;
         if (dot > 0)
-            RotAngle.vy = (Angle - 0x400) & 0xFFF;
+            RotAngle.vy = (Angle - PhysicsQuarterTurn) & PhysicsAngleMask;
         else
-            RotAngle.vy = (0x400 - Angle) & 0xFFF;
+            RotAngle.vy = (PhysicsQuarterTurn - Angle) & PhysicsAngleMask;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
-        reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
+        this->FRUVectorsFromRotMatrix();
 
-        M3dUtils_NormaliseVector((CVector *)&bruce->mFront);
-        M3dUtils_NormaliseVector((CVector *)&bruce->mUp);
-        gte_ldopv1(&bruce->mFront);
-        gte_ldopv2(&bruce->mUp);
+        M3dUtils_NormaliseVector(&mFront);
+        M3dUtils_NormaliseVector(&mUp);
+        gte_ldopv1(&mFront);
+        gte_ldopv2(&mUp);
         gte_op12();
-        gte_stlvnl(&bruce->mRight);
-        M3dUtils_NormaliseVector((CVector *)&bruce->mRight);
-        gte_ldopv1(&bruce->mUp);
-        gte_ldopv2(&bruce->mRight);
+        gte_stlvnl(&mRight);
+        M3dUtils_NormaliseVector(&mRight);
+        gte_ldopv1(&mUp);
+        gte_ldopv2(&mRight);
         gte_op12();
-        gte_stlvnl(&bruce->mFront);
-        reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
+        gte_stlvnl(&mFront);
+        this->RotMatrixFromFRUVectors();
     }
 }
 
-/** Expand the skater's effective fixed-point top speed at each use site. */
-#define PHYSICS_RECON_ALIGN_MAX_SPEED(bruce)                                      \
-    ((((Cheat_StatsOverride != 0                                            \
-            ? Cheat_StatsOverride                                          \
-            : Stats[(bruce)->mSkaterType].Speed                            \
-                  + (((bruce)->mMagicTime != 0 || Cheat_Fire != 0)          \
-                         ? 3                                                \
-                         : 0)                                               \
-                  + (unsigned char)(bruce)->mpBoardStats->speed)            \
-          + 0x27)                                                           \
-         << 12)                                                             \
-        * 45 / 28)
-
-#define PHYSICS_RECON_LIMIT_MAX_SPEED(self)                                       \
-    ((((Cheat_StatsOverride != 0                                            \
-            ? Cheat_StatsOverride                                          \
-            : Stats[(self)->mSkaterType].Speed                             \
-                  + (((self)->mMagicTime != 0                              \
-                      || Cheat_Fire != 0)                                   \
-                         ? 3                                                \
-                         : 0)                                               \
-                  + (unsigned char)(self)->mpBoardStats->speed)             \
-          + 0x32)                                                           \
-         << 12)                                                             \
-        * 45 / 28)
-
 /**
- * AlignToFallLine__6CBrucei
- *
- * Address:   0x8001CF9C
- * Mangled:   AlignToFallLine__6CBrucei
- * Demangled: CBruce::AlignToFallLine(int)
- *
  * Computes a speed- and slope-scaled steering adjustment toward the most
  * recent terrain fall line while suppressing repeated turns in one direction.
  *
- * @param Amount  Amount by which to align toward the fall line.
+ * Address:   0x8001CF9C
+ * CBruce::AlignToFallLine(int)
+ *
+ * @param Amount  Base steering strength, added to the headroom below top speed
+ *                before the slope scales the turn.
  */
 void CBruce::AlignToFallLine(int Amount)
 {
-#define bruce ((CBrucePhysicsSlice *)this)
-    bruce->mFallLineAdjustment = 0;
-    if (bruce->mInBail != 0)
+    mFallLineAdjustment = 0;
+    if (mInBail != 0)
         return;
 
-    int Speed = M3dMaths_SquareRoot0(
-        Mips_CVecDotProd(
-            (CVector *)&bruce->CSuper.CBody.mVel,
-            (CVector *)&bruce->CSuper.CBody.mVel)) << 6;
+    int Speed = FixedVectorLength(mVel);
     int dot;
-    int FallLineLength = M3dMaths_SquareRoot0(
-        Mips_CVecDotProd(
-            (CVector *)&bruce->mLastFallLine,
-            (CVector *)&bruce->mLastFallLine)) << 6;
+    int FallLineLength = FixedVectorLength(mLastFallLine);
     int PolyTilt = FallLineLength / 260;
     PolyTilt = (PolyTilt * FallLineLength) / 13000;
 
-    if (PHYSICS_RECON_ALIGN_MAX_SPEED(bruce) < Speed)
-        Speed = PHYSICS_RECON_ALIGN_MAX_SPEED(bruce);
+    if (PHYSICS_SPEED_LIMIT(this, BaseSpeedRating) < Speed)
+        Speed = PHYSICS_SPEED_LIMIT(this, BaseSpeedRating);
     int angle = (PolyTilt *
-        ((Amount << 12) + PHYSICS_RECON_ALIGN_MAX_SPEED(bruce) - Speed)) /
-        PHYSICS_RECON_ALIGN_MAX_SPEED(bruce);
+        ((Amount << 12) + PHYSICS_SPEED_LIMIT(this, BaseSpeedRating) - Speed)) /
+        PHYSICS_SPEED_LIMIT(this, BaseSpeedRating);
     CVector FallLinePerp;
     if (angle == 0)
         return;
 
-    if (bruce->mLastXFrames + 10 < XFrames)
-        bruce->mLastTurnDirection = 0;
-    bruce->mLastXFrames = XFrames;
+    if (mLastXFrames + 10 < XFrames)
+        mLastTurnDirection = 0;
+    mLastXFrames = XFrames;
 
-    CVector FallLineUnit = *(CVector *)&bruce->mLastFallLine;
-    M3dUtils_NormaliseVector((CVector *)&FallLineUnit);
+    CVector FallLineUnit = mLastFallLine;
+    M3dUtils_NormaliseVector(&FallLineUnit);
 
     VECTOR mLPN;
-    mLPN.vx = bruce->mLastPolyNormal.vx;
-    mLPN.vy = bruce->mLastPolyNormal.vy;
-    mLPN.vz = bruce->mLastPolyNormal.vz;
+    mLPN.vx = mLastPolyNormal.vx;
+    mLPN.vy = mLastPolyNormal.vy;
+    mLPN.vz = mLastPolyNormal.vz;
     gte_ldopv1(&mLPN);
     gte_ldopv2(&FallLineUnit);
     gte_op12();
     gte_stlvnl(&FallLinePerp);
 
-    CVector *Front = (CVector *)&bruce->mFront;
+    CVector *Front = &mFront;
     CVector FrontInPlane = *Front;
     ProjectCVectorToPlane(
-        &FrontInPlane, bruce->mLastPolyNormal);
+        &FrontInPlane, mLastPolyNormal);
 
     dot = Mips_CVecDotProd(
-        &FrontInPlane, (CVector *)&FallLineUnit);
+        &FrontInPlane, &FallLineUnit);
     dot = Mips_CVecDotProd(Front, &FallLinePerp);
-    if (dot >= 0x2A)
+    if (dot >= 42)
     {
-        if (bruce->mLastTurnDirection != 2)
+        if (mLastTurnDirection != 2)
         {
-            bruce->mFallLineAdjustment = -angle;
-            bruce->mLastTurnDirection = 1;
+            mFallLineAdjustment = -angle;
+            mLastTurnDirection = 1;
         }
     }
-    else if (dot < -0x29)
+    else if (dot < -41)
     {
-        if (bruce->mLastTurnDirection != 1)
+        if (mLastTurnDirection != 1)
         {
-            bruce->mFallLineAdjustment = angle;
-            bruce->mLastTurnDirection = 2;
+            mFallLineAdjustment = angle;
+            mLastTurnDirection = 2;
         }
     }
     else
     {
-        bruce->mLastTurnDirection = 0;
+        mLastTurnDirection = 0;
     }
-#undef bruce
 }
 
 /**
- * UprightSideways__6CBruce
+ * Apply a small Z-axis roll correction so the skater stays upright
+ * relative to the world-up direction.  Uses GTE OP to compute
+ * cross(mFront, WorldUp), then dots the result with mUp to detect
+ * the lean direction; rotates the body's rotation matrix by
+ * +/-0xB and rebuilds the F/R/U vectors.
  *
  * Address:   0x8001D530
- * Mangled:   UprightSideways__6CBruce
- * Demangled: CBruce::UprightSideways(void)
- *            Apply a small Z-axis roll correction so the skater stays upright
- *            relative to the world-up direction.  Uses GTE OP to compute
- *            cross(mFront, WorldUp), then dots the result with mUp to detect
- *            the lean direction; rotates the body's rotation matrix by
- *            +/-0xB and rebuilds the F/R/U vectors.
- *
+ * CBruce::UprightSideways(void)
  */
 void CBruce::UprightSideways()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-
-    CVector *mFront = (CVector *)&bruce->mFront;
+    CVector *mFront = &this->mFront;
     CVector TmpCV;
     MATRIX SurfaceRotMatrix;
     SVECTOR RotAngle;
@@ -8856,197 +7071,165 @@ void CBruce::UprightSideways()
     gte_op12();
     gte_stlvnl(&v);
 
-    CVector *mUp = (CVector *)&bruce->mUp;
+    CVector *mUp = &this->mUp;
     TmpCV.vx = v.vx;
     TmpCV.vy = v.vy;
     TmpCV.vz = v.vz;
     int dot = Mips_CVecDotProd(mUp, &TmpCV);
 
-    if (dot >= 0x2A)
+    if (dot >= 42)
     {
         RotAngle.vy = 0;
         RotAngle.vx = 0;
-        RotAngle.vz = 0xB;
+        RotAngle.vz = 11;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
     }
-    else if (dot < -0x29)
+    else if (dot < -41)
     {
         RotAngle.vy = 0;
         RotAngle.vx = 0;
-        RotAngle.vz = 0xFF5;
+        RotAngle.vz = 4085;
         RotMatrixYXZ(&RotAngle, &SurfaceRotMatrix);
-        MulMatrix(&bruce->mRotationMatrix, &SurfaceRotMatrix);
+        MulMatrix(&mRotationMatrix, &SurfaceRotMatrix);
     }
     else
     {
-        Mips_CVecDotProd(mUp, (CVector *)&WorldUp);
+        Mips_CVecDotProd(mUp, &WorldUp);
     }
-    reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
+    this->FRUVectorsFromRotMatrix();
 }
 
 /**
- * CBruce::FRUVectorsFromRotMatrix(void) — extract F/R/U column vectors from rotation matrix
+ * Copies rotation-matrix column 2 into mFront, column 0 into mRight and
+ * column 1 into mUp.
  *
  * Address: 0x8001D634
- *          Matrix at self+0xE90 is 3x3 shorts (row-major). Outputs are 3 int vectors at 0x10A0/0x10AC/0x10B8.
- * Mangled: FRUVectorsFromRotMatrix__6CBruce
- *
- * The implementation uses the owner-local physics slice for the proven field
- * offsets while retaining the method's natural CBruce ABI.
  */
 void CBruce::FRUVectorsFromRotMatrix()
 {
-    CBrucePhysicsSlice *bruce = reinterpret_cast<CBrucePhysicsSlice *>(this);
-
-    // Column 2 → vector at 0x10A0
-    int c20 = bruce->mRotationMatrix.m[0][2];
-    int c21 = bruce->mRotationMatrix.m[1][2];
-    int c22 = bruce->mRotationMatrix.m[2][2];
-    int *dst1 = (int *)&bruce->mFront;
-    bruce->mFront.x = c20;
+    // Column 2 → mFront
+    int c20 = mRotationMatrix.m[0][2];
+    int c21 = mRotationMatrix.m[1][2];
+    int c22 = mRotationMatrix.m[2][2];
+    int *dst1 = (int *)&mFront;
+    mFront.vx = c20;
     dst1[1] = c21;
     dst1[2] = c22;
-    // Column 0 → vector at 0x10AC
-    int c00 = bruce->mRotationMatrix.m[0][0];
-    int c01 = bruce->mRotationMatrix.m[1][0];
-    int c02 = bruce->mRotationMatrix.m[2][0];
-    int *dst2 = (int *)&bruce->mRight;
-    bruce->mRight.x = c00;
+    // Column 0 → mRight
+    int c00 = mRotationMatrix.m[0][0];
+    int c01 = mRotationMatrix.m[1][0];
+    int c02 = mRotationMatrix.m[2][0];
+    int *dst2 = (int *)&mRight;
+    mRight.vx = c00;
     dst2[1] = c01;
     dst2[2] = c02;
-    // Column 1 → vector at 0x10B8
-    int c10 = bruce->mRotationMatrix.m[0][1];
-    int c11 = bruce->mRotationMatrix.m[1][1];
-    int c12 = bruce->mRotationMatrix.m[2][1];
-    bruce->mUp.x = c10;
-    int *dst3 = (int *)&bruce->mUp;
+    // Column 1 → mUp
+    int c10 = mRotationMatrix.m[0][1];
+    int c11 = mRotationMatrix.m[1][1];
+    int c12 = mRotationMatrix.m[2][1];
+    mUp.vx = c10;
+    int *dst3 = (int *)&mUp;
     dst3[1] = c11;
     dst3[2] = c12;
 }
 
 /**
- * CBruce::RotMatrixFromFRUVectors(void) — write column vectors back to rotation matrix
+ * Writes mRight, mUp and mFront back into rotation-matrix columns 0, 1 and 2.
  *
  * Address: 0x8001D68C
- * Mangled: RotMatrixFromFRUVectors__6CBruce
- *
  */
 void CBruce::RotMatrixFromFRUVectors()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-
     // Load all 9 values (column 0, column 1, column 2)
-    u16 r00 = (u16)bruce->mRight.x;
-    u16 r10 = (u16)bruce->mRight.y;
-    u16 r20 = (u16)bruce->mRight.z;
-    u16 r01 = (u16)bruce->mUp.x;
-    u16 r11 = (u16)bruce->mUp.y;
-    u16 r21 = (u16)bruce->mUp.z;
-    u16 r02 = (u16)bruce->mFront.x;
-    u16 r12 = (u16)bruce->mFront.y;
-    u16 r22 = (u16)bruce->mFront.z;
+    Uint16 r00 = mRight.vx;
+    Uint16 r10 = mRight.vy;
+    Uint16 r20 = mRight.vz;
+    Uint16 r01 = mUp.vx;
+    Uint16 r11 = mUp.vy;
+    Uint16 r21 = mUp.vz;
+    Uint16 r02 = mFront.vx;
+    Uint16 r12 = mFront.vy;
+    Uint16 r22 = mFront.vz;
     // Store to matrix (column by column into rows)
-    bruce->mRotationMatrix.m[0][0] = r00;
-    bruce->mRotationMatrix.m[1][0] = r10;
-    bruce->mRotationMatrix.m[2][0] = r20;
-    bruce->mRotationMatrix.m[0][1] = r01;
-    bruce->mRotationMatrix.m[1][1] = r11;
-    bruce->mRotationMatrix.m[2][1] = r21;
-    bruce->mRotationMatrix.m[0][2] = r02;
-    bruce->mRotationMatrix.m[1][2] = r12;
-    bruce->mRotationMatrix.m[2][2] = r22;
+    mRotationMatrix.m[0][0] = r00;
+    mRotationMatrix.m[1][0] = r10;
+    mRotationMatrix.m[2][0] = r20;
+    mRotationMatrix.m[0][1] = r01;
+    mRotationMatrix.m[1][1] = r11;
+    mRotationMatrix.m[2][1] = r21;
+    mRotationMatrix.m[0][2] = r02;
+    mRotationMatrix.m[1][2] = r12;
+    mRotationMatrix.m[2][2] = r22;
 }
 
 /**
- * SetAnglesFromHeading__6CBruce
+ * Store the Euler angles of the skater's current orientation in mAngles.  The
+ * up column of the rotation matrix is negated for the conversion and restored
+ * afterwards.
  *
  * Address:   0x8001D6D8
- * Mangled:   SetAnglesFromHeading__6CBruce
- * Demangled: CBruce::SetAnglesFromHeading(void)
- *
+ * CBruce::SetAnglesFromHeading(void)
  */
 void CBruce::SetAnglesFromHeading()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-
     SVECTOR temp;
-    u16 vx = bruce->mRotationMatrix.m[0][1];
-    u16 vy = bruce->mRotationMatrix.m[1][1];
-    u16 vz = bruce->mRotationMatrix.m[2][1];
-    bruce->mRotationMatrix.m[0][1] = -vx;
-    bruce->mRotationMatrix.m[1][1] = -vy;
-    bruce->mRotationMatrix.m[2][1] = -vz;
-    M3dUtils_AnglesFromMatrix(&temp, &bruce->mRotationMatrix);
-    u16 vx2 = bruce->mRotationMatrix.m[0][1];
-    u16 vy2 = bruce->mRotationMatrix.m[1][1];
-    bruce->mRotationMatrix.m[0][1] = -vx2;
-    u16 vz2 = bruce->mRotationMatrix.m[2][1];
-    bruce->mRotationMatrix.m[1][1] = -vy2;
-    s16 r0 = temp.vx;
-    s16 r1 = temp.vy;
-    s16 r2 = temp.vz;
-    bruce->mRotationMatrix.m[2][1] = -vz2;
-    bruce->CSuper.CBody.CItem.mAngles.x = r0;
-    bruce->CSuper.CBody.CItem.mAngles.y = r1;
-    bruce->CSuper.CBody.CItem.mAngles.z = r2;
+    Uint16 vx = mRotationMatrix.m[0][1];
+    Uint16 vy = mRotationMatrix.m[1][1];
+    Uint16 vz = mRotationMatrix.m[2][1];
+    mRotationMatrix.m[0][1] = -vx;
+    mRotationMatrix.m[1][1] = -vy;
+    mRotationMatrix.m[2][1] = -vz;
+    M3dUtils_AnglesFromMatrix(&temp, &mRotationMatrix);
+    Uint16 vx2 = mRotationMatrix.m[0][1];
+    Uint16 vy2 = mRotationMatrix.m[1][1];
+    mRotationMatrix.m[0][1] = -vx2;
+    Uint16 vz2 = mRotationMatrix.m[2][1];
+    mRotationMatrix.m[1][1] = -vy2;
+    Sint16 r0 = temp.vx;
+    Sint16 r1 = temp.vy;
+    Sint16 r2 = temp.vz;
+    mRotationMatrix.m[2][1] = -vz2;
+    mAngles.vx = r0;
+    mAngles.vy = r1;
+    mAngles.vz = r2;
 }
 
-/** Compute the airborne loop pitch from a pre-scaled velocity numerator. */
+/** Scale speed by half a fixed-point unit before dividing the signed low word. */
+static const Uint32 SoundPitchScale = ONE / 2;
+
+/** Scale the wind sound pitch by the skater's top speed. */
 static inline unsigned short PhysicsContinuousAirPitch(
-    CBrucePhysicsSlice *bruce, int PitchNumerator)
+    CBruce *bruce, int PitchNumerator)
 {
-    unsigned short NewPitch;
-    if (Cheat_StatsOverride == 0)
-    {
-        int stat = Stats[bruce->mSkaterType].Speed;
-        unsigned char board = bruce->mpBoardStats->speed;
-        if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
-            NewPitch = (unsigned short)(
-                PitchNumerator
-                / ((((board + stat + 0x35) << 12) * 45) / 28));
-        else
-            NewPitch = (unsigned short)(
-                PitchNumerator
-                / ((((stat + board + 0x32) << 12) * 45) / 28));
-    }
-    else
-    {
-        NewPitch = (unsigned short)(
-            PitchNumerator
-            / ((((Cheat_StatsOverride + 0x32) << 12) * 45) / 28));
-    }
-
-    return NewPitch;
+    return PitchNumerator / PHYSICS_SPEED_LIMIT(bruce, FinalSpeedRating);
 }
 
-/** Fill the ground-loop pitch from a pre-scaled velocity numerator. */
+/** Scale the ground sound pitch by the skater's top speed. */
 static inline void PhysicsContinuousGroundPitch(
-    CBrucePhysicsSlice *bruce, int PitchNumerator, int &NewPitch)
+    CBruce *bruce, int PitchNumerator, int &NewPitch)
 {
     if (Cheat_StatsOverride == 0)
     {
-        int stat = Stats[bruce->mSkaterType].Speed;
-        unsigned char board = bruce->mpBoardStats->speed;
-        if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
+        const Uint32 stat = PhysicsSkaterSpeed(bruce);
+        const Uint8 board = PhysicsBoardSpeed(bruce);
+        if (PHYSICS_HAS_STAT_BOOST(bruce))
             NewPitch = PitchNumerator
-                / ((((board + stat + 0x35) << 12) * 45) / 28);
+                / PHYSICS_RATED_SPEED(board + stat + FinalSpeedRating + StatBoost);
         else
             NewPitch = PitchNumerator
-                / ((((stat + board + 0x32) << 12) * 45) / 28);
+                / PHYSICS_RATED_SPEED(stat + board + FinalSpeedRating);
     }
     else
     {
         NewPitch = PitchNumerator
-            / ((((Cheat_StatsOverride + 0x32) << 12) * 45) / 28);
+            / PHYSICS_RATED_SPEED(Cheat_StatsOverride + FinalSpeedRating);
     }
 }
 
-/** Apply a newly created ground-loop sound at the neutral scaling level. */
+/** Record a newly started ground sound and set its volume and pitch scales. */
 static inline void PhysicsContinuousApplyGroundSound(
-    CBrucePhysicsSlice *bruce, unsigned int sound, int level)
+    CBruce *bruce, unsigned int sound, int level)
 {
     bruce->mSFXGround = sound;
     bruce->mGroundVol = level;
@@ -9054,664 +7237,567 @@ static inline void PhysicsContinuousApplyGroundSound(
 }
 
 /**
- * HandleContinuousSounds__6CBruce
- *
- * Address:   0x8001D764
- * Mangled:   HandleContinuousSounds__6CBruce
- * Demangled: CBruce::HandleContinuousSounds(void)
- *
  * Maintain the looping wallride, grind, ground, and wind sounds associated
  * with the current physics state.  Ground sounds follow the current terrain;
  * wind volume and pitch scale with velocity and the skater's speed stat.
  *
+ * Address:   0x8001D764
+ * CBruce::HandleContinuousSounds(void)
  */
 void CBruce::HandleContinuousSounds()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
+    enum {
+        HandplantSoundSpeed = 300000,
+        MinWindPitch = 400,
+        MinGroundPitch = 700,
+        MaxSoundPitch = 1023
+    };
 
-    if (bruce->mPhysicsState == 5)
+    if (mPhysicsState == PHYSICS_IN_WALLRIDE)
     {
-        if (bruce->mSFXWallride == 0)
+        if (mSFXWallride == 0)
         {
-            bruce->mSFXWallride =
-                SFX_PlayX(0x0F, 0x2000, 0);
+            mSFXWallride =
+                SFX_PlayX(15, SkaterSoundVolume, 0);
         }
     }
-    else if (bruce->mSFXWallride != 0)
+    else if (mSFXWallride != 0)
     {
-        SFX_Stop(bruce->mSFXWallride);
-        bruce->mSFXWallride = 0;
+        SFX_Stop(mSFXWallride);
+        mSFXWallride = 0;
     }
 
-    if (bruce->mPhysicsState == 4)
+    if (mPhysicsState == PHYSICS_ON_RAIL)
     {
-        if (bruce->mSFXGrind == 0)
+        if (mSFXGrind == 0)
         {
-            switch (bruce->mRailType)
+            switch (mRailType)
             {
             case 0:
-                if (bruce->mRailSparks != 0)
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xCE, 0x2000, 0);
+                if (mRailSparks != 0)
+                    mSFXGrind =
+                        SFX_PlayX(206, SkaterSoundVolume, 0);
                 else
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0x0B, 0x2000, 0);
+                    mSFXGrind =
+                        SFX_PlayX(11, SkaterSoundVolume, 0);
                 break;
             case 1:
-                if (bruce->mRailSparks != 0)
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0x0C, 0x2000, 0);
+                if (mRailSparks != 0)
+                    mSFXGrind =
+                        SFX_PlayX(12, SkaterSoundVolume, 0);
                 else
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xD1, 0x2000, 0);
+                    mSFXGrind =
+                        SFX_PlayX(209, SkaterSoundVolume, 0);
                 break;
             case 2:
-                if (bruce->mRailSparks != 0)
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xCF, 0x2000, 0);
+                if (mRailSparks != 0)
+                    mSFXGrind =
+                        SFX_PlayX(207, SkaterSoundVolume, 0);
                 else
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xD3, 0x2000, 0);
+                    mSFXGrind =
+                        SFX_PlayX(211, SkaterSoundVolume, 0);
                 break;
             case 3:
-                if (bruce->mRailSparks != 0)
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xD0, 0x2000, 0);
+                if (mRailSparks != 0)
+                    mSFXGrind =
+                        SFX_PlayX(208, SkaterSoundVolume, 0);
                 else
-                    bruce->mSFXGrind =
-                        SFX_PlayX(0xD4, 0x2000, 0);
+                    mSFXGrind =
+                        SFX_PlayX(212, SkaterSoundVolume, 0);
                 break;
             }
         }
     }
-    else if (bruce->mSFXGrind != 0)
+    else if (mSFXGrind != 0)
     {
-        SFX_Stop(bruce->mSFXGrind);
-        bruce->mSFXGrind = 0;
+        SFX_Stop(mSFXGrind);
+        mSFXGrind = 0;
     }
 
-    if (bruce->mPhysicsState == 0
-        || bruce->mPhysicsState == 7)
+    if (mPhysicsState == PHYSICS_ON_GROUND
+        || mPhysicsState == PHYSICS_STOPPED)
     {
-        if (bruce->mSFXGround != 0)
+        if (mSFXGround != 0)
         {
-            if (bruce->mTerrainSFX != bruce->mTerrain
-                || bruce->mInBail != 0)
+            if (mTerrainSFX != mTerrain
+                || mInBail != 0)
             {
-                SFX_Stop(bruce->mSFXGround);
-                bruce->mSFXGround = 0;
+                SFX_Stop(mSFXGround);
+                mSFXGround = 0;
             }
         }
 
-        if (bruce->mSFXGround == 0 && bruce->mInBail == 0)
+        if (mSFXGround == 0 && mInBail == 0)
         {
-            int NewVol = 100;
-            bruce->mGroundVol = NewVol;
-            bruce->mGroundPitch = NewVol;
-            bruce->mTerrainSFX = bruce->mTerrain;
+            mGroundVol = 100;
+            mGroundPitch = 100;
+            mTerrainSFX = mTerrain;
 
-            switch (bruce->mTerrain)
+            switch (mTerrain)
             {
             case 2:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0x01, 0x2000, 0), 100);
-                goto ground_sound_ready;
+                    this, SFX_PlayX(1, SkaterSoundVolume, 0), 100);
+                break;
             case 5:
-                bruce->mSFXGround =
-                    SFX_PlayX(0x3D, 0x2000, 0);
-                goto ground_sound_ready;
+                mSFXGround =
+                    SFX_PlayX(61, SkaterSoundVolume, 0);
+                break;
             case 3:
-                bruce->mSFXGround =
-                    SFX_PlayX(0x21, 0x2000, 0);
-                goto ground_sound_ready;
+                mSFXGround =
+                    SFX_PlayX(33, SkaterSoundVolume, 0);
+                break;
             case 13:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0x38, 0x2000, 0), 100);
-                goto ground_sound_ready;
+                    this, SFX_PlayX(56, SkaterSoundVolume, 0), 100);
+                break;
             case 4:
                 PhysicsContinuousApplyGroundSound(
-                    bruce,
+                    this,
                     SFX_PlayX(
-                        GLevel != 7 ? 0x38 : 0xA9, 0x2000, 0),
+                        GLevel != 7 ? 56 : 169, SkaterSoundVolume, 0),
                     100);
-                goto ground_sound_ready;
+                break;
             case 6:
-                bruce->mSFXGround =
-                    SFX_PlayX(0x48, 0x2000, 0);
-                goto ground_sound_ready;
+                mSFXGround =
+                    SFX_PlayX(72, SkaterSoundVolume, 0);
+                break;
             case 8:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0x39, 0x2000, 0), 100);
-                goto ground_sound_ready;
-            case 7:
-            case 9:
+                    this, SFX_PlayX(57, SkaterSoundVolume, 0), 100);
+                break;
             case 11:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0, 0x2000, 0), 100);
-                goto ground_sound_ready;
+                    this, SFX_PlayX(0, SkaterSoundVolume, 0), 100);
+                break;
             case 1:
                 if (GLevel == 8)
                 {
                     PhysicsContinuousApplyGroundSound(
-                        bruce, SFX_PlayX(0xAB, 0x2000, 0), 100);
-                    goto ground_sound_ready;
+                        this, SFX_PlayX(171, SkaterSoundVolume, 0), 100);
                 }
                 else
                 {
-                    bruce->mSFXGround =
-                        SFX_PlayX(0x49, 0x2000, 0);
-                    goto ground_sound_ready;
+                    mSFXGround =
+                        SFX_PlayX(73, SkaterSoundVolume, 0);
                 }
+                break;
             case 12:
                 PhysicsContinuousApplyGroundSound(
-                    bruce,
+                    this,
                     SFX_PlayX(
-                        GLevel != 8 ? 0x37 : 0x8F, 0x2000, 0),
+                        GLevel != 8 ? 55 : 143, SkaterSoundVolume, 0),
                     100);
-                goto ground_sound_ready;
+                break;
             case 10:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0x47, 0x2000, 0), 100);
-                goto ground_sound_ready;
+                    this, SFX_PlayX(71, SkaterSoundVolume, 0), 100);
+                break;
             case 14:
-                bruce->mSFXGround =
-                    SFX_PlayX(0x69, 0x2000, 0);
-                goto ground_sound_ready;
+                mSFXGround =
+                    SFX_PlayX(105, SkaterSoundVolume, 0);
+                break;
             case 15:
                 PhysicsContinuousApplyGroundSound(
-                    bruce, SFX_PlayX(0x77, 0x2000, 0), 100);
-                goto ground_sound_ready;
+                    this, SFX_PlayX(119, SkaterSoundVolume, 0), 100);
+                break;
             default:
-                goto default_ground_sound;
+                mSFXGround = SFX_PlayX(0, SkaterSoundVolume, 0);
+                mGroundVol = 100;
+                break;
             }
-
-        default_ground_sound:
-            NewVol = 0x2000;
-            bruce->mSFXGround =
-                SFX_PlayX(0, NewVol, 0);
-            bruce->mGroundVol = 100;
-
-        ground_sound_ready:
-            ;
         }
     }
-    else if (bruce->mSFXGround != 0)
+    else if (mSFXGround != 0)
     {
-        SFX_Stop(bruce->mSFXGround);
-        bruce->mSFXGround = 0;
+        SFX_Stop(mSFXGround);
+        mSFXGround = 0;
     }
 
-    if (bruce->mPhysicsState == 1
-        || bruce->mPhysicsState == 2
-        || bruce->mPhysicsState == 8)
+    if (mPhysicsState == PHYSICS_IN_AIR
+        || mPhysicsState == PHYSICS_ON_INVISIBLE
+        || mPhysicsState == PHYSICS_IN_HANDPLANT)
     {
-        if (bruce->mSFXAir == 0)
+        if (mSFXAir == 0)
         {
-            CVector *velocity =
-                (CVector *)&bruce->CSuper.CBody.mVel;
-            int Spd = M3dMaths_SquareRoot0(
-                          Mips_CVecDotProd(
-                              velocity, velocity))
-                      << 6;
+            int Spd = FixedVectorLength(mVel);
             unsigned short NewPitch;
             unsigned short NewVol;
 
-            if (bruce->mPhysicsState == 8)
-                Spd = 0x493E0;
+            if (mPhysicsState == PHYSICS_IN_HANDPLANT)
+                Spd = HandplantSoundSpeed;
 
-            int numerator = Spd * 200;
-            if (Cheat_StatsOverride == 0)
-            {
-                int stat = Stats[bruce->mSkaterType].Speed;
-                unsigned char board = bruce->mpBoardStats->speed;
-                if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
-                    NewVol = (unsigned short)(
-                        numerator
-                        / ((((board + stat + 0x35)
-                             << 12)
-                           * 45)
-                           / 448));
-                else
-                    NewVol = (unsigned short)(
-                        numerator
-                        / ((((stat + board + 0x32)
-                             << 12)
-                            * 45)
-                           / 448));
-            }
-            else
-            {
-                NewVol = (unsigned short)(
-                    numerator
-                    / ((((Cheat_StatsOverride + 0x32) << 12) * 45)
-                       / 448));
-            }
-            bruce->mSFXAir = SFX_PlayX(
-                7, (short)((NewVol * 2) / 3), 0);
+            int numerator = Spd * 200u;
+            NewVol = numerator
+                / (PHYSICS_SPEED_LIMIT(this, FinalSpeedRating) / 16);
+            mSFXAir = SFX_PlayX(
+                7, (NewVol * 2) / 3, 0);
 
-            NewPitch = PhysicsContinuousAirPitch(bruce, Spd << 11);
-            if (NewPitch < 0x191)
-                NewPitch = 0x190;
-            if (NewPitch >= 0x400)
-                NewPitch = 0x3FF;
+            NewPitch = PhysicsContinuousAirPitch(this, Spd * SoundPitchScale);
+            if (NewPitch <= MinWindPitch)
+                NewPitch = MinWindPitch;
+            if (NewPitch > MaxSoundPitch)
+                NewPitch = MaxSoundPitch;
 
-            bruce->mSFXPitch = NewPitch;
-            bruce->mSFXVol = NewVol;
+            mSFXPitch = NewPitch;
+            mSFXVol = NewVol;
             SFX_SetVoicePitch(
-                bruce->mSFXAir, NewPitch);
+                mSFXAir, NewPitch);
         }
-        else if (bruce->mSFXVol != 0)
+        else if (mSFXVol != 0)
         {
             int volume =
-                bruce->mSFXVol - (bruce->mSFXVol >> 5);
-            bruce->mSFXVol = volume;
+                mSFXVol - (mSFXVol >> 5);
+            mSFXVol = volume;
             SFX_ModifyVol(
-                bruce->mSFXAir, volume, volume);
+                mSFXAir, volume, volume);
         }
     }
-    else if (bruce->mSFXAir != 0)
+    else if (mSFXAir != 0)
     {
-        SFX_Stop(bruce->mSFXAir);
-        bruce->mSFXAir = 0;
+        SFX_Stop(mSFXAir);
+        mSFXAir = 0;
     }
 
-    if (bruce->mSFXGround != 0)
+    if (mSFXGround != 0)
     {
-        int Spd = M3dMaths_SquareRoot0(
-                      Mips_CVecDotProd(
-                          (CVector *)&bruce->CSuper.CBody.mVel,
-                          (CVector *)&bruce->CSuper.CBody.mVel))
-                  << 6;
+        int Spd = FixedVectorLength(mVel);
         int NewPitch;
         int NewVol;
-        PhysicsContinuousGroundPitch(bruce, Spd << 11, NewPitch);
+        PhysicsContinuousGroundPitch(this, Spd * SoundPitchScale, NewPitch);
 
-        int VolumeNumerator = Spd * 2024;
-        if (Cheat_StatsOverride == 0)
-        {
-            int stat = Stats[bruce->mSkaterType].Speed;
-            unsigned char board = bruce->mpBoardStats->speed;
-            NewVol =
-                bruce->mMagicTime != 0 || Cheat_Fire != 0
-                    ? VolumeNumerator
-                          / ((((board + stat + 0x35) << 12) * 45) / 448)
-                    : VolumeNumerator
-                          / ((((stat + board + 0x32) << 12) * 45) / 448);
-        }
-        else
-        {
-            NewVol = VolumeNumerator
-                / ((((Cheat_StatsOverride + 0x32) << 12) * 45)
-                   / 448);
-        }
+        int VolumeNumerator = Spd * 2024u;
+        NewVol = VolumeNumerator
+            / (PHYSICS_SPEED_LIMIT(this, FinalSpeedRating) / 16);
         SFX_ModifyVol(
-            bruce->mSFXGround, NewVol, NewVol);
+            mSFXGround, NewVol, NewVol);
 
-        if (NewPitch < 0x2BD)
-            NewPitch = 0x2BC;
-        if (NewPitch >= 0x400)
-            NewPitch = 0x3FF;
+        if (NewPitch <= MinGroundPitch)
+            NewPitch = MinGroundPitch;
+        if (NewPitch > MaxSoundPitch)
+            NewPitch = MaxSoundPitch;
 
         NewPitch =
-            (NewPitch * bruce->mGroundPitch) / 100;
+            (NewPitch * mGroundPitch) / 100;
         SFX_SetVoicePitch(
-            bruce->mSFXGround, (unsigned short)NewPitch);
-        bruce->mSFXPitch = NewPitch;
-        bruce->mSFXVol = NewVol;
+            mSFXGround, NewPitch);
+        mSFXPitch = NewPitch;
+        mSFXVol = NewVol;
     }
 }
 
 /**
- * OrientToNormal__6CBruce
+ * Ease the skater's up axis a quarter of the way from the previous normal to
+ * the current ground normal (taking it outright once the same normal has been
+ * seen 24 times), then rebuild his orthogonal front/right/up basis around it.
+ * Nothing changes once the normal has been the same for 25 frames.
  *
  * Address:   0x8001E074
- * Mangled:   OrientToNormal__6CBruce
- * Demangled: CBruce::OrientToNormal(void)
- *
- * Smooth the current ground normal, then rebuild the skater's orthogonal
- * front/right/up basis with the PSY-Q GTE outer-product intrinsics.
- *
+ * CBruce::OrientToNormal(void)
  */
 void CBruce::OrientToNormal()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     VECTOR z1;
     CVector normal;
     CVector x1;
 
-    if (bruce->mSameNormal < 25)
+    if (mSameNormal < 25)
     {
-        if (bruce->mSameNormal == 24)
+        if (mSameNormal == 24)
         {
-            normal.vx = bruce->CSuper.CBody.mNormal.x;
-            normal.vy = bruce->CSuper.CBody.mNormal.y;
-            normal.vz = bruce->CSuper.CBody.mNormal.z;
+            normal.vx = mNormal.vx;
+            normal.vy = mNormal.vy;
+            normal.vz = mNormal.vz;
         }
         else
         {
-            normal.vx = bruce->mOldNormal.vx
-                        + ((bruce->CSuper.CBody.mNormal.x
-                            - bruce->mOldNormal.vx)
+            normal.vx = mOldNormal.vx
+                        + ((mNormal.vx
+                            - mOldNormal.vx)
                            >> 2);
-            normal.vy = bruce->mOldNormal.vy
-                        + ((bruce->CSuper.CBody.mNormal.y
-                            - bruce->mOldNormal.vy)
+            normal.vy = mOldNormal.vy
+                        + ((mNormal.vy
+                            - mOldNormal.vy)
                            >> 2);
-            normal.vz = bruce->mOldNormal.vz
-                        + ((bruce->CSuper.CBody.mNormal.z
-                            - bruce->mOldNormal.vz)
+            normal.vz = mOldNormal.vz
+                        + ((mNormal.vz
+                            - mOldNormal.vz)
                            >> 2);
         }
 
-        M3dUtils_NormaliseVector((CVector *)&normal);
+        M3dUtils_NormaliseVector(&normal);
 
-        bruce->mFront.Set(bruce->mRotationMatrix.m[0][2],
-                          bruce->mRotationMatrix.m[1][2],
-                          bruce->mRotationMatrix.m[2][2]);
+        mFront.Set(mRotationMatrix.m[0][2],
+                          mRotationMatrix.m[1][2],
+                          mRotationMatrix.m[2][2]);
 
-        gte_ldopv1(&bruce->mFront);
+        gte_ldopv1(&mFront);
         gte_ldopv2(&normal);
         gte_op12();
         gte_stlvnl(&x1);
-        M3dUtils_NormaliseVector((CVector *)&x1);
+        M3dUtils_NormaliseVector(&x1);
 
         gte_ldopv1(&normal);
         gte_ldopv2(&x1);
         gte_op12();
         gte_stlvnl(&z1);
 
-        bruce->mRotationMatrix.m[0][0] = x1.vx;
-        bruce->mRight.x = (short)x1.vx;
-        bruce->mRotationMatrix.m[1][0] = x1.vy;
-        bruce->mRight.y = (short)x1.vy;
-        bruce->mRotationMatrix.m[2][0] = x1.vz;
-        bruce->mRight.z = (short)x1.vz;
+        mRotationMatrix.m[0][0] = x1.vx;
+        mRight.vx = (short)x1.vx;
+        mRotationMatrix.m[1][0] = x1.vy;
+        mRight.vy = (short)x1.vy;
+        mRotationMatrix.m[2][0] = x1.vz;
+        mRight.vz = (short)x1.vz;
 
-        bruce->mRotationMatrix.m[0][1] = normal.vx;
-        bruce->mUp.x = (short)normal.vx;
-        bruce->mRotationMatrix.m[1][1] = normal.vy;
-        bruce->mUp.y = (short)normal.vy;
-        bruce->mRotationMatrix.m[2][1] = normal.vz;
-        bruce->mUp.z = (short)normal.vz;
+        mRotationMatrix.m[0][1] = normal.vx;
+        mUp.vx = (short)normal.vx;
+        mRotationMatrix.m[1][1] = normal.vy;
+        mUp.vy = (short)normal.vy;
+        mRotationMatrix.m[2][1] = normal.vz;
+        mUp.vz = (short)normal.vz;
 
-        bruce->mRotationMatrix.m[0][2] = z1.vx;
-        bruce->mFront.x = (short)z1.vx;
-        bruce->mRotationMatrix.m[1][2] = z1.vy;
-        bruce->mFront.y = (short)z1.vy;
-        bruce->mRotationMatrix.m[2][2] = z1.vz;
-        bruce->mFront.z = (short)z1.vz;
+        mRotationMatrix.m[0][2] = z1.vx;
+        mFront.vx = (short)z1.vx;
+        mRotationMatrix.m[1][2] = z1.vy;
+        mFront.vy = (short)z1.vy;
+        mRotationMatrix.m[2][2] = z1.vz;
+        mFront.vz = (short)z1.vz;
 
-        bruce->mOldNormal.vx = normal.vx;
-        bruce->mOldNormal.vy = normal.vy;
-        bruce->mOldNormal.vz = normal.vz;
+        mOldNormal.vx = normal.vx;
+        mOldNormal.vy = normal.vy;
+        mOldNormal.vz = normal.vz;
     }
 }
 
 /**
- * HandlePlayerCollisions__6CBruce
+ * Two-player collision: when neither skater is bailing and they are within
+ * 0x3C of each other, compares both velocities with the direction from this
+ * skater to the other.  The skater run into from behind bails; in a head-on
+ * collision the slower one bails; skaters moving apart are left alone.
  *
  * Address:   0x8001E2A4
- * Mangled:   HandlePlayerCollisions__6CBruce
- * Demangled: CBruce::HandlePlayerCollisions(void)
- *
- * Multi-player collision: if my and other skater are alive, and our positions
- * are within 0x3C of each other, normalize the heading vector and decide which
- * skater to bail based on dot products with mVel; if both moving toward each
- * other, bail the slower one.
+ * CBruce::HandlePlayerCollisions(void)
  */
 void CBruce::HandlePlayerCollisions()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
         return;
-    CBruce *other = bruce->mpOtherPlayer;
+    CBruce *other = mpOtherPlayer;
     if (other->mInBail != 0)
         return;
 
     CVector BetweenPlayers =
-        other->mPos - *(CVector *)&bruce->CSuper.CBody.CItem.mPos;
-    if (BetweenPlayers.Length() >= 0x3C)
+        other->mPos - mPos;
+    if (BetweenPlayers.Length() >= 60)
         return;
 
     BetweenPlayers =
-        bruce->mpOtherPlayer->mPos -
-        *(CVector *)&bruce->CSuper.CBody.mOldPos;
+        mpOtherPlayer->mPos -
+        mOldPos;
     BetweenPlayers.Normalize();
 
     int Direction1 = Mips_CVecDotProd(
-        (CVector *)&bruce->CSuper.CBody.mVel, &BetweenPlayers);
+        &mVel, &BetweenPlayers);
     int Direction2 = Mips_CVecDotProd(
-        &bruce->mpOtherPlayer->mVel, &BetweenPlayers);
+        &mpOtherPlayer->mVel, &BetweenPlayers);
 
     if (Direction1 > 0)
     {
         if (Direction2 > 0)
         {
-            bruce->mpOtherPlayer->Bail(0, DO_LIMIT);
+            mpOtherPlayer->Bail(0, DO_LIMIT);
             return;
         }
-        int otherLen = bruce->mpOtherPlayer->mVel.Length();
-        int myLen = reinterpret_cast<CVector &>(
-            bruce->CSuper.CBody.mVel).Length();
+        int otherLen = mpOtherPlayer->mVel.Length();
+        int myLen = mVel.Length();
         if (myLen < otherLen)
-            reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
+            this->Bail(0, DO_LIMIT);
         else
-            bruce->mpOtherPlayer->Bail(0, DO_LIMIT);
+            mpOtherPlayer->Bail(0, DO_LIMIT);
         return;
     }
     if (Direction2 > 0)
         return;
-    reinterpret_cast<CBruce *>(bruce)->Bail(0, DO_LIMIT);
+    this->Bail(0, DO_LIMIT);
 }
 
 /**
- * LimitFinalSpeed__6CBruce
+ * Scale one velocity component by the ratio of the two whole speeds.
+ * The PS1 keeps the low word of the product and divides it as a signed value.
+ */
+static inline int LimitVelocityComponent(
+    const CBruce *bruce, int component, int speed)
+{
+    return Sint32(Uint32(component) *
+                  (PHYSICS_SPEED_LIMIT(bruce, FinalSpeedRating) >> 12)) /
+           (speed >> 12);
+}
+
+/**
+ * Cap the skater's velocity at his top speed, which comes from his speed stat
+ * plus board and fire bonuses.  When auto-kick is switched off for the player,
+ * low speeds also bleed away and a near-stationary skater is brought to rest.
  *
  * Address:   0x8001E3DC
- * Mangled:   LimitFinalSpeed__6CBruce
- * Demangled: CBruce::LimitFinalSpeed(void)
- *
+ * CBruce::LimitFinalSpeed(void)
  */
 void CBruce::LimitFinalSpeed()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int Spd;
     int AutoKickEnabled;
-    Spd = M3dMaths_SquareRoot0(
-              Mips_CVecDotProd(
-                  (CVector *)&bruce->CSuper.CBody.mVel,
-                  (CVector *)&bruce->CSuper.CBody.mVel))
-          << 6;
+    Spd = FixedVectorLength(mVel);
 
-    if (Spd > PHYSICS_RECON_LIMIT_MAX_SPEED(bruce))
+    if (Spd > PHYSICS_SPEED_LIMIT(this, FinalSpeedRating))
     {
-        /* Scale each velocity component back to the cap. */
-        bruce->CSuper.CBody.mVel.x =
-            (bruce->CSuper.CBody.mVel.x *
-             (PHYSICS_RECON_LIMIT_MAX_SPEED(bruce) >> 12)) /
-            (Spd >> 12);
-        bruce->CSuper.CBody.mVel.y =
-            (bruce->CSuper.CBody.mVel.y *
-             (PHYSICS_RECON_LIMIT_MAX_SPEED(bruce) >> 12)) /
-            (Spd >> 12);
-        bruce->CSuper.CBody.mVel.z =
-            (bruce->CSuper.CBody.mVel.z *
-             (PHYSICS_RECON_LIMIT_MAX_SPEED(bruce) >> 12)) /
-            (Spd >> 12);
-        Spd = M3dMaths_SquareRoot0(
-                  Mips_CVecDotProd(
-                      (CVector *)&bruce->CSuper.CBody.mVel,
-                      (CVector *)&bruce->CSuper.CBody.mVel))
-              << 6;
+        mVel.vx = LimitVelocityComponent(this, mVel.vx, Spd);
+        mVel.vy = LimitVelocityComponent(this, mVel.vy, Spd);
+        mVel.vz = LimitVelocityComponent(this, mVel.vz, Spd);
+        Spd = FixedVectorLength(mVel);
     }
 
     if (GGame != 7)
-        AutoKickEnabled = reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex];
+        AutoKickEnabled = GCareer.Options.AutoKickEnabled[mIndex];
     else
         AutoKickEnabled =
-            reinterpret_cast<SCareerOptionsPhysicsOwner *>(&GCareer)->AutoKickEnabled[bruce->mIndex ^ GHorsePlayer];
+            GCareer.Options.AutoKickEnabled[mIndex ^ GHorsePlayer];
 
     if (AutoKickEnabled == 0)
     {
         /* Below walking pace the skater bleeds speed; below a crawl it stops. */
-        if (PhysicsAbsolute(Spd) < 0x10000)
+        if (PhysicsAbsolute(Spd) < 16 * ONE)
         {
-            bruce->CSuper.CBody.mVel.x -= bruce->CSuper.CBody.mVel.x / 32;
-            bruce->CSuper.CBody.mVel.y -= bruce->CSuper.CBody.mVel.y / 32;
-            bruce->CSuper.CBody.mVel.z -= bruce->CSuper.CBody.mVel.z / 32;
+            mVel.vx -= mVel.vx / 32;
+            mVel.vy -= mVel.vy / 32;
+            mVel.vz -= mVel.vz / 32;
         }
 
-        if (PhysicsAbsolute(Spd) < 0x2000)
+        if (PhysicsAbsolute(Spd) < 2 * ONE)
         {
-            bruce->CSuper.CBody.mVel.x -= bruce->CSuper.CBody.mVel.x / 4;
-            if (PhysicsAbsolute(bruce->CSuper.CBody.mVel.x) < 0x10)
-                bruce->CSuper.CBody.mVel.x = 0;
+            mVel.vx -= mVel.vx / 4;
+            if (PhysicsAbsolute(mVel.vx) < 16)
+                mVel.vx = 0;
 
-            bruce->CSuper.CBody.mVel.y -= bruce->CSuper.CBody.mVel.y / 4;
-            if (PhysicsAbsolute(bruce->CSuper.CBody.mVel.y) < 0x10)
-                bruce->CSuper.CBody.mVel.y = 0;
+            mVel.vy -= mVel.vy / 4;
+            if (PhysicsAbsolute(mVel.vy) < 16)
+                mVel.vy = 0;
 
-            bruce->CSuper.CBody.mVel.z -= bruce->CSuper.CBody.mVel.z / 4;
-            if (PhysicsAbsolute(bruce->CSuper.CBody.mVel.z) < 0x10)
-                bruce->CSuper.CBody.mVel.z = 0;
+            mVel.vz -= mVel.vz / 4;
+            if (PhysicsAbsolute(mVel.vz) < 16)
+                mVel.vz = 0;
         }
     }
 }
 
-#undef PHYSICS_RECON_LIMIT_MAX_SPEED
-
 /**
- * CheckForTriggers__6CBruce — Probe the skater's movement segment for trigger
- * zones and dispatch command-point collision/execute resets around the raycast.
+ * Probe the skater's movement segment, from just behind last frame's position,
+ * for trigger zones, with this skater as pCurrentPlayer.  His command-point
+ * collision flags are reset before the probe and executed flags after it.
  *
  * Address:   0x8001E9B8
- * Mangled:   CheckForTriggers__6CBruce
- * Demangled: CBruce::CheckForTriggers(void)
- *
+ * CBruce::CheckForTriggers(void)
  */
 void CBruce::CheckForTriggers()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    if (PhysicsTriggerInitialized == 0)
-    {
-        PhysicsTriggerInitialized = 1;
-    }
+    static CVector last_valid;
 
-    CVector check = *(CVector *)&bruce->CSuper.CBody.CItem.mPos - *(CVector *)&bruce->CSuper.CBody.mOldPos;
+    CVector check = mPos - mOldPos;
     SLineInfo LInfo;
     CVector unit;
 
     if ((check.vx | check.vy | check.vz) != 0)
     {
-        int *last_valid = &last_valid_401_gp;
-        *(Vec3 *)last_valid = *(Vec3 *)&check;
-
-        Utils_CalcUnit(
-            unit, *reinterpret_cast<const CVector *>(last_valid));
-        CVector old = *(CVector *)&bruce->CSuper.CBody.mOldPos - unit * 0x10;
+        last_valid = check;
+        Utils_CalcUnit(unit, last_valid);
+        CVector old = mOldPos - unit * 16;
 
         LInfo.StartCoords.Set(old.vx, old.vy, old.vz);
         LInfo.EndCoords.Set(
-            bruce->CSuper.CBody.CItem.mPos.x, bruce->CSuper.CBody.CItem.mPos.y, bruce->CSuper.CBody.CItem.mPos.z);
+            mPos.vx, mPos.vy, mPos.vz);
         M3dColij_InitLineInfo(&LInfo);
 
         LInfo.RecordTriggerZoneHits = 1;
-        Trig_ResetCPCollisionFlags(bruce->mIndex + 1);
-        pCurrentPlayer = reinterpret_cast<CBruce *>(bruce);
+        Trig_ResetCPCollisionFlags(mIndex + 1);
+        pCurrentPlayer = this;
         M3dZone_LineToItemNotSCached(&LInfo, 1);
-        Trig_ResetCPExecutedFlags(bruce->mIndex + 1);
+        Trig_ResetCPExecutedFlags(mIndex + 1);
         pCurrentPlayer = 0;
     }
 }
 
+/** Player-one multiplayer wins, losses, streak, and high-tag record. */
+int GWins1 = 0;
+int GLosses1 = 0;
+int GStreak1 = 0;
+int GHighTags1 = 0;
+
+/** Player-two multiplayer wins, losses, streak, and high-tag record. */
+int GWins2 = 0;
+int GLosses2 = 0;
+int GStreak2 = 0;
+int GHighTags2 = 0;
+
+/** Collision-face masks and active extra-animation count. */
+int Face_Air = 0;
+int Face_Skateable = 0;
+int Face_WallRide = 0;
+int Face_Visible = 0;
+int Face_Terrain = 0;
+int NumExtraAnims = 0;
+
 /**
- * HandleBailStates__6CBruce
+ * Constrain the skater's motion while he is bailing.  Horizontal acceleration
+ * and jump state are cleared, upward velocity is removed for a limited bail or
+ * on an invisible face, and the script-set heavy friction slows him down.
  *
  * Address:   0x8001EB00
- * Mangled:   HandleBailStates__6CBruce
- * Demangled: CBruce::HandleBailStates(void)
- *
+ * CBruce::HandleBailStates(void)
  */
 void CBruce::HandleBailStates()
 {
-    // The original build allocates a 0x18-byte frame for locals that leave no
-    // other trace in the emitted code (same pattern as TrickObRail's empty
-    // 0x10 frame). An unreferenced local array reproduces the frame: the
-    // prologue's sp adjust lands in the first branch delay slot and the
-    // epilogue's restore fills the jr delay slot, with no memory accesses.
-    int frame[6];
-
-    CBrucePhysicsSlice *bruce = (CBrucePhysicsSlice *)this;
-    if (bruce->mInBail != 0)
+    if (mInBail != 0)
     {
-        bruce->CSuper.CBody.mAcc.x = 0;
-        bruce->CSuper.CBody.mAcc.z = 0;
-        bruce->mJumpPending = 0;
-        bruce->mManIsJumping = 0;
+        mAcc.vx = 0;
+        mAcc.vz = 0;
+        mJumpPending = 0;
+        mManIsJumping = 0;
 
-        if (bruce->mLimitBailVel == 0 || bruce->mPhysicsState == 2)
+        if (mLimitBailVel == DO_LIMIT || mPhysicsState == PHYSICS_ON_INVISIBLE)
         {
-            if (bruce->CSuper.CBody.mVel.y < 0)
-                bruce->CSuper.CBody.mVel.y = 0;
+            if (mVel.vy < 0)
+                mVel.vy = 0;
         }
 
-        int friction = bruce->mHeavyFriction;
-        if (friction != 0)
+        if (mHeavyFriction != 0)
         {
-            int vx = bruce->CSuper.CBody.mVel.x;
-            int dx = vx / friction;
-            int vy = bruce->CSuper.CBody.mVel.y;
-            int dy = vy / friction;
-            int vz = bruce->CSuper.CBody.mVel.z;
-            int dz = vz / friction;
-            int timeScale = TimeScale;
-
-            bruce->CSuper.CBody.mVel.x = vx - ((dx * timeScale) >> 8);
-            bruce->CSuper.CBody.mVel.y = vy - ((dy * timeScale) >> 8);
-            bruce->CSuper.CBody.mVel.z = vz - ((dz * timeScale) >> 8);
+            mVel.vx -= ((mVel.vx / mHeavyFriction) * TimeScale) >> TimeScaleShift;
+            mVel.vy -= ((mVel.vy / mHeavyFriction) * TimeScale) >> TimeScaleShift;
+            mVel.vz -= ((mVel.vz / mHeavyFriction) * TimeScale) >> TimeScaleShift;
         }
     }
 }
 
 /**
- * CheckSideCollisions__6CBruce
+ * Probe both sides of the skater (at a wider distance while bailing) and
+ * restore the starting position when walls on both sides push him.
  *
  * Address:   0x8001EBF0
- * Mangled:   CheckSideCollisions__6CBruce
- * Demangled: CBruce::CheckSideCollisions(void)
- *
- * @param bruce Owner-local view of the implicit `this` pointer.
+ * CBruce::CheckSideCollisions(void)
  */
-void Physics_CheckSideCollisions(CBrucePhysicsSlice *bruce)
+void CBruce::CheckSideCollisions()
 {
-    int in_bail = bruce->mInBail;
-    CVector Debounce = *(CVector *)&bruce->CSuper.CBody.CItem.mPos;
+    CVector Debounce = mPos;
+    int SideCol = mInBail ? 70 : 10;
 
-    int SideDistance = 0xa;
-    if (in_bail != 0)
-        SideDistance = 0x46;
-
-    int SideCol = reinterpret_cast<CBruce *>(bruce)->CheckSide(
-        -1, SideDistance, 1);
-    if (SideCol != 0) {
-        SideCol = reinterpret_cast<CBruce *>(bruce)->CheckSide(
-            1, SideDistance, 1);
-    } else {
-        SideCol = reinterpret_cast<CBruce *>(bruce)->CheckSide(
-            1, SideDistance, 1);
-        if (SideCol == 0)
-            return;
-        SideCol = reinterpret_cast<CBruce *>(bruce)->CheckSide(
-            -1, SideDistance, 1);
-    }
-    if (SideCol != 0)
+    if (CheckSide(-1, SideCol, 1))
     {
-        *(CVector *)&bruce->CSuper.CBody.CItem.mPos = Debounce;
+        if (CheckSide(1, SideCol, 1))
+        {
+            mPos = Debounce;
+        }
+    }
+    else if (CheckSide(1, SideCol, 1) && CheckSide(-1, SideCol, 1))
+    {
+        mPos = Debounce;
     }
 }
 
@@ -9719,211 +7805,190 @@ void Physics_CheckSideCollisions(CBrucePhysicsSlice *bruce)
  * Dispatch the skater's current physics state.
  *
  * Address:   0x8001ECAC
- * Mangled:   HandlePhysicsStates__6CBruce
- * Demangled: CBruce::HandlePhysicsStates(void)
- *
+ * CBruce::HandlePhysicsStates(void)
  */
 void CBruce::HandlePhysicsStates()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    switch (bruce->mPhysicsState)
+    switch (mPhysicsState)
     {
-    case 0:
-        bruce->mGrindLean = 0;
-        bruce->mGrindLeanDir = 0;
-        bruce->mGrindLeanAcc = 0;
-        bruce->mGrindTime = 0;
-        bruce->mNumGrinds = 0;
-        bruce->mDontStickRail = 0;
-        bruce->mGaps = 0;
-        bruce->mpGrindGapTrick = 0;
-        if (bruce->mBrakeMode == 0 && bruce->mInBail == 0
-            && bruce->mManual == 0 && bruce->CSuper.mAnim != 0x82
-            && (char)bruce->mPad->RightTwo.Triggered != 0)
+    case PHYSICS_ON_GROUND:
+        mGrindLean = 0;
+        mGrindLeanDir = 0;
+        mGrindLeanAcc = 0;
+        mGrindTime = 0;
+        mNumGrinds = 0;
+        mDontStickRail = 0;
+        mGaps = 0;
+        mpGrindGapTrick = 0;
+        if (mBrakeMode == 0 && mInBail == 0
+            && mManual == 0 && mAnim != CessSlideAnim
+            && mPad->RightTwo.Triggered != 0)
         {
-            bruce->mPad->RightTwo.Triggered = 0;
+            mPad->RightTwo.Triggered = 0;
             unsigned int sound = (Rnd(0x80) >= 0x40) ? 0xAE : 0xAF;
-            SFX_PlayX(sound, 0x2000, 0);
-            reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x82, 0x2542);
-            bruce->mCess = 1;
+            SFX_PlayX(sound, SkaterSoundVolume, 0);
+            this->Debug_RunAnim(CessSlideAnim, 9538);
+            mCess = 1;
         }
-        ((CBruce *)bruce)->DoOnGroundPhysics();
-        reinterpret_cast<CBruce *>(bruce)->DoManualPhysics();
+        DoOnGroundPhysics();
+        this->DoManualPhysics();
         goto side_collisions;
-    case 7:
-        ((CBruce *)bruce)->DoOnGroundPhysics();
-        reinterpret_cast<CBruce *>(bruce)->DoManualPhysics();
-        bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
+    case PHYSICS_STOPPED:
+        DoOnGroundPhysics();
+        this->DoManualPhysics();
+        mPos = mOldPos;
     side_collisions:
-        Physics_CheckSideCollisions(bruce);
+        CheckSideCollisions();
         break;
-    case 4:
+    case PHYSICS_ON_RAIL:
     {
-        SGapTrick *p = bruce->mpGrindGapTrick;
+        SGapTrick *p = mpGrindGapTrick;
         if (p != 0)
         {
-            reinterpret_cast<CBruce *>(bruce)->Trick_Trick(
-                p->Name, -(int)p->Score, 2);
-            SFX_PlayX(0xA1, 0x2000, 0);
-            bruce->mpGrindGapTrick = 0;
+            this->Trick_Trick(
+                p->Name, -p->Score, 2);
+            SFX_PlayX(161, SkaterSoundVolume, 0);
+            mpGrindGapTrick = 0;
         }
-        int i = 0;
-        int minimumScore = 0x3039;
-        int *pScore = (int *)&bruce->mGapChecksum[0];
-        int *pCheck = (int *)&bruce->mGapType[0];
-        do
+        enum { ResetGapChecksum = 12345 };
+        for (int i = 0; i < 10; i++)
         {
-            if (*pCheck < 10000)
-                *pScore = minimumScore;
-            pScore++;
-            i++;
-            pCheck++;
-        } while (i < 10);
-        ((CBruce *)bruce)->DoOnRailPhysics();
+            if (mGapType[i] < 10000)
+                mGapChecksum[i] = ResetGapChecksum;
+        }
+        DoOnRailPhysics();
         break;
     }
-    case 8:
-        ((CBruce *)bruce)->DoHandPlantPhysics();
+    case PHYSICS_IN_HANDPLANT:
+        DoHandPlantPhysics();
         break;
-    case 6:
-        reinterpret_cast<CBruce *>(bruce)->DoFootPlantPhysics();
-    case 1:
-        reinterpret_cast<CBruce *>(bruce)->DoInAirPhysics();
+    case PHYSICS_IN_FOOTPLANT:
+        this->DoFootPlantPhysics();
+        // Fall through to the airborne update in the same frame.
+    case PHYSICS_IN_AIR:
+        this->DoInAirPhysics();
         break;
-    case 5:
-        bruce->mDontStickRail = 0;
-        reinterpret_cast<CBruce *>(bruce)->DoWallRidePhysics();
+    case PHYSICS_IN_WALLRIDE:
+        mDontStickRail = 0;
+        this->DoWallRidePhysics();
         break;
-    case 3:
-        reinterpret_cast<CBruce *>(bruce)->DoInAirPhysics();
-        if (bruce->mPhysicsState == 3)
+    case PHYSICS_IN_AIR_STICK_TO:
+        this->DoInAirPhysics();
+        if (mPhysicsState == PHYSICS_IN_AIR_STICK_TO)
         {
             int xframes = XFrames;
-            int landedTime = bruce->mInAirStickToStart;
-            if (xframes - landedTime > 0x19)
-                Physics_StateTransition(bruce, 1, 0x2589);
+            int landedTime = mInAirStickToStart;
+            if (xframes - landedTime > 25)
+                StateTransition(PHYSICS_IN_AIR, 9609);
         }
         break;
-    case 2:
-        ((CBruce *)bruce)->DoOnGroundPhysics();
+    case PHYSICS_ON_INVISIBLE:
+        DoOnGroundPhysics();
         break;
     }
 }
 
 /**
- * HandleBraking__6CBruce
+ * Apply braking input and braking-state transitions.
  *
  * Address:   0x8001EF10
- * Mangled:   HandleBraking__6CBruce
- * Demangled: CBruce::HandleBraking(void)
- *
- */
-/*
- * The recovered top-level locals and case order follow MAIN.SYM's lexical
- * scopes and SLD line order.  Signed pad-axis tests, the two braking formulas,
- * and the animation transition arguments are recovered from the target body.
+ * CBruce::HandleBraking(void)
  */
 void CBruce::HandleBraking()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
+    enum { MinimumBrakeSpeed = 10 * ONE };
     int DownOnly;
     int BrakeVal;
     int Speed;
     int Angle;
 
-    /* The state word is only read once the three early-outs pass, so the
-     * condition dereferences it directly rather than hoisting it. */
-    if (bruce->mCess != 0 || bruce->mManual != 0 ||
-        bruce->mInBail != 0 ||
-        (bruce->mPhysicsState != 7 && bruce->mPhysicsState != 0))
+    /* Braking applies only on the ground or while stopped, and not while
+     * cessing, in a manual or bailing; otherwise a stopped skater returns to
+     * the ground state. */
+    if (mCess != 0 || mManual != 0 ||
+        mInBail != 0 ||
+        (mPhysicsState != PHYSICS_STOPPED && mPhysicsState != PHYSICS_ON_GROUND))
     {
-        if (bruce->mPhysicsState == 7)
+        if (mPhysicsState == PHYSICS_STOPPED)
         {
-            Physics_StateTransition(bruce, 0, 0x25AA);
-            bruce->mBrakeMode = 0;
+            StateTransition(PHYSICS_ON_GROUND, 9642);
+            mBrakeMode = 0;
             return;
         }
     }
     else
     {
-        SControl *pad = bruce->mPad;
+        SControl *pad = mPad;
         DownOnly = 0;
-        if (((char)pad->Down.Pressed != 0 && (char)pad->Left.Pressed == 0 &&
-             (char)pad->Right.Pressed == 0) ||
-            (*(signed char *)&bruce->mAY > 0 &&
-             *(signed char *)&bruce->mAX == 0))
+        if ((pad->Down.Pressed != 0 && pad->Left.Pressed == 0 &&
+             pad->Right.Pressed == 0) ||
+            (mAY > 0 && mAX == 0))
         {
             DownOnly = 1;
         }
 
-        if (bruce->mPhysicsState == 7 && !DownOnly)
+        if (mPhysicsState == PHYSICS_STOPPED && !DownOnly)
         {
-            Physics_StateTransition(bruce, 0, 0x25BC);
+            StateTransition(PHYSICS_ON_GROUND, 9660);
         }
 
-        /* Brake threshold falls off with the board's lean. */
-        Angle = (bruce->mLastPolyNormal.vy * -0x1000) >> 12;
-        if (Angle < 0x300)
+        /* The brake threshold rises with the slope of the surface underfoot. */
+        Angle = (mLastPolyNormal.vy * -ONE) >> 12;
+        if (Angle < 768)
         {
-            Angle = 0x300;
+            Angle = 768;
         }
-        BrakeVal = 0x1000 - Angle;
-        BrakeVal = (BrakeVal * 0x1800) / 0xD0;
-        if (BrakeVal < 0xA000)
+        BrakeVal = ONE - Angle;
+        BrakeVal = (BrakeVal * 6144) / 208;
+        if (BrakeVal < MinimumBrakeSpeed)
         {
-            BrakeVal = 0xA000;
+            BrakeVal = MinimumBrakeSpeed;
         }
 
-        /* The target keeps this velocity address across the dot product and
-         * the later three-component clear. */
-        CVector *pVel = (CVector *)&bruce->CSuper.CBody.mVel;
-        Speed = M3dMaths_SquareRoot0(
-                    Mips_CVecDotProd(pVel, pVel))
-                << 6;
+        CVector *pVel = &mVel;
+        Speed = FixedVectorLength(*pVel);
 
-        if (bruce->mPhysicsState == 0 && DownOnly)
+        if (mPhysicsState == PHYSICS_ON_GROUND && DownOnly)
         {
             if (BrakeVal < Speed)
             {
-                Angle = (int)((unsigned int)bruce->mAY << 24) >> 28;
-                if ((int)((unsigned int)bruce->mAY << 24) > 0)
+                Angle = mAY >> 4;
+                if (mAY > 0)
                 {
-                    bruce->CSuper.CBody.mVel.x -=
-                        (((bruce->CSuper.CBody.mVel.x * Angle) / 0x80)
-                         * TimeScale) >> 8;
-                    bruce->CSuper.CBody.mVel.y -=
-                        (((bruce->CSuper.CBody.mVel.y * Angle) / 0x80)
-                         * TimeScale) >> 8;
-                    bruce->CSuper.CBody.mVel.z -=
-                        (((bruce->CSuper.CBody.mVel.z * Angle) / 0x80)
-                         * TimeScale) >> 8;
+                    mVel.vx -=
+                        (((mVel.vx * Angle) / 128)
+                         * TimeScale) >> TimeScaleShift;
+                    mVel.vy -=
+                        (((mVel.vy * Angle) / 128)
+                         * TimeScale) >> TimeScaleShift;
+                    mVel.vz -=
+                        (((mVel.vz * Angle) / 128)
+                         * TimeScale) >> TimeScaleShift;
                 }
                 else
                 {
-                    bruce->CSuper.CBody.mVel.x -=
-                        ((bruce->CSuper.CBody.mVel.x >> 4)
-                         * TimeScale) >> 8;
-                    bruce->CSuper.CBody.mVel.y -=
-                        ((bruce->CSuper.CBody.mVel.y >> 4)
-                         * TimeScale) >> 8;
-                    bruce->CSuper.CBody.mVel.z -=
-                        ((bruce->CSuper.CBody.mVel.z >> 4)
-                         * TimeScale) >> 8;
+                    mVel.vx -=
+                        ((mVel.vx >> 4)
+                         * TimeScale) >> TimeScaleShift;
+                    mVel.vy -=
+                        ((mVel.vy >> 4)
+                         * TimeScale) >> TimeScaleShift;
+                    mVel.vz -=
+                        ((mVel.vz >> 4)
+                         * TimeScale) >> TimeScaleShift;
                 }
             }
-            else if (BrakeVal < 0xA001)
+            else if (BrakeVal <= MinimumBrakeSpeed)
             {
-                Physics_StateTransition(bruce, 7, 0x25F1);
-                bruce->CSuper.CBody.mVel.x = 0;
-                ((int *)pVel)[1] = 0;
-                ((int *)pVel)[2] = 0;
+                StateTransition(PHYSICS_STOPPED, 9713);
+                pVel->vx = 0;
+                pVel->vy = 0;
+                pVel->vz = 0;
             }
         }
 
         int next;
-        switch (bruce->mBrakeMode)
+        switch (mBrakeMode)
         {
         case 0:
             if (!DownOnly)
@@ -9932,70 +7997,68 @@ void CBruce::HandleBraking()
             }
             if (BrakeVal < Speed)
             {
-                if (bruce->mManIsCrouched == 0 && Speed < 0x30000)
+                if (mManIsCrouched == 0 && Speed < 48 * ONE)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x31, 0x2604);
+                    this->Debug_RunAnim(SlowBrakeAnim, 9732);
                     next = 5;
                 }
                 else
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0x83, 0x2609);
+                    this->Debug_RunAnim(BrakeSlideAnim, 9737);
                     next = 1;
                 }
                 goto store;
             }
-            bruce->mBrakeMode = 0;
+            mBrakeMode = 0;
             goto lockout;
 
         case 1:
             if (!DownOnly ||
-                Speed < BrakeVal + bruce->CSuper.mFrame * 0x1000)
+                Speed < BrakeVal + mFrame * ONE)
             {
-                bruce->CSuper.mAnimFinished = 0;
-                bruce->CSuper.mAnimDir = -1;
-                int temp = bruce->CSuper.mStartFrame;
-                bruce->CSuper.mStartFrame =
-                    (short)(signed char)bruce->CSuper.mTargetFrame;
-                bruce->CSuper.mTargetFrame = (unsigned char)temp;
-                bruce->mBrakeMode = 3;
+                mAnimFinished = 0;
+                mAnimDir = -1;
+                int temp = mStartFrame;
+                mStartFrame = mTargetFrame;
+                mTargetFrame = temp;
+                mBrakeMode = 3;
                 if (DownOnly)
                 {
                     unsigned int sound = (Rnd(0x80) >= 0x40) ? 0xB0 : 0xB1;
-                    SFX_PlayX(sound, 0x2000, 0);
-                    ((Dust *)&bruce->mDust[0])->Reset(
-                        bruce->mTerrain, 2);
+                    SFX_PlayX(sound, SkaterSoundVolume, 0);
+                    mDust.Reset(
+                        mTerrain, 2);
                 }
             }
             goto lockout;
 
         case 5:
             if (!DownOnly ||
-                Speed < BrakeVal + bruce->CSuper.mFrame * 0x1000)
+                Speed < BrakeVal + mFrame * ONE)
             {
-                bruce->CSuper.mAnimFinished = 0;
-                bruce->CSuper.mAnimDir = -1;
-                int temp = bruce->CSuper.mStartFrame;
-                bruce->CSuper.mStartFrame =
-                    (short)(signed char)bruce->CSuper.mTargetFrame;
-                bruce->CSuper.mTargetFrame = (unsigned char)temp;
-                bruce->mBrakeMode = 6;
-                if (DownOnly && bruce->CSuper.mFrame > 4)
+                mAnimFinished = 0;
+                mAnimDir = -1;
+                int temp = mStartFrame;
+                mStartFrame = mTargetFrame;
+                mTargetFrame = temp;
+                mBrakeMode = 6;
+                if (DownOnly && mFrame > 4)
                 {
-                    SFX_PlayX(2, 0x2000, 0);
+                    SFX_PlayX(2, SkaterSoundVolume, 0);
                 }
             }
             goto lockout;
 
         case 3:
-            if (bruce->CSuper.mAnimFinished != 0)
+            if (mAnimFinished != 0)
             {
-                if (bruce->mManIsCrouched == 0)
+                if (mManIsCrouched == 0)
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim2(8, 0x13, 0, 0x2651);
+                    this->Debug_RunAnim2(CrouchAnim, 19, 0, 9809);
                 }
                 else
                 {
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1A, 0x13, 0x2653);
+                    this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 9811);
                 }
                 next = 4;
                 goto store;
@@ -10003,16 +8066,16 @@ void CBruce::HandleBraking()
             goto lockout;
 
         case 6:
-            if (bruce->CSuper.mAnimFinished != 0)
+            if (mAnimFinished != 0)
             {
-                reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x265D);
+                this->Debug_RunAnim(RollAnim, 9821);
                 next = 4;
             store:
-                bruce->mBrakeMode = next;
+                mBrakeMode = next;
             }
 
         lockout:
-            bruce->mKickLockout = 2;
+            mKickLockout = 2;
             return;
 
         case 4:
@@ -10028,74 +8091,52 @@ void CBruce::HandleBraking()
     }
 
 clear:
-    bruce->mBrakeMode = 0;
+    mBrakeMode = 0;
 }
 
 /**
- * HandleFlips__6CBruce — flip rotation update
+ * Advance the flip angle and consume one requested rotation whenever the
+ * angle crosses a full-turn boundary; after the last one the angle and flip
+ * speed are cleared.
  *
  * Address:   0x8001F45C
- * Mangled:   HandleFlips__6CBruce
- * Demangled: CBruce::HandleFlips(void)
- *
+ * CBruce::HandleFlips(void)
  */
 void CBruce::HandleFlips()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-    register int flipCount asm("$6") = bruce->mFlipNum;
-    if (flipCount != 0)
+    if (mFlipNum != 0)
     {
-        int flipSpeed = bruce->mFlipSpeed;
-        int timeScale = TimeScale;
-        int product = flipSpeed * timeScale;
-        int flipAngle = bruce->mFlipAngle;
-        int delta = product >> 8;
-        int newAngle = flipAngle + delta;
-        bruce->mFlipAngle = newAngle;
-        if (((newAngle ^ flipAngle) & 0x1000) != 0)
+        int old = mFlipAngle;
+        mFlipAngle += (mFlipSpeed * TimeScale) >> TimeScaleShift;
+        if (((mFlipAngle ^ old) & PhysicsFullTurn) != 0)
         {
-            int newCount = flipCount - 1;
-            asm volatile("" : "+r"(flipCount));
-            bruce->mFlipNum = newCount;
-            if (newCount == 0)
+            if (--mFlipNum == 0)
             {
-                bruce->mFlipAngle = 0;
-                bruce->mFlipSpeed = 0;
+                mFlipAngle = 0;
+                mFlipSpeed = 0;
             }
         }
     }
 }
 
 /**
- * HandleTimer__6CBruce
+ * End the game when the skater's play time runs out.  Game mode 2 has no
+ * timer; in auto-test the run quits after 100 frames, and a career
+ * competition plays its end sound before Game_Over is called.  Only acts while
+ * GState is zero.
  *
  * Address:   0x8001F4C0
- * Mangled:   HandleTimer__6CBruce
- * Demangled: CBruce::HandleTimer(void)
- *
+ * CBruce::HandleTimer(void)
  */
 void CBruce::HandleTimer()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
     int game = GGame;
     if (game == 2)
         return;
 
     int autotest = GAutoTest;
-    int timer;
-    if (autotest != 0)
-    {
-        timer = 100 - XFrames;
-    }
-    else
-    {
-        int limit = bruce->mPlayTime;
-        timer = limit - XFrames;
-    }
-
-    if (timer >= 0)
+    int ticks = autotest ? 100 - XFrames : mPlayTime - XFrames;
+    if (ticks >= 0)
         return;
 
     if (GState != 0)
@@ -10111,7 +8152,7 @@ void CBruce::HandleTimer()
     {
         if (Levels[GLevel].isCompetition != 0)
         {
-            SFX_PlayX(0xA0, 0x2000, 0);
+            SFX_PlayX(160, SkaterSoundVolume, 0);
         }
     }
 
@@ -10119,346 +8160,289 @@ void CBruce::HandleTimer()
 }
 
 /**
- * DoPhysics__6CBruce
+ * Run one frame of skater physics.  Updates dust, blood and timers, then
+ * handles the timer, flips, steering, kicks, jumps, tricks and braking before
+ * dispatching the current physics state and bail constraints.  Afterwards
+ * resolves collisions with the other player and nearby walls, moves the
+ * skater to his new position through collision-safe probes, checks trigger
+ * zones, and integrates acceleration into a speed-limited velocity.
  *
  * Address:   0x8001F5A8
- * Mangled:   DoPhysics__6CBruce
- * Demangled: CBruce::DoPhysics(void)
- *
+ * CBruce::DoPhysics(void)
  */
 void CBruce::DoPhysics()
 {
-    CBrucePhysicsSlice *bruce =
-        reinterpret_cast<CBrucePhysicsSlice *>(this);
-
-    ((Dust *)&bruce->mDust[0])->Update((CBruce *)bruce);
-    ((Blood *)&bruce->mBlood[0])->Update((CBruce *)bruce);
+    mDust.Update(this);
+    mBlood.Update(this);
 
     WorldUp.vx = 0;
-    WorldUp.vy = -0x1000;
+    WorldUp.vy = -ONE;
     WorldUp.vz = 0;
-    ((CVectorPhysicsOwner *)((int)&bruce->mAirGravity))->Set(
-        0, bruce->mTrickGravity * 0x82, 0);
+    mAirGravity.Set(0, mTrickGravity * AirGravityPerPoint, 0);
 
     /* Three per-frame countdowns; the first clamps below zero, the others below one. */
-    if (bruce->mWasAir != 0)
+    if (mWasAir != 0)
     {
-        int t = bruce->mWasAir - 5;
-        bruce->mWasAir = t;
+        int t = mWasAir - 5;
+        mWasAir = t;
         if (t < 0)
-            bruce->mWasAir = 0;
+            mWasAir = 0;
     }
-    if (bruce->mMagicPoints != 0)
+    if (mMagicPoints != 0)
     {
-        int t = bruce->mMagicPoints - 2;
-        bruce->mMagicPoints = t;
+        int t = mMagicPoints - 2;
+        mMagicPoints = t;
         if (t < 1)
-            bruce->mMagicPoints = 0;
+            mMagicPoints = 0;
     }
-    if (bruce->mMagicTime != 0)
+    if (mMagicTime != 0)
     {
-        int t = bruce->mMagicTime - 2;
-        bruce->mMagicTime = t;
+        int t = mMagicTime - 2;
+        mMagicTime = t;
         if (t < 1)
-            bruce->mMagicTime = 0;
+            mMagicTime = 0;
     }
 
-    /* Crouch latch: stamped with the frame counter while the pad is held down. */
-    SControl *pad = bruce->mPad;
-    if (((char)pad->Up.Pressed != 0 ||
-         *(signed char *)&bruce->mAY < -0x28) &&
-        (char)pad->Left.Pressed == 0 && (char)pad->Right.Pressed == 0 &&
-        *(signed char *)&bruce->mAX == 0)
+    /* mJustUp holds the frame on which Up (or the stick pushed up) started
+       being held on its own, and is cleared when it is let go. */
+    SControl *pad = mPad;
+    if ((pad->Up.Pressed != 0 ||
+         mAY < -StickDeadZone) &&
+        pad->Left.Pressed == 0 && pad->Right.Pressed == 0 &&
+        mAX == 0)
     {
-        if (bruce->mJustUp == 0)
-            bruce->mJustUp = XFrames;
+        if (mJustUp == 0)
+            mJustUp = XFrames;
     }
     else
-        bruce->mJustUp = 0;
+        mJustUp = 0;
 
-    bruce->mLastVel = bruce->CSuper.CBody.mVel;
+    mLastVel = mVel;
     BaddyCollisionCheck = 1;
     BulletCollisionCheck = 0;
 
-    reinterpret_cast<CBruce *>(bruce)->Trick_PlayerInit(0);
-    reinterpret_cast<CBruce *>(bruce)->HandleTimer();
-    reinterpret_cast<CBruce *>(bruce)->HandleFlips();
-    reinterpret_cast<CBruce *>(bruce)->FRUVectorsFromRotMatrix();
-    reinterpret_cast<CBruce *>(bruce)->HandleSpin();
+    this->Trick_PlayerInit(0);
+    this->HandleTimer();
+    this->HandleFlips();
+    this->FRUVectorsFromRotMatrix();
+    this->HandleSpin();
 
-    if (bruce->mPhysicsState != 1)
-        bruce->mIgnoreCar = 0;
+    if (mPhysicsState != PHYSICS_IN_AIR)
+        mIgnoreCar = 0;
 
-    bruce->CSuper.CBody.mAcc.z = 0;
-    bruce->CSuper.CBody.mAcc.y = 0;
-    bruce->CSuper.CBody.mAcc.x = 0;
+    mAcc.vz = 0;
+    mAcc.vy = 0;
+    mAcc.vx = 0;
 
-    ((CBruce *)bruce)->HandleKick();
-    ((CBruce *)bruce)->HandleJump();
+    HandleKick();
+    HandleJump();
 
-    if (bruce->mPhysicsState != 5 &&
-        bruce->CSuper.mAnimFinished != 0)
+    if (mPhysicsState != PHYSICS_IN_WALLRIDE &&
+        mAnimFinished != 0)
     {
-        int animation = bruce->CSuper.mAnim;
-        if (animation < 0x25)
+        int animation = mAnim;
+        if (animation < 37)
         {
-            if (animation >= 0x23)
+            if (animation >= 35)
             {
-                if (bruce->mPhysicsState == 0)
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x26FC);
+                if (mPhysicsState == PHYSICS_ON_GROUND)
+                    this->Debug_RunAnim(RollAnim, 9980);
                 else
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0xE, 0x26FE);
+                    this->Debug_RunAnim(JumpAirAnim, 9982);
             }
         }
     }
 
-    reinterpret_cast<CBruce *>(bruce)->HandleTricksNew();
-    reinterpret_cast<CBruce *>(bruce)->HandleBraking();
+    this->HandleTricksNew();
+    this->HandleBraking();
 
-    if (bruce->CSuper.mAnimFinished != 0)
+    if (mAnimFinished != 0)
     {
-        int animation = bruce->CSuper.mAnim;
-        if (animation < 0xD)
+        int animation = mAnim;
+        if (animation < 13)
         {
-            if (animation >= 0xB)
+            if (animation >= 11)
             {
-                if (bruce->mManIsCrouched != 0)
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim3(8, 0x13, 0x1A, 0x13, 0x2713);
+                if (mManIsCrouched != 0)
+                    this->Debug_RunAnim3(CrouchAnim, 19, 26, 19, 10003);
                 else
-                    reinterpret_cast<CBruce *>(bruce)->Debug_RunAnim(0, 0x2717);
+                    this->Debug_RunAnim(RollAnim, 10007);
             }
         }
     }
 
-    /* Rotate the one-frame history aggregates before this frame overwrites them. */
-    bruce->mOldPhysicsState = bruce->mPhysicsState;
-    bruce->mOldRotationMatrix = bruce->mRotationMatrix;
-    bruce->mOldPos2 = bruce->CSuper.CBody.mOldPos;
-    bruce->CSuper.CBody.mOldPos = bruce->CSuper.CBody.CItem.mPos;
+    /* Remember last frame's state, rotation and positions before this frame
+       changes them. */
+    mOldPhysicsState = mPhysicsState;
+    mOldRotationMatrix = mRotationMatrix;
+    mOldPos2 = mOldPos;
+    mOldPos = mPos;
 
-    reinterpret_cast<CBruce *>(bruce)->HandleContinuousSounds();
+    this->HandleContinuousSounds();
 
-    if (bruce->mManIsCrouched != 0)
+    // Crouching raises the kick speed limit. Release it gradually when upright.
+    if (mManIsCrouched != 0)
     {
-        int statsOverride = Cheat_StatsOverride;
-        if (statsOverride == 0)
-        {
-            int stat = Stats[bruce->mSkaterType].Speed;
-            unsigned char board = bruce->mpBoardStats->speed;
-            if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
-            {
-                int value = board + stat + 0x19;
-                bruce->mMaxKickSpeed =
-                    ((value << 12) * 45) / 0x1C;
-            }
-            else
-            {
-                int value = stat + board + 0x16;
-                bruce->mMaxKickSpeed =
-                    ((value << 12) * 45) / 0x1C;
-            }
-        }
-        else
-        {
-            int value = statsOverride + 0x16;
-            bruce->mMaxKickSpeed =
-                ((value << 12) * 45) / 0x1C;
-        }
+        mMaxKickSpeed = PHYSICS_SPEED_LIMIT(this, FastKickSpeedRating);
+    }
+    else if (mMaxKickSpeed > PHYSICS_SPEED_LIMIT(this, KickSpeedRating))
+    {
+        --mMaxKickSpeed;
+    }
+
+    if (mSpeedBoost != 0)
+    {
+        int Speed = FixedVectorLength(mVel) >> 12;
+        mSpeedBoost = mSpeedBoost - 1;
+        mAcc.vx = mAcc.vx + mVel.vx / Speed;
+        mAcc.vy = mAcc.vy + mVel.vy / Speed;
+        mAcc.vz = mAcc.vz + mVel.vz / Speed;
+    }
+
+    /* Make sure there is ground under the skater's current position, falling
+       back to his safe position if there is not. */
+    UberFrig(this, mPos, "restart at start of main physics loop");
+
+    mSafePos = mPos;
+
+    if (mInBail == 0)
+        this->BoardOn();
+    if (mPhysicsState != PHYSICS_IN_HANDPLANT)
+        this->HandleStickToRail();
+
+    if (mInBail != 0 &&
+        mAnim == HeadBailAnim &&
+        mFrame == HeadBloodAtFrame[mSkaterType])
+    {
+        this->BloodSplat(0, 50);
+        mDust.Reset(mTerrain, 1);
+    }
+
+    mGrindTime += 1u;
+
+    if (mFrozen == 0)
+    {
+        this->HandlePhysicsStates();
+        HandleBailStates();
+    }
+
+    if (mPhysicsState != PHYSICS_ON_GROUND)
+    {
+        mManual = 0;
     }
     else
     {
-        int oldMaxKickSpeed = bruce->mMaxKickSpeed;
-        if (Cheat_StatsOverride == 0)
+        if (mManual == 0)
         {
-            int stat = Stats[bruce->mSkaterType].Speed;
-            unsigned char board = bruce->mpBoardStats->speed;
-            if (bruce->mMagicTime != 0 || Cheat_Fire != 0)
-            {
-                int value = board + stat + 0x14;
-                if (((value << 12) * 45) / 0x1C <
-                    oldMaxKickSpeed)
-                    goto lower_max_kick_speed;
-                goto keep_max_kick_speed;
-            }
-            else
-            {
-                int value = stat + board + 0x11;
-                if (((value << 12) * 45) / 0x1C <
-                    oldMaxKickSpeed)
-                    goto lower_max_kick_speed;
-                goto keep_max_kick_speed;
-            }
-        }
-        else
-        {
-            int value = Cheat_StatsOverride + 0x11;
-            if (((value << 12) * 45) / 0x1C >=
-                oldMaxKickSpeed)
-                goto keep_max_kick_speed;
-        }
-lower_max_kick_speed:
-        bruce->mMaxKickSpeed = oldMaxKickSpeed - 1;
-keep_max_kick_speed:;
-    }
-
-    if (bruce->mSpeedBoost != 0)
-    {
-        int Speed = M3dMaths_SquareRoot0(Mips_CVecDotProd(
-                        (CVector *)&bruce->CSuper.CBody.mVel, (CVector *)&bruce->CSuper.CBody.mVel));
-        Speed = (Speed << 6) >> 12;
-        bruce->mSpeedBoost = bruce->mSpeedBoost - 1;
-        bruce->CSuper.CBody.mAcc.x = bruce->CSuper.CBody.mAcc.x + bruce->CSuper.CBody.mVel.x / Speed;
-        bruce->CSuper.CBody.mAcc.y = bruce->CSuper.CBody.mAcc.y + bruce->CSuper.CBody.mVel.y / Speed;
-        bruce->CSuper.CBody.mAcc.z = bruce->CSuper.CBody.mAcc.z + bruce->CSuper.CBody.mVel.z / Speed;
-    }
-
-    /* The by-value CVector argument is the skater's current position. */
-    UberFrig(
-        (CBruce *)bruce,
-        *(CVector *)&bruce->CSuper.CBody.CItem.mPos,
-        (char *)PhysicsDiagnosticPool.loopRestart);
-
-    bruce->mSafePos = bruce->CSuper.CBody.CItem.mPos;
-
-    if (bruce->mInBail == 0)
-        reinterpret_cast<CBruce *>(bruce)->BoardOn();
-    if (bruce->mPhysicsState != 8)
-        reinterpret_cast<CBruce *>(bruce)->HandleStickToRail();
-
-    if (bruce->mInBail != 0 &&
-        bruce->CSuper.mAnim == 0x2E &&
-        bruce->CSuper.mFrame == HeadBloodAtFrame[bruce->mSkaterType])
-    {
-        reinterpret_cast<CBruce *>(bruce)->BloodSplat(0, 0x32);
-        ((Dust *)&bruce->mDust[0])->Reset(bruce->mTerrain, 1);
-    }
-
-    bruce->mGrindTime = bruce->mGrindTime + 1;
-
-    if (bruce->mFrozen == 0)
-    {
-        reinterpret_cast<CBruce *>(bruce)->HandlePhysicsStates();
-        ((CBruce *)bruce)->HandleBailStates();
-    }
-
-    if (bruce->mPhysicsState != 0)
-    {
-        bruce->mManual = 0;
-    }
-    else
-    {
-        if (bruce->mManual == 0)
-        {
-            bruce->mManualTime = 0;
-            bruce->mManualLeanDir = 0;
-            bruce->mManualLeanAcc = 0;
-            bruce->mManualLean = 0;
-            bruce->mManualCheese = 0;
+            mManualTime = 0;
+            mManualLeanDir = 0;
+            mManualLeanAcc = 0;
+            mManualLean = 0;
+            mManualCheese = 0;
         }
     }
 
-    reinterpret_cast<CBruce *>(bruce)->HandlePlayerCollisions();
+    this->HandlePlayerCollisions();
 
-    if (bruce->mPhysicsState == 0 || bruce->mPhysicsState == 7)
+    if (mPhysicsState == PHYSICS_ON_GROUND || mPhysicsState == PHYSICS_STOPPED)
     {
         int savedBullet = BulletCollisionCheck;
-        int wallX = bruce->mUp.x;
+        int wallX = mUp.vx;
         BulletCollisionCheck = 1;
-        if (wallX != 0 || bruce->mUp.z != 0)
+        if (wallX != 0 || mUp.vz != 0)
         {
             SLineInfo line_info;
-            line_info.StartCoords.vx = bruce->CSuper.CBody.CItem.mPos.x;
-            line_info.StartCoords.vy = bruce->CSuper.CBody.CItem.mPos.y;
-            line_info.StartCoords.vz = bruce->CSuper.CBody.CItem.mPos.z;
+            line_info.StartCoords.vx = mPos.vx;
+            line_info.StartCoords.vy = mPos.vy;
+            line_info.StartCoords.vz = mPos.vz;
             line_info.EndCoords.vx = line_info.StartCoords.vx
-                                   + wallX * 0x3C;
+                                   + wallX * 60;
             line_info.EndCoords.vy = line_info.StartCoords.vy
-                                   + bruce->mUp.y * 0x3C;
+                                   + mUp.vy * 60;
             line_info.EndCoords.vz = line_info.StartCoords.vz
-                                   + bruce->mUp.z * 0x3C;
+                                   + mUp.vz * 60;
             M3dColij_InitLineInfo(&line_info);
             M3dZone_LineToItem(&line_info, 1);
 
             if (line_info.pItem != 0)
             {
-                CVector *Front = (CVector *)&bruce->mFront;
-                bruce->mUp.x = 0;
-                bruce->mUp.y = -0x1000;
-                bruce->mUp.z = 0;
+                CVector *Front = &mFront;
+                mUp.vx = 0;
+                mUp.vy = -ONE;
+                mUp.vz = 0;
                 M3dUtils_NormaliseVector(Front);
-                CVector *Wall = (CVector *)&bruce->mUp;
+                CVector *Wall = &mUp;
                 M3dUtils_NormaliseVector(Wall);
                 gte_ldopv1(Front);
                 gte_ldopv2(Wall);
                 gte_op12();
-                CVector *Right = (CVector *)&bruce->mRight;
+                CVector *Right = &mRight;
                 gte_stlvnl(Right);
                 M3dUtils_NormaliseVector(Right);
                 gte_ldopv1(Wall);
                 gte_ldopv2(Right);
                 gte_op12();
                 gte_stlvnl(Front);
-                reinterpret_cast<CBruce *>(bruce)->RotMatrixFromFRUVectors();
-                reinterpret_cast<CBruce *>(bruce)->ReflectHeadingVelocityInPlane(
-                    line_info.Normal, 0x200);
-                bruce->mSameNormal = 0;
+                this->RotMatrixFromFRUVectors();
+                this->ReflectHeadingVelocityInPlane(
+                    line_info.Normal, 512);
+                mSameNormal = 0;
             }
         }
 
-        int lean = bruce->mAnimLeanAngle;
+        int lean = mAnimLeanAngle;
         if (lean != 0)
         {
-            int animation = bruce->CSuper.mAnim;
+            int animation = mAnim;
             int MaxFrame = 0;
             if (animation > 5)
             {
                 if (animation >= 8)
                 {
-                    if (animation < 0xB)
+                    if (animation < 11)
                     {
                         if (animation > 8)
                         {
-                            MaxFrame = 0xC;
+                            MaxFrame = 12;
                             if (lean < 0)
-                                MaxFrame = -0xC;
+                                MaxFrame = -12;
                         }
                     }
                 }
                 else
                 {
-                    MaxFrame = 0x16;
+                    MaxFrame = 22;
                     if (lean < 0)
-                        MaxFrame = -0x16;
+                        MaxFrame = -22;
                 }
             }
             if (MaxFrame != 0)
             {
-                int reach = -((bruce->CSuper.mFrame * 0x5A) / MaxFrame);
+                int reach = -((mFrame * 90) / MaxFrame);
                 SLineInfo line_info;
                 line_info.StartCoords.vx =
-                    bruce->CSuper.CBody.CItem.mPos.x + bruce->mUp.x * 100;
+                    mPos.vx + mUp.vx * 100;
                 line_info.StartCoords.vy =
-                    bruce->CSuper.CBody.CItem.mPos.y + bruce->mUp.y * 100;
+                    mPos.vy + mUp.vy * 100;
                 line_info.StartCoords.vz =
-                    bruce->CSuper.CBody.CItem.mPos.z + bruce->mUp.z * 100;
+                    mPos.vz + mUp.vz * 100;
                 line_info.EndCoords = line_info.StartCoords;
-                line_info.EndCoords.vx += bruce->mRight.x * reach;
-                line_info.EndCoords.vy += bruce->mRight.y * reach;
-                line_info.EndCoords.vz += bruce->mRight.z * reach;
+                line_info.EndCoords.vx += mRight.vx * reach;
+                line_info.EndCoords.vy += mRight.vy * reach;
+                line_info.EndCoords.vz += mRight.vz * reach;
                 M3dColij_InitLineInfo(&line_info);
                 M3dZone_LineToItemNotSCached(&line_info, 1);
 
                 if (line_info.pItem != 0)
                 {
                     int hit = line_info.Distance;
-                    int frame = (hit * MaxFrame) / 0x5A;
-                    *(unsigned short *)((int)&bruce->CSuper.mFrame) =
-                        (unsigned short)PhysicsAbsolute(frame);
-                    if (hit < 0x3C)
+                    int frame = (hit * MaxFrame) / 90;
+                    mFrame = PhysicsAbsolute(frame);
+                    if (hit < 60)
                     {
-                        bruce->CSuper.CBody.CItem.mPos.x += line_info.Normal.vx * 2;
-                        bruce->CSuper.CBody.CItem.mPos.y += line_info.Normal.vy * 2;
-                        bruce->CSuper.CBody.CItem.mPos.z += line_info.Normal.vz * 2;
+                        mPos.vx += line_info.Normal.vx * 2;
+                        mPos.vy += line_info.Normal.vy * 2;
+                        mPos.vz += line_info.Normal.vz * 2;
                     }
                 }
             }
@@ -10466,50 +8450,50 @@ keep_max_kick_speed:;
         BulletCollisionCheck = savedBullet;
     }
 
-    if (bruce->mOnRail == 0)
+    if (mOnRail == 0)
     {
-        int x = bruce->CSuper.CBody.CItem.mPos.x;
-        int y = bruce->CSuper.CBody.CItem.mPos.y;
-        int z = bruce->CSuper.CBody.CItem.mPos.z;
-        bruce->CSuper.CBody.CItem.mPos = bruce->CSuper.CBody.mOldPos;
-        reinterpret_cast<CBruce *>(bruce)->MoveOriginTo(x, y, z);
+        int x = mPos.vx;
+        int y = mPos.vy;
+        int z = mPos.vz;
+        mPos = mOldPos;
+        this->MoveOriginTo(x, y, z);
     }
 
-    reinterpret_cast<CBruce *>(bruce)->CheckForTriggers();
+    this->CheckForTriggers();
 
-    int PhysicsState = bruce->mPhysicsState;
-    if (PhysicsState < 4)
+    int PhysicsState = mPhysicsState;
+    if (PhysicsState < PHYSICS_ON_RAIL)
     {
-        if (PhysicsState > 0)
+        if (PhysicsState > PHYSICS_ON_GROUND)
         {
-            if (bruce->mAirTime == 0)
-                bruce->mAirTime = XFrames;
+            if (mAirTime == 0)
+                mAirTime = XFrames;
         }
         else
         {
-            bruce->mAirTime = 0;
-            bruce->mTrickGravity = 100;
+            mAirTime = 0;
+            mTrickGravity = DefaultTrickGravity;
         }
     }
     else
     {
-        bruce->mAirTime = 0;
-        bruce->mTrickGravity = 100;
+        mAirTime = 0;
+        mTrickGravity = DefaultTrickGravity;
     }
 
-    if (bruce->mFrozen == 0)
+    if (mFrozen == 0)
     {
-        *(CVector *)&bruce->CSuper.CBody.mVel +=
-            ((*(CVector *)&bruce->CSuper.CBody.mAcc * TimeScale) >> 8);
-        reinterpret_cast<CBruce *>(bruce)->LimitFinalSpeed();
+        mVel +=
+            ((mAcc * TimeScale) >> TimeScaleShift);
+        this->LimitFinalSpeed();
     }
     else
     {
-        bruce->CSuper.CBody.mAcc.z = 0;
-        bruce->CSuper.CBody.mAcc.y = 0;
-        bruce->CSuper.CBody.mAcc.x = 0;
+        mAcc.vz = 0;
+        mAcc.vy = 0;
+        mAcc.vx = 0;
     }
 }
 
-// ====== 0x80020164 _GLOBAL_.I.DefaultAnimations ================================
-// Generated from DefaultAnimations and WorldGravity above.
+// Static initialisation of this file's globals, such as WorldGravity.
+// Address: 0x80020164

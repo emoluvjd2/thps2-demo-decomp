@@ -4,13 +4,22 @@
 
 #define gte_ZeroTransVector() \
     __asm__ volatile ( \
-        "ctc2 $zero, $5\n" \
-        "ctc2 $zero, $6\n" \
-        "ctc2 $zero, $7")
+        "ctc2 $0, $5\n" \
+        "ctc2 $0, $6\n" \
+        "ctc2 $0, $7")
 
 #define gte_ldir1(value) __asm__ volatile ("mtc2 %0, $9" : : "r"(value))
 #define gte_ldir2(value) __asm__ volatile ("mtc2 %0, $10" : : "r"(value))
 #define gte_ldir3(value) __asm__ volatile ("mtc2 %0, $11" : : "r"(value))
+
+#define gte_ldmac1(value) __asm__ volatile ("mtc2 %0, $25" : : "r"(value))
+#define gte_ldmac2(value) __asm__ volatile ("mtc2 %0, $26" : : "r"(value))
+#define gte_ldmac3(value) __asm__ volatile ("mtc2 %0, $27" : : "r"(value))
+
+// The MAC registers retain the full results before IR saturation.
+#define gte_stmac1(value) __asm__ volatile ("mfc2 %0, $25" : "=r"(value))
+#define gte_stmac2(value) __asm__ volatile ("mfc2 %0, $26" : "=r"(value))
+#define gte_stmac3(value) __asm__ volatile ("mfc2 %0, $27" : "=r"(value))
 
 #define gte_ldlvnl(v) \
     __asm__ volatile ( \

@@ -1,11 +1,9 @@
-// CREDITS.cpp -- Reconstructed translation unit
-// Original: CREDITS.CPP
-// Functions: 1 compiler-generated static initializer
-// Address range: 0x80089824 - 0x80089824
+// CREDITS.cpp -- Credits sequence data: file names, skater lighting and projection settings.
+// Object: CREDITS.CPP, text 0x80089824-0x80089824
 
 #include "SLIGHT.h"
 
-/** Per-credit-stream counters initialized to their first entries. */
+/** Credits scroll counters, both starting at 1. */
 int SCROLL_COUNT[2] = {1, 1};
 
 /** Filename of the credits music stream. */
@@ -18,8 +16,15 @@ static char CreditsTextFilename[] = "credits.txt";
 static char CreditsFontFilename[] = "credits.fnt";
 
 /**
- * Directional light used by the skater rendered behind the credits.
+ * Movie requests in credits order. GameFMV_SetStartTrack decodes a negative
+ * request by complementing it. The name is inferred from the THPS1 credits
+ * loop, which reads this same sequence. Only the data survives in the demo.
  */
+static int CreditsMovieOrder[] = {
+    ~5, ~23, ~22, ~3, ~6, ~4, ~9, ~2, ~7, ~8
+};
+
+/** Lighting for the skater shown during the credits. */
 SLight Skater_CreditLight = {
     {
         {0, 4096, 0},
@@ -36,14 +41,14 @@ SLight Skater_CreditLight = {
     {1024, 1024, 1024},
 };
 
-/** Fixed-point depth used by the credit-skater projection. */
+/** Projection factor for the credits skater. */
 static int Z_OVER_S = 945;
 
-/** Fixed-point vertical projection factor. */
+/** Vertical projection factor for the credits skater. */
 static int Z_OVER_SY = 945;
 
 /** Horizontal center of the projected credit skater. */
 static int SKATER_MID_POS = 0;
 
-/** Vertical credit-skater position derived during static initialization. */
+/** Vertical position of the credits skater, computed at startup from Z_OVER_SY. */
 static int SKATER_Y_POS = Z_OVER_SY * 330;

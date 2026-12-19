@@ -2,6 +2,8 @@
 #ifndef CTEXTUREDRIBBON_INC_H
 #define CTEXTUREDRIBBON_INC_H
 
+#include "CSPECIALDISPLAY.h"
+
 struct Texture;
 struct SRibbonPoint;
 
@@ -24,8 +26,6 @@ struct CTexturedRibbon : CSpecialDisplay {
     void SetTexture(unsigned int Checksum);
     /** Render the ribbon into the current viewport ordering table. */
     void Display();
-    /** Release textured-ribbon storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CTEXTUREDRIBBON_INC_H

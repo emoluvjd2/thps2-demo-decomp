@@ -1,19 +1,23 @@
-// Public trick-tip descriptors and monitor layout.
+// Trick-tip descriptors, the trick-tip monitor, and the trick-tip functions.
 #ifndef TRICKTIPS_INC_H
 #define TRICKTIPS_INC_H
 
 #include "globals.h"
+#include "DEMOTIMER.h"
+#include "GLEVEL.h"
+#include "VIDEOINFO.h"
 
 struct CBody;
 struct SVideoInfo;
 
-/** Scheduling class used by each recovered trick-tip descriptor. */
+/** Scheduling class of a trick-tip descriptor. */
 enum ETipOccurance {
     START_TIP = 0,
     BAIL_TIP = 1,
     ANYTIME_TIP = 2,
 };
 
+/** One trick tip: when it may be shown, and its message lines. */
 struct CTrickTipText {
     ETipOccurance mOccurance;
     unsigned char mLineCount;
@@ -23,8 +27,7 @@ struct CTrickTipText {
 };
 
 /** Persistent counters and display state for the trick-tip system. */
-struct CTrickTipMonitor {
-    struct CClass CClass;
+struct CTrickTipMonitor : CClass {
     int mShowAsNeededQueue[6];
     int mShowAsNeededIndex;
     int mShowAfterBailQueue[6];
@@ -68,7 +71,7 @@ struct CTrickTipMonitor {
     int mBigAirCounter;
     int mGrindCounter;
     int mHoldingForwardCounter;
-    void *mOkayToShow;
+    bool mOkayToShow;
 };
 
 /** Initialize trick-tip state for a newly created skater. */
@@ -78,19 +81,4 @@ void TrickTips_Update(void);
 /** Draw the current trick-tip text. */
 void TrickTips_Display(void);
 
-// === Variables (absolute in this TU) ===
-#define DEMOTIMER_ABSOLUTE_DECLARATION
-#include "DEMOTIMER.h"
-#include "GLEVEL.h"
-#define VIDEOINFO_DECLARE_GVINFO1
-#define VIDEOINFO_DECLARE_GVINFO2
-#include "VIDEOINFO.h"
 #endif // TRICKTIPS_INC_H
-
-#ifdef TRICKTIPS_DECLARE_MONITOR_VTABLE_ADDRESSES
-/** Scalar address view of the monitor's destruction-phase vtable. */
-extern int __vt_16CTrickTipMonitor;
-/** Scalar address view of the monitor's complete-object vtable. */
-extern int __vt_16CTrickTipMonitor_complete;
-#undef TRICKTIPS_DECLARE_MONITOR_VTABLE_ADDRESSES
-#endif

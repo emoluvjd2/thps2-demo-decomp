@@ -4,10 +4,9 @@
 struct SProjectedVertex;
 
 /**
- * Shared transformed-vertex workspace pointer, physically owned and
- * initialized by M3D.cpp. Consumers form its target-recorded absolute address.
+ * Shared transformed-vertex workspace pointer, defined and initialized by
+ * M3D.cpp.
  */
-extern "C" SProjectedVertex *ProjectedVertices
-    __attribute__((section(".data")));
+extern SProjectedVertex *ProjectedVertices;
 
 #endif // PROJECTEDVERTICES_INC_H

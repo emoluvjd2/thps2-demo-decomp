@@ -1,75 +1,49 @@
-// COMPETITION.cpp -- Reconstructed translation unit
-// Original: COMPETITION.CPP
-// Functions: 25 target-matched functions
-// Address range: 0x800750CC - 0x800781E8
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// COMPETITION.cpp -- Competition heats: judging, the results ladder, win/lose and end-game screens, and the marquee.
+// Object: COMPETITION.CPP, text 0x800750CC-0x800781E8
 
 #include "globals.h"
 #include "CMENU.h"
 #include "RFRONT.h"
 #include "STATS.h"
+#include "GLEVEL.h"
+#include "FRONTFLOWSTATE.h"
+#include "LOCALTXT.h"
+#include "POLYBUFFERSIZE.h"
+#include "GAMEFMV.h"
+#include "CAREER.h"
+#include "CPOWERUP.h"
+#include "CPANELDATA.h"
+#include "CBRUCE.h"
+#include "MAIN.h"
+#include "DB.h"
+#include "DOUBLEBUFFER.h"
+#include "GSKATER_STATE.h"
+#include "YESNOMENU.h"
+#include "MESS.h"
+#include "FRONT.h"
+#include "CROWD.h"
+#include "PAD.h"
+#include "UTILS.h"
+#include "SFX.h"
+#include "FLASH.h"
+#include "MEM.h"
+#include <LIBCD.H>
+#include <STDIO.H>
+#include "COMPETITION.h"
+#include "MEDALS.h"
 
-enum EPausedStatus {
-    STATUS_NORMAL = 0,
-    STATUS_PAUSEDMENU = 1,
-    STATUS_SKIPTORESTART = 2,
-    STATUS_REALLYQUIT = 3,
-    STATUS_PADUNPLUGGED = 4,
-    STATUS_SAVEGAME = 5,
-    STATUS_QUITSAVE = 6,
-    STATUS_MEDALSAVE = 7,
-    STATUS_ENDLEVELFADESCREEN = 8,
-    STATUS_DOSAVEFADESCREEN = 9,
-    STATUS_NOSAVEFADESCREEN = 10,
-    STATUS_GOTTAPE = 11,
-    STATUS_TAPESAVE = 12,
-    STATUS_STATS = 13,
-    STATUS_ENDINGSCREEN = 14,
-    STATUS_VIDEOSCREEN = 15,
-    STATUS_VIDEOSCREEN2 = 16,
-    STATUS_REALLYMAINMENU = 17,
-    STATUS_MEMCARDMENUS = 18,
-    STATUS_ENDHEAT = 19,
-    STATUS_ENDHEATREPLAY = 20,
-    STATUS_ENDHEATJUDGES = 21,
-    STATUS_ENDHEATLADDER = 22,
-    STATUS_ENDHEATWINLOSE = 23,
-    STATUS_ENDHEATMENU = 24,
-    STATUS_ENDHEATVIDEOMENU = 25,
-    STATUS_BEGINHEAT = 26,
-    STATUS_MPC_BEGIN = 27,
-    STATUS_MPC_BEGINHEAT = 28,
-    STATUS_MPC_JUDGES = 29,
-    STATUS_MPC_LADDER = 30,
-    STATUS_MPC_LADDERFINAL = 31,
-    STATUS_MPC_SWITCH = 32,
-    STATUS_MPC_ENDHEAT = 33,
-    STATUS_MPC_WINNER = 34,
-    STATUS_ENDGAME = 35,
-    STATUS_ENDGAMEALLGOLD = 36,
-    STATUS_ENDGAMEPLAYERMOVIE = 37,
-    STATUS_ENDGAMEBAILMOVIE = 38,
-    STATUS_ENDGAMESAVE = 39,
-    STATUS_ENDGAMECREDITS = 40,
-    STATUS_STARTHORSE = 41,
-    STATUS_CHANGEHORSEWORD = 42,
-    STATUS_LOADSUCCESS = 43,
-    STATUS_LOADFAILED = 44,
-    STATUS_HIGHSCORE = 45,
-    STATUS_SETSOUNDLEVELS = 46,
-    STATUS_DUMMY = 47,
-};
-
+/** Up to three lines of a medal milestone message; a null line is skipped. */
 struct SMedalMessage {
     char *Line1;
     char *Line2;
     char *Line3;
 };
 
-/** Stores the professional and consistency biases for one competition judge. */
-struct CJudge {
-    struct CClass CClass;
+/**
+ * One judge's favoured and disfavoured entrant, with the amounts added to the
+ * favoured entrant's scores and taken from the disfavoured one's.
+ */
+struct CJudge : CClass {
     unsigned char mProPlayer;
     unsigned char mProBias;
     unsigned char mConPlayer;
@@ -77,15 +51,14 @@ struct CJudge {
 };
 
 /** Owns the competition entrants, judge results, medal state, and marquee. */
-struct CCompetition {
-    struct CClass CClass;
+struct CCompetition : CClass {
     unsigned char mCompetitorList[10];
     unsigned int mJudgeTimer;
     unsigned int mLadderTimer;
-    void *mWinLoseCheer;
+    bool mWinLoseCheer;
     unsigned char mLastLadderEntry;
-    void *mJudgeFullyDisplayed;
-    void *mLadderFullyDisplayed;
+    bool mJudgeFullyDisplayed;
+    bool mLadderFullyDisplayed;
     struct CJudge mJudges[5];
     short mJudgesScore[5];
     unsigned char mHighScore;
@@ -103,319 +76,228 @@ struct CCompetition {
     char mMarqueeTextBuf[75];
     unsigned int mMarqueeTimer;
     int our_skater_num;
-    void *mFading;
+    bool mFading;
+
+    /** Start with no medal power-ups created. */
+    CCompetition()
+    {
+        mMedal1 = 0;
+        mMedal2 = 0;
+        mMedal3 = 0;
+    }
+
+    /** Return whether the first medal power-up has been created. */
+    bool GotMedal();
 };
 
-typedef char CJudge_size_must_be_0x08[(sizeof(CJudge) == 0x08) ? 1 : -1];
-typedef char CCompetition_size_must_be_0x130[
-    (sizeof(CCompetition) == 0x130) ? 1 : -1];
+// Globals
 
-#include "GLEVEL.h"
-#define FRONTFLOWSTATE_DECLARE_ROLL_CREDITS
-#include "FRONTFLOWSTATE.h"
-#include "LOCALTXT.h"
-#define POLYBUFFERSIZE_ABSOLUTE_DECLARATION
-#include "POLYBUFFERSIZE.h"
+/** Messages displayed for the first, second, and all-medal milestones. */
+SMedalMessage MedalMessage[3] = {
+        {
+            0,
+            "Congratulations!",
+            "Next stop, the DOWNTOWN level.",
+        },
+        {
+            0,
+            "Congratulations!",
+            "Next stop, SAN FRANCISCO.",
+        },
+        {
+            "Congratulations! You've earned",
+            "a medal in every competition.",
+            "Now sit back and enjoy the show...",
+        },
+    };
 
-#include "GAMEFMV.h"
-
-/** Strided view beginning at each level's competition flag. */
-struct CompetitionLevelFlag {
-    void *isCompetition;
-    unsigned char _padToNext[0x74 - sizeof(void *)];
-};
-
-#include "SCHARACTERPROGRESS.h"
-
-struct CompetitionCareerOptions {
-    unsigned char _padToMedalMessagesUsed[0x148];
-    int MedalMessagesUsed[14];
-};
-
-/** COMPETITION-owned career prefix through the medal-message flags. */
-struct CompetitionCareerView {
-    int Version;
-    int MaxTapes;
-    SCharacterProgress CharacterProgress[14];
-    unsigned char _padToOptions[0x7D4 - 8 - 14 * 0x20];
-    CompetitionCareerOptions Options;
-};
-
-typedef char CompetitionCareerView_size_must_be_0x954[
-    (sizeof(CompetitionCareerView) == 0x954) ? 1 : -1];
-
-struct CPowerUp;
-typedef void (*CompetitionPowerUpDestructor)(CPowerUp *, int);
-typedef void (*CompetitionPowerUpDisplay)(CPowerUp *);
-
-/** Vtable entries invoked by the competition owner. */
-struct CompetitionPowerUpVtable {
-    void *Reserved0;
-    void *Reserved1;
-    CompetitionPowerUpDestructor Destructor;
-    void *Reserved3;
-    CompetitionPowerUpDisplay Display;
-};
-
-/** Competition-visible slice of a medal power-up. */
-struct CPowerUp {
-    unsigned char _padToPositionY[0x08];
-    int mPositionY;
-    unsigned char _padToVtable[0x48 - 0x0C];
-    CompetitionPowerUpVtable *_vf;
-    unsigned char _padToOrgPositionY[0x120 - 0x4C];
-    int mOrgPositionY;
-    unsigned char _padToMaxWobbleAmplitude[0x12A - 0x124];
-    unsigned short mMaxWobbleAmplitude;
-    unsigned short mWobbleAmplitude;
-    unsigned char _padToTimer[0x134 - 0x12E];
-    unsigned int mTimer;
-};
-
-/** Panel fields read by competition judge logic. */
-struct CompetitionPanelData {
-    struct CBruce *mpBruce;
-    unsigned int mTotalScore;
-    unsigned short mPlayerNum;
-    unsigned short mNumTricksLanded;
-    unsigned short mNumBails;
-};
-
-/** Player slice exposing only the panel and debug-proven skater type. */
-struct CBruce {
-    unsigned char _padToPanelData[0x190];
-    CompetitionPanelData mPanelData;
-    unsigned char _padToSkaterType[
-        0xDA8 - 0x190 - sizeof(CompetitionPanelData)];
-    int mSkaterType;
-    unsigned char _opaqueTail[5228 - 0xDAC];
-};
-
-typedef char CompetitionLevelFlag_size_must_be_0x74[
-    (sizeof(CompetitionLevelFlag) == 0x74) ? 1 : -1];
-typedef char Competition_SCharacterProgress_size_must_be_0x20[
-    (sizeof(SCharacterProgress) == 0x20) ? 1 : -1];
-typedef char Competition_CBruce_size_must_be_5228[
-    (sizeof(CBruce) == 5228) ? 1 : -1];
-
-#include "MAIN.h"
-#define DB_BUFFER_LAYOUT
-#include "DB.h"
-#undef DB_BUFFER_LAYOUT
-#define DOUBLEBUFFER_DECLARE_KNOWN_BOUND
-#include "DOUBLEBUFFER.h"
-#undef DOUBLEBUFFER_DECLARE_KNOWN_BOUND
-#include "GSKATER_STATE.h"
-#include "YESNOMENU.h"
-
-#include "MESS.h"
-#include "FRONT.h"
-#include "CROWD.h"
-#include "PAD.h"
-
-#include "UTILS.h"
-#include "SFX.h"
-#include "CAREER.h"
-#include "FLASH.h"
-#include "MEM.h"
-#include <LIBCD.H>
-#include <STDIO.H>
-
-// === Forward type declarations ===
-
-// Competition globals — non-$gp (accessed via lui/addiu absolute addressing)
-// Base struct at 0x800C596C with various fields
-#define COMPETITION_DECLARE_OWNER_STATE_VIEW
-#include "COMPETITION.h"
-#define COMPETITION_DECLARE_ADDRESS_VIEWS
-#include "COMPETITION.h"
-
-
-// === External function declarations ===
-CPowerUp *Medal_Create(EMedalType type, int x, int y, int z, int size,
-    int yVelocity);
-
-// === Extern "C" forward declarations ===
-/*
- * Keep the original call-site declaration opaque to this TU's optimizer.
- * The owner-local C-linkage identity below binds the same symbol without
- * exposing the three-instruction body early enough for GCC to inline it.
- */
-/** Opaque external call view of the owner-local medal query. */
-extern "C" int GotMedal__12CCompetition(CCompetition *competition);
-namespace CompetitionOwnerFunctions
-{
-extern "C"
-{
-static int GotMedal__12CCompetition(CCompetition *);
-}
-}
-
-extern "C" {
-static void __DOT__12CCompetition(CCompetition *, int);
-}
-static void JudgeDestructorOwner(CJudge *, int)
-    asm("_._6CJudge");
-extern "C" {
-static void __DOT__6CClass_800781E4(CClass *, int);
-}
+/** Global competition state. */
+CCompetition theCompetition;
 
 /*
- * Original COMPETITION.CPP small-data contribution. These owners precede the
- * functions which use them so ASPSX retains the original GP-relative forms.
- * Namespace-scoped C-linkage owners retain the target's natural identifiers
- * without publishing XDEFs. The incomplete declarations above preserve the
- * target compiler view at use sites.
+ * Heat scores (in tenths of a point) associated with each finishing place;
+ * Competition_Init selects the set for the current level.
  */
-u16 HOLYCOW_PLACE = 0x03CF;
-u16 FIRST_PLACE = 0x0398;
-u16 SECOND_PLACE = 0x0366;
-u16 THIRD_PLACE = 0x0334;
-u16 LAST_PLACE = 0x0208;
+Uint16 HOLYCOW_PLACE = 975;
+Uint16 FIRST_PLACE = 920;
+Uint16 SECOND_PLACE = 870;
+Uint16 THIRD_PLACE = 820;
+Uint16 LAST_PLACE = 520;
 
-namespace CompetitionAddressViewOwners
+/** Prepare the level, city and heat for the scrolling marquee. */
+static inline void CompetitionFormatMarquee(CCompetition &competition)
 {
-extern "C"
-{
-static char s__s__s___HEAT__d_800db92c[]
-    __attribute__((section(".sdata"), aligned(4))) = "%s %s - HEAT %d";
-static char s_You_lose__800db93c[]
-    __attribute__((section(".sdata"), aligned(4))) = "You lose!";
-static char s__s__1st_place_800db948[]
-    __attribute__((section(".sdata"), aligned(4))) = "%s: 1st place";
-static char s__s__2nd_place_800db958[]
-    __attribute__((section(".sdata"), aligned(4))) = "%s: 2nd place";
-static char s__s__3rd_place_800db968[]
-    __attribute__((section(".sdata"), aligned(4))) = "%s: 3rd place";
-static char s__dth_800db978[]
-    __attribute__((section(".sdata"), aligned(4))) = "%dth";
-static char s_Heat_800db980[]
-    __attribute__((section(".sdata"), aligned(4))) = "        Heat";
-static char s__s_800db990[]
-    __attribute__((section(".sdata"), aligned(4))) = "%s";
-static char s__d__d_800db994[]
-    __attribute__((section(".sdata"), aligned(4))) = "%d.%d";
-static char s___800db99c[]
-    __attribute__((section(".sdata"), aligned(4))) = "-";
-static char s_HEAT__d_OVER__800db9a0[]
-    __attribute__((section(".sdata"), aligned(4))) = "HEAT %d OVER!";
-static char s_SCOREBOARD_800db9b0[]
-    __attribute__((section(".sdata"), aligned(4))) = "JUDGES SCORES";
-static char s_JUDGE__d_800db9c0[]
-    __attribute__((section(".sdata"), aligned(4))) = "JUDGE %d";
-}
+    competition.mMarqueeTimer = 0;
+    competition.mMarqueeText = 0;
+    sprintf(competition.mMarqueeTextBuf,
+            "%s %s - HEAT %d",
+            Levels[GLevel].pLevelName,
+            Levels[GLevel].pCityName,
+            competition.mCurrentHeat + 1);
+    competition.mMarqueeText = competition.mMarqueeTextBuf;
 }
 
-/** Small-data vtables emitted by the original static-object machinery. */
-static int DAT_800db9d0
-    __attribute__((section(".sdata"), aligned(16))) = 0;
-static int CompetitionVtableReserved = 0;
-static void (*CompetitionDestructorSlot)(CCompetition *, int)
-    = __DOT__12CCompetition;
-static int CompetitionVtableEnd = 0;
+/** Show the five-line message for winning every gold medal. */
+static inline void CompetitionDrawAllGolds()
+{
+    Mess_DrawText(
+        256, 40, "You scored all golds!",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 60, "Your are the top pro skater.",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 80, "Congratulations!",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 180, "Watch this, then get off your",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 200, "couch and go skate!",
+        0, 0, 256, 0);
+}
 
-static int DAT_800db9e0 = 0;
-static int JudgeVtableReserved = 0;
-static void (*JudgeDestructorSlot)(CJudge *, int)
-    = JudgeDestructorOwner;
-static int JudgeVtableEnd = 0;
+/** Show the third-medal message when at least one medal was not gold. */
+static inline void CompetitionDrawThirdMedal()
+{
+    Mess_DrawText(
+        256, 40, "Your third medal.. Good going!",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 60, "You just might become",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 80, "an average skater.",
+        0, 0, 256, 0);
+    Mess_DrawText(
+        256, 180, "pro skaters get all golds...",
+        0, 0, 256, 0);
+}
 
-static int DAT_800d7ca0_plus_0x3d50 = 0;
-static int BaseVtableReserved = 0;
-static void (*BaseDestructorSlot)(CClass *, int)
-    = __DOT__6CClass_800781E4;
+/** Caption for the player's medal or a finish outside the podium. */
+static inline const char *CompetitionResultCaption(EMedalType medal)
+{
+    switch (medal)
+    {
+    case MEDAL_GOLD:
+        return "You win the Gold!";
+    case MEDAL_SILVER:
+        return "You win the Silver!";
+    case MEDAL_BRONZE:
+        return "You win the Bronze!";
+    default:
+        return "You lose!";
+    }
+}
 
-// === Function implementations (address order) ===
+/** Show podium names with their rank or a numeric finish below the podium. */
+static inline const char *CompetitionPlaceFormat(EMedalType medal)
+{
+    if (medal == MEDAL_GOLD)
+        return "%s: 1st place";
+    if (medal == MEDAL_SILVER)
+        return "%s: 2nd place";
+    if (medal == MEDAL_BRONZE)
+        return "%s: 3rd place";
+    return "%dth";
+}
+
+/** Labels and score fields used in the competition standings. */
+enum CompetitionLadderField
+{
+    LADDER_TITLE,
+    LADDER_HEAT,
+    LADDER_COLUMNS,
+    LADDER_NAME,
+    LADDER_SCORE,
+    LADDER_PENDING
+};
+
+/** Text and formats shared by the standings and score displays. */
+static inline const char *CompetitionLadderText(CompetitionLadderField field)
+{
+    switch (field)
+    {
+    case LADDER_TITLE:
+        return "COMPETITION STANDINGS";
+    case LADDER_HEAT:
+        return "        Heat";
+    case LADDER_COLUMNS:
+        return "1         2         3           Total";
+    case LADDER_NAME:
+        return "%s";
+    case LADDER_SCORE:
+        return "%d.%d";
+    default:
+        return "-";
+    }
+}
+
+/** Competition medals are stored in the upper three bits of each goal mask. */
+enum {
+    GoldMedalMask = 1 << MEDAL_GOLD,
+    SilverMedalMask = 1 << MEDAL_SILVER,
+    BronzeMedalMask = 1 << MEDAL_BRONZE,
+    AnyMedalMask = GoldMedalMask | SilverMedalMask | BronzeMedalMask
+};
 
 /**
- * Competition_WonGame__Fv
+ * Report whether the player has a medal from each of the three competitions.
  *
  * Address:   0x800750CC
- * Mangled:   Competition_WonGame__Fv
- * Demangled: Competition_WonGame(void)
- *            Returns 1 if the player has medals from all three competitions
+ * Competition_WonGame(void)
  *
  * @return Whether the player has three competition medals.
  */
-int Competition_WonGame(void)
+bool Competition_WonGame(void)
 {
     unsigned int medal_count = 0;
     int i = 0;
-    CBruce *skater = GSkater[0];
-    u8 *scores = (u8 *)&reinterpret_cast<CompetitionCareerView *>(&GCareer)->CharacterProgress[0].GoalMask[0];
-    CompetitionLevelFlag *level =
-        (CompetitionLevelFlag *)&Levels[0].isCompetition;
     do
     {
-        if (level->isCompetition != 0)
+        if (Levels[i].isCompetition)
         {
-            int heat = skater->mSkaterType;
-            // Direct indexing commutes the address operands in GCC 2.91.
-            u8 val = *(u8 *)((int)(i + (heat << 5)) + (int)scores);
-            if ((val & 0xE0) != 0)
-            {
-                medal_count++;
-            }
+            const int skaterType = GSkater[0]->mSkaterType;
+            if (GCareer.CharacterProgress[skaterType].GoalMask[i] & AnyMedalMask)
+                ++medal_count;
         }
-        i++;
-        level++;
+        ++i;
     } while (i < 8);
     return medal_count == 3;
 }
 
 /**
- * Competition_WonGameAllGold__Fv
+ * Report whether the player has a gold medal from each of the three
+ * competitions.
  *
  * Address:   0x80075144
- * Mangled:   Competition_WonGameAllGold__Fv
- * Demangled: Competition_WonGameAllGold(void)
- *            Returns 1 if the player has golds from all three competitions
+ * Competition_WonGameAllGold(void)
  *
  * @return Whether the player has three competition gold medals.
  */
-int Competition_WonGameAllGold(void)
+bool Competition_WonGameAllGold(void)
 {
     unsigned int medal_count = 0;
-    int i = 0;
-    CBruce *skater = GSkater[0];
-    u8 *scores = (u8 *)&reinterpret_cast<CompetitionCareerView *>(&GCareer)->CharacterProgress[0].GoalMask[0];
-    CompetitionLevelFlag *level =
-        (CompetitionLevelFlag *)&Levels[0].isCompetition;
-    do
+    for (int i = 0; i < 8; i++)
     {
-        if (level->isCompetition != 0)
+        if (Levels[i].isCompetition &&
+            (GCareer.CharacterProgress[GSkater[0]->mSkaterType].GoalMask[i] & GoldMedalMask))
         {
-            int heat = skater->mSkaterType;
-            // Direct indexing commutes the address operands in GCC 2.91.
-            u8 val = *(u8 *)((int)(i + (heat << 5)) + (int)scores);
-            if ((val & 0x20) != 0)
-            {
-                medal_count++;
-            }
+            medal_count++;
         }
-        i++;
-        level++;
-    } while (i < 8);
+    }
     return medal_count == 3;
 }
 
 /**
- * Competition_IsOver__Fv — Returns 1 if heat count >= 3
+ * Report whether all three heats have been played.
  *
- * Address:   0x800751BC, Size: 24 bytes (6 instructions)
- * Mangled:   Competition_IsOver__Fv
- * Demangled: Competition_IsOver(void)
- *            Assembly:
- *            lui $v1, 0x800c
- *            lbu $v0, 0x5a2c($v1)   ; load heat count
- *            nop
- *            sltiu $v0, $v0, 3      ; $v0 = (heat < 3)
- *            jr $ra
- *            xori $v0, $v0, 1       ; $v0 = !(heat < 3) = (heat >= 3)
+ * Address:   0x800751BC
+ * Competition_IsOver(void)
  *
- * @return theCompetition.mCurrentHeat >= 3
+ * @return True once the current heat index has reached 3.
  */
-int Competition_IsOver(void)
+bool Competition_IsOver(void)
 {
     return theCompetition.mCurrentHeat >= 3;
 }
@@ -423,9 +305,11 @@ int Competition_IsOver(void)
 /**
  * Initialize the competition entrants, judges, scores, and randomized order.
  *
+ * Each opponent is given a random preset finishing place, and the player's
+ * entrant is left without one.
+ *
  * Address:   0x800751D4
- * Mangled:   Competition_Init__Fv
- * Demangled: Competition_Init(void)
+ * Competition_Init(void)
  */
 void Competition_Init(void)
 {
@@ -433,15 +317,15 @@ void Competition_Init(void)
 
     competition.mJudgeTimer = 0;
     competition.mLadderTimer = 0;
-    competition.mWinLoseCheer = 0;
-    competition.mFading = 0;
+    competition.mWinLoseCheer = false;
+    competition.mFading = false;
     Utils_InitialRand(Vblanks);
 
     {
         int i = 0;
         do
         {
-            competition.mCompetitorList[i] = (unsigned char)i;
+            competition.mCompetitorList[i] = i;
             i++;
         } while (i < 10);
     }
@@ -455,29 +339,29 @@ void Competition_Init(void)
 
     if (GLevel == 8)
     {
-        HOLYCOW_PLACE = 0x3CF;
-        FIRST_PLACE = 0x3A7;
-        SECOND_PLACE = 0x38E;
-        THIRD_PLACE = 0x35C;
-        LAST_PLACE = 0x302;
+        HOLYCOW_PLACE = 975;
+        FIRST_PLACE = 935;
+        SECOND_PLACE = 910;
+        THIRD_PLACE = 860;
+        LAST_PLACE = 770;
     }
     else
     {
-        HOLYCOW_PLACE = 0x3CF;
-        FIRST_PLACE = 0x398;
-        SECOND_PLACE = 0x366;
-        THIRD_PLACE = 0x334;
-        LAST_PLACE = 0x208;
+        HOLYCOW_PLACE = 975;
+        FIRST_PLACE = 920;
+        SECOND_PLACE = 870;
+        THIRD_PLACE = 820;
+        LAST_PLACE = 520;
     }
 
     {
         unsigned char i = 0;
         do
         {
-            competition.mJudges[i].mProPlayer = (unsigned char)Rnd(10);
-            competition.mJudges[i].mConPlayer = (unsigned char)Rnd(10);
-            competition.mJudges[i].mProBias = (unsigned char)Rnd(30);
-            competition.mJudges[i].mConBias = (unsigned char)Rnd(30);
+            competition.mJudges[i].mProPlayer = Rnd(10);
+            competition.mJudges[i].mConPlayer = Rnd(10);
+            competition.mJudges[i].mProBias = Rnd(30);
+            competition.mJudges[i].mConBias = Rnd(30);
             i++;
         } while (i < 5);
     }
@@ -530,7 +414,7 @@ void Competition_Init(void)
                 } while (k <= j);
             }
 
-            competition.mPlacing[slot] = (unsigned char)i;
+            competition.mPlacing[slot] = i;
             i++;
         } while (i < 10);
     }
@@ -551,12 +435,14 @@ void Competition_Init(void)
 }
 
 /**
- * Calculates the five judges' scores for the player's completed heat.
+ * Calculate the five judges' scores for the player's completed heat.
+ *
+ * The scores are worked out when the judge timer is zero; every call then
+ * advances the timer. The heat score is the average of the three middle
+ * judges.
  *
  * Address:   0x80075470
- * Mangled:   Competition_JudgeLogic__Fv
- * Demangled: Competition_JudgeLogic(void)
- *
+ * Competition_JudgeLogic(void)
  */
 void Competition_JudgeLogic(void)
 {
@@ -564,7 +450,7 @@ void Competition_JudgeLogic(void)
 
     if (competition.mJudgeTimer == 0)
     {
-        CBruce *pSkater = (CBruce *)GSkater[0];
+        CBruce *pSkater = GSkater[0];
         unsigned int temp;
         unsigned int score;
         competition.mJudgeFullyDisplayed = 0;
@@ -609,20 +495,20 @@ void Competition_JudgeLogic(void)
                     temp += 300;
                 }
 
-                competition.mJudgesScore[i] = (short)temp;
-                temp = (unsigned int)pSkater->mPanelData.mNumBails *
+                competition.mJudgesScore[i] = temp;
+                temp = pSkater->mPanelData.mNumBails *
                     (Rnd(15) + 10);
                 if (temp > 300)
                     temp = 300;
 
-                if (temp >= (unsigned int)competition.mJudgesScore[i])
+                if (temp >= competition.mJudgesScore[i])
                     competition.mJudgesScore[i] = 0;
                 else
                     competition.mJudgesScore[i] =
                         (short)(competition.mJudgesScore[i] - temp);
 
                 if (competition.mJudgesScore[i] > 8)
-                    competition.mJudgesScore[i] -= (short)Rnd(8);
+                    competition.mJudgesScore[i] -= Rnd(8);
 
                 if (competition.mJudges[i].mProPlayer ==
                     competition.our_skater_num)
@@ -659,7 +545,7 @@ void Competition_JudgeLogic(void)
                 if (competition.mJudgesScore[i] <
                     competition.mJudgesScore[competition.mLowScore])
                 {
-                    competition.mLowScore = (unsigned char)i;
+                    competition.mLowScore = i;
                 }
                 i++;
             } while (i < 5);
@@ -677,7 +563,7 @@ void Competition_JudgeLogic(void)
                     competition.mJudgesScore[competition.mHighScore] <
                         competition.mJudgesScore[i])
                 {
-                    competition.mHighScore = (unsigned char)i;
+                    competition.mHighScore = i;
                 }
                 i++;
             } while (i < 5);
@@ -699,7 +585,7 @@ void Competition_JudgeLogic(void)
             average_score = average_score / 3;
             competition.mScore[competition.our_skater_num]
                               [competition.mCurrentHeat] =
-                (unsigned short)average_score;
+                average_score;
         }
     }
 
@@ -707,12 +593,11 @@ void Competition_JudgeLogic(void)
 }
 
 /**
- * Draws the five judge scores and reveals the averaged heat score once the
+ * Draw the five judge scores and reveal the averaged heat score once the
  * judge-display timer has completed.
  *
  * Address:   0x800758F0
- * Mangled:   Competition_JudgeDisplay__Fv
- * Demangled: Competition_JudgeDisplay(void)
+ * Competition_JudgeDisplay(void)
  */
 void Competition_JudgeDisplay(void)
 {
@@ -720,43 +605,43 @@ void Competition_JudgeDisplay(void)
     CCompetition &competition = theCompetition;
 
     Mess_DeleteAll();
-    Mess_SetScale(0x100);
+    Mess_SetScale(256);
     Mess_SetTextJustify(0);
-    Mess_SetRGB(0xb6, 0x84, 0x24, 0);
-    sprintf(text_buf, s_HEAT__d_OVER__800db9a0,
+    Mess_SetRGB(182, 132, 36, 0);
+    sprintf(text_buf, "HEAT %d OVER!",
         competition.mCurrentHeat + 1);
-    Mess_DrawText(0x100, 0x28, text_buf, 0, 0, 0x100, 0);
+    Mess_DrawText(256, 40, text_buf, 0, 0, 256, 0);
     Mess_DrawText(
-        0x100, 0x46, s_SCOREBOARD_800db9b0, 0, 0, 0x100, 0);
-    Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
+        256, 70, "JUDGES SCORES", 0, 0, 256, 0);
+    Mess_SetRGB(122, 122, 122, 0);
     Mess_SetTextJustify(1);
 
     int dimness = 0;
-    if (competition.mJudgeTimer > 0x4B)
-        dimness = (competition.mJudgeTimer - 0x4B) * 4;
+    if (competition.mJudgeTimer > 75)
+        dimness = (competition.mJudgeTimer - 75) * 4;
     if (dimness > 100)
         dimness = 100;
     int i = 0;
     do {
         if (competition.mJudgeTimer == (unsigned int)(i * 15 + 1))
-            SFX_PlayX(0x34, 0x2000, 0);
+            SFX_PlayX(52, 0x2000, 0);
         if ((unsigned int)(i * 15) < competition.mJudgeTimer) {
             short sval = competition.mJudgesScore[i];
             short a = sval / 10;
             short b = sval % 10;
-            sprintf(text_buf, s_JUDGE__d__d__d_800b393c,
+            sprintf(text_buf, "JUDGE %d     %d.%d",
                 i + 1, a, b);
         } else {
-            sprintf(text_buf, s_JUDGE__d_800db9c0, i + 1);
+            sprintf(text_buf, "JUDGE %d", i + 1);
         }
         if (i == competition.mLowScore || i == competition.mHighScore)
         {
-            unsigned char dimmed = (unsigned char)(0x7A - dimness);
+            unsigned char dimmed = (unsigned char)(122 - dimness);
             Mess_SetRGB(dimmed, dimmed, dimmed, 0);
         }
         else
         {
-            Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+            Mess_SetRGB(122, 122, 122, 0);
         }
         Mess_DrawText(
             0x96, i * 0x14 + 0x5A, text_buf, 0, 0, 0x100, 0);
@@ -765,9 +650,9 @@ void Competition_JudgeDisplay(void)
 
     if (dimness >= 100) {
         if (competition.mJudgeFullyDisplayed == 0)
-            SFX_PlayX(0x33, 0x2000, 0);
+            SFX_PlayX(51, 0x2000, 0);
         Mess_SetTextJustify(0);
-        Mess_SetRGB(0xb6, 0x84, 0x24, 0);
+        Mess_SetRGB(182, 132, 36, 0);
         int average_score = 0;
         {
             int i = 0;
@@ -780,28 +665,29 @@ void Competition_JudgeDisplay(void)
         }
         average_score = average_score / 3;
         Mess_SetTextJustify(0);
-        sprintf(text_buf, s_HEAT__d_SCORE___800b3950,
+        sprintf(text_buf, "HEAT %d SCORE - ",
             competition.mCurrentHeat + 1);
-        Mess_DrawText(0xc8, 0xc3, text_buf, 0, 0, 0x100, 0);
-        sprintf(text_buf, s__d__d_800db994,
+        Mess_DrawText(200, 195, text_buf, 0, 0, 256, 0);
+        sprintf(text_buf, CompetitionLadderText(LADDER_SCORE),
             average_score / 10, average_score % 10);
-        Mess_SetScale(0x180);
-        Mess_DrawText(0x14f, 0xc3, text_buf, 0, 0, 0x100, 0);
-        competition.mJudgeFullyDisplayed = (void *)1;
+        Mess_SetScale(384);
+        Mess_DrawText(335, 195, text_buf, 0, 0, 256, 0);
+        competition.mJudgeFullyDisplayed = true;
     } else {
         competition.mJudgeFullyDisplayed = 0;
     }
-    Mess_SetScale(0x100);
-    Front_PrintCentredPrompt((const char *)GameText.pContinue);
+    Mess_SetScale(256);
+    Front_PrintCentredPrompt(GameText.pContinue);
 }
 
 /**
- * Computes each opponent's score for the current heat, including judge bias,
- * and advances the ladder-display timer.
+ * Score the opponents' current heat as the ladder display opens.
+ *
+ * The scores, which include judge bias, are worked out when the ladder timer
+ * is zero; every call advances the timer.
  *
  * Address:   0x80075CD4
- * Mangled:   Competition_LadderLogic__Fv
- * Demangled: Competition_LadderLogic(void)
+ * Competition_LadderLogic(void)
  */
 void Competition_LadderLogic(void)
 {
@@ -830,10 +716,10 @@ void Competition_LadderLogic(void)
                 }
                 else
                 {
-                    base = (unsigned short)((int)LAST_PLACE +
-                        Rnd((int)THIRD_PLACE - (int)LAST_PLACE));
+                    base = (unsigned short)(LAST_PLACE +
+                        Rnd(THIRD_PLACE - LAST_PLACE));
                 }
-                base = (unsigned short)(base - Rnd(0x12));
+                base = (unsigned short)(base - Rnd(18));
                 unsigned char j = 0;
                 do
                 {
@@ -854,12 +740,11 @@ void Competition_LadderLogic(void)
 }
 
 /**
- * Draws the three-heat competition standings, revealing and sorting entrants
+ * Draw the three-heat competition standings, revealing and sorting entrants
  * as the ladder timer advances.
  *
  * Address:   0x80075E50
- * Mangled:   Competition_LadderDisplay__Fv
- * Demangled: Competition_LadderDisplay(void)
+ * Competition_LadderDisplay(void)
  */
 void Competition_LadderDisplay(void)
 {
@@ -870,34 +755,34 @@ void Competition_LadderDisplay(void)
     char text_buf[45];
 
     Mess_DeleteAll();
-    Mess_SetScale(0x100);
+    Mess_SetScale(256);
     Mess_SetTextJustify(0);
-    Mess_SetRGB(0xB6, 0x84, 0x24, 0);
-    sprintf(text_buf, s_COMPETITION_STANDINGS_800b38fc);
+    Mess_SetRGB(182, 132, 36, 0);
+    sprintf(text_buf, CompetitionLadderText(LADDER_TITLE));
     Mess_DrawText(
-        0x100, 0x28, text_buf, 0, 0, 0x100, 0);
+        256, 40, text_buf, 0, 0, 256, 0);
 
     Mess_SetTextJustify(1);
-    Mess_SetScale(0x78);
-    sprintf(text_buf, s_Heat_800db980);
+    Mess_SetScale(120);
+    sprintf(text_buf, CompetitionLadderText(LADDER_HEAT));
     Mess_DrawText(
-        0x104, 0x32, text_buf, 0, 0, 0x100, 0);
-    sprintf(text_buf, s_1_2_3_Total_800b3914);
+        260, 50, text_buf, 0, 0, 256, 0);
+    sprintf(text_buf, CompetitionLadderText(LADDER_COLUMNS));
     Mess_DrawText(
-        0x104, 0x3C, text_buf, 0, 0, 0x100, 0);
+        260, 60, text_buf, 0, 0, 256, 0);
 
-    Mess_SetScale(0xA0);
+    Mess_SetScale(160);
     i = 0;
     do
     {
-        sprintf(text_buf, s__s_800db990,
+        sprintf(text_buf, CompetitionLadderText(LADDER_NAME),
             Stats[competition.mCompetitorList[competition.mOrdering[i]]].Name);
         if (competition.mOrdering[i] == competition.our_skater_num)
-            Mess_SetRGB(0xB6, 0x84, 0x24, 0);
+            Mess_SetRGB(182, 132, 36, 0);
         else
-            Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+            Mess_SetRGB(122, 122, 122, 0);
         Mess_DrawText(
-            0x5A, i * 14 + 0x46, text_buf, 0, 0, 0x100, 0);
+            90, i * 14 + 70, text_buf, 0, 0, 256, 0);
         i++;
     } while (i < 10);
 
@@ -916,7 +801,7 @@ void Competition_LadderDisplay(void)
             if ((unsigned int)(b * 20) < competition.mLadderTimer)
             {
                 if (competition.mLadderTimer == (unsigned int)(b * 20 + 1))
-                    SFX_PlayX(0x34, 0x2000, 0);
+                    SFX_PlayX(52, 0x2000, 0);
 
                 if (competition.mCurrentHeat == 0)
                 {
@@ -1002,75 +887,75 @@ void Competition_LadderDisplay(void)
 
             if (a == low_score)
             {
-                unsigned char shade = (unsigned char)(0x7A - dimness);
+                unsigned char shade = (unsigned char)(122 - dimness);
                 Mess_SetRGB(shade, shade, shade, 0);
             }
             else if (competition.mOrdering[b] == competition.our_skater_num)
             {
-                Mess_SetRGB(0xB6, 0x84, 0x24, 0);
+                Mess_SetRGB(182, 132, 36, 0);
             }
             else
             {
-                Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+                Mess_SetRGB(122, 122, 122, 0);
             }
 
             if (a < competition.mCurrentHeat)
             {
-                sprintf(text_buf, s__d__d_800db994,
+                sprintf(text_buf, CompetitionLadderText(LADDER_SCORE),
                     competition.mScore[competition.mOrdering[b]][a] / 10,
                     competition.mScore[competition.mOrdering[b]][a] % 10);
                 Mess_DrawText(
-                    a * 60 + 0xFA, b * 14 + 0x46,
-                    text_buf, 0, 0, 0x100, 0);
+                    a * 60 + 250, b * 14 + 70,
+                    text_buf, 0, 0, 256, 0);
             }
 
             if (a == competition.mCurrentHeat)
             {
                 if ((unsigned int)(b * 20) < competition.mLadderTimer)
                 {
-                    sprintf(text_buf, s__d__d_800db994,
+                    sprintf(text_buf, CompetitionLadderText(LADDER_SCORE),
                         competition.mScore[competition.mOrdering[b]][a] / 10,
                         competition.mScore[competition.mOrdering[b]][a] % 10);
                 }
                 else
                 {
                     if (competition.mOrdering[b] == competition.our_skater_num)
-                        Mess_SetRGB(0xB6, 0x84, 0x24, 0);
+                        Mess_SetRGB(182, 132, 36, 0);
                     else
-                        Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
-                    sprintf(text_buf, s___800db99c);
+                        Mess_SetRGB(122, 122, 122, 0);
+                    sprintf(text_buf, CompetitionLadderText(LADDER_PENDING));
                 }
                 Mess_DrawText(
-                    a * 60 + 0xFA, b * 14 + 0x46,
-                    text_buf, 0, 0, 0x100, 0);
+                    a * 60 + 250, b * 14 + 70,
+                    text_buf, 0, 0, 256, 0);
 
                 if (competition.mOrdering[b] == competition.our_skater_num)
-                    Mess_SetRGB(0xB6, 0x84, 0x24, 0);
+                    Mess_SetRGB(182, 132, 36, 0);
                 else
-                    Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+                    Mess_SetRGB(122, 122, 122, 0);
 
                 if ((unsigned int)(b * 20) < competition.mLadderTimer ||
                     competition.mCurrentHeat != 0)
                 {
-                    sprintf(text_buf, s__d__d_800db994,
+                    sprintf(text_buf, CompetitionLadderText(LADDER_SCORE),
                         competition.mTotalScore[competition.mOrdering[b]] / 10,
                         competition.mTotalScore[competition.mOrdering[b]] % 10);
                 }
                 else
                 {
-                    sprintf(text_buf, s___800db99c);
+                    sprintf(text_buf, CompetitionLadderText(LADDER_PENDING));
                 }
                 Mess_DrawText(
-                    0x1C2, b * 14 + 0x46,
-                    text_buf, 0, 0, 0x100, 0);
+                    450, b * 14 + 70,
+                    text_buf, 0, 0, 256, 0);
             }
 
             if (competition.mCurrentHeat < a)
             {
-                sprintf(text_buf, s___800db99c);
+                sprintf(text_buf, CompetitionLadderText(LADDER_PENDING));
                 Mess_DrawText(
-                    a * 60 + 0xFA, b * 14 + 0x46,
-                    text_buf, 0, 0, 0x100, 0);
+                    a * 60 + 250, b * 14 + 70,
+                    text_buf, 0, 0, 256, 0);
             }
 
             b++;
@@ -1079,29 +964,28 @@ void Competition_LadderDisplay(void)
     } while (a < 3);
 
     if (competition.mLadderTimer > 200)
-        competition.mLadderFullyDisplayed = (void *)1;
+        competition.mLadderFullyDisplayed = true;
     else
         competition.mLadderFullyDisplayed = 0;
-    Mess_SetScale(0x100);
+    Mess_SetScale(256);
     if (competition.mLadderFullyDisplayed != 0)
-        Front_PrintCentredPrompt((const char *)GameText.pContinue);
+        Front_PrintCentredPrompt(GameText.pContinue);
 }
 
 /**
- * Competition_WinLoseLogic__FR13EPausedStatusRi
+ * Run the win/lose screen and choose the state that follows it.
+ *
+ * Once the player confirms, a medal winner who has now won the game fades
+ * into the ending movie (STATUS_ENDGAME); other medal winners go to
+ * STATUS_MEDALSAVE, and non-medallists to STATUS_ENDINGSCREEN. The medals are
+ * released and this level's medal message is marked as used.
  *
  * Address:   0x800766A8
- * Mangled:   Competition_WinLoseLogic__FR13EPausedStatusRi
- * Demangled: Competition_WinLoseLogic(EPausedStatus &, int &)
+ * Competition_WinLoseLogic(EPausedStatus &, int &)
  *
  * @param Status  Receives the next paused-game state.
  * @param Activated  Nonzero once the player confirms the screen.
  */
-#define COMP_RELEASE(powerUp) do { \
-    if ((powerUp) != 0) \
-        (powerUp)->_vf->Destructor((powerUp), 3); \
-} while (0)
-
 void Competition_WinLoseLogic(EPausedStatus &Status, int &Activated)
 {
     CCompetition &competition = theCompetition;
@@ -1111,19 +995,19 @@ void Competition_WinLoseLogic(EPausedStatus &Status, int &Activated)
         Flash_Update();
         if (Flash_FadeFinished() != 0)
         {
-            competition.mFading = 0;
+            competition.mFading = false;
             int entry = pYesNoMenu->FindEntry(
-                (const char *)GameText.pYes);
-            pYesNoMenu->SetLine((unsigned char)entry);
+                GameText.pYes);
+            pYesNoMenu->SetLine(entry);
 
-            COMP_RELEASE(competition.mMedal1);
-            COMP_RELEASE(competition.mMedal2);
-            COMP_RELEASE(competition.mMedal3);
+            delete competition.mMedal1;
+            delete competition.mMedal2;
+            delete competition.mMedal3;
             competition.mMedal1 = 0;
             competition.mMedal2 = 0;
             competition.mMedal3 = 0;
 
-            reinterpret_cast<CompetitionCareerView *>(&GCareer)->Options.MedalMessagesUsed[
+            GCareer.Options.MedalMessagesUsed[
                 GSkater[0]->mSkaterType] |= 1 << GLevel;
 
             GameFMV_StopFMV();
@@ -1151,13 +1035,13 @@ void Competition_WinLoseLogic(EPausedStatus &Status, int &Activated)
         Crowd_Stop();
         if (Activated != 0)
         {
-            if (GotMedal__12CCompetition(&competition) != 0)
+            if (competition.GotMedal() != 0)
             {
                 int ready = 1;
                 if (competition.mMedal1 != 0)
                 {
                     unsigned int medalStillAnimating =
-                        competition.mMedal1->mTimer < 0x28;
+                        competition.mMedal1->mTimer < 40;
                     ready = !medalStillAnimating;
                 }
 
@@ -1166,41 +1050,40 @@ void Competition_WinLoseLogic(EPausedStatus &Status, int &Activated)
 
                 if (Competition_WonGame() != 0)
                 {
-                    competition.mFading = (void *)1;
-                    Flash_Fade(0x20, 0);
+                    competition.mFading = true;
+                    Flash_Fade(32, 0);
                     return;
                 }
 
                 Status = STATUS_MEDALSAVE;
                 int entry = pYesNoMenu->FindEntry(
-                    (const char *)GameText.pYes);
-                pYesNoMenu->SetLine((unsigned char)entry);
+                    GameText.pYes);
+                pYesNoMenu->SetLine(entry);
             }
             else
             {
                 Status = STATUS_ENDINGSCREEN;
             }
 
-            COMP_RELEASE(competition.mMedal1);
-            COMP_RELEASE(competition.mMedal2);
-            COMP_RELEASE(competition.mMedal3);
+            delete competition.mMedal1;
+            delete competition.mMedal2;
+            delete competition.mMedal3;
             competition.mMedal1 = 0;
             competition.mMedal2 = 0;
             competition.mMedal3 = 0;
 
-            reinterpret_cast<CompetitionCareerView *>(&GCareer)->Options.MedalMessagesUsed[
+            GCareer.Options.MedalMessagesUsed[
                 GSkater[0]->mSkaterType] |= 1 << GLevel;
         }
     }
 }
 
 /**
- * Finishes any unplayed competition heats, ranks the entrants, awards the
- * player's medal, and draws either the medal presentation or final standings.
+ * Finish any unplayed competition heats, rank the entrants, award the
+ * player's medal, and draw either the medal presentation or final standings.
  *
  * Address:   0x80076A10
- * Mangled:   Competition_WinLoseDisplay__Fv
- * Demangled: Competition_WinLoseDisplay(void)
+ * Competition_WinLoseDisplay(void)
  */
 void Competition_WinLoseDisplay(void)
 {
@@ -1213,14 +1096,13 @@ void Competition_WinLoseDisplay(void)
     while (competition.mCurrentHeat < 3)
     {
         {
-            unsigned char i = 0;
-            do
+            unsigned char i = (unsigned char)-1;
+            while (++i < 10)
             {
-                if ((int)i != competition.our_skater_num)
+                if (i != competition.our_skater_num)
                 {
-                    // This inherited barrier preserves the target CFG/register
-                    // allocation; three ordinary loop/declaration forms did not.
-                    asm volatile("");
+                    // Opponent's heat score: the base score for its preset
+                    // placing, less a random amount, adjusted by judge bias.
                     unsigned short base;
                     if (competition.mPlacing[i] == 0)
                     {
@@ -1236,11 +1118,11 @@ void Competition_WinLoseDisplay(void)
                     }
                     else
                     {
-                        base = (unsigned short)((int)LAST_PLACE +
-                            Rnd((int)THIRD_PLACE - (int)LAST_PLACE));
+                        base = (unsigned short)(LAST_PLACE +
+                            Rnd(THIRD_PLACE - LAST_PLACE));
                     }
 
-                    base = (unsigned short)(base - Rnd(0x12));
+                    base = (unsigned short)(base - Rnd(18));
                     unsigned char j = 0;
                     do
                     {
@@ -1255,7 +1137,7 @@ void Competition_WinLoseDisplay(void)
 
                     competition.mScore[i][competition.mCurrentHeat] = base;
                 }
-            } while (++i < 10);
+            }
         }
 
         {
@@ -1304,7 +1186,7 @@ void Competition_WinLoseDisplay(void)
         int i = 0;
         do
         {
-            competition.mPlacing[i] = (unsigned char)i;
+            competition.mPlacing[i] = i;
             i++;
         } while (i < 10);
     }
@@ -1330,8 +1212,8 @@ void Competition_WinLoseDisplay(void)
         } while (i < 10);
     }
 
-    Mess_SetScale(0x100);
-    Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+    Mess_SetScale(256);
+    Mess_SetRGB(122, 122, 122, 0);
 
     {
         int i = 0;
@@ -1348,55 +1230,55 @@ void Competition_WinLoseDisplay(void)
     case 0:
     {
         Mess_DrawText(
-            0x100, 0x28, s_You_win_the_Gold__800b38c0,
-            0, 0, 0x100, 0);
+            256, 40, CompetitionResultCaption(MEDAL_GOLD),
+            0, 0, 256, 0);
         if (competition.mMedal1 == 0)
         {
             Career_GiveMedal(GLevel, MEDAL_GOLD);
             competition.mMedal1 =
-                Medal_Create(MEDAL_GOLD, 0, -5, 0x8C, 0x800, 10);
+                Medal_Create(MEDAL_GOLD, 0, -5, 140, 0x800, 10);
         }
         if (competition.mWinLoseCheer == 0)
         {
-            SFX_PlayX(0x2D, 0x2000, 0);
-            SFX_PlayX(0x30, 0x2000, 0);
-            competition.mWinLoseCheer = (void *)1;
+            SFX_PlayX(45, 0x2000, 0);
+            SFX_PlayX(48, 0x2000, 0);
+            competition.mWinLoseCheer = true;
         }
         break;
     }
     case 1:
     {
         Mess_DrawText(
-            0x100, 0x28, s_You_win_the_Silver__800b38d4,
-            0, 0, 0x100, 0);
+            256, 40, CompetitionResultCaption(MEDAL_SILVER),
+            0, 0, 256, 0);
         if (competition.mMedal1 == 0)
         {
             Career_GiveMedal(GLevel, MEDAL_SILVER);
             competition.mMedal1 =
-                Medal_Create(MEDAL_SILVER, 0, -5, 0x8C, 0x800, 10);
+                Medal_Create(MEDAL_SILVER, 0, -5, 140, 0x800, 10);
         }
         if (competition.mWinLoseCheer == 0)
         {
-            SFX_PlayX(0x30, 0x2000, 0);
-            competition.mWinLoseCheer = (void *)1;
+            SFX_PlayX(48, 0x2000, 0);
+            competition.mWinLoseCheer = true;
         }
         break;
     }
     case 2:
     {
         Mess_DrawText(
-            0x100, 0x28, s_You_win_the_Bronze__800b38e8,
-            0, 0, 0x100, 0);
+            256, 40, CompetitionResultCaption(MEDAL_BRONZE),
+            0, 0, 256, 0);
         if (competition.mMedal1 == 0)
         {
             Career_GiveMedal(GLevel, MEDAL_BRONZE);
             competition.mMedal1 =
-                Medal_Create(MEDAL_BRONZE, 0, -5, 0x8C, 0x800, 10);
+                Medal_Create(MEDAL_BRONZE, 0, -5, 140, 0x800, 10);
         }
         if (competition.mWinLoseCheer == 0)
         {
-            SFX_PlayX(0x2D, 0x2000, 0);
-            competition.mWinLoseCheer = (void *)1;
+            SFX_PlayX(45, 0x2000, 0);
+            competition.mWinLoseCheer = true;
         }
         break;
     }
@@ -1404,13 +1286,13 @@ void Competition_WinLoseDisplay(void)
     {
         if (competition.mWinLoseCheer == 0)
         {
-            SFX_PlayX(0x2F, 0x2000, 0);
-            competition.mWinLoseCheer = (void *)1;
+            SFX_PlayX(47, 0x2000, 0);
+            competition.mWinLoseCheer = true;
         }
 
         Mess_DrawText(
-            0x100, 0x28, s_You_lose__800db93c,
-            0, 0, 0x100, 0);
+            256, 40, CompetitionResultCaption(MEDAL_NONE),
+            0, 0, 256, 0);
 
         int first;
         int second;
@@ -1427,74 +1309,74 @@ void Competition_WinLoseDisplay(void)
             i++;
         } while (i < 10);
 
-        Mess_SetRGB(0xB6, 0x84, 0x24, 0);
-        Mess_SetScale(0xA0);
+        Mess_SetRGB(182, 132, 36, 0);
+        Mess_SetScale(160);
 
-        sprintf(buf, s__s__1st_place_800db948,
+        sprintf(buf, CompetitionPlaceFormat(MEDAL_GOLD),
             Stats[competition.mCompetitorList[first]].Name);
         Mess_DrawText(
-            0x100, 0x3C, buf, 0, 0, 0x100, 0);
+            256, 60, buf, 0, 0, 256, 0);
 
-        sprintf(buf, s__s__2nd_place_800db958,
+        sprintf(buf, CompetitionPlaceFormat(MEDAL_SILVER),
             Stats[competition.mCompetitorList[second]].Name);
         Mess_DrawText(
-            0x100, 0x46, buf, 0, 0, 0x100, 0);
+            256, 70, buf, 0, 0, 256, 0);
 
-        sprintf(buf, s__s__3rd_place_800db968,
+        sprintf(buf, CompetitionPlaceFormat(MEDAL_BRONZE),
             Stats[competition.mCompetitorList[third]].Name);
         Mess_DrawText(
-            0x100, 0x50, buf, 0, 0, 0x100, 0);
+            256, 80, buf, 0, 0, 256, 0);
 
-        Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
-        sprintf(buf, s__dth_800db978, our_placing + 1);
-        Mess_SetScale(0x180);
+        Mess_SetRGB(122, 122, 122, 0);
+        sprintf(buf, CompetitionPlaceFormat(MEDAL_NONE), our_placing + 1);
+        Mess_SetScale(384);
         Mess_DrawText(
-            0x100, 0x78,
+            256, 120,
             Stats[competition.mCompetitorList[competition.our_skater_num]].Name,
-            0, 0, 0x100, 0);
+            0, 0, 256, 0);
         Mess_DrawText(
-            0x100, 0x96, buf, 0, 0, 0x100, 0);
+            256, 150, buf, 0, 0, 256, 0);
         break;
     }
     }
 
     if (competition.mMedal1 != 0)
     {
-        competition.mMedal1->_vf->Display(competition.mMedal1);
+        competition.mMedal1->AI();
 
         competition.medal_mask = 0;
-        if ((reinterpret_cast<CompetitionCareerView *>(&GCareer)->CharacterProgress[
-                GSkater[0]->mSkaterType].GoalMask[GLevel] & 0xE0) != 0)
+        if ((GCareer.CharacterProgress[
+                GSkater[0]->mSkaterType].GoalMask[GLevel] & AnyMedalMask) != 0)
         {
             competition.medal_mask = 1 << GLevel;
         }
 
-        Mess_SetScale(0x100);
-        Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+        Mess_SetScale(256);
+        Mess_SetRGB(122, 122, 122, 0);
 
-        unsigned int used = reinterpret_cast<CompetitionCareerView *>(&GCareer)->Options.MedalMessagesUsed[
+        unsigned int used = GCareer.Options.MedalMessagesUsed[
             GSkater[0]->mSkaterType];
 
-        if (used == 0x148)
+        if (used == 328)
         {
             CPowerUp *medal = competition.mMedal1;
             medal->mWobbleAmplitude = 2;
             medal->mMaxWobbleAmplitude = 2;
-            competition.mMedal1->mPositionY =
-                competition.mMedal1->mOrgPositionY - 0x5000;
+            competition.mMedal1->mPos.vy =
+                competition.mMedal1->mOrgPos.vy - 0x5000;
 
             if (MedalMessage[2].Line1 != 0)
                 Mess_DrawText(
-                    0x100, 0x9B, MedalMessage[2].Line1,
-                    0, 0, 0x100, 0);
+                    256, 155, MedalMessage[2].Line1,
+                    0, 0, 256, 0);
             if (MedalMessage[2].Line2 != 0)
                 Mess_DrawText(
-                    0x100, 0xAF, MedalMessage[2].Line2,
-                    0, 0, 0x100, 0);
+                    256, 175, MedalMessage[2].Line2,
+                    0, 0, 256, 0);
             if (MedalMessage[2].Line3 != 0)
                 Mess_DrawText(
-                    0x100, 0xC3, MedalMessage[2].Line3,
-                    0, 0, 0x100, 0);
+                    256, 195, MedalMessage[2].Line3,
+                    0, 0, 256, 0);
         }
         else
         {
@@ -1506,32 +1388,32 @@ void Competition_WinLoseDisplay(void)
         {
             if (MedalMessage[0].Line1 != 0)
                 Mess_DrawText(
-                    0x100, 0x9B, MedalMessage[0].Line1,
-                    0, 0, 0x100, 0);
+                    256, 155, MedalMessage[0].Line1,
+                    0, 0, 256, 0);
             if (MedalMessage[0].Line2 != 0)
                 Mess_DrawText(
-                    0x100, 0xAF, MedalMessage[0].Line2,
-                    0, 0, 0x100, 0);
+                    256, 175, MedalMessage[0].Line2,
+                    0, 0, 256, 0);
             if (MedalMessage[0].Line3 != 0)
                 Mess_DrawText(
-                    0x100, 0xC3, MedalMessage[0].Line3,
-                    0, 0, 0x100, 0);
+                    256, 195, MedalMessage[0].Line3,
+                    0, 0, 256, 0);
             break;
         }
         case 0x40:
         {
             if (MedalMessage[1].Line1 != 0)
                 Mess_DrawText(
-                    0x100, 0x9B, MedalMessage[1].Line1,
-                    0, 0, 0x100, 0);
+                    256, 155, MedalMessage[1].Line1,
+                    0, 0, 256, 0);
             if (MedalMessage[1].Line2 != 0)
                 Mess_DrawText(
-                    0x100, 0xAF, MedalMessage[1].Line2,
-                    0, 0, 0x100, 0);
+                    256, 175, MedalMessage[1].Line2,
+                    0, 0, 256, 0);
             if (MedalMessage[1].Line3 != 0)
                 Mess_DrawText(
-                    0x100, 0xC3, MedalMessage[1].Line3,
-                    0, 0, 0x100, 0);
+                    256, 195, MedalMessage[1].Line3,
+                    0, 0, 256, 0);
             break;
         }
         case 0x100:
@@ -1539,21 +1421,21 @@ void Competition_WinLoseDisplay(void)
             CPowerUp *medal = competition.mMedal1;
             medal->mWobbleAmplitude = 2;
             medal->mMaxWobbleAmplitude = 2;
-            competition.mMedal1->mPositionY =
-                competition.mMedal1->mOrgPositionY - 0x5000;
+            competition.mMedal1->mPos.vy =
+                competition.mMedal1->mOrgPos.vy - 0x5000;
 
             if (MedalMessage[2].Line1 != 0)
                 Mess_DrawText(
-                    0x100, 0x9B, MedalMessage[2].Line1,
-                    0, 0, 0x100, 0);
+                    256, 155, MedalMessage[2].Line1,
+                    0, 0, 256, 0);
             if (MedalMessage[2].Line2 != 0)
                 Mess_DrawText(
-                    0x100, 0xAF, MedalMessage[2].Line2,
-                    0, 0, 0x100, 0);
+                    256, 175, MedalMessage[2].Line2,
+                    0, 0, 256, 0);
             if (MedalMessage[2].Line3 != 0)
                 Mess_DrawText(
-                    0x100, 0xC3, MedalMessage[2].Line3,
-                    0, 0, 0x100, 0);
+                    256, 195, MedalMessage[2].Line3,
+                    0, 0, 256, 0);
             break;
         }
         default:
@@ -1564,7 +1446,7 @@ void Competition_WinLoseDisplay(void)
         if (competition.mMedal1 != 0)
         {
             unsigned int medalStillAnimating =
-                competition.mMedal1->mTimer < 0x28;
+                competition.mMedal1->mTimer < 40;
             ready = !medalStillAnimating;
         }
         if (ready == 0)
@@ -1572,44 +1454,41 @@ void Competition_WinLoseDisplay(void)
     }
 
     if (competition.mFading == 0)
-        Front_PrintCentredPrompt((const char *)GameText.pContinue);
+        Front_PrintCentredPrompt(GameText.pContinue);
 }
 
 /**
- * Competition_JudgeFullyDisplayed__Fv — Returns judge fully displayed flag
+ * Report whether the judge presentation has finished.
  *
- * Address:   0x8007751C, Size: 16 bytes (4 instructions)
- * Mangled:   Competition_JudgeFullyDisplayed__Fv
- * Demangled: Competition_JudgeFullyDisplayed(void)
+ * Address:   0x8007751C
+ * Competition_JudgeFullyDisplayed(void)
  *
- * @return whether the judge display has completed
+ * @return True once the averaged heat score is on screen.
  */
-int Competition_JudgeFullyDisplayed(void)
+bool Competition_JudgeFullyDisplayed(void)
 {
-    return (int)theCompetition.mJudgeFullyDisplayed;
+    return theCompetition.mJudgeFullyDisplayed;
 }
 
 /**
- * Competition_LadderFullyDisplayed__Fv — Returns ladder fully displayed flag
+ * Report whether the ladder presentation has finished.
  *
- * Address:   0x8007752C, Size: 16 bytes (4 instructions)
- * Mangled:   Competition_LadderFullyDisplayed__Fv
- * Demangled: Competition_LadderFullyDisplayed(void)
+ * Address:   0x8007752C
+ * Competition_LadderFullyDisplayed(void)
  *
- * @return whether the ladder display has completed
+ * @return True once the ladder timer has run past the last entrant's reveal.
  */
-int Competition_LadderFullyDisplayed(void)
+bool Competition_LadderFullyDisplayed(void)
 {
-    return (int)theCompetition.mLadderFullyDisplayed;
+    return theCompetition.mLadderFullyDisplayed;
 }
 
 /**
- * Competition_FullyDisplayJudge__Fv — Sets judge timer to 1000
+ * Skip the judge presentation to its end by running its timer past every
+ * reveal.
  *
- * Address:   0x8007753C, Size: 16 bytes (4 instructions)
- * Mangled:   Competition_FullyDisplayJudge__Fv
- * Demangled: Competition_FullyDisplayJudge(void)
- *
+ * Address:   0x8007753C
+ * Competition_FullyDisplayJudge(void)
  */
 void Competition_FullyDisplayJudge(void)
 {
@@ -1617,12 +1496,11 @@ void Competition_FullyDisplayJudge(void)
 }
 
 /**
- * Competition_FullyDisplayLadder__Fv — Sets ladder timer to 1000
+ * Skip the ladder presentation to its end by running its timer past every
+ * reveal.
  *
- * Address:   0x8007754C, Size: 16 bytes (4 instructions)
- * Mangled:   Competition_FullyDisplayLadder__Fv
- * Demangled: Competition_FullyDisplayLadder(void)
- *
+ * Address:   0x8007754C
+ * Competition_FullyDisplayLadder(void)
  */
 void Competition_FullyDisplayLadder(void)
 {
@@ -1630,21 +1508,19 @@ void Competition_FullyDisplayLadder(void)
 }
 
 /**
- * Competition_NewHeat__Fv — Advance to next heat, clear scores, return if more heats remain
+ * Advance to the next heat, resetting the judge and ladder displays.
  *
- * Address:   0x8007755C, Size: 52 bytes (13 instructions)
- * Mangled:   Competition_NewHeat__Fv
- * Demangled: Competition_NewHeat(void)
- *            Uses base struct at 0x800C596C accessed via lui+addiu
+ * Address:   0x8007755C
+ * Competition_NewHeat(void)
  *
  * @return Nonzero when another heat remains to be played.
  */
-int Competition_NewHeat(void)
+bool Competition_NewHeat(void)
 {
     CCompetition &competition = theCompetition;
     competition.mLadderTimer = 0;
     competition.mJudgeTimer = 0;
-    competition.mWinLoseCheer = 0;
+    competition.mWinLoseCheer = false;
     competition.mJudgeFullyDisplayed = 0;
     competition.mLadderFullyDisplayed = 0;
     competition.mCurrentHeat++;
@@ -1652,40 +1528,42 @@ int Competition_NewHeat(void)
 }
 
 /**
- * Competition_MarqueeDisplay__Fv
+ * Scroll and draw the heat marquee text.
+ *
+ * The text moves 5 units left per call and wraps once the marquee timer
+ * passes 0x300. Nothing is drawn when no text is set.
  *
  * Address:   0x80077590
- * Mangled:   Competition_MarqueeDisplay__Fv
- * Demangled: Competition_MarqueeDisplay(void)
- *
+ * Competition_MarqueeDisplay(void)
  */
 void Competition_MarqueeDisplay(void)
 {
     CCompetition &competition = theCompetition;
     if (competition.mMarqueeText != 0)
     {
-        Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
-        Mess_SetScale(0x100);
+        Mess_SetRGB(122, 122, 122, 0);
+        Mess_SetScale(256);
         Mess_SetTextJustify(1);
-        if (competition.mMarqueeTimer >= 0x301)
+        if (competition.mMarqueeTimer >= 769)
         {
             competition.mMarqueeTimer = 0;
         }
-        int x = 0x200 - competition.mMarqueeTimer;
+        int x = 512 - competition.mMarqueeTimer;
         Mess_DrawText(
-            x, 0xC8, competition.mMarqueeText,
-            0, 0, 0x100, 0);
+            x, 200, competition.mMarqueeText,
+            0, 0, 256, 0);
         competition.mMarqueeTimer += 5;
     }
 }
 
 /**
- * Reset the competition entrants and compose the current heat marquee.
+ * Compose the level, city, and heat marquee text and restart its scroll.
+ *
+ * On the first heat it also reinitializes the competition as
+ * Competition_Init does.
  *
  * Address:   0x80077634
- * Mangled:   Competition_ResetMarquee__Fv
- * Demangled: Competition_ResetMarquee(void)
- *
+ * Competition_ResetMarquee(void)
  */
 void Competition_ResetMarquee(void)
 {
@@ -1695,15 +1573,15 @@ void Competition_ResetMarquee(void)
     {
         competition.mJudgeTimer = 0;
         competition.mLadderTimer = 0;
-        competition.mWinLoseCheer = 0;
-        competition.mFading = 0;
+        competition.mWinLoseCheer = false;
+        competition.mFading = false;
         Utils_InitialRand(Vblanks);
 
         {
             int i = 0;
             do
             {
-                competition.mCompetitorList[i] = (unsigned char)i;
+                competition.mCompetitorList[i] = i;
                 i++;
             } while (i < 10);
         }
@@ -1717,29 +1595,29 @@ void Competition_ResetMarquee(void)
 
         if (GLevel == 8)
         {
-            HOLYCOW_PLACE = 0x3CF;
-            FIRST_PLACE = 0x3A7;
-            SECOND_PLACE = 0x38E;
-            THIRD_PLACE = 0x35C;
-            LAST_PLACE = 0x302;
+            HOLYCOW_PLACE = 975;
+            FIRST_PLACE = 935;
+            SECOND_PLACE = 910;
+            THIRD_PLACE = 860;
+            LAST_PLACE = 770;
         }
         else
         {
-            HOLYCOW_PLACE = 0x3CF;
-            FIRST_PLACE = 0x398;
-            SECOND_PLACE = 0x366;
-            THIRD_PLACE = 0x334;
-            LAST_PLACE = 0x208;
+            HOLYCOW_PLACE = 975;
+            FIRST_PLACE = 920;
+            SECOND_PLACE = 870;
+            THIRD_PLACE = 820;
+            LAST_PLACE = 520;
         }
 
         {
             unsigned char i = 0;
             do
             {
-                competition.mJudges[i].mProPlayer = (unsigned char)Rnd(10);
-                competition.mJudges[i].mConPlayer = (unsigned char)Rnd(10);
-                competition.mJudges[i].mProBias = (unsigned char)Rnd(30);
-                competition.mJudges[i].mConBias = (unsigned char)Rnd(30);
+                competition.mJudges[i].mProPlayer = Rnd(10);
+                competition.mJudges[i].mConPlayer = Rnd(10);
+                competition.mJudges[i].mProBias = Rnd(30);
+                competition.mJudges[i].mConBias = Rnd(30);
                 i++;
             } while (i < 5);
         }
@@ -1792,7 +1670,7 @@ void Competition_ResetMarquee(void)
                     } while (k <= j);
                 }
 
-                competition.mPlacing[slot] = (unsigned char)i;
+                competition.mPlacing[slot] = i;
                 i++;
             } while (i < 10);
         }
@@ -1812,22 +1690,15 @@ void Competition_ResetMarquee(void)
         competition.mPlacing[competition.our_skater_num] = 0xFF;
     }
 
-    competition.mMarqueeTimer = 0;
-    competition.mMarqueeText = 0;
-    sprintf(competition.mMarqueeTextBuf,
-            s__s__s___HEAT__d_800db92c,
-            Levels[GLevel].pLevelName,
-            Levels[GLevel].pCityName,
-            competition.mCurrentHeat + 1);
-    competition.mMarqueeText = competition.mMarqueeTextBuf;
+    CompetitionFormatMarquee(competition);
+
 }
 
 /**
  * Advance the all-gold ending fade or dismiss the ending medal screen.
  *
  * Address:   0x80077940
- * Mangled:   Competition_EndGameLogic__FR13EPausedStatusRi
- * Demangled: Competition_EndGameLogic(EPausedStatus &, int &)
+ * Competition_EndGameLogic(EPausedStatus &, int &)
  *
  * @param Status     Receives the next paused-game state.
  * @param Activated  Nonzero once the player confirms the screen.
@@ -1842,16 +1713,16 @@ void Competition_EndGameLogic(EPausedStatus &Status, int &Activated)
         if (Flash_FadeFinished() != 0)
         {
             CPowerUp *firstMedal = competition.mMedal1;
-            competition.mFading = 0;
+            competition.mFading = false;
 
-            COMP_RELEASE(firstMedal);
-            COMP_RELEASE(competition.mMedal2);
-            COMP_RELEASE(competition.mMedal3);
+            delete firstMedal;
+            delete competition.mMedal2;
+            delete competition.mMedal3;
             competition.mMedal1 = 0;
             competition.mMedal2 = 0;
             competition.mMedal3 = 0;
 
-            reinterpret_cast<CompetitionCareerView *>(&GCareer)->Options.MedalMessagesUsed[
+            GCareer.Options.MedalMessagesUsed[
                 GSkater[0]->mSkaterType] |= 1 << GLevel;
 
             GameFMV_StopFMV();
@@ -1879,72 +1750,57 @@ void Competition_EndGameLogic(EPausedStatus &Status, int &Activated)
         int ready = 1;
         if (competition.mMedal1 != 0)
         {
-            unsigned int medalStillAnimating = competition.mMedal1->mTimer < 0x28;
+            unsigned int medalStillAnimating = competition.mMedal1->mTimer < 40;
             ready = !medalStillAnimating;
         }
 
         if (ready != 0)
         {
-            GRollCredits = 1;
+            GRollCredits = true;
             int entry = pYesNoMenu->FindEntry(
-                (const char *)GameText.pYes);
-            pYesNoMenu->SetLine((unsigned char)entry);
+                GameText.pYes);
+            pYesNoMenu->SetLine(entry);
 
             if (Competition_WonGameAllGold() != 0)
             {
-                competition.mFading = (void *)1;
-                Flash_Fade(0x20, 0);
+                competition.mFading = true;
+                Flash_Fade(32, 0);
                 return;
             }
 
             Status = STATUS_MEDALSAVE;
-            COMP_RELEASE(competition.mMedal1);
-            COMP_RELEASE(competition.mMedal2);
-            COMP_RELEASE(competition.mMedal3);
+            delete competition.mMedal1;
+            delete competition.mMedal2;
+            delete competition.mMedal3;
             competition.mMedal1 = 0;
             competition.mMedal2 = 0;
             competition.mMedal3 = 0;
 
-            reinterpret_cast<CompetitionCareerView *>(&GCareer)->Options.MedalMessagesUsed[
+            GCareer.Options.MedalMessagesUsed[
                 GSkater[0]->mSkaterType] |= 1 << GLevel;
         }
     }
 }
 
 /**
- * Draws the end-of-competition message and creates and animates the player's
+ * Draw the end-of-competition message and create and animate the player's
  * three earned medals.
  *
  * Address:   0x80077C70
- * Mangled:   Competition_EndGameDisplay__Fv
- * Demangled: Competition_EndGameDisplay(void)
+ * Competition_EndGameDisplay(void)
  */
 void Competition_EndGameDisplay(void)
 {
     CCompetition &competition = theCompetition;
 
     Mess_DeleteAll();
-    Mess_SetScale(0x100);
-    Mess_SetRGB(0x7A, 0x7A, 0x7A, 0);
+    Mess_SetScale(256);
+    Mess_SetRGB(122, 122, 122, 0);
     Mess_SetTextJustify(0);
 
     if (Competition_WonGameAllGold() != 0)
     {
-        Mess_DrawText(
-            0x100, 0x28, s_You_scored_all_golds__800b37e8,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0x3C, s_Your_are_the_top_pro_skater_800b3800,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0x50, s_Congratulations__800b3734,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0xB4, s_Watch_this_then_get_off_your_800b3820,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0xC8, s_couch_and_go_skate__800b3840,
-            0, 0, 0x100, 0);
+        CompetitionDrawAllGolds();
 
         if (competition.mMedal1 == 0)
         {
@@ -1964,41 +1820,26 @@ void Competition_EndGameDisplay(void)
     }
     else
     {
-        Mess_DrawText(
-            0x100, 0x28, s_Your_third_medal_Good_going__800b3854,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0x3C, s_You_just_might_become_800b3874,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0x50, s_an_average_skater_800b388c,
-            0, 0, 0x100, 0);
-        Mess_DrawText(
-            0x100, 0xB4, s_pro_skaters_get_all_golds_800b38a0,
-            0, 0, 0x100, 0);
+        CompetitionDrawThirdMedal();
 
         EMedalType m[3];
         int i = 0;
-        const char *goalMasks = reinterpret_cast<CompetitionCareerView *>(&GCareer)->CharacterProgress[0].GoalMask;
-        EMedalType *medal = m;
+        int medalCount = 0;
         do
         {
-            int goalOffset = i;
-            goalOffset += GSkater[0]->mSkaterType *
-                sizeof(SCharacterProgress);
-            // Pointer indexing changes target operand order in GCC 2.91.
-            char goalMask = *(const char *)(goalOffset + (int)goalMasks);
-            if ((goalMask & 0x20) != 0)
+            const int skaterType = GSkater[0]->mSkaterType;
+            const char goalMask = GCareer.CharacterProgress[skaterType].GoalMask[i];
+            if ((goalMask & GoldMedalMask) != 0)
             {
-                *medal++ = MEDAL_GOLD;
+                m[medalCount++] = MEDAL_GOLD;
             }
-            else if ((goalMask & 0x40) != 0)
+            else if ((goalMask & SilverMedalMask) != 0)
             {
-                *medal++ = MEDAL_SILVER;
+                m[medalCount++] = MEDAL_SILVER;
             }
-            else if ((goalMask & 0x80) != 0)
+            else if ((goalMask & BronzeMedalMask) != 0)
             {
-                *medal++ = MEDAL_BRONZE;
+                m[medalCount++] = MEDAL_BRONZE;
             }
             i++;
         } while (i < 8);
@@ -2020,304 +1861,29 @@ void Competition_EndGameDisplay(void)
         }
     }
 
-    competition.mMedal1->_vf->Display(competition.mMedal1);
-    competition.mMedal2->_vf->Display(competition.mMedal2);
-    competition.mMedal3->_vf->Display(competition.mMedal3);
+    competition.mMedal1->AI();
+    competition.mMedal2->AI();
+    competition.mMedal3->AI();
 
     int ready = 1;
     if (competition.mMedal1 != 0)
     {
-        unsigned int medalStillAnimating = competition.mMedal1->mTimer < 0x28;
+        unsigned int medalStillAnimating = competition.mMedal1->mTimer < 40;
         ready = !medalStillAnimating;
     }
     if (ready != 0 && competition.mFading == 0)
     {
-        Front_PrintCentredPrompt((const char *)GameText.pContinue);
+        Front_PrintCentredPrompt(GameText.pContinue);
     }
 }
 
 /**
- * Destroy the five judges in reverse construction order, then mark the
- * competition object as destructed.
- *
- * Address: 0x80078070
- */
-void Competition_GlobalDtor(void) asm("_GLOBAL_.D.MedalMessage");
-
-void Competition_GlobalDtor(void)
-{
-    CCompetition *competition = &theCompetition;
-    CJudge *first = &competition->mJudges[0];
-    if (first != 0)
-    {
-        CJudge *cur = &competition->mJudges[5];
-        if (first != cur)
-        {
-            do
-            {
-                --cur;
-                int *vtable = cur->CClass.vtable;
-                void (*destructor)(CJudge *, int) =
-                    (void (*)(CJudge *, int))vtable[2];
-                destructor(cur, 2);
-            } while (first != cur);
-        }
-    }
-    competition->CClass.vtable = &DAT_800d7ca0_plus_0x3d50;
-}
-
-/**
- * Install the competition and judge vtables and clear the three owned medal
- * pointers for the process-lifetime competition object.
- *
- * Address: 0x800780E0
- */
-void Competition_GlobalInit(void) asm("_GLOBAL_.I.MedalMessage");
-
-void Competition_GlobalInit(void)
-{
-    CCompetition *competition = &theCompetition;
-    competition->CClass.vtable = &DAT_800db9d0;
-
-    CJudge *judge = &competition->mJudges[0];
-    int i = 4;
-    do
-    {
-        judge->CClass.vtable = &DAT_800db9e0;
-        --i;
-        ++judge;
-    } while (i != -1);
-
-    competition->mMedal1 = 0;
-    competition->mMedal2 = 0;
-    competition->mMedal3 = 0;
-}
-
-/**
- * ====== 0x80078120 GotMedal__12CCompetition ====================================
- * Owner-local implementation of CCompetition::GotMedal().
+ * Return whether the first medal power-up has been created.
  *
  * Address:   0x80078120
- * Mangled:   GotMedal__12CCompetition
- * Demangled: CCompetition::GotMedal(void)
- *            Returns 1 if the first medal pointer is nonzero
- *
- * @param competition  Competition state whose medal presentation is queried.
- * @return Nonzero once the first medal has been created.
+ * CCompetition::GotMedal(void)
  */
-namespace CompetitionOwnerFunctions
+inline bool CCompetition::GotMedal()
 {
-extern "C"
-{
-static int GotMedal__12CCompetition(CCompetition *competition)
-{
-    return competition->mMedal1 != 0;
+    return mMedal1 != 0;
 }
-}
-}
-
-/**
- * Owner-local implementation of the CCompetition deleting destructor.
- *
- * Address:   0x8007812C
- * Mangled:   _._12CCompetition
- * Demangled: CCompetition::~CCompetition()
- *
- * @param _this  Competition object being destroyed.
- * @param flags  GCC 2.x in-charge flag (bit 0 → also invoke `operator delete` on `this`).
- */
-static void __DOT__12CCompetition(CCompetition *_this, int flags)
-{
-    CCompetition *competition = _this;
-    int fl = flags;
-    CJudge *first = &competition->mJudges[0];
-    if (first != 0)
-    {
-        CJudge *cur = &competition->mJudges[5];
-        if (first != cur)
-        {
-            do
-            {
-                --cur;
-                int *vtable = cur->CClass.vtable;
-                void (*func)(CJudge *, int) =
-                    (void (*)(CJudge *, int))vtable[2];
-                func(cur, 2);
-            } while (first != cur);
-        }
-    }
-    competition->CClass.vtable = &DAT_800d7ca0_plus_0x3d50;
-    {
-        int test = fl & 1;
-        if (test)
-        {
-            CClass::operator delete(competition);
-        }
-    }
-}
-
-/**
- * _._6CJudge — CJudge destructor (first copy)
- *
- * Address:   0x800781B4
- * Mangled:   _._6CJudge
- * Demangled: CJudge::~CJudge()
- *
- * @param _this  Judge object being destroyed.
- * @param flags  GCC 2.x in-charge flag (bit 0 → also invoke `operator delete` on `this`).
- */
-static void JudgeDestructorOwner(CJudge *_this, int flags)
-{
-    _this->CClass.vtable = &DAT_800d7ca0_plus_0x3d50;
-    if (flags & 1)
-    {
-        CClass::operator delete(_this);
-    }
-}
-
-/**
- * __DOT__6CJudge — CJudge destructor (second copy, identical)
- *
- * Address: 0x800781E4
- * Mangled: __DOT__6CJudge
- *
- * @param _this  Base judge object being destroyed.
- * @param flags  GCC 2.x in-charge flag (bit 0 → also invoke `operator delete` on `this`).
- */
-static void __DOT__6CClass_800781E4(CClass *_this, int flags)
-{
-    _this->vtable = &DAT_800d7ca0_plus_0x3d50;
-    if (flags & 1)
-    {
-        CClass::operator delete(_this);
-    }
-}
-
-/*
- * Original COMPETITION.CPP initialized-data contribution.
- *
- * The read-only strings are kept as separate semantic objects because the
- * medal-message table below points into this exact owner-local pool. Their
- * target-named namespace owners keep C linkage without publishing XDEFs; the
- * incomplete declarations above preserve the target access forms.
- */
-namespace CompetitionAddressViewOwners
-{
-extern "C"
-{
-static char s_Congratulations__800b3734[]
-    __attribute__((section(".rdata"), aligned(4))) = "Congratulations!";
-}
-}
-static char Competition_NextDowntown[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Next stop, the DOWNTOWN level.";
-static char Competition_NextSanFrancisco[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Next stop, SAN FRANCISCO.";
-static char Competition_AllMedalsHeading[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Congratulations! You've earned";
-static char Competition_AllMedalsBody[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "a medal in every competition.";
-static char Competition_AllMedalsEnding[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Now sit back and enjoy the show...";
-namespace CompetitionAddressViewOwners
-{
-extern "C"
-{
-static char s_You_scored_all_golds__800b37e8[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "You scored all golds!";
-static char s_Your_are_the_top_pro_skater_800b3800[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Your are the top pro skater.";
-static char s_Watch_this_then_get_off_your_800b3820[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Watch this, then get off your";
-static char s_couch_and_go_skate__800b3840[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "couch and go skate!";
-static char s_Your_third_medal_Good_going__800b3854[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "Your third medal.. Good going!";
-static char s_You_just_might_become_800b3874[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "You just might become";
-static char s_an_average_skater_800b388c[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "an average skater.";
-static char s_pro_skaters_get_all_golds_800b38a0[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "pro skaters get all golds...";
-static char s_You_win_the_Gold__800b38c0[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "You win the Gold!";
-static char s_You_win_the_Silver__800b38d4[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "You win the Silver!";
-static char s_You_win_the_Bronze__800b38e8[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "You win the Bronze!";
-static char s_COMPETITION_STANDINGS_800b38fc[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "COMPETITION STANDINGS";
-static char s_1_2_3_Total_800b3914[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "1         2         3           Total";
-static char s_JUDGE__d__d__d_800b393c[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "JUDGE %d     %d.%d";
-static char s_HEAT__d_SCORE___800b3950[]
-    __attribute__((section(".rdata"), aligned(4))) =
-        "HEAT %d SCORE - ";
-}
-}
-
-/** Messages displayed for the first, second, and all-medal milestones. */
-SMedalMessage MedalMessage[3]
-    __attribute__((section(".data"))) = {
-        {
-            0,
-            (char *)s_Congratulations__800b3734,
-            (char *)Competition_NextDowntown,
-        },
-        {
-            0,
-            (char *)s_Congratulations__800b3734,
-            (char *)Competition_NextSanFrancisco,
-        },
-        {
-            (char *)Competition_AllMedalsHeading,
-            (char *)Competition_AllMedalsBody,
-            (char *)Competition_AllMedalsEnding,
-        },
-    };
-
-/** Process-lifetime competition state, constructed by the owner initializer. */
-CCompetition theCompetition
-    __attribute__((section(".data"))) = {};
-
-/**
- * `.ctors` table slot for this owner's hand-written global constructor.
- *
- * GCC emits this entry itself for a compiler-generated constructor, but this
- * owner's hook is written by hand, so explicit section placement retains the
- * slot. The recovered application object order reproduces the target's table
- * sequence.
- */
-static void (*Competition_GlobalCtorSlot)(void)
-    __attribute__((section(".ctors"))) = Competition_GlobalInit;
-
-/**
- * `.dtors` table slot for this owner's hand-written global destructor.
- *
- * GCC emits this entry itself for a compiler-generated destructor, but this
- * owner's hook is written by hand, so explicit section placement retains the
- * slot. The recovered application object order reproduces the target's table
- * sequence.
- */
-static void (*Competition_GlobalDtorSlot)(void)
-    __attribute__((section(".dtors"))) = Competition_GlobalDtor;

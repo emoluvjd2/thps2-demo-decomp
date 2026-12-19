@@ -1,40 +1,58 @@
 #ifndef THPS2_M3D_H
 #define THPS2_M3D_H
 
+/** Item flags used by the renderer, collision queries and visibility pass. */
+enum M3dItemFlags {
+    M3dItem_HiddenInView1 = 0x01,
+    M3dItem_Super = 0x02,
+    M3dItem_UsePoseBuffer = 0x04,
+    M3dItem_TestWater = 0x08,
+    M3dItem_SkipLineCollision = 0x20,
+    M3dItem_HiddenInView2 = 0x40,
+    M3dItem_HiddenInBothViews = M3dItem_HiddenInView1 | M3dItem_HiddenInView2,
+    M3dItem_DynamicLighting = 0x80,
+    M3dItem_Scaled = 0x200,
+    M3dItem_UseRGB = 0x400,
+    M3dItem_UseTransparency = 0x800,
+    M3dItem_ForceCull = 0x1000,
+    M3dItem_ExtendFarPlane = 0x2000,
+    M3dItem_ReflectionMapping = 0x4000,
+    M3dItem_Culled = 0x8000
+};
+
+/** Dimensions of the active display, in pixels. */
+extern unsigned int Xres, Yres;
+
+/** Horizontal and vertical pixel aspect corrections in 4.12 fixed point. */
+extern int PixelAspectX, PixelAspectY;
+
 struct SCamera;
 struct SViewport;
 struct CSuper;
 
-#ifdef M3D_OWNER_DECLARATIONS
-#define M3D_RENDER_STATE_DECL_ATTR
-#else
-#define M3D_RENDER_STATE_DECL_ATTR __attribute__((section(".data")))
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+/** Packed PS1 line colours, with red in the low byte. */
+enum M3dWireColor {
+    M3dWireRed = 0x000080,
+    M3dWireGreen = 0x008000,
+    M3dWirePurple = 0x800080,
+    M3dWireYellow = 0x008080,
+    M3dWireDarkRed = 0x202060
+};
 
 /** Optional colour override used while rendering wireframe geometry. */
-extern int ForceWireFrameColor M3D_RENDER_STATE_DECL_ATTR;
+extern int ForceWireFrameColor;
 
 /** Ordering-table base selected for the active render pass. */
-extern unsigned int *CurrentOrderingTable M3D_RENDER_STATE_DECL_ATTR;
+extern unsigned int *CurrentOrderingTable;
 
 /** Primary ordering-table depth bias used by model rendering. */
-extern short M3d_OTPushback M3D_RENDER_STATE_DECL_ATTR; // 0x800DC5A8
+extern short M3d_OTPushback; // 0x800DC5A8
 
 /** Secondary ordering-table depth bias used by model rendering. */
-extern short M3d_OTPushback2 M3D_RENDER_STATE_DECL_ATTR; // 0x800DC5AA
+extern short M3d_OTPushback2; // 0x800DC5AA
 
 /** Records whether the current render pass displayed a model. */
-extern int GModelVideoDisplayed M3D_RENDER_STATE_DECL_ATTR; // 0x800DC5C0
-
-#ifdef __cplusplus
-}
-#endif
-
-#undef M3D_RENDER_STATE_DECL_ATTR
+extern int GModelVideoDisplayed; // 0x800DC5C0
 
 /** Configure the renderer for a camera, viewport, and ordering table. */
 void M3d_RenderSetup(
@@ -52,15 +70,8 @@ void M3d_RenderBackground(void *items);
 /** Build the current articulated-model transform for an object. */
 void M3d_BuildTransform(CSuper *object);
 
-#endif // THPS2_M3D_H
-
-// The projected/rotated workspace and texture-wibble records are shared by
-// three renderer owners.  Keep their complete layouts opt-in and outside the
-// service guard so a consumer that already used the opaque M3D interface can
-// request the canonical records at its proven declaration point.
-#if defined(M3D_VERTEX_WIBBLE_LAYOUTS) && \
-    !defined(M3D_VERTEX_WIBBLE_LAYOUTS_EMITTED)
-#define M3D_VERTEX_WIBBLE_LAYOUTS_EMITTED
+// Vertex-workspace and texture-wibble record structures, used by M3D.cpp,
+// M3DINIT.cpp and M3DELIPS.cpp.
 
 /** Projected screen coordinate and clipping state. */
 struct SProjectedVertex {
@@ -96,52 +107,4 @@ struct STexWibItemInfo {
     unsigned char ZeroVAmplitudes;
 };
 
-typedef char SProjectedVertex_X_offset_must_be_0[
-    ((unsigned long)&(((SProjectedVertex *)0)->X) == 0) ? 1 : -1];
-typedef char SProjectedVertex_Y_offset_must_be_2[
-    ((unsigned long)&(((SProjectedVertex *)0)->Y) == 2) ? 1 : -1];
-typedef char SProjectedVertex_z_offset_must_be_4[
-    ((unsigned long)&(((SProjectedVertex *)0)->z) == 4) ? 1 : -1];
-typedef char SProjectedVertex_Outcode_offset_must_be_6[
-    ((unsigned long)&(((SProjectedVertex *)0)->Outcode) == 6) ? 1 : -1];
-typedef char SProjectedVertex_size_must_be_8[
-    (sizeof(SProjectedVertex) == 8) ? 1 : -1];
-
-typedef char SRotatedVertex_x_offset_must_be_0[
-    ((unsigned long)&(((SRotatedVertex *)0)->x) == 0) ? 1 : -1];
-typedef char SRotatedVertex_y_offset_must_be_2[
-    ((unsigned long)&(((SRotatedVertex *)0)->y) == 2) ? 1 : -1];
-typedef char SRotatedVertex_Special_offset_must_be_4[
-    ((unsigned long)&(((SRotatedVertex *)0)->Special) == 4) ? 1 : -1];
-typedef char SRotatedVertex_size_must_be_8[
-    (sizeof(SRotatedVertex) == 8) ? 1 : -1];
-
-typedef char STexWibVertInfo_u_offset_must_be_0[
-    ((unsigned long)&(((STexWibVertInfo *)0)->u) == 0) ? 1 : -1];
-typedef char STexWibVertInfo_v_offset_must_be_1[
-    ((unsigned long)&(((STexWibVertInfo *)0)->v) == 1) ? 1 : -1];
-typedef char STexWibVertInfo_uAmpPhase_offset_must_be_2[
-    ((unsigned long)&(((STexWibVertInfo *)0)->uAmpPhase) == 2) ? 1 : -1];
-typedef char STexWibVertInfo_vAmpPhase_offset_must_be_3[
-    ((unsigned long)&(((STexWibVertInfo *)0)->vAmpPhase) == 3) ? 1 : -1];
-typedef char STexWibVertInfo_size_must_be_4[
-    (sizeof(STexWibVertInfo) == 4) ? 1 : -1];
-
-typedef char STexWibItemInfo_ItemOffset_offset_must_be_0[
-    ((unsigned long)&(((STexWibItemInfo *)0)->ItemOffset) == 0) ? 1 : -1];
-typedef char STexWibItemInfo_uVel_offset_must_be_4[
-    ((unsigned long)&(((STexWibItemInfo *)0)->uVel) == 4) ? 1 : -1];
-typedef char STexWibItemInfo_vVel_offset_must_be_6[
-    ((unsigned long)&(((STexWibItemInfo *)0)->vVel) == 6) ? 1 : -1];
-typedef char STexWibItemInfo_Frequency_offset_must_be_8[
-    ((unsigned long)&(((STexWibItemInfo *)0)->Frequency) == 8) ? 1 : -1];
-typedef char STexWibItemInfo_NumFaces_offset_must_be_12[
-    ((unsigned long)&(((STexWibItemInfo *)0)->NumFaces) == 12) ? 1 : -1];
-typedef char STexWibItemInfo_ZeroUAmplitudes_offset_must_be_14[
-    ((unsigned long)&(((STexWibItemInfo *)0)->ZeroUAmplitudes) == 14) ? 1 : -1];
-typedef char STexWibItemInfo_ZeroVAmplitudes_offset_must_be_15[
-    ((unsigned long)&(((STexWibItemInfo *)0)->ZeroVAmplitudes) == 15) ? 1 : -1];
-typedef char STexWibItemInfo_size_must_be_16[
-    (sizeof(STexWibItemInfo) == 16) ? 1 : -1];
-
-#endif // M3D_VERTEX_WIBBLE_LAYOUTS && !M3D_VERTEX_WIBBLE_LAYOUTS_EMITTED
+#endif // THPS2_M3D_H

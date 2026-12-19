@@ -3,7 +3,7 @@
 
 struct SLight;
 
-/** Default item light physically owned by M3D.cpp. */
+/** Default item light, defined by M3D.cpp. */
 extern SLight M3d_DefaultLight;
 
 #endif // M3DDEFAULTLIGHT_INC_H

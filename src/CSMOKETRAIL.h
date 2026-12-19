@@ -2,6 +2,8 @@
 #ifndef CSMOKETRAIL_INC_H
 #define CSMOKETRAIL_INC_H
 
+#include "CRIBBON.h"
+
 /** Ribbon whose segments fade away before the effect dies. */
 struct CSmokeTrail : CRibbon {
     int mFadeAway;
@@ -12,8 +14,6 @@ struct CSmokeTrail : CRibbon {
     ~CSmokeTrail();
     /** Fade active segments and retire the trail when they are gone. */
     void Move();
-    /** Release smoke-trail storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CSMOKETRAIL_INC_H

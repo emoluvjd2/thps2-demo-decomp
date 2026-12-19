@@ -1,18 +1,15 @@
-// CREATE_COLOR.cpp -- Reconstructed translation unit
-// Original: CREATE_COLOR.CPP
-// Functions: 6
-// Address range: 0x8006CAAC - 0x8006CE98
+// CREATE_COLOR.cpp -- RGB/HSV color conversion and HSV palette rebuilding for
+// the character editor.
+// Object: CREATE_COLOR.CPP, text 0x8006CAAC-0x8006CE98
 
 #include "CREATE_COLOR.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-#define PAL_ENTRY_LAYOUT
 #include "PAL.h"
-#undef PAL_ENTRY_LAYOUT
 
-/** Palette sizes and Q20 fixed-point limits used by this owner. */
+/** Palette sizes and Q20 fixed-point limits used by the colour conversions. */
 enum CreateColorConstants {
     FullPaletteColourCount = 256,
     SmallPaletteColourCount = 16,
@@ -28,12 +25,7 @@ enum CreateColorConstants {
     SaturationWordOffsetFromValue = -1
 };
 
-/**
- * Saturation response curve used by the character color editor.
- *
- * The 33 source-owned samples form the complete CREATE_COLOR data
- * contribution recovered from the original executable.
- */
+/** Saturation response curve used by the character color editor (33 samples). */
 int saturationCurve[33] = {
       8,  12,  14,  18,  24,  36,  46,  60,
      76,  94, 114, 140, 168, 192, 214, 230,
@@ -42,7 +34,7 @@ int saturationCurve[33] = {
       0,
 };
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Returns the least of three eight-bit color components.
@@ -84,7 +76,7 @@ unsigned char MAX3(unsigned char r, unsigned char g, unsigned char b) {
  * @param b  Blue component (0-255).
  * @param pH  Receives hue in degrees, represented as Q20 fixed point.
  * @param pS  Receives saturation in the Q20 range [0, 1].
- * @param pV  Receives value in the Q20 range [0, 255].
+ * @param pV  Receives value (largest component / 256) as Q20 fixed point.
  */
 void Create_RGB2HSV(
     unsigned char r, unsigned char g, unsigned char b,
@@ -133,7 +125,7 @@ void Create_RGB2HSV(
  *
  * @param h  Hue in degrees, represented as Q20 fixed point.
  * @param s  Saturation in the Q20 range [0, 1].
- * @param v  Value in the Q20 range [0, 255].
+ * @param v  Value as Q20 fixed point; v >> 12 gives the 0-255 component.
  * @param pR  Receives the red component (0-255).
  * @param pG  Receives the green component (0-255).
  * @param pB  Receives the blue component (0-255).
@@ -165,7 +157,7 @@ void Create_HSV2RGB(
     p >>= 12;
     q >>= 12;
     t >>= 12;
-    i = static_cast<unsigned int>(h) >> FixedFractionBits;
+    i = (unsigned int)h >> FixedFractionBits;
 
     switch (i) {
     case 0:
@@ -210,7 +202,7 @@ void Create_HSV2RGB(
  */
 void Create_RememberPalette(tag_S_Pal *pPal, HSV_VALUE *pDestPalette) {
     unsigned short colour;
-    // Interior induction pointers reproduce the target's field-wise loop.
+    // Pointers to the current destination entry's value and flags fields.
     int *pValueField;
     int i;
     unsigned short *pEntry16;

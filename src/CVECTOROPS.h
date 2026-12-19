@@ -16,10 +16,8 @@ CVector operator*(const CVector &vector, const int &scale);
 /** Scale a fixed-point vector by an integer with the scalar first. */
 CVector operator*(const int &scale, const CVector &vector);
 
-#ifndef CVECTOROPS_OMIT_DIVIDE
 /** Divide every fixed-point vector component by an integer. */
 CVector operator/(const CVector &vector, const int &divisor);
-#endif
 
 /** Shift every fixed-point vector component arithmetically right. */
 CVector operator>>(const CVector &vector, const int &shift);

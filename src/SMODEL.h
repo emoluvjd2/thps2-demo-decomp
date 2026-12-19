@@ -1,13 +1,26 @@
 #ifndef THPS2_SMODEL_H
 #define THPS2_SMODEL_H
 
-#define GLOBALS_SCENE_VALUES_ONLY
 #include "globals.h"
-#undef GLOBALS_SCENE_VALUES_ONLY
 
-#ifndef _LIBGTE_H_
-#error "SMODEL.h requires the Psy-Q LIBGTE declarations first"
-#endif
+#include <LIBGTE.H>
+
+/** Model flags used by the loader, renderer and level editor. */
+enum SModelFlags
+{
+    // The editor cursor leaves covered floors hidden when restoring other models.
+    SModel_KeepFloorHidden = 0x02,
+    SModel_HasUVs = 0x04,
+    SModel_AllFacesNonSolid = 0x10,
+    SModel_Hidden = 0x20,
+    SModel_EnvironmentMapped = 0x40,
+    SModel_HasSprites = 0x100,
+    SModel_Video = 0x200,
+    SModel_Wireframe = 0x400
+};
+
+/** End of a model's level-of-detail chain. */
+enum { SModel_NoNextLOD = 0xffff };
 
 /** Runtime model record stored in each loaded PSX region. */
 struct SModel {
@@ -16,21 +29,11 @@ struct SModel {
     unsigned short NumNormals;
     unsigned short NumFaces;
     int Radius;
+    /** Bounding box, stored as six short extents: xmax, xmin, ymax, ymin, zmax, zmin. */
     Vector Box;
     short zMax;
     unsigned short NextLOD;
     SVECTOR Vertices[1];
 };
-
-typedef char SModel_size_must_be_36[(sizeof(SModel) == 36) ? 1 : -1];
-typedef char SModel_Flags_offset_must_be_0[((unsigned long)&(((SModel *)0)->Flags) == 0) ? 1 : -1];
-typedef char SModel_NumVertices_offset_must_be_2[((unsigned long)&(((SModel *)0)->NumVertices) == 2) ? 1 : -1];
-typedef char SModel_NumNormals_offset_must_be_4[((unsigned long)&(((SModel *)0)->NumNormals) == 4) ? 1 : -1];
-typedef char SModel_NumFaces_offset_must_be_6[((unsigned long)&(((SModel *)0)->NumFaces) == 6) ? 1 : -1];
-typedef char SModel_Radius_offset_must_be_8[((unsigned long)&(((SModel *)0)->Radius) == 8) ? 1 : -1];
-typedef char SModel_Box_offset_must_be_12[((unsigned long)&(((SModel *)0)->Box) == 12) ? 1 : -1];
-typedef char SModel_zMax_offset_must_be_24[((unsigned long)&(((SModel *)0)->zMax) == 24) ? 1 : -1];
-typedef char SModel_NextLOD_offset_must_be_26[((unsigned long)&(((SModel *)0)->NextLOD) == 26) ? 1 : -1];
-typedef char SModel_Vertices_offset_must_be_28[((unsigned long)&(((SModel *)0)->Vertices) == 28) ? 1 : -1];
 
 #endif

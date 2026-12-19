@@ -1,131 +1,36 @@
 // Model-animation interpolation and attachment-point helpers.
 
 #include "M3DUTILS.h"
+#include "M3D.h"
+#include "DECOMP.h"
+#include "ANIMFILE.h"
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 
 #include "globals.h"
 #include "PSXREGION.h"
-
-/** Owner-local animation and fixed-point constants recovered from this TU. */
-enum M3dUtilsConstants {
-    M3DUTILS_LOOP_WRAP = 1,
-    M3DUTILS_ANIM_MIRRORED = 2,
-    M3DUTILS_ITEM_USES_POSE_BUFFER = 4,
-    M3DUTILS_VECTORS_PER_PART = 4,
-    M3DUTILS_ANIM_DIRECTORY_STRIDE = 8,
-    M3DUTILS_FIXED_SHIFT = 12,
-    M3DUTILS_FIXED_ONE = 1 << M3DUTILS_FIXED_SHIFT,
-    M3DUTILS_MAX_TWEEN_PARTS = 30,
-    M3DUTILS_GTE_SAFE_COMPONENT = 0x6882,
-    M3DUTILS_DIRECT_DIVIDE_LIMIT = 0xFFFFF
-};
-
-/** Sliding view of one animation directory row and its following metadata. */
-struct M3dUtilsAnimInfo {
-    u8 reserved[4];
-    s32 DataOffset;
-    u16 NumFrames;
-    u16 Interval;
-};
-
-/** Hook packet payload; the four-byte packet header precedes the hook array. */
-struct M3dUtilsHooksPacket {
-    u8 header[4];
-    SHook hooks[1];
-};
-
-/** Select the metadata window for an animation directory index. */
-static inline M3dUtilsAnimInfo *M3dUtils_GetAnimInfo(
-    unsigned int *pAnimFile, unsigned int Anim) {
-    // Keeping offset + base in this order preserves the target's `addu`
-    // operand order. Byte-pointer, word-pointer, and reversed typed-pointer
-    // forms were each measured at one real mismatch in all four callers.
-    return reinterpret_cast<M3dUtilsAnimInfo *>(
-        Anim * M3DUTILS_ANIM_DIRECTORY_STRIDE +
-        reinterpret_cast<int>(pAnimFile));
-}
-
-/** CItem layout used by hook positioning and animation lookup. */
-struct M3dUtilsCItemOwner {
-    u16 mFlags;
-    u16 mInquiry;
-    CVector mPos;
-    CSVector mAngles;
-    u16 mModel;
-    u8 mFrame;
-    u8 mTintIndex;
-    u8 mAnim;
-    u8 mRegion;
-    M3dUtilsCItemOwner *mpNext;
-    u32 mRGB;
-    u8 opaque_after_mRGB[40];
-};
-
-/** CBody prefix, whose canonical size fixes the following CSuper offsets. */
-struct M3dUtilsCBodyOwner {
-    M3dUtilsCItemOwner CItem;
-    u8 opaque_after_CItem[188];
-};
-
-/** CSuper animation slice used by hook and in-between calculations. */
-struct CSuper {
-    union {
-        M3dUtilsCBodyOwner CBody;
-        Item ItemPrefix;
-    };
-    u32 mAnimFlags;
-    u8 opaque_to_mFrame[12];
-    s16 mFrame;
-    u16 mAnim;
-    u8 mLoopMode;
-    u8 opaque_to_mTransform[39];
-    MATRIX mTransform;
-    SMatrix *mpPoseBuffer;
-    u8 opaque_after_mpPoseBuffer[40];
-};
-
-/** Recover the complete animation-owner view from its ABI-level Item prefix. */
-static inline CSuper *M3dUtils_GetSuper(Item *pItem) {
-    return reinterpret_cast<CSuper *>(pItem);
-}
-
+#include "TWEENBUFFER.h"
+#include "SLIGHT.h"
+#include "MODELJOINTS.h"
+#include "M3DSUPER.h"
 #include "M3DASM.h"
-
-/** Return the active decoded animation transforms for an item. */
-SMatrix *Decomp_GetAnimTransform(CSuper *pSuper);
-
-/** Interpolate packed animation vectors into the owner's tween buffer. */
-void M3dUtils_InterpolateVectors(int NumVectors, int Interval,
-    unsigned int *pAnimFile, Item *pItem, int Part, int NumParts);
-
 #include "M3DMATHS.h"
-
-/** Fixed-point vector operations provided by VECTOR.cpp. */
+#include "SQUAREDLENGTH.h"
 #include "CVECTOROPS.h"
 
-typedef char M3dUtils_SMatrix_size_must_be_24[
-    (sizeof(SMatrix) == 24) ? 1 : -1];
-typedef char M3dUtils_AnimInfo_size_must_be_12[
-    (sizeof(M3dUtilsAnimInfo) == 12) ? 1 : -1];
-typedef char M3dUtils_HooksPacket_size_must_be_12[
-    (sizeof(M3dUtilsHooksPacket) == 12) ? 1 : -1];
-typedef char M3dUtils_CItem_size_must_be_76[
-    (sizeof(M3dUtilsCItemOwner) == 76) ? 1 : -1];
-typedef char M3dUtils_CBody_size_must_be_264[
-    (sizeof(M3dUtilsCBodyOwner) == 264) ? 1 : -1];
-typedef char M3dUtils_MATRIX_size_must_be_32[
-    (sizeof(MATRIX) == 32) ? 1 : -1];
-typedef char M3dUtils_CSuper_transform_offset_must_be_324[
-    ((unsigned long)&(((CSuper *)0)->mTransform) == 324) ? 1 : -1];
-typedef char M3dUtils_CSuper_pose_buffer_offset_must_be_356[
-    ((unsigned long)&(((CSuper *)0)->mpPoseBuffer) == 356) ? 1 : -1];
-typedef char M3dUtils_CSuper_size_must_be_400[
-    (sizeof(CSuper) == 400) ? 1 : -1];
+/** Animation flags and fixed-point constants used by the model utilities. */
+enum M3dUtilsConstants {
+    // A part is three rotation rows and a translation row.
+    M3DUTILS_ROWS_PER_PART = sizeof(SMatrix) / sizeof(CSVector),
+    M3DUTILS_FIXED_SHIFT = 12,
+    // Largest magnitude for which three squared components fit a signed word.
+    M3DUTILS_GTE_SAFE_COMPONENT = 26754,
+    // A word has 20 integer bits before the 12-bit fixed-point shift.
+    M3DUTILS_DIRECT_DIVIDE_LIMIT = (1 << (32 - M3DUTILS_FIXED_SHIFT)) - 1
+};
 
-/** Scratch transforms produced while interpolating up to thirty model parts. */
-SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS]
-    __attribute__((section(".data"))) = {};
+/** Shared output for full poses and individual animated hooks. */
+SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS] = {};
 
 /**
  * Attach the hook array from a model packet to the item's active region.
@@ -134,87 +39,100 @@ SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS]
  * @param pPacket Packet containing its hook-array payload.
  */
 void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket) {
-    // Keeping the packet cursor separate preserves the target load schedule;
-    // folding it into the assignment changes seven of eight instructions.
-    SHook *pData =
-        static_cast<M3dUtilsHooksPacket *>(pPacket)->hooks;
-    PSXRegion[pSuper->CBody.CItem.mRegion].pHooks =
-        pData;
+    // The hook array follows the packet's four-byte header.
+    unsigned short *pData = static_cast<unsigned short *>(pPacket) + 2;
+    PSXRegion[pSuper->mRegion].pHooks = reinterpret_cast<SHook *>(pData);
 }
 
+/** Convert to 20.12, keeping the signed low word even when the shift wraps. */
+static inline Sint32 ToFixed(Uint32 value)
+{
+    return value << M3DUTILS_FIXED_SHIFT;
+}
+
+/** Scale a hook offset by 1/16 using the PSX's signed shift and 32-bit wraparound. */
+static inline Sint32 HookCoordinate(Uint32 coordinate, Uint32 origin)
+{
+    const Sint32 offset = coordinate - origin;
+    return origin + (offset >> 4);
+}
+
+/**
+ * Apply the part and model transforms. Read the MAC results before another
+ * GTE operation and convert the displacement to world coordinates.
+ */
+static inline void TransformHookPosition(VECTOR *pResult, CSuper *pSuper,
+                                         SHook *pHook, SMatrix *pAnimTransform)
+{
+    M3dAsm_TransformTwice(
+        &pHook->Offset, pAnimTransform, &pSuper->mTransform);
+
+    // Both hook callers pass a CVector through the original VECTOR * interface.
+    // Recover it before access. There is no fourth word for SDK padding.
+    CVector *position = reinterpret_cast<CVector *>(pResult);
+    gte_stlvnl(position);
+
+    position->vx = ToFixed(position->vx);
+    position->vy = ToFixed(position->vy);
+    position->vz = ToFixed(position->vz);
+
+    position->vx = HookCoordinate(position->vx, pSuper->mPos.vx);
+    position->vy = HookCoordinate(position->vy, pSuper->mPos.vy);
+    position->vz = HookCoordinate(position->vz, pSuper->mPos.vz);
+}
+
+/** Resolve one hook's transform from a stored pose, a tween or a full frame. */
+static inline SMatrix *ResolveHookTransform(CSuper *pSuper,
+    unsigned int *pAnimFile, int Anim, int Part)
+{
+    if (pSuper->mFlags & M3dItem_UsePoseBuffer)
+        return &pSuper->mpPoseBuffer[Part];
+
+    const int gap = AnimFile_KeyGap(pAnimFile, Anim);
+    if (gap) {
+        M3dUtils_InterpolateVectors(
+            M3DUTILS_ROWS_PER_PART, gap + 1, pAnimFile,
+            M3d_GetItem(pSuper), Part,
+            PSXRegion[pSuper->mRegion].NumParts);
+        return &TweenBuffer[Part];
+    }
+    return &Decomp_GetAnimTransform(pSuper)[Part];
+}
 
 /**
  * Resolve a numbered skeletal hook into world space.
  *
  * Mirrored animations temporarily reverse the transform's first matrix
  * column. The selected hook is transformed through its animated part and the
- * item's model matrix, then blended from model space toward the item position.
+ * item's model matrix, and the result is converted to 20.12 world coordinates
+ * with its offset from the item's position divided by 16.
  *
  * @param pResult Receives the hook position.
  * @param pSuper Animated item that owns the hook.
  * @param Hook Index in the region's hook array.
  */
-void M3dUtils_GetHookPosition(VECTOR * pResult, CSuper * pSuper, int Hook) {
-    u8 regionIdx = pSuper->CBody.CItem.mRegion;
-    u16 Anim = pSuper->mAnim;
-    SHook *pHook = &PSXRegion[regionIdx].pHooks[Hook];
-    u16 Part = pHook->Part;
-    unsigned int *pAnimFile = PSXRegion[regionIdx].pAnimFile;
-
-    // Mirroring reverses the model's first basis vector for this transform.
-    if ((pSuper->mAnimFlags & M3DUTILS_ANIM_MIRRORED) != 0) {
-        pSuper->mTransform.m[0][0] = -pSuper->mTransform.m[0][0];
-        pSuper->mTransform.m[1][0] = -pSuper->mTransform.m[1][0];
-        pSuper->mTransform.m[2][0] = -pSuper->mTransform.m[2][0];
-    }
-
+void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, int Hook) {
     SMatrix *pAnimTransform;
-    u16 superFlags = pSuper->CBody.CItem.mFlags;
-    if ((superFlags & M3DUTILS_ITEM_USES_POSE_BUFFER) != 0) {
-        pAnimTransform = &pSuper->mpPoseBuffer[Part];
-    } else {
-        u16 parentBone = M3dUtils_GetAnimInfo(pAnimFile, Anim)->Interval;
+    int Anim;
+    int Part;
+    unsigned int *pAnimFile;
+    SHook *pHook;
 
-        if (parentBone != 0) {
-            u8 regionIdx2 = pSuper->CBody.CItem.mRegion;
-            u16 numParts = PSXRegion[regionIdx2].NumParts;
-            M3dUtils_InterpolateVectors(
-                M3DUTILS_VECTORS_PER_PART, parentBone + 1, pAnimFile,
-                &pSuper->ItemPrefix, Part, numParts);
-            pAnimTransform = &TweenBuffer[Part];
-        } else {
-            pAnimTransform = &Decomp_GetAnimTransform(pSuper)[Part];
-        }
-    }
+    pHook = &PSXRegion[pSuper->mRegion].pHooks[Hook];
+    Part = pHook->Part;
+    pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
+    Anim = pSuper->mAnim;
 
-    M3dAsm_TransformTwice(
-        &pHook->Offset, pAnimTransform, &pSuper->mTransform);
+    if (pSuper->mExtraFlags & CSuper::Mirrored)
+        M3d_MirrorTransform(pSuper);
 
-    // The transform helper leaves the hook position in MAC1-MAC3.
-    gte_stlvnl(pResult);
-
-    // Convert to world fixed point and blend toward the item's position.
-    {
-        pResult->vx <<= M3DUTILS_FIXED_SHIFT;
-        pResult->vy <<= M3DUTILS_FIXED_SHIFT;
-        pResult->vz <<= M3DUTILS_FIXED_SHIFT;
-
-        pResult->vx = pSuper->CBody.CItem.mPos.vx +
-            ((pResult->vx - pSuper->CBody.CItem.mPos.vx) >> 4);
-        pResult->vy = pSuper->CBody.CItem.mPos.vy +
-            ((pResult->vy - pSuper->CBody.CItem.mPos.vy) >> 4);
-        pResult->vz = pSuper->CBody.CItem.mPos.vz +
-            ((pResult->vz - pSuper->CBody.CItem.mPos.vz) >> 4);
-    }
+    pAnimTransform = ResolveHookTransform(pSuper, pAnimFile, Anim, Part);
+    TransformHookPosition(pResult, pSuper, pHook, pAnimTransform);
 
     // Restore the model matrix after the temporary mirror operation.
-    if ((pSuper->mAnimFlags & M3DUTILS_ANIM_MIRRORED) != 0) {
-        pSuper->mTransform.m[0][0] = -pSuper->mTransform.m[0][0];
-        pSuper->mTransform.m[1][0] = -pSuper->mTransform.m[1][0];
-        pSuper->mTransform.m[2][0] = -pSuper->mTransform.m[2][0];
-    }
+    if (pSuper->mExtraFlags & CSuper::Mirrored)
+        M3d_MirrorTransform(pSuper);
 }
-
 
 /**
  * Resolve an explicit skeletal hook into world space.
@@ -226,255 +144,165 @@ void M3dUtils_GetHookPosition(VECTOR * pResult, CSuper * pSuper, int Hook) {
  * @param pSuper Animated item that owns the hook.
  * @param pHook Hook offset and owning part.
  */
-
-void M3dUtils_GetDynamicHookPosition(VECTOR * pResult, CSuper * pSuper, SHook * pHook) {
+void M3dUtils_GetDynamicHookPosition(VECTOR *pResult, CSuper *pSuper, SHook *pHook) {
     SMatrix *pAnimTransform;
     int Anim;
     int Part;
-    int Interval;
     unsigned int *pAnimFile;
 
-    pAnimFile = PSXRegion[pSuper->CBody.CItem.mRegion].pAnimFile;
     Part = pHook->Part;
+    pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
     Anim = pSuper->mAnim;
-
-    if (pSuper->CBody.CItem.mFlags & M3DUTILS_ITEM_USES_POSE_BUFFER) {
-        pAnimTransform = &pSuper->mpPoseBuffer[Part];
-    } else {
-        // The named interval keeps the metadata load live across this branch;
-        // repeating the typed expression changes 60 instructions and a call
-        // relocation under the original compiler.
-        Interval = M3dUtils_GetAnimInfo(pAnimFile, Anim)->Interval;
-        if (Interval) {
-            M3dUtils_InterpolateVectors(
-                M3DUTILS_VECTORS_PER_PART, Interval + 1, pAnimFile,
-                &pSuper->ItemPrefix,
-                Part, PSXRegion[pSuper->CBody.CItem.mRegion].NumParts);
-            pAnimTransform = &TweenBuffer[Part];
-        } else {
-            pAnimTransform = &Decomp_GetAnimTransform(pSuper)[Part];
-        }
-    }
-
-    M3dAsm_TransformTwice(
-        &pHook->Offset, pAnimTransform, &pSuper->mTransform);
-
-    // Store GTE results: MAC1/MAC2/MAC3 -> pResult vx/vy/vz.
-    gte_stlvnl(pResult);
-
-    pResult->vx <<= M3DUTILS_FIXED_SHIFT;
-    pResult->vy <<= M3DUTILS_FIXED_SHIFT;
-    pResult->vz <<= M3DUTILS_FIXED_SHIFT;
-
-    pResult->vx = pSuper->CBody.CItem.mPos.vx +
-        ((pResult->vx - pSuper->CBody.CItem.mPos.vx) >> 4);
-    pResult->vy = pSuper->CBody.CItem.mPos.vy +
-        ((pResult->vy - pSuper->CBody.CItem.mPos.vy) >> 4);
-    pResult->vz = pSuper->CBody.CItem.mPos.vz +
-        ((pResult->vz - pSuper->CBody.CItem.mPos.vz) >> 4);
+    pAnimTransform = ResolveHookTransform(pSuper, pAnimFile, Anim, Part);
+    TransformHookPosition(pResult, pSuper, pHook, pAnimTransform);
 }
-
 
 /**
  * Build interpolated bone transforms when the active animation requires them.
  *
+ * The animation directory stores one less than the keyframe spacing. A
+ * spacing of one has no intermediate frames to interpolate.
+ *
  * @param pSuper Animated item whose pose is being prepared.
  */
-void M3dUtils_InBetween(CSuper * pSuper)
+void M3dUtils_InBetween(CSuper *pSuper)
 {
-    u8 regionIdx = pSuper->CBody.CItem.mRegion;
-    unsigned int *pAnimFile = PSXRegion[regionIdx].pAnimFile;
-    register int Interval asm("$3") =
-        M3dUtils_GetAnimInfo(pAnimFile, pSuper->mAnim)->Interval;
+    unsigned int *pAnimFile;
+    int NumParts;
+    int Interval;
 
-    if (Interval != 0)
+    pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
+    Interval = AnimFile_KeyGap(pAnimFile, pSuper->mAnim) + 1;
+
+    if (Interval != 1)
     {
-        // These two allocations preserve the compiler's original call setup.
-        // Ordinary locals were measured at six to eight instruction or
-        // relocation mismatches, so this narrow legacy annotation remains.
-        register int nextInterval asm("$5") = Interval + 1;
-        asm volatile("" : "+r"(nextInterval));
-        int NumParts = PSXRegion[regionIdx].NumParts;
+        NumParts = PSXRegion[pSuper->mRegion].NumParts;
         M3dUtils_InterpolateVectors(
-            NumParts * M3DUTILS_VECTORS_PER_PART,
-            nextInterval, pAnimFile, &pSuper->ItemPrefix, 0,
+            NumParts * M3DUTILS_ROWS_PER_PART,
+            Interval, pAnimFile, M3d_GetItem(pSuper), 0,
             NumParts);
     }
 }
 
+/** Compute the frame weight between two distinct keys with 12 fractional bits. */
+static inline int KeyframeWeight(int frame, int first, int next)
+{
+    return (frame - first) * ONE / (next - first);
+}
+
+/** Locate one part's transform in a keyframe, viewed as packed vectors. */
+static inline const CSVector *KeyframePart(const SMatrix *pAnims, int Frame,
+    int Interval, int Part, int NumParts)
+{
+    return (const CSVector *)(pAnims + NumParts * Frame / Interval + Part);
+}
 
 /**
  * Interpolate animation vectors between the keyframes around the current frame.
  *
- * An exact-keyframe request copies the source vectors directly. Other frames
- * use the GTE to blend each three-component vector into `TweenBuffer`.
+ * A zero weight copies the source rows directly. For other weights the GTE
+ * blends each row and writes the low 16 bits of each result to `TweenBuffer`.
  *
- * @param NumVectors Number of vectors to write.
+ * An animation file starts with its animation count, followed by one
+ * eight-byte row per animation: the frame-data offset, then the 16-bit frame
+ * count and the 16-bit key interval less one.
+ *
+ * @param NumVectors Number of three-component rows to write.
  * @param Interval Frames between animation keys.
- * @param pAnimFile Packed animation directory and transform data.
- * @param pItem Animated item, whose full object is a CSuper.
+ * @param pAnimFile Animation file holding the directory and keyframe data.
+ * @param pItem Animated item (a CSuper) whose animation and frame are used.
  * @param Part First model part to interpolate.
- * @param NumParts Number of parts in each animation frame.
+ * @param NumParts Number of parts in each keyframe.
  */
-
 void M3dUtils_InterpolateVectors(int NumVectors, int Interval,
     unsigned int *pAnimFile, Item *pItem, int Part, int NumParts) {
+    // MAIN.SYM records dAnim here. The blend uses the GTE directly.
     CSVector dAnim;
-    // The remaining allocations and empty constraints reproduce the register
-    // lifetimes recorded for this old compiler. Each was independently tested;
-    // removing one changes otherwise truthful interpolation code generation.
-    register CSuper *pSuper asm("$7") = M3dUtils_GetSuper(pItem);
-    register int Frame asm("$10") = pSuper->mFrame;
-    int remainder = Frame % Interval;
-    int vectorCount = NumVectors;
-    register int Frame0 asm("$8") = Frame - remainder;
-    register int part asm("$12") = Part;
-    register int nParts asm("$13") = NumParts;
-    asm volatile("" : "+r"(pSuper), "+r"(Frame), "+r"(remainder), "+r"(vectorCount));
-    asm volatile("" : "+r"(Frame0), "+r"(part), "+r"(nParts));
-    register int Anim asm("$2") = pSuper->mAnim;
-    asm volatile("" : "+r"(Anim));
-    register int Frame1 asm("$9") = Frame0 + Interval;
-    M3dUtilsAnimInfo *pAnimInfo = M3dUtils_GetAnimInfo(pAnimFile, Anim);
+    const SMatrix *pAnims;
     int Alpha;
-    SMatrix *pAnims;
-    {
-        register int dataOffset asm("$3") = pAnimInfo->DataOffset;
-        int NumFrames = pAnimInfo->NumFrames;
-        asm volatile("" : "+r"(dataOffset));
-        pAnims = reinterpret_cast<SMatrix *>(
-            reinterpret_cast<u8 *>(pAnimFile) + dataOffset);
+    int Frame0;
+    int Frame1;
+    int Frame;
+    int NumFrames;
+    int i;
 
-        int num;
-        register int denom asm("$3");
-        register int lt asm("$4") = Frame1 < NumFrames;
-        if (!lt) {
-            u8 loopMode = pSuper->mLoopMode;
-            if (loopMode == M3DUTILS_LOOP_WRAP) {
-                // Wrap around: Frame1 becomes zero.
-                num = Frame - Frame0;
-                Frame1 = 0;
-                num <<= M3DUTILS_FIXED_SHIFT;
-                denom = NumFrames - Frame0;
-                Alpha = num / denom;
-                goto have_factor;
-            }
-            // Clamp back one key interval
+    const CSuper *pSuper = M3d_GetSuper(pItem);
+    int Anim = pSuper->mAnim;
+    NumFrames = AnimFile_FrameCount(pAnimFile, Anim);
+    pAnims = AnimFile_Matrices(pAnimFile, Anim);
+    Frame = pSuper->mFrame;
+    Frame0 = Frame - Frame % Interval;
+    Frame1 = Frame0 + Interval;
+
+    if (Frame1 >= NumFrames) {
+        if (pSuper->mAnimMode == CSuper::AnimCycle) {
+            // Interpolate from the last key back to the first.
+            Frame1 = 0;
+            Alpha = KeyframeWeight(Frame, Frame0, NumFrames);
+        } else {
+            // Reuse the last two keys even when Frame falls beyond the last
+            // key. With only one key there is nothing to blend.
             Frame0 -= Interval;
-            if (Frame0 < 0) Frame0 = 0;
+            if (Frame0 < 0)
+                Frame0 = 0;
             Frame1 -= Interval;
-            if (Frame1 == 0) {
-                register int zero asm("$0");
-                Alpha = zero;
-                goto have_factor;
-            }
-        }
-        num = Frame - Frame0;
-        num <<= M3DUTILS_FIXED_SHIFT;
-        denom = Frame1 - Frame0;
-        Alpha = num / denom;
-have_factor:;
-    }
-
-    // Compute the first source-frame index.
-    register int frameIndex0 asm("$4") = (nParts * Frame0) / Interval;
-
-    // Select the destination and first source vector.
-    register int partTimes3 asm("$2") = part * 2 + part;
-    register int partOffset asm("$7") = partTimes3 << 3;
-    u8 *tweenBase = reinterpret_cast<u8 *>(TweenBuffer);
-    CSVector *pTween = reinterpret_cast<CSVector *>(tweenBase + partOffset);
-    register int animOffset0 asm("$2") =
-        (frameIndex0 * 2 + frameIndex0) << 3;
-    u8 *animBase = reinterpret_cast<u8 *>(pAnims);
-    register CSVector *pAnim0 asm("$14") =
-        reinterpret_cast<CSVector *>(animBase + animOffset0 + partOffset);
-
-    if (Alpha == 0) {
-        // An exact keyframe only needs a direct copy.
-        int i = 0;
-        if (vectorCount > 0) {
-            do {
-                *pTween = *pAnim0;
-                pAnim0++;
-                i++;
-                pTween++;
-            } while (i < vectorCount);
-            // Keep the live values that surround the source copy loop visible
-            // to the old compiler so its loop counter stays in $t3.
-            asm volatile("" : : "r"(tweenBase), "r"(frameIndex0), "r"(Interval),
-                                "r"(pAnims), "r"(partOffset), "r"(Frame0), "r"(Frame1),
-                                "r"(Alpha));
+            if (Frame1 == 0)
+                Alpha = 0;
+            else
+                Alpha = KeyframeWeight(Frame, Frame0, Frame1);
         }
     } else {
-        // Otherwise select the second source frame and blend both vectors.
-        register int frameIndex1 asm("$3") = (nParts * Frame1) / Interval;
-        register int animOffset1 asm("$2") =
-            (frameIndex1 * 2 + frameIndex1) << 3;
-        register CSVector *pAnim1 asm("$15") =
-            reinterpret_cast<CSVector *>(animBase + animOffset1 + partOffset);
+        Alpha = KeyframeWeight(Frame, Frame0, Frame1);
+    }
 
-        // Load the interpolation factor into GTE IR0.
+    const CSVector *pAnim0 =
+        KeyframePart(pAnims, Frame0, Interval, Part, NumParts);
+    CSVector *pTween = (CSVector *)&TweenBuffer[Part];
+
+    if (Alpha == 0) {
+        for (i = 0; i < NumVectors; i++)
+            *pTween++ = *pAnim0++;
+    } else {
+        const CSVector *pAnim1 =
+            KeyframePart(pAnims, Frame1, Interval, Part, NumParts);
+
+        // The final non-looping interval can have a weight above 1.0.
         gte_lddp(Alpha);
+        for (i = 0; i < NumVectors; i++) {
+            // Snapshot the first frame, then form each component delta.
+            int p0x = pAnim0->vx;
+            int p0y = pAnim0->vy;
+            int p0z = pAnim0->vz;
+            int dx = pAnim1->vx - p0x;
+            int dy = pAnim1->vy - p0y;
+            int dz = pAnim1->vz - p0z;
 
-        int i = 0;
-        if (vectorCount > 0) {
-            register s16 *pAnim1z asm("$13") = &pAnim1->vz;
-            register s16 *pAnim0z asm("$12") = &pAnim0->vz;
-            do {
-                // Load three components from both frames.
-                int p0x = pAnim0->vx;
-                int p1x = pAnim1->vx;
-                int p0y = pAnim0z[-1];
-                int p0z = pAnim0z[0];
-                asm volatile("" : "+r"(p0x), "+r"(p1x), "+r"(p0y), "+r"(p0z));
-                int p1y = pAnim1z[-1];
-                int p1z = pAnim1z[0];
-                asm volatile("" : "+r"(p1y), "+r"(p1z));
+            // IR1-3 use the signed low halves of the deltas. For example,
+            // a step from 30000 to -30000 gives a delta of 5536 in IR1.
+            // MAC1-3 start with the signed components of the first key.
+            gte_ldmac1(p0x);
+            gte_ldmac2(p0y);
+            gte_ldmac3(p0z);
+            gte_ldir1(dx);
+            gte_ldir2(dy);
+            gte_ldir3(dz);
+            // GPL sf=1: MAC = (MAC << 12) + IR * IR0, result >> 12.
+            gte_gpl12();
 
-                register int dx asm("$4") = p1x - p0x;
-                register int dy asm("$2") = p1y - p0y;
-                register int dz asm("$3") = p1z - p0z;
-
-                // Load base values into MAC1-3 and deltas into IR1-3. A
-                // CVector plus gte_ldlvnl either makes gcc 2.91 ICE or costs
-                // 126 real and six relocation mismatches in this loop.
-                asm volatile("mtc2 %0, $25" : : "r"(p0x));
-                asm volatile("mtc2 %0, $26" : : "r"(p0y));
-                asm volatile("mtc2 %0, $27" : : "r"(p0z));
-                gte_ldir1(dx);
-                gte_ldir2(dy);
-                gte_ldir3(dz);
-                // GPL sf=1: MAC = (MAC << 12) + IR * IR0, result >> 12.
-                gte_gpl12();
-
-                pAnim0z += 3;
-                pAnim0++;
-                pAnim1z += 3;
-                pAnim1++;
-
-                // Read interpolated results from GTE MAC1-3. Storing through
-                // a temporary CVector with gte_stmac_v costs 38 real and ten
-                // relocation mismatches, so the scalar transfers stay here.
-                register int r0 asm("$8");
-                register int r1 asm("$9");
-                register int r2 asm("$10");
-                asm volatile("mfc2 %0, $25" : "=r"(r0));
-                asm volatile("mfc2 %0, $26" : "=r"(r1));
-                asm volatile("mfc2 %0, $27" : "=r"(r2));
-
-                pTween->vx = r0;
-                pTween->vy = r1;
-                pTween->vz = r2;
-                asm volatile("" : : : "memory");
-
-                i++;
-                pTween++;
-            } while (i < vectorCount);
+            pAnim0++;
+            pAnim1++;
+            // Keep the low 16 bits of each component, including overflow.
+            int x, y, z;
+            gte_stmac1(x);
+            gte_stmac2(y);
+            gte_stmac3(z);
+            pTween->vx = x;
+            pTween->vy = y;
+            pTween->vz = z;
+            pTween++;
         }
     }
 }
-
 
 /**
  * Convert a rotation matrix to the engine's three signed Euler angles.
@@ -484,37 +312,41 @@ have_factor:;
  */
 void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix) {
     int r02 = pMatrix->m[0][2];
-    int r22 = pMatrix->m[2][2];
     int r10 = pMatrix->m[1][0];
     int r11 = pMatrix->m[1][1];
     int r12 = pMatrix->m[1][2];
+    int r22 = pMatrix->m[2][2];
 
     pAngles->vx = ratan2(
-        -r12, M3dMaths_SquareRoot0(r02 * r02 + r22 * r22));
+        -r12, M3dMaths_SquareRoot0(SquaredLength(r02, r22)));
     pAngles->vy = ratan2(r02, r22);
     pAngles->vz = ratan2(r10, r11);
 }
 
-
 /**
- * SQR together with the two GTE pipeline delay slots it needs before its
- * result can be read back.
- *
- * The original emits the delays inside the same asm statement as the opcode:
- * MAIN.SYM attributes all three instructions to a single source line
- * (M3DUTILS.CPP:727 and :845), and the following gte_stlvnl address temp
- * lands in $v1 rather than $v0 only when the compiler sees one statement
- * here instead of three.
+ * Convert an interior segment parameter to 20.12. For large denominators the
+ * demo shifts the divisor instead. The direct path can return a negative
+ * value when bit 19 of the numerator becomes the sign bit.
  */
-#define M3DUTILS_GTE_SQR_DELAYED() \
-    __asm__ volatile("nop\nnop\n.word 0x4AA00428")
+static inline void SetSegmentParameter(int *t, int numerator, int denominator)
+{
+    if (denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT)
+        *t = numerator / (denominator >> M3DUTILS_FIXED_SHIFT);
+    else
+        *t = ToFixed(numerator) / denominator;
+}
 
 /**
  * Finds the nearest points on two line segments and returns their separation.
  *
- * Segment parameters use 12-bit fixed point and are clamped to the inclusive
- * range from zero to one. The GTE performs the cross products, projections,
+ * The endpoint tests precede the fixed-point division. The direct division
+ * can wrap even for an interior point, so a parameter can be negative.
+ * The GTE performs the cross products, projections,
  * interpolation, and final squared-distance calculation.
+ *
+ * The PS1 uses the low five bits of each denominator shift count. Long,
+ * nearly parallel segments can make ExtraShift reach 16 or 17. Shifting
+ * a 32-bit value by 32 or 34 in C++ is undefined.
  *
  * @param L1Start Start of the first segment.
  * @param L1End End of the first segment.
@@ -570,7 +402,7 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
 
     {
         gte_ldlvl(&V);
-        M3DUTILS_GTE_SQR_DELAYED();
+        gte_sqr0();
         gte_stlvnl(&SquaredVec);
     }
 
@@ -594,9 +426,8 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     }
 
     gte_ldlvl(&CrossProd);
-    VShifted.vx = V.vx >> ExtraShift;
-    VShifted.vy = V.vy >> ExtraShift;
-    VShifted.vz = V.vz >> ExtraShift;
+    setVector(&VShifted, V.vx >> ExtraShift, V.vy >> ExtraShift,
+              V.vz >> ExtraShift);
     Denominator = (SquaredVec.vx + SquaredVec.vy + SquaredVec.vz) >>
                   (ExtraShift * 2);
     gte_ldsvrtrow0(&VShifted);
@@ -607,14 +438,10 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
         *t1 = 0;
         *PointL1 = *L1Start;
     } else if (Numerator >= Denominator) {
-        *t1 = M3DUTILS_FIXED_ONE;
+        *t1 = ONE;
         *PointL1 = *L1End;
     } else {
-        if (Denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT) {
-            *t1 = Numerator / (Denominator >> M3DUTILS_FIXED_SHIFT);
-        } else {
-            *t1 = (Numerator << M3DUTILS_FIXED_SHIFT) / Denominator;
-        }
+        SetSegmentParameter(t1, Numerator, Denominator);
 
         gte_ldlvnl(&L1StartInt);
         gte_ldlvl(&DL1);
@@ -644,9 +471,8 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     }
 
     gte_ldlvl(&CrossProd);
-    VShifted.vx = V.vx >> ExtraShift;
-    VShifted.vy = V.vy >> ExtraShift;
-    VShifted.vz = V.vz >> ExtraShift;
+    setVector(&VShifted, V.vx >> ExtraShift, V.vy >> ExtraShift,
+              V.vz >> ExtraShift);
     Denominator = (SquaredVec.vx + SquaredVec.vy + SquaredVec.vz) >>
                   (ExtraShift * 2);
     gte_ldsvrtrow0(&VShifted);
@@ -657,14 +483,10 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
         *t2 = 0;
         *PointL2 = *L2Start;
     } else if (Numerator >= Denominator) {
-        *t2 = M3DUTILS_FIXED_ONE;
+        *t2 = ONE;
         *PointL2 = *L2End;
     } else {
-        if (Denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT) {
-            *t2 = Numerator / (Denominator >> M3DUTILS_FIXED_SHIFT);
-        } else {
-            *t2 = (Numerator << M3DUTILS_FIXED_SHIFT) / Denominator;
-        }
+        SetSegmentParameter(t2, Numerator, Denominator);
 
         gte_ldlvnl(&L2StartInt);
         gte_ldlvl(&DL2);
@@ -677,12 +499,12 @@ int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     ApproachVec = (*PointL1 - *PointL2) >> M3DUTILS_FIXED_SHIFT;
     {
         gte_ldlvl(&ApproachVec);
-        M3DUTILS_GTE_SQR_DELAYED();
+        gte_sqr0();
         gte_stlvnl(&SquaredVec);
     }
 
     return M3dMaths_SquareRoot0(
-        SquaredVec.vx + SquaredVec.vy + SquaredVec.vz);
+        SumSquaredComponents(SquaredVec.vx, SquaredVec.vy, SquaredVec.vz));
 }
 
 /**
@@ -707,15 +529,14 @@ void M3dUtils_NormaliseVector(CVector * pV) {
     gte_sqr0();
     gte_stlvnl(&VSqd);
 
-    Magnitude = M3dMaths_SquareRoot0(VSqd.vx + VSqd.vy + VSqd.vz);
+    Magnitude = M3dMaths_SquareRoot0(
+        SumSquaredComponents(VSqd.vx, VSqd.vy, VSqd.vz));
 
     if (Magnitude != 0) {
-        pV->vx = (pV->vx << M3DUTILS_FIXED_SHIFT) / Magnitude;
-        pV->vy = (pV->vy << M3DUTILS_FIXED_SHIFT) / Magnitude;
-        pV->vz = (pV->vz << M3DUTILS_FIXED_SHIFT) / Magnitude;
+        pV->vx = ToFixed(pV->vx) / Magnitude;
+        pV->vy = ToFixed(pV->vy) / Magnitude;
+        pV->vz = ToFixed(pV->vz) / Magnitude;
     } else {
-        pV->vx = M3DUTILS_FIXED_ONE;
-        pV->vy = 0;
-        pV->vz = 0;
+        setVector(pV, ONE, 0, 0);
     }
 }

@@ -2,10 +2,8 @@
 #define CURRENTGAMELEVEL_INC_H
 
 /**
- * Gameplay level currently loaded by MAIN. The owner stores this word in
- * small data; consumers retain their target-recorded absolute address view.
+ * Gameplay level currently loaded; defined by MAIN.cpp.
  */
-extern int CurrentGameLevel
-    __attribute__((section(".data")));
+extern int CurrentGameLevel;
 
 #endif // CURRENTGAMELEVEL_INC_H

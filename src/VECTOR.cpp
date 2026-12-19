@@ -1,69 +1,31 @@
-// VECTOR.cpp -- Reconstructed translation unit
-// Original: VECTOR.CPP
-// Functions: 28 reconstructed entries
-// Address range: 0x8004EF00 - 0x8004F784
+// VECTOR.cpp -- CVector and CSVector arithmetic
+// Object: VECTOR.CPP, text 0x8004EF00-0x8004F784
 //
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
-//
-// CVector::Length uses the PS1 GTE SQR command to square its fixed-point
-// components. Scalar arithmetic, including all vector division, remains C++.
+// CVector::Length squares its components with the GTE SQR command.
 
-
-// === Type definitions with actual fields ===
-
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef signed short s16;
+#include "TYPES.h"
 
 #include <INLINE_C.H>
 #include "CFRICTION.h"
 
-/** Compact three-component vector used for angles and directions. */
-struct CSVector {
-    s16 vx, vy, vz;
+#include "CSVECTOR.h"
 
-    void Mask();
-    void KillSmall();
-    CSVector &operator+=(const CSVector &a);
-    CSVector &operator/=(const int &a);
-    CSVector &operator%=(const CFriction &f);
-};
+#include "CVECTOR.h"
 
-/** Three-component fixed-point vector. */
-struct CVector {
-    int vx, vy, vz;
-
-    CVector() {}
-    CVector(int x, int y, int z) : vx(x), vy(y), vz(z) {}
-
-    int Length() const;
-    void Normalize();
-    void KillSmall();
-    CVector &operator+=(const CVector &a);
-    CVector &operator-=(const CVector &a);
-    CVector &operator*=(const int &a);
-    CVector &operator/=(const int &a);
-    CVector &operator>>=(const int &a);
-    CVector &operator<<=(const int &a);
-    CVector &operator%=(const CFriction &f);
-    int operator==(const CVector &v);
-    int operator!=(const CVector &v);
-    CVector operator-() const;
-};
-
-// === Free function declarations ===
+// Prototypes
 #include "CVECTOROPS.h"
 
-// === External helper declarations ===
+// Externals
 #include "M3DMATHS.h"
+#include "SQUAREDLENGTH.h"
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Computes the vector magnitude using the GTE SQR command.
  *
- * @return Magnitude of the vector after converting components from 12-bit
- *         fixed point for the GTE square operation.
+ * @return Length in whole units; the components are shifted down from 12-bit
+ *         fixed point before they are squared.
  */
 int CVector::Length() const {
     CVector u;
@@ -73,13 +35,13 @@ int CVector::Length() const {
     gte_ldlvl(&u);
     gte_sqr0();
     gte_stlvnl(&u);
-    return M3dMaths_SquareRoot0(u.vx + u.vy + u.vz);
+    return M3dMaths_SquareRoot0(SumSquaredComponents(u.vx, u.vy, u.vz));
 }
 
 
 /**
- * Scales the X and Y components by the vector length, then applies the same
- * scale once more to the normalized Y value for Z, matching the prototype.
+ * Divides X and Y by the vector's length.  Z is set to the divided Y divided by
+ * the length again, not to Z divided by the length.
  */
 void CVector::Normalize() {
     int length = Length();
@@ -96,9 +58,9 @@ void CVector::Normalize() {
  * Clears components whose magnitude is at most one half-unit in 12-bit fixed point.
  */
 void CVector::KillSmall() {
-    if ((unsigned)(vx + 0x800) < 0x1001u) vx = 0;
-    if ((unsigned)(vy + 0x800) < 0x1001u) vy = 0;
-    if ((unsigned)(vz + 0x800) < 0x1001u) vz = 0;
+    if ((unsigned)(vx + 0x800) < 4097u) vx = 0;
+    if ((unsigned)(vy + 0x800) < 4097u) vy = 0;
+    if ((unsigned)(vz + 0x800) < 4097u) vz = 0;
 }
 
 
@@ -187,7 +149,8 @@ CVector &CVector::operator<<=(const int &a) {
 
 
 /**
- * Applies a component-specific binary friction step.
+ * Applies friction: each component loses itself shifted right by that axis's
+ * friction shift.
  *
  * @param f Per-axis friction shifts.
  * @return This vector after friction is applied.
@@ -201,13 +164,13 @@ CVector &CVector::operator%=(const CFriction &f) {
 
 
 /** Returns whether every component equals the corresponding component of v. */
-int CVector::operator==(const CVector &v) {
+bool CVector::operator==(const CVector &v) {
     return (vx == v.vx && vy == v.vy && vz == v.vz);
 }
 
 
 /** Returns whether any component differs from the corresponding component of v. */
-int CVector::operator!=(const CVector &v) {
+bool CVector::operator!=(const CVector &v) {
     return (vx != v.vx || vy != v.vy || vz != v.vz);
 }
 
@@ -309,9 +272,9 @@ void CSVector::Mask() {
  * Clears components in the inclusive range [-1, 1].
  */
 void CSVector::KillSmall() {
-    if ((u16)(vx + 1) < 3u) vx = 0;
-    if ((u16)(vy + 1) < 3u) vy = 0;
-    if ((u16)(vz + 1) < 3u) vz = 0;
+    if ((Uint16)(vx + 1) < 3u) vx = 0;
+    if ((Uint16)(vy + 1) < 3u) vy = 0;
+    if ((Uint16)(vz + 1) < 3u) vz = 0;
 }
 
 
@@ -344,7 +307,8 @@ CSVector &CSVector::operator/=(const int &a) {
 
 
 /**
- * Applies a component-specific binary friction step.
+ * Applies friction: each component loses itself shifted right by that axis's
+ * friction shift.
  *
  * @param f Per-axis friction shifts.
  * @return This vector after friction is applied.

@@ -7,13 +7,13 @@ enum {
 
 struct SViewport;
 
-/** Initializes high-resolution rendering state. */
+/** High-resolution rendering initialization hook; does nothing. */
 void HiRes_Init(bool clear_screen);
 
-/** Clears the current high-resolution ordering table. */
+/** Clears the current double buffer's panel ordering table. */
 void HiRes_ClearOTag(void);
 
-/** Draws the current high-resolution ordering table and advances buffers. */
+/** Draws the current ordering table and swaps to the other double buffer. */
 void HiRes_DrawOTag(void);
 
 /** Runs the high-resolution title-screen front end. */

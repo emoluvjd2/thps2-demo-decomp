@@ -9,10 +9,14 @@ Item *Spool_FindEnviroItem(unsigned int Checksum);
 /** Finds a model index by checksum within a loaded PSX region. */
 unsigned int Spool_GetModel(unsigned int checksum, int region);
 
-#ifndef SPOOL_OWNER_LOCAL_SERVICE_DECLS
-
 struct Texture;
 struct SAnimFrame;
+
+/** The reflection map also supplies the texture for protected smoke jets. */
+const unsigned int ReflectionMapTextureChecksum = 0xCCE0187C;
+
+/** Texture used by the other smoke-jet command. */
+const unsigned int SmokeJetTextureChecksum = 0x68B7B136;
 
 /** Finds the loaded texture entry with the requested checksum. */
 Texture *Spool_FindTextureEntry(unsigned int checksum);
@@ -37,6 +41,9 @@ void Spool_RemoveUnusedTextures(void);
 
 /** Processes the newly loaded PSX payload in one region slot. */
 void ProcessNewPSX(int region);
+
+/** Return the environment slot for a loaded region, or -1 if neither slot matches. */
+int Spool_GetEnvIndex(int region);
 
 /** Finds a loaded PSX region by name. */
 int Spool_FindRegion(char *name);
@@ -76,28 +83,6 @@ char *Spool_LoadPSH(
     char *pPSHName, char **pHierarchyArray, int *pPartCount,
     int maxPartNames);
 
-#endif // SPOOL_OWNER_LOCAL_SERVICE_DECLS
-
-#endif // SPOOL_INC_H
-
-#if defined(SPOOL_DECLARE_OWNER_ADDRESS_VIEWS)
-/** Absolute-address views of SPOOL's owner-local filename strings. */
-namespace SpoolAddressViews
-{
-extern "C"
-{
-extern char DAT_800daa08[];
-extern char s__s_psh_800daa14[];
-#include "SPOOLPARTPREFIX.h"
-extern char s_Shrinking_animation_800b2bb0[];
-}
-}
-#undef SPOOL_DECLARE_OWNER_ADDRESS_VIEWS
-#endif
-
-#if defined(SPOOL_QUEUE_LAYOUT) && !defined(SPOOL_QUEUE_LAYOUT_EMITTED)
-#define SPOOL_QUEUE_LAYOUT_EMITTED
-
 /** One pending spool request in the packed global queue. */
 struct SQueue {
     char Name[13];
@@ -107,17 +92,4 @@ struct SQueue {
     unsigned char KeepTextures;
 };
 
-typedef char SQueue_size_must_be_17[
-    (sizeof(SQueue) == 17) ? 1 : -1];
-typedef char SQueue_Name_offset_must_be_0[
-    ((unsigned long)&(((SQueue *)0)->Name) == 0) ? 1 : -1];
-typedef char SQueue_Occupied_offset_must_be_13[
-    ((unsigned long)&(((SQueue *)0)->Occupied) == 13) ? 1 : -1];
-typedef char SQueue_FileType_offset_must_be_14[
-    ((unsigned long)&(((SQueue *)0)->FileType) == 14) ? 1 : -1];
-typedef char SQueue_Region_offset_must_be_15[
-    ((unsigned long)&(((SQueue *)0)->Region) == 15) ? 1 : -1];
-typedef char SQueue_KeepTextures_offset_must_be_16[
-    ((unsigned long)&(((SQueue *)0)->KeepTextures) == 16) ? 1 : -1];
-
-#endif // SPOOL_QUEUE_LAYOUT && !SPOOL_QUEUE_LAYOUT_EMITTED
+#endif // SPOOL_INC_H

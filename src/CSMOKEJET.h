@@ -2,6 +2,9 @@
 #ifndef CSMOKEJET_INC_H
 #define CSMOKEJET_INC_H
 
+#include "SMOKE.h"
+#include "CTEXTUREDRIBBON.h"
+
 /** One smoke-ribbon width target and the time remaining to reach it. */
 struct SWidthWobble {
     int TChange;
@@ -32,8 +35,6 @@ struct CSmokeJet : CTexturedRibbon {
     void SetPos(const CVector &Pos);
     /** Advance the smoke jet and apply collision-driven damage. */
     void Move();
-    /** Release smoke-jet storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CSMOKEJET_INC_H

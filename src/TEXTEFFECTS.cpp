@@ -1,294 +1,48 @@
-// TEXTEFFECTS.cpp -- Reconstructed translation unit
-// Original: TEXTEFFECTS.CPP
-// Functions: 31 (31 reconstructed)
-// Address range: 0x8006BFBC - 0x8006C988
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// TEXTEFFECTS.cpp -- Font text effects: the TextEffect base, falling text and trick text.
+// Object: TEXTEFFECTS.CPP, text 0x8006BFBC-0x8006C988
 
-#define TEXTEFFECTS_OWNER_DECLARATIONS
 #include "TEXTEFFECTS.h"
-#undef TEXTEFFECTS_OWNER_DECLARATIONS
 #include "MAIN.h"
 #include "FRONT.h"
 #include "FONTTOOLS.h"
 #include "UTILS.h"
-#include "PUREVIRTUAL.h"
-
-/** Return caller-owned storage for an ordinary placement construction. */
-inline void *operator new(unsigned int, void *storage) { return storage; }
-
-struct Slice;
-
-#include "IMAGEBASE.h"
-
-struct SlicedImage2 : Image {
-    Slice *SliceTab;
-    short W;
-    short H;
-    short SliceW;
-    short SliceH;
-    short SliceCountX;
-    short SliceCountY;
-    /** True after owned pixel buffers have been allocated for the slices. */
-    bool InMemory;
-    /** True after the slice rectangles have been allocated in VRAM. */
-    bool Packed;
-    int BppShift;
-    unsigned short Clut;
-};
-
-struct Sprite2 : SlicedImage2 {
-};
-
-/** Rotatable sprite prefix returned by the IMAGE-owned constructor. */
-struct RotateSprite : Sprite2 {
-    unsigned char AspectType;
-
-    /** Build a rotatable sprite from a bitmap file. */
-    RotateSprite(char *filename, int pack, int sliceWidth, int sliceHeight);
-};
 
 #include "IMAGE.h"
-typedef char text_effect_Image_size_must_be_28[(sizeof(Image) == 28) ? 1 : -1];
-typedef char text_effect_SlicedImage2_size_must_be_60[(sizeof(SlicedImage2) == 60) ? 1 : -1];
-typedef char text_effect_Sprite2_size_must_be_60[(sizeof(Sprite2) == 60) ? 1 : -1];
-typedef char text_effect_RotateSprite_size_must_be_64[
-    (sizeof(RotateSprite) == 64) ? 1 : -1];
-typedef char text_effect_Font_size_must_be_80[(sizeof(Font) == 80) ? 1 : -1];
 
-// === Forward type declarations ===
+// Globals
+/** Blood sprite shared by every falling text effect. */
+Sprite2 *FallingTextEffect::mpBloodSprite = 0;
 
+// Functions
 
 /**
- * Virtual dispatch table shared by the image and sprite hierarchy.
- */
-struct Sprite2VTable {
-    int reserved[2];
-    void (*destroy)(Sprite2 *sprite, int flags);
-    void (*drawImage)(Sprite2 *sprite, int x, int y);
-    void (*setData)(Sprite2 *sprite, void *data);
-    void (*draw)(Sprite2 *sprite, int x, int y, int drawFirst);
-};
-
-typedef char trick_text_effect_size_must_be_24[
-    (sizeof(TrickTextEffect) == 24) ? 1 : -1
-];
-
-// === Extern "C" global variable declarations ===
-/*
- * Original TEXTEFFECTS.CPP small-data contribution, in target address order.
- * These were undefined `extern` declarations, which `prepare_for_aspsx` turns into
- * `.comm` records that PSYLINK allocates in `.sbss` and exports -- fabricating
- * bytes and XDEFs the original never had.
- */
-Sprite2 *FallingTextEffect::mpBloodSprite
-    __attribute__((section(".sdata"))) = 0;
-
-/*
- * The blood sprite's texture name.  It is twelve bytes, so -G8 gives it the
- * target's absolute `lui`/`addiu` form rather than a gp-relative load.
- */
-static char DAT_800dab38[12]
-    __attribute__((section(".sdata"))) = "s2blood.bmp";
-
-// === Owner-local ABI declarations ===
-// C++ does not permit taking a destructor's address, so the owner vtables keep
-// addressable views of the natural derived-destructor symbols.
-extern "C" void TrickTextEffect_DestroyAbi(
-    TrickTextEffect *effect, int inCharge) asm("_._15TrickTextEffect");
-extern "C" void FallingTextEffect_DestroyAbi(
-    FallingTextEffect *effect, int inCharge) asm("_._17FallingTextEffect");
-
-// The composed base's raw constructor entry is retained because spelling it as
-// a natural constructor advances GCC 2.x's translation-unit label allocator,
-// renumbering every later local label even though the emitted object is equal.
-namespace TextEffectsConstructorAbi
-{
-extern "C" TextEffect *__10TextEffect(TextEffect *effect);
-}
-
-// Destruction retains a typed ABI entry because the composed base must receive
-// the target's explicit GCC 2.x in-charge mode.
-#define TEXTEFFECTS_DECLARE_BASE_DESTRUCTOR_ABI
-#define TEXTEFFECTS_BASE_LIFECYCLE_TYPE TextEffect
-#define TEXTEFFECTS_BASE_DESTRUCTOR_NAME TextEffect_Destructor
-#include "TEXTEFFECTS.h"
-
-/** GCC 2.x dispatch table for the TextEffect interface. */
-struct TextEffectVTable {
-    int baseOffset;
-    int typeInfo;
-    void (*destroy)(TextEffect *, int);
-    void (*bind)(TextEffect *, Font *);
-    void (*unbind)(TextEffect *, Font *);
-    void (*init)(TextEffect *);
-    void (*update)(TextEffect *);
-    void (*getScreenPos)(TextEffect *, int *, int *);
-    void (*getColor)(TextEffect *, unsigned char *, unsigned char *,
-                     unsigned char *);
-    int (*handleComplete)(TextEffect *);
-    void (*postEffect)(TextEffect *, int, int, int, int);
-};
-
-/** GCC 2.x dispatch table specialized for TrickTextEffect receivers. */
-struct TrickTextEffectVTable {
-    int baseOffset;
-    int typeInfo;
-    void (*destroy)(TrickTextEffect *, int);
-    void (*bind)(TrickTextEffect *, Font *);
-    void (*unbind)(TextEffect *, Font *);
-    void (*init)(TrickTextEffect *);
-    void (*update)(TrickTextEffect *);
-    void (*getScreenPos)(TextEffect *, int *, int *);
-    void (*getColor)(TrickTextEffect *, unsigned char *, unsigned char *,
-                     unsigned char *);
-    int (*handleComplete)(TrickTextEffect *);
-    void (*postEffect)(TextEffect *, int, int, int, int);
-};
-
-/** GCC 2.x dispatch table specialized for FallingTextEffect receivers. */
-struct FallingTextEffectVTable {
-    int baseOffset;
-    int typeInfo;
-    void (*destroy)(FallingTextEffect *, int);
-    void (*bind)(FallingTextEffect *, Font *);
-    void (*unbind)(TextEffect *, Font *);
-    void (*init)(FallingTextEffect *);
-    void (*update)(FallingTextEffect *);
-    void (*getScreenPos)(FallingTextEffect *, int *, int *);
-    void (*getColor)(FallingTextEffect *, unsigned char *, unsigned char *,
-                     unsigned char *);
-    int (*handleComplete)(FallingTextEffect *);
-    void (*postEffect)(FallingTextEffect *, int, int, int, int);
-};
-
-typedef char text_effect_vtable_size_must_be_44[
-    (sizeof(TextEffectVTable) == 44) ? 1 : -1];
-typedef char trick_text_effect_vtable_size_must_be_44[
-    (sizeof(TrickTextEffectVTable) == 44) ? 1 : -1];
-typedef char falling_text_effect_vtable_size_must_be_44[
-    (sizeof(FallingTextEffectVTable) == 44) ? 1 : -1];
-
-/**
- * Text-effect dispatch tables in their original read-only section order.
- *
- * Every table contains the two GCC 2.x header words and nine virtual slots.
- * Eight-byte alignment leaves one zero padding word between adjacent tables.
- */
-extern "C" {
-TrickTextEffectVTable __vt_15TrickTextEffect
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        &TrickTextEffect_DestroyAbi,
-        (void (*)(TrickTextEffect *, Font *))&TrickTextEffect::bind,
-        (void (*)(TextEffect *, Font *))&TextEffect::unbind,
-        (void (*)(TrickTextEffect *))&TrickTextEffect::init,
-        (void (*)(TrickTextEffect *))&TrickTextEffect::update,
-        (void (*)(TextEffect *, int *, int *))&TextEffect::getScreenPos,
-        (void (*)(TrickTextEffect *, unsigned char *, unsigned char *,
-                  unsigned char *))&TrickTextEffect::getColor,
-        (int (*)(TrickTextEffect *))&TrickTextEffect::handleComplete,
-        (void (*)(TextEffect *, int, int, int, int))&TextEffect::PostEffect,
-};
-
-FallingTextEffectVTable __vt_17FallingTextEffect
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        &FallingTextEffect_DestroyAbi,
-        (void (*)(FallingTextEffect *, Font *))&FallingTextEffect::bind,
-        (void (*)(TextEffect *, Font *))&TextEffect::unbind,
-        (void (*)(FallingTextEffect *))&FallingTextEffect::init,
-        (void (*)(FallingTextEffect *))&FallingTextEffect::update,
-        (void (*)(FallingTextEffect *, int *, int *))
-            &FallingTextEffect::getScreenPos,
-        (void (*)(FallingTextEffect *, unsigned char *, unsigned char *,
-                  unsigned char *))&FallingTextEffect::getColor,
-        (int (*)(FallingTextEffect *))&FallingTextEffect::handleComplete,
-        (void (*)(FallingTextEffect *, int, int, int, int))
-            &FallingTextEffect::PostEffect,
-};
-
-TextEffectVTable __vt_10TextEffect
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        &TextEffect_Destructor,
-        (void (*)(TextEffect *, Font *))&TextEffect::bind,
-        (void (*)(TextEffect *, Font *))&TextEffect::unbind,
-        (void (*)(TextEffect *))&__pure_virtual,
-        (void (*)(TextEffect *))&__pure_virtual,
-        (void (*)(TextEffect *, int *, int *))&TextEffect::getScreenPos,
-        (void (*)(TextEffect *, unsigned char *, unsigned char *,
-                  unsigned char *))&TextEffect::getColor,
-        (int (*)(TextEffect *))&__pure_virtual,
-        (void (*)(TextEffect *, int, int, int, int))&TextEffect::PostEffect,
-};
-}
-
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base vtable
-// in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-extern "C"
-{
-static void __DOT__6CClass_8006C9A0(CClass *, int);
-}
-
-// Three consecutive small-data words rather than an array, so -G8 still yields
-// the target's `addiu $vX, $gp, 0x2ea4`.  TextEffect's *public* vtable lives in
-// `.rdata` above; only this private base table is small-data.
-static int __vt_base_10TextEffect
-    __attribute__((section(".sdata"))) = 0;
-static int TextEffects_BaseVTableIndex __attribute__((section(".sdata"))) = 0;
-static void (*TextEffects_BaseVTableDtor)(CClass *, int)
-    __attribute__((section(".sdata"))) = &__DOT__6CClass_8006C9A0;
-
-// === Function implementations (address order) ===
-
-/**
- * Construct the owner-local TextEffect layout slice.
+ * Construct a disabled text effect.
  *
  * Address:   0x8006BFBC
- * Mangled:   __10TextEffect
- * Demangled: TextEffect::(void)
- *
+ * TextEffect::TextEffect(void)
  */
-TextEffect *TextEffectsConstructorAbi::__10TextEffect(TextEffect *_this)
+TextEffect::TextEffect()
 {
-    _this->CClass.vtable = (int *)&__vt_10TextEffect;
-    _this->mEnabled = 0;
-    return _this;
+    mEnabled = 0;
 }
 
 /**
- * Destroy a TextEffect through its GCC 2.x destructor ABI entry point.
+ * Destroy a text effect.
  *
  * Address:   0x8006BFD4
- * Mangled:   _._10TextEffect
- * Demangled: TextEffect::~TextEffect()
- *
- * @param _this Effect to destroy.
- * @param __in_chrg GCC 2.x in-charge flag; bit zero releases the object.
+ * TextEffect::~TextEffect()
  */
-void TextEffect_Destructor(TextEffect *_this, int __in_chrg)
+TextEffect::~TextEffect()
 {
-    _this->CClass.vtable = &__vt_base_10TextEffect;
-    if (__in_chrg & 1)
-    {
-        ::CClass::operator delete(_this);
-    }
 }
 
 /**
- * Attach an enabled effect to a font.
+ * Make this the font's current text effect, if the effect is enabled.
  *
  * Address:   0x8006C004
- * Mangled:   bind__10TextEffectP4Font
- * Demangled: TextEffect::bind(Font *)
- *            If active (field+4 != 0), call SetTextEffect(font, this)
+ * TextEffect::bind(Font *)
  *
- * @param pFont Font used for rendering.
+ * @param pFont Font about to draw text with this effect.
  */
 void TextEffect::bind(Font *pFont)
 {
@@ -299,14 +53,12 @@ void TextEffect::bind(Font *pFont)
 }
 
 /**
- * Detach an enabled effect from a font.
+ * Clear the font's current text effect, if this effect is enabled.
  *
  * Address:   0x8006C038
- * Mangled:   unbind__10TextEffectP4Font
- * Demangled: TextEffect::unbind(Font *)
- *            If active (field+4 != 0), call SetTextEffect(font, 0)
+ * TextEffect::unbind(Font *)
  *
- * @param pFont Font used for rendering.
+ * @param pFont Font that has finished drawing text with this effect.
  */
 void TextEffect::unbind(Font *pFont)
 {
@@ -319,11 +71,11 @@ void TextEffect::unbind(Font *pFont)
 /**
  * Default screen-position hook; base effects leave the coordinates unchanged.
  *
- * Address: 0x8006C068
- * Mangled: getScreenPos__10TextEffectPiT1
+ * Address:   0x8006C068
+ * TextEffect::getScreenPos(int *, int *)
  *
- * @param pX Screen X coordinate.
- * @param pY Screen Y coordinate.
+ * @param pX Fixed-point screen X of the next character, which an effect may move.
+ * @param pY Fixed-point screen Y of the next character, which an effect may move.
  */
 void TextEffect::getScreenPos(int *pX, int *pY)
 {
@@ -332,12 +84,12 @@ void TextEffect::getScreenPos(int *pX, int *pY)
 /**
  * Default color hook; base effects leave the color unchanged.
  *
- * Address: 0x8006C070
- * Mangled: getColor__10TextEffectPUcN21
+ * Address:   0x8006C070
+ * TextEffect::getColor(unsigned char *, unsigned char *, unsigned char *)
  *
- * @param pR Red component.
- * @param pG Green component.
- * @param pB Blue component.
+ * @param pR Red component of the text color, which an effect may override.
+ * @param pG Green component of the text color, which an effect may override.
+ * @param pB Blue component of the text color, which an effect may override.
  */
 void TextEffect::getColor(
     unsigned char *pR, unsigned char *pG, unsigned char *pB)
@@ -348,9 +100,7 @@ void TextEffect::getColor(
  * Default post-effect hook; base effects draw nothing.
  *
  * Address:   0x8006C078
- * Mangled:   PostEffect__10TextEffectiiii
- * Demangled: TextEffect::PostEffect(int, int, int, int)
- *
+ * TextEffect::PostEffect(int, int, int, int)
  */
 void TextEffect::PostEffect(int, int, int, int)
 {
@@ -360,9 +110,7 @@ void TextEffect::PostEffect(int, int, int, int)
  * Disable a text effect.
  *
  * Address:   0x8006C080
- * Mangled:   disable__10TextEffect
- * Demangled: TextEffect::disable(void)
- *
+ * TextEffect::disable(void)
  */
 void TextEffect::disable()
 {
@@ -370,17 +118,13 @@ void TextEffect::disable()
 }
 
 /**
- * Construct a falling text effect.
+ * Construct a disabled falling text effect in its ordinary, non-bloody variant.
  *
  * Address:   0x8006C088
- * Mangled:   __17FallingTextEffect
- * Demangled: FallingTextEffect::(void)
- *
+ * FallingTextEffect::FallingTextEffect(void)
  */
 FallingTextEffect::FallingTextEffect()
 {
-    TextEffectsConstructorAbi::__10TextEffect(&TextEffect);
-    TextEffect.CClass.vtable = (int *)&__vt_17FallingTextEffect;
     mBloody = 0;
 }
 
@@ -388,25 +132,22 @@ FallingTextEffect::FallingTextEffect()
  * Destroy a falling text effect.
  *
  * Address:   0x8006C0C0
- * Mangled:   _._17FallingTextEffect
- * Demangled: FallingTextEffect::~FallingTextEffect()
- *
+ * FallingTextEffect::~FallingTextEffect()
  */
-
 FallingTextEffect::~FallingTextEffect()
 {
-    TextEffect.CClass.vtable = (int *)&__vt_17FallingTextEffect;
-    TextEffect_Destructor(&TextEffect, 0);
-
 }
 
 /**
- * Select the blood-sprite motion and rendering mode.
+ * Choose between the bloody and ordinary falling variants.
+ *
+ * The bloody variant falls at a steady speed with a blood sprite behind each
+ * character; init() replaces the choice with a random one.
  *
  * Address:   0x8006C114
- * Mangled:   SetBloodiness__17FallingTextEffecti
- * Demangled: FallingTextEffect::SetBloodiness(int)
- * @param bloody Nonzero selects the bloody variant.
+ * FallingTextEffect::SetBloodiness(int)
+ *
+ * @param bloody 1 selects the bloody variant.
  */
 void FallingTextEffect::SetBloodiness(int bloody)
 {
@@ -414,16 +155,18 @@ void FallingTextEffect::SetBloodiness(int bloody)
 }
 
 /**
- * Initialize the per-character falling motion table.
+ * Enable the effect with a random wait time, blood-sprite X offset and rotation
+ * for each character.
+ *
+ * Characters stop falling at screen Y 0x10E, the bloody variant is picked at
+ * random and the blood-sprite fade timer restarts.
  *
  * Address:   0x8006C11C
- * Mangled:   init__17FallingTextEffect
- * Demangled: FallingTextEffect::init(void)
- *
+ * FallingTextEffect::init(void)
  */
 void FallingTextEffect::init()
 {
-    TextEffect.mEnabled = 1;
+    mEnabled = 1;
     int i = 0;
     short *bloodRotation = &mTextEffectInfo[0].bloodRotation;
     short *bloodOffsetY = &mTextEffectInfo[0].bloodOffsetY;
@@ -431,12 +174,12 @@ void FallingTextEffect::init()
     short *waitTime = &mTextEffectInfo[0].waitTime;
     do
     {
-        int rx = Rnd(0x1E);
-        *waitTime = (short)(rx + 0xF);
-        int ry = Rnd(0x30);
-        *bloodOffsetX = (short)ry;
+        int rx = Rnd(30);
+        *waitTime = (short)(rx + 15);
+        int ry = Rnd(48);
+        *bloodOffsetX = ry;
         *bloodOffsetY = 0;
-        int ra = Rnd(0x100);
+        int ra = Rnd(256);
         *bloodRotation = (short)((ra - 0x80) & 0xFFF);
         bloodRotation += sizeof(myTextEffectInfo) / sizeof(short);
         bloodOffsetY += sizeof(myTextEffectInfo) / sizeof(short);
@@ -444,23 +187,23 @@ void FallingTextEffect::init()
         i++;
         waitTime += sizeof(myTextEffectInfo) / sizeof(short);
     } while (i < CharacterCount);
-    mOffscreenY = 0x10E;
+    mOffscreenY = 270;
     int rv = Rnd(2);
-    mBloody = (u32)rv < 1;
+    mBloody = (Uint32)rv < 1;
     mFrameSize = 0;
 }
 
 /**
- * Advance every active falling character while gameplay is running.
+ * Count down every character's wait time and advance the blood-sprite fade timer.
+ *
+ * Nothing changes while the effect is disabled or the game is paused or frozen.
  *
  * Address:   0x8006C1EC
- * Mangled:   update__17FallingTextEffect
- * Demangled: FallingTextEffect::update(void)
- *            Decrements all 32 wait values and advances the blood-frame timer.
+ * FallingTextEffect::update(void)
  */
 void FallingTextEffect::update()
 {
-    if (TextEffect.mEnabled != 0)
+    if (mEnabled != 0)
     {
         if (GameFrozen == 0)
         {
@@ -481,77 +224,57 @@ void FallingTextEffect::update()
 }
 
 /**
- * Draw and clip the optional blood sprite behind one character.
+ * Draw the blood sprite behind a bloody character, then clip to the strip it
+ * has fallen through.
+ *
+ * Only on-screen characters of the bloody variant are handled. The sprite is
+ * drawn with full-screen clipping; the clipping box is then set to the
+ * character's 16-pixel column between its undisplaced and displaced Y, limited
+ * to the screen.
  *
  * Address:   0x8006C25C
- * Mangled:   PostEffect__17FallingTextEffectiiii
- * Demangled: FallingTextEffect::PostEffect(int, int, int, int)
- *            Draws the blood sprite behind a falling character, then clips
- *            subsequent text drawing to the character's visible screen area.
+ * FallingTextEffect::PostEffect(int, int, int, int)
  *
- * @param oldX  Previous fixed-point screen X coordinate.
- * @param oldY  Previous fixed-point screen Y coordinate.
- * @param ScreenX  Current fixed-point screen X coordinate (unused).
- * @param ScreenY  Current fixed-point screen Y coordinate.
+ * @param oldX  Fixed-point glyph X before the effect's displacement.
+ * @param oldY  Fixed-point glyph Y before the effect's displacement.
+ * @param ScreenX  Fixed-point glyph X after the displacement (unused).
+ * @param ScreenY  Fixed-point glyph Y after the displacement.
  */
 void FallingTextEffect::PostEffect(int oldX, int oldY, int ScreenX, int ScreenY)
 {
-    register FallingTextEffect *self asm("$17") = this;
-    asm volatile("" : "+r"(self));
-    register int savedOldY asm("$20") = oldY;
-
-    if (self->TextEffect.mEnabled != 0)
+    if (mEnabled != 0)
     {
-        if (self->mBloody == 1)
+        if (mBloody == 1)
         {
             int clipX = oldX >> 12;
-            int x2 = clipX + 0x10;
-            if ((u32)x2 < 0x211)
+            int clipY = oldY >> 12;
+            int x2 = clipX + 16;
+            if ((Uint32)x2 < 529)
             {
-                register int clipY asm("$19") = savedOldY >> 12;
-                asm volatile("" : "+r"(clipY));
-                SetClippingBox2(0, 0, 0x200, 0xF0);
+                SetClippingBox2(0, 0, 512, 240);
 
                 Sprite2 *sprite = mpBloodSprite;
                 sprite->Scale = 0x2000;
 
-                int characterIndex = self->mCharCount;
-                asm volatile("" : "+r"(characterIndex));
-                Sprite2 *spriteArg = sprite;
-                asm volatile("" : "+r"(spriteArg));
-                characterIndex = characterIndex & CharacterMask;
-                characterIndex = characterIndex << 3;
-                register FallingTextEffect *infoBase asm("$3") =
-                    (FallingTextEffect *)((unsigned char *)self + characterIndex);
-                FallingTextEffect *rotationBase = infoBase;
-                asm volatile("" : "+r"(rotationBase));
-                register FallingTextEffect *offsetYBase asm("$2") = infoBase;
-                asm volatile("" : "+r"(offsetYBase));
-                Sprite2VTable *vtable;
-                int bloodOffsetX =
-                    infoBase->mTextEffectInfo[0].bloodOffsetX;
-                int bloodRotation =
-                    rotationBase->mTextEffectInfo[0].bloodRotation;
-                vtable = (Sprite2VTable *)sprite->CClass.vtable;
-                int bloodOffsetY =
-                    offsetYBase->mTextEffectInfo[0].bloodOffsetY;
-                vtable->draw(
-                    spriteArg,
-                    clipX - bloodOffsetX,
-                    clipY - bloodOffsetY,
-                    bloodRotation);
+                sprite->draw(
+                    clipX - mTextEffectInfo[
+                        mCharCount & CharacterMask].bloodOffsetX,
+                    clipY - mTextEffectInfo[
+                        mCharCount & CharacterMask].bloodOffsetY,
+                    mTextEffectInfo[
+                        mCharCount & CharacterMask].bloodRotation);
 
-                int clipW = 0x10;
+                int clipW = 16;
                 int clipH =
-                    (ScreenY - savedOldY) >> FixedPointShift;
-                if (x2 >= 0x201)
+                    (ScreenY - oldY) >> FixedPointShift;
+                if (x2 >= 513)
                 {
-                    clipW = 0x210 - x2;
+                    clipW = 528 - x2;
                 }
                 int yh = clipY + clipH;
-                if (yh >= 0xF1)
+                if (yh >= 241)
                 {
-                    int hPlus = clipH + 0xF0;
+                    int hPlus = clipH + 240;
                     clipH = hPlus - yh;
                 }
                 SetClippingBox2(clipX, clipY, clipW, clipH);
@@ -561,55 +284,40 @@ void FallingTextEffect::PostEffect(int oldX, int oldY, int ScreenX, int ScreenY)
 }
 
 /**
- * Apply one character's falling displacement to its screen position.
+ * Apply the next character's falling displacement to its screen position.
+ *
+ * The 32-entry motion table is indexed circularly. A character moves only
+ * once its wait time has run out: bloody text falls at a steady speed, the
+ * ordinary variant accelerates. Characters that reach mOffscreenY are held
+ * there; every other character counts as still falling.
  *
  * Address:   0x8006C36C
- * Mangled:   getScreenPos__17FallingTextEffectPiT1
- * Demangled: FallingTextEffect::getScreenPos(int *, int *)
- *            Computes vertical screen position for falling text effect.
- *            The 32-entry motion table is indexed circularly. Bloody text uses
- *            linear motion; the ordinary variant uses quadratic acceleration.
+ * FallingTextEffect::getScreenPos(int *, int *)
  *
- * @param pX Screen X coordinate (unchanged).
- * @param pY Screen Y coordinate to displace and clamp.
+ * @param pX Fixed-point screen X of the character; not changed.
+ * @param pY Fixed-point screen Y of the character, moved down and clamped at mOffscreenY.
  */
 void FallingTextEffect::getScreenPos(int *pX, int *pY)
 {
-    if (TextEffect.mEnabled == 0)
+    if (mEnabled == 0)
         return;
 
-    register myTextEffectInfo *motionTable asm("$8") = &mTextEffectInfo[0];
-    register int gravityIdx asm("$9") = mCharCount;
+    int gravity = -mTextEffectInfo[mCharCount & CharacterMask].waitTime;
 
-    register int gravity asm("$3");
-    {
-        int gravityAddress = (gravityIdx & CharacterMask) << 3;
-        asm("addu %0,%1,%0" : "+r"(gravityAddress) : "r"(motionTable));
-        gravity = *(short *)gravityAddress;
-    }
-    gravity = -gravity;
-
-    register int gravShifted asm("$7");
+    int gravShifted;
     if (mBloody == 1)
     {
         gravShifted = gravity << 13;
     }
     else
     {
-        register int squaredGravity asm("$2") = gravity * gravity;
+        int squaredGravity = gravity * gravity;
         gravShifted = squaredGravity << 12;
     }
 
-    asm volatile("" : "+r"(gravShifted), "+r"(gravityIdx),
-                 "+r"(motionTable));
-    int repeatedIndex = gravityIdx & CharacterMask;
-    asm volatile("" : "+r"(repeatedIndex), "+r"(motionTable)
-                 : "r"(gravityIdx));
-    int repeatedAddress = repeatedIndex << 3;
-    asm("addu %0,%1,%0" : "+r"(repeatedAddress) : "r"(motionTable));
     int limit;
 
-    if (*(short *)repeatedAddress < 0)
+    if (mTextEffectInfo[mCharCount & CharacterMask].waitTime < 0)
     {
         int newPos = *pY + gravShifted;
         limit = mOffscreenY << 12;
@@ -629,24 +337,23 @@ done:
 }
 
 /**
- * Tint active falling text red.
+ * Tint the text red (255, 50, 50) while the effect is enabled.
  *
- * Address: 0x8006C424
- *          If active, set r=255, g=50, b=50 (red tint for falling text)
- * Mangled: getColor__17FallingTextEffectPUcN21
+ * Address:   0x8006C424
+ * FallingTextEffect::getColor(unsigned char *, unsigned char *, unsigned char *)
  *
- * @param pR Red component.
- * @param pG Green component.
- * @param pB Blue component.
+ * @param pR Receives the red component of the text color.
+ * @param pG Receives the green component of the text color.
+ * @param pB Receives the blue component of the text color.
  */
 void FallingTextEffect::getColor(unsigned char * pR, unsigned char * pG, unsigned char * pB)
 {
-    if (TextEffect.mEnabled != 0)
+    if (mEnabled != 0)
     {
         int red = 255;
         *pR = red;
-        *pG = 0x32;
-        *pB = 0x32;
+        *pG = 50;
+        *pB = 50;
     }
 }
 
@@ -654,8 +361,8 @@ void FallingTextEffect::getColor(unsigned char * pR, unsigned char * pG, unsigne
  * Set the font scale used while this effect is bound.
  *
  * Address:   0x8006C44C
- * Mangled:   setScale__17FallingTextEffecti
- * Demangled: FallingTextEffect::setScale(int)
+ * FallingTextEffect::setScale(int)
+ *
  * @param scale Fixed-point font scale.
  */
 void FallingTextEffect::setScale(int scale)
@@ -664,18 +371,17 @@ void FallingTextEffect::setScale(int scale)
 }
 
 /**
- * Bind the falling effect and initialize its character cursor.
+ * Attach the effect to a font, apply its scale and restart the per-character counters.
  *
  * Address:   0x8006C454
- * Mangled:   bind__17FallingTextEffectP4Font
- * Demangled: FallingTextEffect::bind(Font *)
+ * FallingTextEffect::bind(Font *)
  *
- * @param pFont Font used for rendering.
+ * @param pFont Font about to draw the falling text.
  */
 void FallingTextEffect::bind(Font *pFont)
 {
-    TextEffect.bind(pFont);
-    if (TextEffect.mEnabled != 0)
+    TextEffect::bind(pFont);
+    if (mEnabled != 0)
     {
         pFont->Scale = mScale;
         mFallingCount = 0;
@@ -687,42 +393,43 @@ void FallingTextEffect::bind(Font *pFont)
  * Finish the effect after every visible character has landed.
  *
  * Address:   0x8006C4A8
- * Mangled:   handleComplete__17FallingTextEffect
- * Demangled: FallingTextEffect::handleComplete(void)
- * @return Nonzero when no falling characters remain active.
+ * FallingTextEffect::handleComplete(void)
+ *
+ * @return Nonzero when no character drawn since the last bind is still falling.
  */
 int FallingTextEffect::handleComplete()
 {
-    int active = (u32)mFallingCount > 0;
-    TextEffect.mEnabled = active;
+    int active = (Uint32)mFallingCount > 0;
+    mEnabled = active;
     return active ^ 1;
 }
 
 /**
- * Fade the shared blood sprite after its initial display interval.
+ * Set the shared blood sprite's translucent tint, fading it out after fifty updates.
+ *
+ * Only the bloody variant does anything. The tint is grey 0x60 until the fade
+ * timer passes 50, then drops by 3 per update to black.
  *
  * Address:   0x8006C4C0
- * Mangled:   drawBloodyFrame__17FallingTextEffectiii
- * Demangled: FallingTextEffect::drawBloodyFrame(int, int, int)
- *            Update the shared blood sprite's tint for this falling text effect frame.
+ * FallingTextEffect::drawBloodyFrame(int, int, int)
  *
- * @param x  Frame X position (unused by this color update).
- * @param y  Frame Y position (unused by this color update).
- * @param width  Frame width (unused by this color update).
+ * @param x  Unused.
+ * @param y  Unused.
+ * @param width  Unused.
  */
 void FallingTextEffect::drawBloodyFrame(int x, int y, int width)
 {
-    if (TextEffect.mEnabled)
+    if (mEnabled)
     {
         if (mBloody == 1)
         {
             Sprite2 *sprite = mpBloodSprite;
-            sprite->Transparent = (void *)1;
+            sprite->Transparent = true;
             sprite->TransType = 1;
 
-            if (mFrameSize > 0x32)
+            if (mFrameSize > 50)
             {
-                int g = 0x60 - 3 * (mFrameSize - 0x32);
+                int g = 96 - 3 * (mFrameSize - 50);
                 int r = g;
                 int b = g;
                 if (r < 0) r = 0;
@@ -734,66 +441,51 @@ void FallingTextEffect::drawBloodyFrame(int x, int y, int width)
             }
             else
             {
-                sprite->R = 0x60;
-                mpBloodSprite->G = 0x60;
-                mpBloodSprite->B = 0x60;
+                sprite->R = 96;
+                mpBloodSprite->G = 96;
+                mpBloodSprite->B = 96;
             }
         }
     }
 }
 
 /**
- * Allocate and construct the shared blood sprite.
+ * Load the shared blood sprite from s2blood.bmp as a shaded rotating sprite in
+ * 32-by-32 slices.
  *
  * Address:   0x8006C578
- * Mangled:   InitSprite__17FallingTextEffect
- * Demangled: FallingTextEffect::InitSprite(void)
- *            Constructs a 32-by-32 sliced RotateSprite and enables shading.
+ * FallingTextEffect::InitSprite(void)
  */
 void FallingTextEffect::InitSprite()
 {
-    RotateSprite *sprite = (RotateSprite *)::CClass::operator new(
-        sizeof(RotateSprite));
-    if (sprite != 0)
-    {
-        sprite = ::new (sprite) RotateSprite(
-            DAT_800dab38, 1, 0x20, 0x20);
-    }
+    RotateSprite *sprite = new RotateSprite("s2blood.bmp", 1, 32, 32);
     mpBloodSprite = sprite;
-    sprite->Shaded = (void *)1;
+    sprite->Shaded = true;
 }
 
 /**
- * Destroy the shared blood sprite if it is loaded.
+ * Delete the shared blood sprite, if it is loaded, and clear the pointer.
  *
  * Address:   0x8006C5C8
- * Mangled:   FreeSprite__17FallingTextEffect
- * Demangled: FallingTextEffect::FreeSprite(void)
- *            If mpBloodSprite != NULL, calls vtable destructor with arg 3, then NULLs it
- *
+ * FallingTextEffect::FreeSprite(void)
  */
 void FallingTextEffect::FreeSprite()
 {
     if (mpBloodSprite != 0)
     {
-        ((Sprite2VTable *)mpBloodSprite->CClass.vtable)
-            ->destroy(mpBloodSprite, 3);
+        delete mpBloodSprite;
     }
     mpBloodSprite = 0;
 }
 
 /**
- * Construct a trick text effect.
+ * Construct a disabled, idle trick text effect.
  *
  * Address:   0x8006C600
- * Mangled:   __15TrickTextEffect
- * Demangled: TrickTextEffect::(void)
- *
+ * TrickTextEffect::TrickTextEffect(void)
  */
 TrickTextEffect::TrickTextEffect()
 {
-    TextEffectsConstructorAbi::__10TextEffect(&TextEffect);
-    TextEffect.CClass.vtable = (int *)&__vt_15TrickTextEffect;
     mTrickState = Idle;
 }
 
@@ -801,35 +493,35 @@ TrickTextEffect::TrickTextEffect()
  * Destroy a trick text effect.
  *
  * Address:   0x8006C638
- * Mangled:   _._15TrickTextEffect
- * Demangled: TrickTextEffect::~TrickTextEffect()
- *
+ * TrickTextEffect::~TrickTextEffect()
  */
-
 TrickTextEffect::~TrickTextEffect()
 {
-    TextEffect.CClass.vtable = (int *)&__vt_15TrickTextEffect;
-    TextEffect_Destructor(&TextEffect, 0);
-
 }
 
 /**
- * Binds the trick text effect and advances its scale animation.
+ * Attach the effect to a font and set the font scale for the current animation state.
+ *
+ * Each state interpolates the scale by mTrickTime and passes to the next state
+ * when its time is up: growing from 0x3C0 to full size over 5 updates,
+ * settling to the steady size over 5, holding for 30, then shrinking to
+ * nothing over 10. A bail eases from the scale at the moment of the bail to the
+ * steady size over 10. The steady size is smaller with more than one player.
+ * The resulting scale is kept in mScale.
  *
  * Address:   0x8006C68C
- * Mangled:   bind__15TrickTextEffectP4Font
- * Demangled: TrickTextEffect::bind(Font *)
+ * TrickTextEffect::bind(Font *)
  *
  * @param pFont Font whose scale is animated by the current trick state.
  */
 void TrickTextEffect::bind(Font *pFont)
 {
-    TextEffect.bind(pFont);
-    if (TextEffect.mEnabled != 0)
+    TextEffect::bind(pFont);
+    if (mEnabled != 0)
     {
-        int Steady = 0xbc0;
+        int Steady = 3008;
         if (GNumberOfPlayers > 1)
-            Steady = 0x940;
+            Steady = 2368;
         int Grown = Steady;
         if (GNumberOfPlayers == 1)
             Grown = 0x1000;
@@ -854,7 +546,7 @@ void TrickTextEffect::bind(Font *pFont)
             int B = Grown;
             int Pos = mTrickTime;
             int Duration = 5;
-            pFont->Scale = 0x3c0 + ((B - 0x3c0) * Pos) / Duration;
+            pFont->Scale = 960 + ((B - 960) * Pos) / Duration;
             if (mTrickTime != Duration)
                 goto done;
             mTrickTime = 0;
@@ -876,7 +568,7 @@ void TrickTextEffect::bind(Font *pFont)
         }
         case Holding:
             pFont->Scale = Steady;
-            if (mTrickTime != 0x1e)
+            if (mTrickTime != 30)
                 goto done;
             mTrickTime = 0;
             mTrickState = Shrinking;
@@ -906,32 +598,27 @@ void TrickTextEffect::bind(Font *pFont)
 }
 
 /**
- * Start the trick text grow animation.
+ * Enable the effect and start the trick text grow animation.
  *
  * Address:   0x8006C86C
- * Mangled:   init__15TrickTextEffect
- * Demangled: TrickTextEffect::init(void)
- *
+ * TrickTextEffect::init(void)
  */
 void TrickTextEffect::init()
 {
-    TextEffect.mEnabled = 1;
+    mEnabled = 1;
     mTrickTime = 0;
     mTrickState = Growing;
 }
 
 /**
- * Advance the trick animation timer while gameplay is running.
+ * Advance the animation timer, unless the effect is disabled or the game is paused or frozen.
  *
  * Address:   0x8006C880
- * Mangled:   update__15TrickTextEffect
- * Demangled: TrickTextEffect::update(void)
- *            Increments frame counter if active and not paused/frozen
- *
+ * TrickTextEffect::update(void)
  */
 void TrickTextEffect::update()
 {
-    if (TextEffect.mEnabled != 0)
+    if (mEnabled != 0)
     {
         if (GameFrozen == 0)
         {
@@ -944,21 +631,23 @@ void TrickTextEffect::update()
 }
 
 /**
- * Fade bailed trick text from neutral gray toward red.
+ * Fade bailed trick text from grey (128, 128, 128) to red (255, 50, 50) over the ten-update bail.
  *
- * Address: 0x8006C8D0
- *          Computes the bail trick text fade color from the current trick timer.
- * Mangled: getColor__15TrickTextEffectPUcN21
+ * Outside the bail states the color is left unchanged; once the bail is
+ * complete the text stays fully red.
  *
- * @param pR Red component.
- * @param pG Green component.
- * @param pB Blue component.
+ * Address:   0x8006C8D0
+ * TrickTextEffect::getColor(unsigned char *, unsigned char *, unsigned char *)
+ *
+ * @param pR Receives the red component of the text color.
+ * @param pG Receives the green component of the text color.
+ * @param pB Receives the blue component of the text color.
  */
 void TrickTextEffect::getColor(unsigned char * pR, unsigned char * pG, unsigned char * pB)
 {
-    if (TextEffect.mEnabled == 0)
+    if (mEnabled == 0)
         return;
-    if ((u32)(mTrickState - Bailing) >= 2)
+    if ((Uint32)(mTrickState - Bailing) >= 2)
         return;
     if (mTrickState == BailComplete)
     {
@@ -980,12 +669,10 @@ void TrickTextEffect::getColor(unsigned char * pR, unsigned char * pG, unsigned 
 }
 
 /**
- * Disable a completed bail animation.
+ * Disable the effect once its bail animation has finished.
  *
  * Address:   0x8006C968
- * Mangled:   handleComplete__15TrickTextEffect
- * Demangled: TrickTextEffect::handleComplete(void)
- *            If state==6, disable (active=0). Returns !active (1 if done)
+ * TrickTextEffect::handleComplete(void)
  *
  * @return Nonzero when the effect is disabled.
  */
@@ -993,34 +680,21 @@ int TrickTextEffect::handleComplete()
 {
     if (mTrickState == BailComplete)
     {
-        TextEffect.mEnabled = 0;
+        mEnabled = 0;
     }
-    return (u32)TextEffect.mEnabled < 1;
+    return (Uint32)mEnabled < 1;
 }
 
 /**
- * Begin the bail shrink animation from the current font scale.
+ * Begin the bail animation, which moves the font scale from its current value
+ * to the steady size.
  *
  * Address:   0x8006C988
- * Mangled:   Bail__15TrickTextEffect
- * Demangled: TrickTextEffect::Bail(void)
- *
+ * TrickTextEffect::Bail(void)
  */
 void TrickTextEffect::Bail()
 {
     mBailStartSize = mScale;
     mTrickState = Bailing;
     mTrickTime = 0;
-}
-
-// GCC emitted this private `CClass::~CClass` copy last in the owner's text, so it
-// stays at the end of the translation unit.
-extern "C"
-{
-static void __DOT__6CClass_8006C9A0(CClass *_this, int __in_chrg) {
-    _this->vtable = &__vt_base_10TextEffect;
-    if (__in_chrg & 1) {
-        ::CClass::operator delete(_this);
-    }
-}
 }

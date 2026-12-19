@@ -1,15 +1,12 @@
 #ifndef IMAGEBASE_INC_H
 #define IMAGEBASE_INC_H
 
-#ifndef SRC_GLOBALS_H
-#error "IMAGEBASE.h requires the ordinary globals.h core first"
-#endif
+#include "globals.h"
 
 /** Common render state shared by IMAGE's textured image classes. */
-struct Image {
-    CClass CClass;
-    void *Transparent;
-    void *Shaded;
+struct Image : CClass {
+    bool Transparent;
+    bool Shaded;
     int TransType;
     unsigned char R;
     unsigned char G;
@@ -18,8 +15,11 @@ struct Image {
     unsigned char JustY;
     int Scale;
 
+    /** Initialize the common image rendering state. */
+    Image();
+
     /** Draw the image at the requested screen position. */
-    void draw(int x, int y);
+    virtual void draw(int x, int y) {}
 };
 
 #endif // IMAGEBASE_INC_H

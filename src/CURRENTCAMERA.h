@@ -4,10 +4,8 @@
 struct SCamera;
 
 /**
- * Render camera currently selected by M3D. The owner stores this pointer in
- * small data; consumers retain their target-recorded absolute address view.
+ * Render camera currently selected by M3D; defined by M3D.cpp.
  */
-extern SCamera *pCurrentCamera
-    __attribute__((section(".data")));
+extern SCamera *pCurrentCamera;
 
 #endif // CURRENTCAMERA_INC_H

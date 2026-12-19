@@ -1,59 +1,49 @@
-// PANEL.cpp -- Reconstructed translation unit
-// Original: PANEL.CPP
-// Functions: 41 reconstructed entries
-// Address range: 0x80064400 - 0x800674B0
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
-
-// PANEL-owned generated declarations and layouts. This was the only live
-// consumer of the former PANEL.h reconstruction boundary.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef unsigned int uint;
-typedef unsigned char byte;
-typedef int undefined;
-typedef char undefined1;
-typedef short undefined2;
-typedef int undefined4;
-typedef unsigned long ulong;
-typedef unsigned char undefined3[3];
+// PANEL.cpp -- In-game HUD panel: score, time, balance and trick displays,
+// letter/tape/goal messages, and per-skater trick message state
+// Object: PANEL.CPP, text 0x80064400-0x800674B0
 
 #include "globals.h"
-
-typedef struct MeshHeader {
-    u16 meshFlags;
-    u16 vertexCount;
-    u16 normalCount;
-    u16 faceCount;
-    u32 radius;
-    s16 bboxXMax;
-    s16 bboxXMin;
-    s16 bboxYMax;
-    s16 bboxYMin;
-    s16 bboxZMax;
-    s16 bboxZMin;
-    s16 lodDepth;
-    u16 lodNextMesh;
-} MeshHeader;
+#include "CTRICK.h"
+#include "MAIN.h"
+#include "DB.h"
+#include "FRONT.h"
+#include "STATS.h"
+#include "CHEATPANELON.h"
+#include "MECHLIST.h"
+#include "CAREER.h"
+#include "FONTTOOLS.h"
+#include "MESS.h"
+#include "TEXTEFFECTS.h"
+#include "SPRITE.h"
+#include "TEXTURE.h"
+#include "SVIDEOINFO.h"
+#include "SANIMFRAME.h"
+#include "IMAGE.h"
+#include "CPANELDATA.h"
+#include "CBRUCE.h"
+#include "PDOUBLEBUFFER.h"
+#include "FRONTSTATUS.h"
+#include "OTENTRY.h"
+#include "SPOOL.h"
+#include "VIDEO.h"
+#include "SFX.h"
+#include "TRICKTIPS.h"
+#include "LOCALTXT.h"
+#include "UTILS.h"
+#include <STDDEF.H>
+#include <LIBGTE.H>
+#include <LIBGPU.H>
+#include "PANEL.h"
+#include <STDIO.H>
+#include <STRINGS.H>
+#include "PLACEMENT.h"
 
 struct CBody;
 struct CSuper;
 struct EditorOutModel;
 struct EditorInModel;
 struct LevelGenerator;
-/** Pointer-only skater surface used by PANEL's score presentation. */
-struct CBruce {
-    /** Count completed half-turns for the active trick. */
-    int Get180s();
-    /** Add one trick occurrence to the skater's history. */
-    int History_Add(char *name, int spinAndStance);
-};
+struct CBruce;
 struct CBaddy;
 struct SModel;
 struct SHook;
@@ -62,559 +52,31 @@ struct SCareer;
 struct SVideoInfo;
 struct SDoubleBuffer;
 
-enum EPausedStatus {
-    STATUS_NORMAL = 0,
-    STATUS_PAUSEDMENU = 1,
-    STATUS_SKIPTORESTART = 2,
-    STATUS_REALLYQUIT = 3,
-    STATUS_PADUNPLUGGED = 4,
-    STATUS_SAVEGAME = 5,
-    STATUS_QUITSAVE = 6,
-    STATUS_MEDALSAVE = 7,
-    STATUS_ENDLEVELFADESCREEN = 8,
-    STATUS_DOSAVEFADESCREEN = 9,
-    STATUS_NOSAVEFADESCREEN = 10,
-    STATUS_GOTTAPE = 11,
-    STATUS_TAPESAVE = 12,
-    STATUS_STATS = 13,
-    STATUS_ENDINGSCREEN = 14,
-    STATUS_VIDEOSCREEN = 15,
-    STATUS_VIDEOSCREEN2 = 16,
-    STATUS_REALLYMAINMENU = 17,
-    STATUS_MEMCARDMENUS = 18,
-    STATUS_ENDHEAT = 19,
-    STATUS_ENDHEATREPLAY = 20,
-    STATUS_ENDHEATJUDGES = 21,
-    STATUS_ENDHEATLADDER = 22,
-    STATUS_ENDHEATWINLOSE = 23,
-    STATUS_ENDHEATMENU = 24,
-    STATUS_ENDHEATVIDEOMENU = 25,
-    STATUS_BEGINHEAT = 26,
-    STATUS_MPC_BEGIN = 27,
-    STATUS_MPC_BEGINHEAT = 28,
-    STATUS_MPC_JUDGES = 29,
-    STATUS_MPC_LADDER = 30,
-    STATUS_MPC_LADDERFINAL = 31,
-    STATUS_MPC_SWITCH = 32,
-    STATUS_MPC_ENDHEAT = 33,
-    STATUS_MPC_WINNER = 34,
-    STATUS_ENDGAME = 35,
-    STATUS_ENDGAMEALLGOLD = 36,
-    STATUS_ENDGAMEPLAYERMOVIE = 37,
-    STATUS_ENDGAMEBAILMOVIE = 38,
-    STATUS_ENDGAMESAVE = 39,
-    STATUS_ENDGAMECREDITS = 40,
-    STATUS_STARTHORSE = 41,
-    STATUS_CHANGEHORSEWORD = 42,
-    STATUS_LOADSUCCESS = 43,
-    STATUS_LOADFAILED = 44,
-    STATUS_HIGHSCORE = 45,
-    STATUS_SETSOUNDLEVELS = 46,
-    STATUS_DUMMY = 47,
-};
-
-#include "CTRICK.h"
-
-#include "MAIN.h"
-#include "DB.h"
-#include "FRONT.h"
-#include "STATS.h"
-
-#define CHEATPANELON_ABSOLUTE_DECLARATION
-#include "CHEATPANELON.h"
-#include "MECHLIST.h"
-
-#include "CAREER.h"
-#include "FONTTOOLS.h"
-#include "MESS.h"
-#include "TEXTEFFECTS.h"
-
 struct FontCharacter;
 struct Item;
-#include "SPRITE.h"
 
-#include "TEXTURE.h"
-
-struct SVideoInfo {
-    int VideoMode;
-    unsigned char reservedStream[0x1c - 0x04];
-    unsigned long NumFrames;
-    unsigned long FramesLeft;
-    unsigned char reservedMid[0x4c - 0x24];
-    int ReplayHighlight;
-    unsigned char reservedTail[192 - 0x50];
-};
-
-#include "SANIMFRAME.h"
-
-/** Ordering-table prefix of the active renderer buffer. */
-struct PanelDoubleBuffer {
-    unsigned char reserved[132];
-    unsigned int *PanelOT;
-};
-
-/** Polymorphic base used to preserve the leading PSY-Q class vtable slot. */
-struct PanelPolymorphicBase {
-    virtual ~PanelPolymorphicBase();
-};
-
-/** Assignment-only view preserving Font's original polymorphic copy shape. */
-struct PanelAssignableFont : PanelPolymorphicBase {
-    int JustX;
-    int JustY;
-    int SpaceX;
-    int SpaceY;
-    int R;
-    int G;
-    int B;
-    void *Aliased;
-    void *Shadow;
-    int ShadowDx;
-    int ShadowDy;
-    int CharMap;
-    int FixedWidth;
-    int Scale;
-    FontCharacter *CharTab;
-    int NumChars;
-    int Clut;
-    TextEffect *CurrentTextEffect;
-    unsigned char OldR;
-    unsigned char OldG;
-    unsigned char OldB;
-
-};
-
-/** Switch-stance sprite; only the CClass vtable slot matters to PANEL. */
-struct Sprite2 {
-    CClass CClass;
-    unsigned char reserved[60 - sizeof(CClass)];
-
-    static void *operator new(unsigned int size) throw() {
-        return ::CClass::operator new(size);
-    }
-    /** Build a sprite from a bitmap file. */
-    Sprite2(char *name, int pack, int sliceWidth, int sliceHeight);
-};
-
-/** Callable prefix of the target Sprite2 dispatch table. */
-struct PanelSpriteDispatchTable {
-    void *reserved0;
-    void *reserved1;
-    void (*Destroy)(Sprite2 *sprite, int flags);
-    void *reservedDrawImage;
-    void *reservedSetData;
-    void (*Draw)(Sprite2 *sprite, int x, int y, int drawFirst);
-};
-
-/** Callable prefix of the target TextEffect dispatch table. */
-struct PanelTextEffectDispatchTable {
-    void *baseOffset;
-    void *typeInfo;
-    void (*Destroy)(TextEffect *effect, int flags);
-    void (*Bind)(TextEffect *effect, Font *font);
-    void (*Unbind)(TextEffect *effect, Font *font);
-};
-
-static inline PanelSpriteDispatchTable *PanelSpriteDispatch(Sprite2 *sprite)
-{
-    return reinterpret_cast<PanelSpriteDispatchTable *>(
-        sprite->CClass.vtable);
-}
-
-static inline PanelTextEffectDispatchTable *PanelTextEffectDispatch(
-    TextEffect *effect)
-{
-    return reinterpret_cast<PanelTextEffectDispatchTable *>(
-        effect->CClass.vtable);
-}
-
-struct CPanelData {
-    /** Shared panel sprite used to mark a switch stance. */
-    static Sprite2 *mpSwitchSprite;
-
-    /** Rebuild the three-line message for the current trick chain. */
-    void TrickMessageRefresh();
-    /** Return the spin multiplier displayed at the start of one trick run. */
-    int TQ_SpinDisplay(int index);
-    /** Accumulate the spin multiplier for the run containing one trick. */
-    int TQ_SpinMultiplier(int index);
-    /** Calculate the depreciated score for the active trick queue. */
-    int TotalTrickScore();
-    /** Calculate the current trick-chain score and combo multiplier. */
-    int TotalScore();
-    /** Draw and advance the active trick-message effect. */
-    void DisplayTrick(CBruce *player, unsigned short x, unsigned short y);
-    /** Start the active trick-message effect. */
-    void TrickMessage();
-    /** Queue a trick and update its spin, stance, and lock state. */
-    void Trick(char *name, int points, int lock, int depreciate);
-    /** Apply the current bail penalty and clear the trick queue. */
-    void Bail();
-    /** Apply the current landed combo to the panel totals. */
-    void Land();
-    /** Start the out-of-bounds message effect. */
-    void OutOfBounds();
-
-    CBruce *mpBruce;
-    unsigned int mTotalScore;
-    unsigned short mPlayerNum;
-    unsigned short mNumTricksLanded;
-    unsigned short mNumBails;
-    unsigned short mNumTricksInCombo;
-    unsigned int mBestComboScore;
-    char mBestComboName[100];
-    char mBestComboName2[100];
-    char mBestComboName3[100];
-    unsigned int mLandedTotal;
-    unsigned int mLandedScore;
-    unsigned int mLandedMultiplier;
-    int mFallingEnabled;
-    int mWantToFall;
-    int mLastHoldingScore;
-    int mLastMult;
-    int mBailFlag;
-    int mOutOfBounds;
-    Font mTimerFont;
-    Font mTrickFont;
-    Font mScoreFont;
-    FallingTextEffect mFallingTextEffect;
-    TrickTextEffect mTrickTextEffect;
-    TextEffect *mpTextEffect;
-    FallingTextEffect mOutOfBoundsText;
-    CTrick mTQ[20];
-    int mTQStack;
-    char mTrickName[100];
-    char mTrickName2[100];
-    char mTrickName3[100];
-    int old_180spins;
-    unsigned int prev_xblanks;
-    Message *mTrickMessage;
-    void *SKATE[5];
-    int Goals;
-    int mHoldingTankMultiplier;
-    int mHoldingTankMultiplierTimer;
-    int mHoldingTankScore;
-    int mHoldingTankFlashTimer;
-
-};
-
-/** Owner-local CBruce slice through the last panel field read by this TU. */
-struct PanelBruceScoreView {
-    unsigned char reserved[28];
-    void *mNextItem;
-    unsigned char reservedAfterNext[264 - 32];
-    unsigned int mExtraFlags;
-    unsigned char reservedAfterFlags[400 - 268];
-    CPanelData mPanelData;
-    unsigned char reservedAfterPanel[3496 - 2676];
-    int mSkaterType;
-    int mIndex;
-    int mPlayTime;
-    void *mPad;
-    int mTags;
-    unsigned char reservedAfterTags[3972 - 3516];
-    int mMagicPoints;
-    int mMagicTime;
-    unsigned char reservedAfterMagic[4132 - 3980];
-    int mNum180Spins;
-    int mComboCounter;
-    int mPerfectLanding;
-    int mSloppyLanding;
-    unsigned char reservedAfterLanding[4204 - 4148];
-    int mPhysicsState;
-};
-
-/** Owner-local SCareer prefix through SOptions::ScoreDisplayEnabled. */
-struct PanelCareerScoreView {
-    unsigned char reserved[2396];
-    int ScoreDisplayEnabled;
-};
-
-/** Convert the opaque public skater type to PANEL's proven owner-local slice. */
-static inline PanelBruceScoreView *PanelBruce(CBruce *player)
-{
-    return reinterpret_cast<PanelBruceScoreView *>(player);
-}
-
-static inline PanelBruceScoreView *PanelBruce(CBody *player)
-{
-    return reinterpret_cast<PanelBruceScoreView *>(player);
-}
-
-/** Recover the public CBruce identity from the global CBody list pointer. */
-static inline CBruce *PanelBruceObject(CBody *player)
-{
-    return reinterpret_cast<CBruce *>(player);
-}
-
-/** View the score-display option through PANEL's proven SCareer prefix. */
-static inline PanelCareerScoreView *PanelCareer(SCareer *career)
-{
-    return reinterpret_cast<PanelCareerScoreView *>(career);
-}
-
-/** Follow CBruce's intrusive object-list link through the proven local slice. */
-static inline CBruce *PanelNextBruce(CBruce *player)
-{
-    return reinterpret_cast<CBruce *>(PanelBruce(player)->mNextItem);
-}
-
-/** Recover the enclosing effect type from its leading TextEffect subobject. */
-static inline TrickTextEffect *PanelTrickEffect(TextEffect *effect)
-{
-    return reinterpret_cast<TrickTextEffect *>(effect);
-}
-
-/** Recover the enclosing effect type from its leading TextEffect subobject. */
-static inline FallingTextEffect *PanelFallingEffect(TextEffect *effect)
-{
-    return reinterpret_cast<FallingTextEffect *>(effect);
-}
-
-typedef char panel_texture_size_must_be_40[(sizeof(Texture) == 40) ? 1 : -1];
-typedef char panel_video_info_size_must_be_192[(sizeof(SVideoInfo) == 192) ? 1 : -1];
-typedef char panel_font_size_must_be_80[(sizeof(Font) == 80) ? 1 : -1];
-typedef char panel_assignable_font_size_must_be_80[
-    (sizeof(PanelAssignableFont) == 80) ? 1 : -1];
-typedef char panel_text_effect_size_must_be_8[(sizeof(TextEffect) == 8) ? 1 : -1];
-typedef char panel_falling_text_effect_size_must_be_288[(sizeof(FallingTextEffect) == 288) ? 1 : -1];
-typedef char panel_trick_text_effect_size_must_be_24[(sizeof(TrickTextEffect) == 24) ? 1 : -1];
-typedef char panel_trick_size_must_be_36[(sizeof(CTrick) == 36) ? 1 : -1];
-typedef char panel_sprite2_size_must_be_60[(sizeof(Sprite2) == 60) ? 1 : -1];
-typedef char panel_sprite_dispatch_size_must_be_24[
-    (sizeof(PanelSpriteDispatchTable) == 24) ? 1 : -1];
-typedef char panel_text_effect_dispatch_prefix_size_must_be_20[
-    (sizeof(PanelTextEffectDispatchTable) == 20) ? 1 : -1];
-typedef char panel_data_size_must_be_2276[(sizeof(CPanelData) == 2276) ? 1 : -1];
-typedef char panel_double_buffer_prefix_size_must_be_136[
-    (sizeof(PanelDoubleBuffer) == 136) ? 1 : -1];
-typedef char panel_bruce_view_size_must_be_4208[
-    (sizeof(PanelBruceScoreView) == 4208) ? 1 : -1];
-typedef char panel_career_view_size_must_be_2400[
-    (sizeof(PanelCareerScoreView) == 2400) ? 1 : -1];
-
-/** Readable, typed ABI bridges to services owned by other translation units. */
-#include "PDOUBLEBUFFER.h"
-#include "FRONTSTATUS.h"
-#include "OTENTRY.h"
-
-#include "SPOOL.h"
-
-void Horse_DisplayWords(int *letters);
-#include "VIDEO.h"
-
-#include "SFX.h"
-#include "TRICKTIPS.h"
-#include "LOCALTXT.h"
-#include "UTILS.h"
-#include <STDDEF.H>
-#include <LIBGTE.H>
-#include <LIBGPU.H>
-#define PANEL_DECLARE_DATA_CONSTRUCTOR_ABI
-#define PANEL_DATA_CONSTRUCTOR_RECEIVER CPanelData
-#define PANEL_DATA_CONSTRUCTOR_PLAYER CBruce
-#define PANEL_PRIMITIVE_API
-#include "PANEL.h"
-#undef PANEL_PRIMITIVE_API
-#include <STDIO.H>
-#include <STRINGS.H>
-
-/** Return caller-owned storage for explicit member construction. */
-inline void *operator new(unsigned int, void *storage)
-{
-    return storage;
-}
-
-/** Diagnostic emitted while constructing the player's panel state. */
-static char str_cpanel_print[]
-    __attribute__((section(".rdata"))) =
-        "CPanelData::CPanelData() called\n";
-
-/**
- * Complete PANEL small-data prefix through the S-K-A-T-E label strings.
- *
- * Public globals retain their canonical linker symbols. Private storage uses
- * the target's natural identifiers without adding target-absent XDEFs.  The
- * namespace-scoped C-linkage owners remain lexically distinct from the
- * external-linkage address views required at selected call sites.
- */
+/** The "Font" animation, looked up by Panel_Init. */
 static SAnimFrame *PanelAnim = 0;
+/** Sprite drawn while a skater is riding switch. */
 Sprite2 *CPanelData::mpSwitchSprite = 0;
+/** Countdown for the low-memory indicator; the panel code does not use it. */
 int LowMemoryIndicatorTimer = 0;
 
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_panel_anim[8]
-    __attribute__((section(".sdata"))) = "Font";
-}
-}
-static char str_panel_sfx[16]
-    __attribute__((section(".sdata"))) = "Panel_Init()\n";
-static char str_panel_font1[12]
-    __attribute__((section(".sdata"))) = "time.fnt";
-static char str_panel_font2[12]
-    __attribute__((section(".sdata"))) = "score.fnt";
-static char str_panel_font3[16]
-    __attribute__((section(".sdata"))) = "s2tricks.fnt";
-static char str_panel_messfont[12]
-    __attribute__((section(".sdata"))) = "ingame1.fnt";
-static char str_panel_sprite[16]
-    __attribute__((section(".sdata"))) = "s2switch.bmp";
-static char str_panel_uninit[16]
-    __attribute__((section(".sdata"))) = "Panel_Uninit()\n";
-
-int TAPES_Display = 0;
-int TAPES_Pos = 0x214;
-int SKATE_Display = 0;
-int SKATE_Pos = 0x214;
-
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_letter_S[4]
-    __attribute__((section(".sdata"))) = "S";
-static char str_letter_K[4]
-    __attribute__((section(".sdata"))) = "K";
-static char str_letter_A[4]
-    __attribute__((section(".sdata"))) = "A";
-static char str_letter_T[4]
-    __attribute__((section(".sdata"))) = "T";
-static char str_letter_E[4]
-    __attribute__((section(".sdata"))) = "E";
-}
-}
-
 /** Percentage retained as repeated tricks depreciate through a combo. */
-int Depreciation_Values[5] __attribute__((section(".data"))) = {
+int Depreciation_Values[5] = {
     100, 75, 50, 25, 10,
 };
 
 /** Multiplier contribution selected by a trick's spin bucket. */
-int Spin_Mult_Values[6] __attribute__((section(".data"))) = {
+int Spin_Mult_Values[6] = {
     0, 1, 2, 4, 8, 16,
 };
 
-/** Multiplier applied to a completed chain by its trick-count bucket. */
-int Num_Mult_Values[15] __attribute__((section(".data"))) = {
+/** Twice the combo multiplier for a chain of 0 to 14 tricks. */
+int Num_Mult_Values[15] = {
     0, 2, 4, 6, 8, 10, 12, 14,
     16, 18, 20, 22, 24, 26, 28,
 };
-
-/** Fixed score-overflow message emitted before the late PANEL formats. */
-static char Panel_ScoreOverflow_owner[8] asm("$LC0")
-    __attribute__((section(".sdata"))) = "Yowza!";
-
-/*
- * These address-only views intentionally omit the storage section.  GCC 2.x
- * then reproduces the target's absolute address materialization for data that
- * this owner emits in .sdata.  Referencing the definitions directly changes
- * those sites to GP-relative code (measured below in the owning functions).
- */
-extern char str_panel_anim[];
-extern char Panel_ScoreOverflow_reference[] asm("$LC0");
-extern char str_letter_S[];
-extern char str_letter_K[];
-extern char str_letter_A[];
-extern char str_letter_T[];
-extern char str_letter_E[];
-extern char str_score_fmt[];
-extern char str_mult_fmt[];
-extern char str_goalcounter_name[];
-extern char str_tmr_spin[];
-extern char str_tmr_name[];
-extern char str_tmr_cont[];
-extern char str_tmr_break_spin[];
-extern char str_tmr_break[];
-
-/**
- * PANEL score, timer, goal, and trick-chain formats in their original
- * small-data order.
- */
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_score_fmt[4]
-    __attribute__((section(".sdata"))) = "%ld";
-}
-}
-static char Panel_HalfMultiplierFormat[8]
-    __attribute__((section(".sdata"))) = " x%d.5";
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_mult_fmt[8]
-    __attribute__((section(".sdata"))) = " x%d";
-}
-}
-static char str_time_fmt[12]
-    __attribute__((section(".sdata"))) = "%ld:%02ld";
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_goalcounter_name[8]
-    __attribute__((section(".sdata"))) = "spank";
-}
-}
-static char str_goalcounter_fmt[12]
-    __attribute__((section(".sdata"))) = "%d OF 5 %s";
-
-static char str_tmr_perfect_spin[16]
-    __attribute__((section(".sdata"))) = "~PERFECT& %d %s";
-static char str_tmr_perfect[16]
-    __attribute__((section(".sdata"))) = "~PERFECT& %s";
-static char str_tmr_sloppy_spin[16]
-    __attribute__((section(".sdata"))) = "|SLOPPY` %d %s";
-static char str_tmr_sloppy[12]
-    __attribute__((section(".sdata"))) = "|SLOPPY` %s";
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_tmr_spin[8]
-    __attribute__((section(".sdata"))) = "%d %s";
-static char str_tmr_name[4]
-    __attribute__((section(".sdata"))) = "%s";
-}
-}
-static char str_tmr_cont_spin[12]
-    __attribute__((section(".sdata"))) = "%s + %d %s";
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_tmr_cont[8]
-    __attribute__((section(".sdata"))) = "%s + %s";
-}
-}
-static char str_tmr_overflow[12]
-    __attribute__((section(".sdata"))) = "%s + ...";
-namespace PanelAddressViewOwners
-{
-extern "C"
-{
-static char str_tmr_break_spin[8]
-    __attribute__((section(".sdata"))) = "+ %d %s";
-static char str_tmr_break[8]
-    __attribute__((section(".sdata"))) = "+ %s";
-}
-}
-
-/**
- * Zero-initialized PANEL state that follows the formatting strings.
- *
- * Defining the complete tail before the first function lets ASPSX retain the
- * original GP-relative accesses while preserving the target section order.
- */
-int Cheat_BigScore = 0;
-int GGameFont = 0;
-unsigned int LastHoldingScore = 0;
-void *prim_added = 0;
 
 /** Returns the top edge of the balance meter's one-pixel shadow. */
 static inline int PanelShadowTop(int y, int length)
@@ -630,53 +92,55 @@ static inline int PanelShadowBottom(int y, int length)
     return y + offset;
 }
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * Panel_Line__Fiiiii
+ * Adds a flat-shaded line between two screen points to the panel ordering
+ * table.
  *
  * Address:   0x80064400
- * Mangled:   Panel_Line__Fiiiii
- * Demangled: Panel_Line(int, int, int, int, int)
- *            Creates a LINE_F2 primitive with given endpoints and color, links into OT
+ * Panel_Line(int, int, int, int, int)
  *
- * @param x0  X component for vertex/component 0.
- * @param y0  Y component for vertex/component 0.
- * @param x1  X component for vertex/component 1.
- * @param y1  Y component for vertex/component 1.
- * @param Color  Packed RGB value for the flat-shaded line.
+ * @param x0     Screen X of the first endpoint.
+ * @param y0     Screen Y of the first endpoint.
+ * @param x1     Screen X of the second endpoint.
+ * @param y1     Screen Y of the second endpoint.
+ * @param Color  Line colour packed as 0x00BBGGRR.
  */
 void Panel_Line(int x0, int y0, int x1, int y1, int Color)
 {
-    LINE_F2 *aline = reinterpret_cast<LINE_F2 *>(pPoly);
+    LINE_F2 *aline = (LINE_F2 *)pPoly;
     unsigned char *newppoly =
-        reinterpret_cast<unsigned char *>(pPoly) + sizeof(LINE_F2);
-    pPoly = reinterpret_cast<unsigned int *>(newppoly);
-    *reinterpret_cast<unsigned int *>(&aline->r0) =
-        static_cast<unsigned int>(Color) + 0x40000000;
+        (unsigned char *)pPoly + sizeof(LINE_F2);
+    pPoly = (unsigned int *)newppoly;
+    *(unsigned int *)&aline->r0 =
+        Color + 0x40000000;
     aline->tag = 0x03000000;
     aline->x0 = x0;
     aline->y0 = y0;
     aline->x1 = x1;
     aline->y1 = y1;
-    addPrim(reinterpret_cast<PanelDoubleBuffer *>(pDoubleBuffer)->PanelOT, aline);
+    addPrim(pDoubleBuffer->PanelOT, aline);
 }
 
 /**
  * Draws a vertical balance meter, its current-position marker, and a dimmed
  * one-pixel shadow.
  *
- * Address:   0x80064480
- * Mangled:   Panel_BalanceUD__Fiiiiiii
- * Demangled: Panel_BalanceUD(int, int, int, int, int, int, int)
+ * The meter is a vertical line with ticks at its top, centre and bottom; the
+ * marker is a tick placed Balance * Length / Max pixels from the centre.
  *
- * @param Balance  Current signed balance value.
- * @param Max  Maximum balance magnitude used to scale the marker.
- * @param Length  Half-height of the meter.
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param LineColor  Main meter color.
- * @param MarkerColor  Current-position marker color.
+ * Address:   0x80064480
+ * Panel_BalanceUD(int, int, int, int, int, int, int)
+ *
+ * @param Balance      Current signed balance value.
+ * @param Max          Maximum balance magnitude used to scale the marker.
+ * @param Length       Half-height of the meter.
+ * @param x            Screen X of the meter's vertical line.
+ * @param y            Screen Y of the meter's centre.
+ * @param LineColor    Meter colour packed as 0x00BBGGRR; the shadow is a
+ *                     darkened copy.
+ * @param MarkerColor  Current-position marker colour packed as 0x00BBGGRR.
  */
 void Panel_BalanceUD(int Balance, int Max, int Length, int x, int y,
                      int LineColor, int MarkerColor)
@@ -702,134 +166,137 @@ void Panel_BalanceUD(int Balance, int Max, int Length, int x, int y,
 }
 
 /**
- * Adds a panel primitive to the active ordering table and records that the
- * frame submitted at least one primitive.
+ * Adds a primitive to the current panel ordering table and sets prim_added.
  *
  * Address:   0x80064614
- * Mangled:   Panel_addPrim__FPv
- * Demangled: Panel_addPrim(void *)
- *            PS1 OT primitive insertion: links prim into ordering table via 24-bit pointer manipulation
+ * Panel_addPrim(void *)
  *
  * @param prim  Primitive to prepend to the panel ordering table.
  */
 void Panel_addPrim(void *prim)
 {
-    PanelDoubleBuffer *buffer =
-        reinterpret_cast<PanelDoubleBuffer *>(pDoubleBuffer);
+    SDoubleBuffer *buffer = pDoubleBuffer;
     addPrim(buffer->PanelOT, prim);
-    prim_added = reinterpret_cast<void *>(1);
+    prim_added = true;
 }
 
-// ====== 0x80064668 Panel_Init__Fv ==============================================
-// Panel_Init__Fv
-// Address: 0x80064668
-// Demangled: Panel_Init(void)
-// Loads animations, fonts, creates a Sprite2 for panel display, inits falling text
+/**
+ * Loads the panel's resources: looks up the panel animation, loads the timer,
+ * score and trick fonts and the in-game message font, creates the
+ * switch-stance sprite, and sets up the falling-text sprite.
+ *
+ * Address:   0x80064668
+ * Panel_Init(void)
+ */
 void Panel_Init(void)
 {
-    PanelAnim = Spool_FindAnim(str_panel_anim);
-    printf(str_panel_sfx);
-    FontManager::LoadFont(str_panel_font1);
-    FontManager::LoadFont(str_panel_font2);
-    FontManager::LoadFont(str_panel_font3);
-    GGameFont = Mess_LoadFont(str_panel_messfont, 2, 2, -1);
-    Sprite2 *ptr = new Sprite2(
-        str_panel_sprite, 1, 0, 0);
+    PanelAnim = Spool_FindAnim("Font");
+    printf("Panel_Init()\n");
+    FontManager::LoadFont("time.fnt");
+    FontManager::LoadFont("score.fnt");
+    FontManager::LoadFont("s2tricks.fnt");
+    GGameFont = Mess_LoadFont("ingame1.fnt", 2, 2, -1);
+    Sprite2 *ptr = new Sprite2("s2switch.bmp", 1, 0, 0);
     CPanelData::mpSwitchSprite = ptr;
     FallingTextEffect::InitSprite();
 }
 
-// ====== 0x80064710 Panel_Uninit__Fv ============================================
-// Panel_Uninit__Fv
-// Address: 0x80064710
-// Demangled: Panel_Uninit(void)
-// Unloads fonts, destroys panel sprite, frees falling text
+/**
+ * Releases the panel's resources: unloads its fonts and the in-game message
+ * font, deletes the switch-stance sprite, and frees the falling-text sprite.
+ *
+ * Address:   0x80064710
+ * Panel_Uninit(void)
+ */
 void Panel_Uninit(void)
 {
-    printf(str_panel_uninit);
-    FontManager::UnloadFont(str_panel_font1);
-    FontManager::UnloadFont(str_panel_font2);
-    FontManager::UnloadFont(str_panel_font3);
+    printf("Panel_Uninit()\n");
+    FontManager::UnloadFont("time.fnt");
+    FontManager::UnloadFont("score.fnt");
+    FontManager::UnloadFont("s2tricks.fnt");
     Mess_SetCurrentFont(GGameFont);
     Mess_UnloadFont();
     Sprite2 *sprite = CPanelData::mpSwitchSprite;
     if (sprite != 0)
     {
-        PanelSpriteDispatch(sprite)->Destroy(sprite, 3);
+        delete sprite;
     }
     CPanelData::mpSwitchSprite = 0;
     FallingTextEffect::FreeSprite();
 }
 
 /**
- * Panel_Update__Fv
+ * Per-frame panel update hook; does nothing.
  *
  * Address:   0x800647A0
- * Mangled:   Panel_Update__Fv
- * Demangled: Panel_Update(void)
- *            Reserved update hook; intentionally empty in this build.
- *
+ * Panel_Update(void)
  */
 void Panel_Update(void)
 {
 }
 
 /**
- * Allocates and submits a textured quad for one animation frame.
+ * Allocates a textured quad for one animation frame and adds it to the panel
+ * ordering table.
+ *
+ * The quad takes the frame texture's UV coordinates and a neutral colour; its
+ * screen position is left for the caller to set.
  *
  * Address:   0x800647A8
- * Mangled:   Panel_DrawTexturedPoly__FP10SAnimFrame
- * Demangled: Panel_DrawTexturedPoly(SAnimFrame *)
+ * Panel_DrawTexturedPoly(SAnimFrame *)
  *
- * @param pFrame  Frame to operate on.
+ * @param pFrame  Animation frame whose texture coordinates the quad uses.
+ * @return The new primitive, or null when the primitive buffer is full.
  */
 POLY_FT4 *Panel_DrawTexturedPoly(SAnimFrame *pFrame)
 {
-    POLY_FT4 *apoly = reinterpret_cast<POLY_FT4 *>(pPoly);
+    POLY_FT4 *apoly = (POLY_FT4 *)pPoly;
     unsigned char *newppoly =
-        reinterpret_cast<unsigned char *>(pPoly) + sizeof(POLY_FT4);
+        (unsigned char *)pPoly + sizeof(POLY_FT4);
     if (newppoly > PolyBufferEnd)
     {
         return 0;
     }
 
-    pPoly = reinterpret_cast<unsigned int *>(newppoly);
+    pPoly = (unsigned int *)newppoly;
     apoly->tag = 0x09000000;
-    *reinterpret_cast<unsigned int *>(&apoly->r0) = 0x2C808080;
+    *(unsigned int *)&apoly->r0 = 0x2C808080;
 
     Texture *stored = pFrame->pTexture;
-    unsigned int foo1 = *reinterpret_cast<unsigned int *>(&stored->u0);
-    unsigned int foo2 = *reinterpret_cast<unsigned int *>(&stored->u1);
-    unsigned int foo3 = *reinterpret_cast<unsigned int *>(&stored->u2);
+    unsigned int foo1 = *(unsigned int *)&stored->u0;
+    unsigned int foo2 = *(unsigned int *)&stored->u1;
+    unsigned int foo3 = *(unsigned int *)&stored->u2;
     unsigned short lastUV =
-        *reinterpret_cast<unsigned short *>(&stored->u3);
-    *reinterpret_cast<unsigned int *>(&apoly->u0) = foo1;
-    *reinterpret_cast<unsigned int *>(&apoly->u1) = foo2;
-    *reinterpret_cast<unsigned int *>(&apoly->u2) = foo3;
-    *reinterpret_cast<unsigned short *>(&apoly->u3) = lastUV;
+        *(unsigned short *)&stored->u3;
+    *(unsigned int *)&apoly->u0 = foo1;
+    *(unsigned int *)&apoly->u1 = foo2;
+    *(unsigned int *)&apoly->u2 = foo3;
+    *(unsigned short *)&apoly->u3 = lastUV;
 
-    addPrim(reinterpret_cast<PanelDoubleBuffer *>(pDoubleBuffer)->PanelOT, apoly);
+    addPrim(pDoubleBuffer->PanelOT, apoly);
     return apoly;
 }
 
 /**
  * Writes horizontally stretched screen coordinates for an animation frame.
  *
- * Address:   0x8006485C
- * Mangled:   Panel_SetStretchedScreenCoords__FiiP8POLY_FT4P10SAnimFrame
- * Demangled: Panel_SetStretchedScreenCoords(int, int, POLY_FT4 *, SAnimFrame *)
+ * The frame's width and X offset are scaled from 320 to 512 pixels; its
+ * height and Y offset are used as they are.
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param pPol  Pol to operate on.
- * @param pFrame  Frame to operate on.
+ * Address:   0x8006485C
+ * Panel_SetStretchedScreenCoords(int, int, POLY_FT4 *, SAnimFrame *)
+ *
+ * @param x       Screen X of the frame's origin, before its offset.
+ * @param y       Screen Y of the frame's origin, before its offset.
+ * @param pPol    Quad whose four vertices are written.
+ * @param pFrame  Animation frame supplying the size and offset.
  */
 void Panel_SetStretchedScreenCoords(int x, int y, POLY_FT4 *pPol,
                                     SAnimFrame *pFrame)
 {
-    int Width = static_cast<int>(pFrame->Width) * 512 / 320;
+    int Width = pFrame->Width * 512 / 320;
     int Height = pFrame->Height;
-    int OffX = static_cast<int>(pFrame->OffX) * 512 / 320;
+    int OffX = pFrame->OffX * 512 / 320;
     int OffY = pFrame->OffY;
     pPol->x0 = x + OffX;
     pPol->y0 = y + OffY;
@@ -842,16 +309,16 @@ void Panel_SetStretchedScreenCoords(int x, int y, POLY_FT4 *pPol,
 }
 
 /**
- * Allocates and submits a flat-shaded panel quad.
+ * Allocates a flat-shaded rectangle and adds it to a panel ordering-table
+ * bucket.
  *
  * Address:   0x800648D8
- * Mangled:   Panel_DrawFlatShadedPoly__FiiiiUcUcUci
- * Demangled: Panel_DrawFlatShadedPoly(int, int, int, int, unsigned char, unsigned char, unsigned char, int)
+ * Panel_DrawFlatShadedPoly(int, int, int, int, unsigned char, unsigned char, unsigned char, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param w  Width.
- * @param h  Height.
+ * @param x  Screen X of the left edge.
+ * @param y  Screen Y of the top edge.
+ * @param w  Width in pixels.
+ * @param h  Height in pixels.
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
@@ -860,15 +327,15 @@ void Panel_SetStretchedScreenCoords(int x, int y, POLY_FT4 *pPol,
  */
 POLY_F4 *Panel_DrawFlatShadedPoly(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b, int sort)
 {
-    POLY_F4 *apoly = reinterpret_cast<POLY_F4 *>(pPoly);
+    POLY_F4 *apoly = (POLY_F4 *)pPoly;
     unsigned char *newppoly =
-        reinterpret_cast<unsigned char *>(pPoly) + sizeof(POLY_F4);
+        (unsigned char *)pPoly + sizeof(POLY_F4);
 
     if (newppoly > PolyBufferEnd)
         return 0;
 
-    pPoly = reinterpret_cast<unsigned int *>(newppoly);
-    (setlen(apoly, 5), apoly->code = 0x28);
+    pPoly = (unsigned int *)newppoly;
+    (setlen(apoly, 5), apoly->code = 40);
     setRGB0(apoly, r, g, b);
 
     apoly->x0 = x;
@@ -880,41 +347,45 @@ POLY_F4 *Panel_DrawFlatShadedPoly(int x, int y, int w, int h, unsigned char r, u
     apoly->x3 = x + w;
     apoly->y3 = y + h;
 
-    addPrim(&reinterpret_cast<PanelDoubleBuffer *>(pDoubleBuffer)->PanelOT[sort], apoly);
+    addPrim(&pDoubleBuffer->PanelOT[sort], apoly);
     return apoly;
 }
 
 /**
- * Allocates and submits a vertically shaded panel quad.
+ * Allocates a Gouraud-shaded rectangle and adds it to a panel ordering-table
+ * bucket.
+ *
+ * Despite the parameter names, the shading runs from left to right: the
+ * "bottom" colour is given to the left-hand vertices and the "top" colour to
+ * the right-hand ones.
  *
  * Address:   0x800649B8
- * Mangled:   DrawGouraudPoly__FiiiiUcUcUcUcUcUci
- * Demangled: DrawGouraudPoly(int, int, int, int, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, int)
+ * DrawGouraudPoly(int, int, int, int, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param w  Width.
- * @param h  Height.
- * @param rtop  Red component for the top edge.
- * @param gtop  Green component for the top edge.
- * @param btop  Blue component for the top edge.
- * @param rbottom  Red component for the bottom edge.
- * @param gbottom  Green component for the bottom edge.
- * @param bbottom  Blue component for the bottom edge.
- * @param sort  Panel ordering-table bucket.
+ * @param x        Screen X of the left edge.
+ * @param y        Screen Y of the top edge.
+ * @param w        Width in pixels.
+ * @param h        Height in pixels.
+ * @param rtop     Red component at the right edge.
+ * @param gtop     Green component at the right edge.
+ * @param btop     Blue component at the right edge.
+ * @param rbottom  Red component at the left edge.
+ * @param gbottom  Green component at the left edge.
+ * @param bbottom  Blue component at the left edge.
+ * @param sort     Panel ordering-table bucket.
  * @return The allocated primitive, or null when the primitive buffer is full.
  */
 POLY_G4 *DrawGouraudPoly(int x, int y, int w, int h, unsigned char rtop, unsigned char gtop, unsigned char btop, unsigned char rbottom, unsigned char gbottom, unsigned char bbottom, int sort)
 {
-    POLY_G4 *apoly = reinterpret_cast<POLY_G4 *>(pPoly);
+    POLY_G4 *apoly = (POLY_G4 *)pPoly;
     unsigned char *newppoly =
-        reinterpret_cast<unsigned char *>(pPoly) + sizeof(POLY_G4);
+        (unsigned char *)pPoly + sizeof(POLY_G4);
 
     if (newppoly > PolyBufferEnd)
         return 0;
 
-    pPoly = reinterpret_cast<unsigned int *>(newppoly);
-    (setlen(apoly, 8), apoly->code = 0x38);
+    pPoly = (unsigned int *)newppoly;
+    (setlen(apoly, 8), apoly->code = 56);
 
     apoly->r0 = rbottom;
     apoly->r1 = rtop;
@@ -938,17 +409,32 @@ POLY_G4 *DrawGouraudPoly(int x, int y, int w, int h, unsigned char rtop, unsigne
     apoly->y2 = y + h;
     apoly->y3 = y + h;
 
-    addPrim(&reinterpret_cast<PanelDoubleBuffer *>(pDoubleBuffer)->PanelOT[sort], apoly);
+    addPrim(&pDoubleBuffer->PanelOT[sort], apoly);
     return apoly;
 }
 
+/** Frames left to show the tape counter, and its sliding screen X. */
+int TAPES_Display = 0;
+int TAPES_Pos = 532;
+/** Frames left to show the S-K-A-T-E letters, and their sliding screen X. */
+int SKATE_Display = 0;
+int SKATE_Pos = 532;
+
 /**
- * Updates and draws the collected SKATE letters, then advances the tape
+ * Updates and draws the collected S-K-A-T-E letters, then advances the tape
  * counter's slide animation.
+ *
+ * Only runs with a single skater.  While a display countdown is running, the
+ * letters (or the tape counter) slide in from the right edge and slide back
+ * out as the countdown ends; the letters are drawn in a flashing colour down
+ * the right of the screen.
+ *
+ * Address:   0x80064AC8
+ * DisplayTapesSkate(void)
  */
 void DisplayTapesSkate(void)
 {
-    PanelBruceScoreView *player = PanelBruce(MechList);
+    CBruce *player = (CBruce *)MechList;
     if (player->mNextItem == 0)
     {
         int skateDisp = SKATE_Display;
@@ -967,36 +453,31 @@ void DisplayTapesSkate(void)
                 SKATE_Pos = 522 - (skateDisp << 2);
             }
             SKATE_Display = skateDisp - 1;
-            unsigned int xb = static_cast<unsigned int>(Xblanks);
+            unsigned int xb = Xblanks;
             unsigned int rem = xb - (xb / 20u) * 20u;
-            int color = static_cast<int>((rem * 12u) & 0xfcu);
+            int color = (rem * 12u) & 0xfcu;
             Mess_SetRGB(color, 100, 100, 0);
             Mess_SetTextJustify(1);
             Mess_SetScale(0xff);
-            if (player->mPanelData.SKATE[0] != 0)
+            if (player->mPanelData.SKATE[0])
             {
-                Mess_DrawPanelText(SKATE_Pos, 80,
-                                   str_letter_S, 0, 0, 0x100);
+                Mess_DrawPanelText(SKATE_Pos, 80, "S", 0, 0, 256);
             }
-            if (player->mPanelData.SKATE[1] != 0)
+            if (player->mPanelData.SKATE[1])
             {
-                Mess_DrawPanelText(SKATE_Pos, 105,
-                                   str_letter_K, 0, 0, 0x100);
+                Mess_DrawPanelText(SKATE_Pos, 105, "K", 0, 0, 256);
             }
-            if (player->mPanelData.SKATE[2] != 0)
+            if (player->mPanelData.SKATE[2])
             {
-                Mess_DrawPanelText(SKATE_Pos, 130,
-                                   str_letter_A, 0, 0, 0x100);
+                Mess_DrawPanelText(SKATE_Pos, 130, "A", 0, 0, 256);
             }
-            if (player->mPanelData.SKATE[3] != 0)
+            if (player->mPanelData.SKATE[3])
             {
-                Mess_DrawPanelText(SKATE_Pos, 155,
-                                   str_letter_T, 0, 0, 0x100);
+                Mess_DrawPanelText(SKATE_Pos, 155, "T", 0, 0, 256);
             }
-            if (player->mPanelData.SKATE[4] != 0)
+            if (player->mPanelData.SKATE[4])
             {
-                Mess_DrawPanelText(SKATE_Pos, 180,
-                                   str_letter_E, 0, 0, 0x100);
+                Mess_DrawPanelText(SKATE_Pos, 180, "E", 0, 0, 256);
             }
         }
         if (TAPES_Display != 0)
@@ -1014,65 +495,73 @@ void DisplayTapesSkate(void)
 }
 
 /**
- * GraffitiColor__FP6CBruce
+ * In graffiti (game mode 8), sets the message colour and the skater's trick
+ * font to that player's colour: blue for the first skater, red for the other.
  *
  * Address:   0x80064CFC
- * Mangled:   GraffitiColor__FP6CBruce
- * Demangled: GraffitiColor(CBruce *)
- *            Sets graffiti text color based on team/stance when game mode is 8 (graffiti)
+ * GraffitiColor(CBruce *)
  *
- * @param pBruce  Active skater (CBruce) being processed.
+ * @param pBruce  Skater whose player colour is applied.
  */
 void GraffitiColor(CBruce *pBruce)
 {
     if (GGame == 8)
     {
-        PanelBruceScoreView *player = PanelBruce(pBruce);
-        if (player->mIndex == 0)
+        if (pBruce->mIndex == 0)
         {
-            Mess_SetRGB(0x50, 0x50, 0x80, 0);
-            player->mPanelData.mTrickFont.setRGB(0x50, 0x50, 0x80);
+            Mess_SetRGB(80, 80, 128, 0);
+            pBruce->mPanelData.mTrickFont.setRGB(
+                80, 80, 128);
         }
         else
         {
-            Mess_SetRGB(0x80, 0x50, 0x50, 0);
-            player->mPanelData.mTrickFont.setRGB(0x80, 0x50, 0x50);
+            Mess_SetRGB(128, 80, 80, 0);
+            pBruce->mPanelData.mTrickFont.setRGB(
+                128, 80, 80);
         }
     }
 }
 
 /**
- * DisplayScore__FP6CBruceUsUs
+ * Draws the score and special meter, transfers newly landed points into the
+ * total, and awards the level's score tapes.
+ *
+ * Landed points are counted into the total a step at a time once the holding
+ * score has stopped flashing (in graffiti they are dropped).  In game mode 1
+ * on a non-competition level, reaching the level's high score or pro score
+ * awards tape 0 or tape 4 if it is not already held.  A total of one million
+ * or more is shown as a flashing overflow message.  In horse (game mode 7)
+ * only the horse letters are drawn and, without the fire cheat, the special
+ * meter is switched off; in graffiti (game mode 8) the score graphics take the
+ * player's colour and the tag count is shown instead of the score.  Apart from
+ * the horse letters, nothing is drawn during replay playback.
  *
  * Address:   0x80064D8C
- * Mangled:   DisplayScore__FP6CBruceUsUs
- * Demangled: DisplayScore(CBruce *, unsigned short, unsigned short)
- *            Draws the score and magic-point bar, transfers newly landed
- *            points into the total, and awards competition score goals.
+ * DisplayScore(CBruce *, unsigned short, unsigned short)
  *
- * @param pBruce  Active skater (CBruce) being processed.
- * @param xpos  X coordinate.
- * @param ypos  Y coordinate.
+ * @param pBruce  Skater whose score and special meter are shown.
+ * @param xpos    Screen X of the score panel's left edge.
+ * @param ypos    Screen Y of the special meter; the score graphic is drawn
+ *                20 pixels above it.
  */
 void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 {
-    PanelBruceScoreView *player = PanelBruce(pBruce);
     unsigned int x = xpos;
     unsigned int y = ypos;
     int DoDisplay = GVInfo1.VideoMode != 2;
 
     if (Cheat_Fire != 0)
     {
-        player->mMagicTime = 750;
-        player->mMagicPoints = 750;
+        pBruce->mMagicTime = 750;
+        pBruce->mMagicPoints = 750;
     }
 
     if (GGame == 7)
     {
         if (Cheat_Fire == 0)
         {
-            player->mMagicTime = 0;
-            player->mMagicPoints = -1;
+            pBruce->mMagicTime = 0;
+            pBruce->mMagicPoints = -1;
         }
         Horse_DisplayWords(&GHorseLetters[0]);
         return;
@@ -1080,18 +569,18 @@ void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 
     if (DoDisplay != 0)
     {
-        int barWidth = player->mMagicPoints;
+        int barWidth = pBruce->mMagicPoints;
         if (barWidth != -1)
         {
-            if (player->mMagicTime != 0)
+            if (pBruce->mMagicTime != 0)
             {
-                barWidth = player->mMagicTime * 120 / 750;
+                barWidth = pBruce->mMagicTime * 120 / 750;
                 DrawGouraudPoly(x - 1, y + 10, barWidth, 3,
-                                (static_cast<unsigned int>(Xblanks) % 40) * 6,
-                                (static_cast<unsigned int>(Xblanks) % 40) * 6,
+                                (Xblanks % 40) * 6,
+                                (Xblanks % 40) * 6,
                                 50,
-                                (static_cast<unsigned int>(Xblanks) % 40) * 6,
-                                (static_cast<unsigned int>(Xblanks) % 40) * 6,
+                                (Xblanks % 40) * 6,
+                                (Xblanks % 40) * 6,
                                 50, 0);
             }
             else if (barWidth != 0)
@@ -1108,24 +597,24 @@ void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
         int b = -1;
         if (GGame == 8)
         {
-            if (player->mIndex == 0)
+            if (pBruce->mIndex == 0)
             {
-                r = 0x50;
-                g = 0x50;
-                b = 0x80;
+                r = 80;
+                g = 80;
+                b = 128;
             }
             else
             {
-                r = 0x80;
-                g = 0x50;
-                b = 0x50;
+                r = 128;
+                g = 80;
+                b = 80;
             }
         }
         pScoreSprite->draw(x, y - 20, 1, r, g, b);
 
         if (GGame != 7)
         {
-            if (player->mMagicTime == 0)
+            if (pBruce->mMagicTime == 0)
             {
                 pBarSprite->draw(x - 4, y, 1, r, g, b);
             }
@@ -1133,40 +622,40 @@ void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
             {
                 pBarSprite->draw(
                     x - 4, y, 1,
-                    (static_cast<unsigned int>(Xblanks) % 40) * 6,
-                    (static_cast<unsigned int>(Xblanks) % 40) * 6,
+                    (Xblanks % 40) * 6,
+                    (Xblanks % 40) * 6,
                     50);
             }
         }
     }
 
-    if (GGame != 7 && player->mPanelData.mLandedTotal != 0 &&
-        player->mPanelData.mHoldingTankFlashTimer == 0)
+    if (GGame != 7 && pBruce->mPanelData.mLandedTotal != 0 &&
+        pBruce->mPanelData.mHoldingTankFlashTimer == 0)
     {
-        unsigned int landed = player->mPanelData.mLandedTotal;
+        unsigned int landed = pBruce->mPanelData.mLandedTotal;
         if (GGame == 8)
         {
-            player->mPanelData.mLandedTotal = 0;
+            pBruce->mPanelData.mLandedTotal = 0;
         }
         else if (landed >= 10001)
         {
-            player->mPanelData.mLandedTotal = landed - 250;
-            player->mPanelData.mTotalScore += 250;
+            pBruce->mPanelData.mLandedTotal = landed - 250;
+            pBruce->mPanelData.mTotalScore += 250;
         }
         else if (landed >= 2001)
         {
-            player->mPanelData.mLandedTotal = landed - 100;
-            player->mPanelData.mTotalScore += 100;
+            pBruce->mPanelData.mLandedTotal = landed - 100;
+            pBruce->mPanelData.mTotalScore += 100;
         }
         else if (landed >= 26)
         {
-            player->mPanelData.mLandedTotal = landed - 25;
-            player->mPanelData.mTotalScore += 25;
+            pBruce->mPanelData.mLandedTotal = landed - 25;
+            pBruce->mPanelData.mTotalScore += 25;
         }
         else
         {
-            player->mPanelData.mLandedTotal = 0;
-            player->mPanelData.mTotalScore += landed;
+            pBruce->mPanelData.mLandedTotal = 0;
+            pBruce->mPanelData.mTotalScore += landed;
         }
     }
 
@@ -1174,12 +663,12 @@ void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
     {
         if (GGame == 1 && Levels[GLevel].isCompetition == 0)
         {
-            if (player->mPanelData.mTotalScore >= Levels[GLevel].HiScore &&
+            if (pBruce->mPanelData.mTotalScore >= Levels[GLevel].HiScore &&
                 Career_Got(0) == 0)
             {
                 Panel_Tape(0);
             }
-            if (player->mPanelData.mTotalScore >= Levels[GLevel].ProScore &&
+            if (pBruce->mPanelData.mTotalScore >= Levels[GLevel].ProScore &&
                 Career_Got(4) == 0)
             {
                 Panel_Tape(4);
@@ -1190,105 +679,103 @@ void DisplayScore(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
     if (DoDisplay != 0)
     {
         char score[15];
-        if (player->mPanelData.mTotalScore >= 1000000)
+        if (pBruce->mPanelData.mTotalScore >= 1000000)
         {
-            // The original variadic call supplied the score even though this
-            // fixed overflow message does not consume it.
-            sprintf(score, Panel_ScoreOverflow_reference,
-                    player->mPanelData.mTotalScore);
-            player->mPanelData.mScoreFont.setRGB(
-                (static_cast<unsigned int>(Xblanks) % 20) * 12, 100, 100);
+            // The score is passed, but the overflow message has no format
+            // specifier that uses it.
+            sprintf(score, "Yowza!", pBruce->mPanelData.mTotalScore);
+            pBruce->mPanelData.mScoreFont.setRGB(
+                (Xblanks % 20) * 12, 100, 100);
         }
         else
         {
-            player->mPanelData.mScoreFont.setRGB(0x80, 0x80, 0x80);
-            int Value = player->mPanelData.mTotalScore;
+            pBruce->mPanelData.mScoreFont.setRGB(
+                128, 128, 128);
+            int Value = pBruce->mPanelData.mTotalScore;
             if (GGame == 8)
             {
-                Value = player->mTags;
+                Value = pBruce->mTags;
                 GraffitiColor(pBruce);
             }
-            sprintf(score, str_score_fmt, Value);
+            sprintf(score, "%ld", Value);
         }
-        player->mPanelData.mScoreFont.draw(x + 125, y - 4, score, 0);
+        pBruce->mPanelData.mScoreFont.draw(
+            x + 125, y - 4, score, 0);
     }
 
 }
 
 /**
- * DisplaySwitchness__FP6CBruceUsUs
+ * Draws the switch-stance sprite when the skater is riding opposite to their
+ * natural stance.
  *
  * Address:   0x800653B4
- * Mangled:   DisplaySwitchness__FP6CBruceUsUs
- * Demangled: DisplaySwitchness(CBruce *, unsigned short, unsigned short)
- *            Checks if current stance is "switch" and updates sprite display accordingly
+ * DisplaySwitchness(CBruce *, unsigned short, unsigned short)
  *
- * @param pBruce  Active skater (CBruce) being processed.
- * @param xpos  X coordinate.
- * @param ypos  Y coordinate.
+ * @param pBruce  Skater whose stance is checked.
+ * @param xpos    Screen X of the switch sprite.
+ * @param ypos    Screen Y of the switch sprite.
  */
 void DisplaySwitchness(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 {
-    register int masked_xpos asm("$5") = xpos;
-    masked_xpos &= 0xffff;
-    register SStats *table asm("$7") = Stats;
-    unsigned int Flipped = PanelBruce(pBruce)->mExtraFlags;
-    int skaterType = PanelBruce(pBruce)->mSkaterType;
-    Flipped = (Flipped >> 1) & 1;
-    int isZero = table[skaterType].Ability[11] < 1;
-    if (Flipped != isZero)
+    int Flipped = (pBruce->mExtraFlags & CSuper::Mirrored) != 0;
+    if (Flipped !=
+        (Stats[pBruce->mSkaterType].Ability[SkaterStanceSlot] == 0))
     {
-        register Sprite2 *sprite asm("$2") = CPanelData::mpSwitchSprite;
-        PanelSpriteDispatch(sprite)->Draw(sprite, masked_xpos,
-                                          static_cast<int>(ypos), 0);
+        CPanelData::mpSwitchSprite->draw(xpos, ypos, 0);
     }
+}
+
+// The HUD shows whole multipliers. TotalScore uses half steps after trick 14.
+static char HalfMultiplierFormat[] = " x%d.5";
+
+/** Convert the HUD half-step count to the whole multiplier shown on screen. */
+static inline void Panel_FormatMultiplier(char (&buffer)[15], int halfSteps)
+{
+    sprintf(buffer, " x%d", halfSteps >> 1);
 }
 
 /**
  * Draws the score and multiplier for the active trick chain, then refreshes
  * the trick message when the skater's spin count changes.
  *
- * Address: 0x80065438
- * Mangled: DisplayHolding__FP6CBruceUsUs
- * Demangled: DisplayHolding(CBruce *, unsigned short, unsigned short)
+ * While the skater is bailing, or the falling text effect is attached, the
+ * last held score is shown instead.  Nothing is done when the score display
+ * option is off, and the text is not drawn during replay playback.
  *
- * @param pBruce  Active skater whose held trick is displayed.
- * @param xpos  Horizontal text position.
- * @param ypos  Vertical text position.
+ * Address:   0x80065438
+ * DisplayHolding(CBruce *, unsigned short, unsigned short)
+ *
+ * @param pBruce  Skater whose held trick is displayed.
+ * @param xpos    Screen X of the score text.
+ * @param ypos    Screen Y of the score text.
  */
-/** Formats the multiplier text into its fixed-size panel buffer. */
-static inline void Panel_FormatMultiplier(char (&buffer)[15], int multiplier)
-{
-    sprintf(buffer, str_mult_fmt, multiplier >> 1);
-}
-
 void DisplayHolding(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 {
-    PanelBruceScoreView *player = PanelBruce(pBruce);
     unsigned int HoldingScore = 0;
     int Mult = 0;
     int bailing;
     int DoDisplay = (GVInfo1.VideoMode != 2);
 
-    if (PanelCareer(&GCareer)->ScoreDisplayEnabled != 0)
+    if (GCareer.Options.ScoreDisplayEnabled != 0)
     {
-        if (player->mPanelData.mTQStack > 0)
+        if (pBruce->mPanelData.mTQStack > 0)
         {
-            Mult = player->mPanelData.mTQStack << 1;
-            HoldingScore = player->mPanelData.TotalTrickScore();
+            Mult = pBruce->mPanelData.mTQStack << 1;
+            HoldingScore = pBruce->mPanelData.TotalTrickScore();
         }
-        if (player->mPanelData.mLandedTotal != 0)
+        if (pBruce->mPanelData.mLandedTotal != 0)
         {
-            HoldingScore = player->mPanelData.mLandedTotal;
+            HoldingScore = pBruce->mPanelData.mLandedTotal;
         }
 
         bailing = 0;
-        if (player->mPanelData.mBailFlag != 0)
+        if (pBruce->mPanelData.mBailFlag != 0)
         {
             bailing = 1;
         }
-        else if (player->mPanelData.mpTextEffect ==
-                 &player->mPanelData.mFallingTextEffect.TextEffect)
+        else if (pBruce->mPanelData.mpTextEffect ==
+                 &pBruce->mPanelData.mFallingTextEffect)
         {
             bailing = 1;
         }
@@ -1296,66 +783,66 @@ void DisplayHolding(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
         if (HoldingScore != 0 || bailing != 0)
         {
             char score[15];
-            sprintf(score, str_score_fmt,
+            sprintf(score, "%ld",
                     bailing != 0
-                        ? static_cast<unsigned int>(LastHoldingScore)
+                        ? LastHoldingScore
                         : HoldingScore);
-            player->mPanelData.mTrickFont.setRGB(0x80, 0x80, 0x80);
+            pBruce->mPanelData.mTrickFont.setRGB(
+                128, 128, 128);
             GraffitiColor(pBruce);
             if (Mult >= 3)
-                player->mPanelData.mTrickFont.JustX = 2;
+                pBruce->mPanelData.mTrickFont.JustX = 2;
             else
-                player->mPanelData.mTrickFont.JustX = 1;
+                pBruce->mPanelData.mTrickFont.JustX = 1;
             if (DoDisplay != 0)
             {
-                player->mPanelData.mFallingTextEffect.bind(
-                    &player->mPanelData.mTrickFont);
-                player->mPanelData.mTrickFont.Scale = 0x1000;
-                player->mPanelData.mTrickFont.draw(static_cast<int>(xpos),
-                                                   static_cast<int>(ypos),
-                                                   score, 0);
-                player->mPanelData.mFallingTextEffect.TextEffect.unbind(
-                    &player->mPanelData.mTrickFont);
+                pBruce->mPanelData.mFallingTextEffect.bind(
+                    &pBruce->mPanelData.mTrickFont);
+                pBruce->mPanelData.mTrickFont.Scale = 0x1000;
+                pBruce->mPanelData.mTrickFont.draw(
+                    xpos, ypos, score, 0);
+                pBruce->mPanelData.mFallingTextEffect.unbind(
+                    &pBruce->mPanelData.mTrickFont);
             }
-            if (player->mPanelData.mHoldingTankFlashTimer > 0)
+            if (pBruce->mPanelData.mHoldingTankFlashTimer > 0)
             {
-                --player->mPanelData.mHoldingTankFlashTimer;
+                --pBruce->mPanelData.mHoldingTankFlashTimer;
             }
             if (Mult >= 3)
             {
                 char mult[15];
                 Panel_FormatMultiplier(mult, Mult);
-                player->mPanelData.mTrickFont.setRGB(0x80, 0x80, 0x80);
+                pBruce->mPanelData.mTrickFont.setRGB(
+                    128, 128, 128);
                 GraffitiColor(pBruce);
-                player->mPanelData.mTrickFont.JustX = 0;
+                pBruce->mPanelData.mTrickFont.JustX = 0;
                 if (DoDisplay != 0)
                 {
-                    player->mPanelData.mFallingTextEffect.bind(
-                        &player->mPanelData.mTrickFont);
-                    player->mPanelData.mTrickFont.Scale = 0x1000;
-                    player->mPanelData.mTrickFont.draw(static_cast<int>(xpos),
-                                                       static_cast<int>(ypos),
-                                                       mult, 0);
-                    player->mPanelData.mFallingTextEffect.TextEffect.unbind(
-                        &player->mPanelData.mTrickFont);
+                    pBruce->mPanelData.mFallingTextEffect.bind(
+                        &pBruce->mPanelData.mTrickFont);
+                    pBruce->mPanelData.mTrickFont.Scale = 0x1000;
+                    pBruce->mPanelData.mTrickFont.draw(
+                        xpos, ypos, mult,
+                        0);
+                    pBruce->mPanelData.mFallingTextEffect.unbind(
+                        &pBruce->mPanelData.mTrickFont);
                 }
             }
             if (HoldingScore != 0)
             {
-                LastHoldingScore = static_cast<int>(
-                    (HoldingScore * static_cast<unsigned int>(Mult)) >> 1);
+                LastHoldingScore = (HoldingScore * Mult) >> 1;
             }
         }
 
-        if (player->mPanelData.mTQStack != 0)
+        if (pBruce->mPanelData.mTQStack != 0)
         {
-            if (player->mNum180Spins > player->mPanelData.old_180spins)
+            if (pBruce->mNum180Spins > pBruce->mPanelData.old_180spins)
             {
-                if (player->mPhysicsState != 2 ||
-                    player->mNum180Spins >= 2)
+                if (pBruce->mPhysicsState != PHYSICS_ON_INVISIBLE ||
+                    pBruce->mNum180Spins >= 2)
                 {
-                    player->mPanelData.TrickMessage();
-                    player->mPanelData.old_180spins = player->mNum180Spins;
+                    pBruce->mPanelData.TrickMessage();
+                    pBruce->mPanelData.old_180spins = pBruce->mNum180Spins;
                 }
             }
         }
@@ -1363,15 +850,20 @@ void DisplayHolding(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 }
 
 /**
- * DisplayTime__FP6CBruceUsUs
+ * Draws the skater's remaining run time as minutes and seconds.
+ *
+ * The clock is not shown in game mode 2, in game mode 7 while mPlayTime is
+ * zero, or during replay playback.  It blinks once fewer than 4 seconds remain
+ * in game mode 7 and fewer than 11 seconds otherwise; outside game mode 7 the
+ * first skater also hears a countdown beep over the last 10 seconds that
+ * repeats more often as time runs out.
  *
  * Address:   0x800656BC
- * Mangled:   DisplayTime__FP6CBruceUsUs
- * Demangled: DisplayTime(CBruce *, unsigned short, unsigned short)
+ * DisplayTime(CBruce *, unsigned short, unsigned short)
  *
- * @param pBruce  Active skater (CBruce) being processed.
- * @param xpos  X coordinate.
- * @param ypos  Y coordinate.
+ * @param pBruce  Skater whose remaining time is shown.
+ * @param xpos    Screen X of the clock text.
+ * @param ypos    Screen Y of the clock text.
  */
 void DisplayTime(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 {
@@ -1380,12 +872,11 @@ void DisplayTime(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
     int mins;
     int secs;
     SVideoInfo *VInfo;
-    static int Urgent asm("Urgent.214");
+    static int Urgent;
     int sub;
-    PanelBruceScoreView *timer = PanelBruce(pBruce);
-    if (GGame != 2 && (GGame != 7 || timer->mPlayTime != 0))
+    if (GGame != 2 && (GGame != 7 || pBruce->mPlayTime != 0))
     {
-        if (PanelBruce(pBruce) == PanelBruce(MechList))
+        if (pBruce == MechList)
         {
             VInfo = &GVInfo1;
         }
@@ -1395,50 +886,49 @@ void DisplayTime(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
         }
         if (VInfo->VideoMode != 2)
         {
-            ticks = timer->mPlayTime - XFrames;
-            mins = ticks / 3600;
-            secs = (ticks % 3600) / 60;
+            ticks = pBruce->mPlayTime - XFrames;
+            mins = ticks / CBruce::PlayTicksPerMinute;
+            secs = (ticks % CBruce::PlayTicksPerMinute) / CBruce::PlayTicksPerSecond;
             if (ticks < 0)
             {
                 secs = 0;
                 mins = 0;
             }
             {
-                sprintf(time, str_time_fmt, mins, secs);
+                sprintf(time, "%ld:%02ld", mins, secs);
                 if (GGame == 7)
                 {
                     if (mins != 0)
                         goto dt_draw_ot;
                     if (secs >= 4)
                         goto dt_draw_ot;
-                    if (static_cast<unsigned int>(Xblanks) % 30u < 15u)
+                    if (Xblanks % 30u < 15u)
                         return;
                 dt_draw_ot:
-                    timer->mPanelData.mTimerFont.draw(static_cast<int>(xpos),
-                                                      static_cast<int>(ypos),
-                                                      time, 0);
+                    pBruce->mPanelData.mTimerFont.draw(
+                        xpos, ypos, time,
+                        0);
                     return;
                 }
                 if (mins != 0)
                     goto dt_draw;
                 if (secs >= 11)
                     goto dt_draw;
-                if (static_cast<unsigned int>(Xblanks) % 60u < 30u)
+                if (Xblanks % 60u < 30u)
                     goto dt_skip;
             dt_draw:
-                timer->mPanelData.mTimerFont.draw(static_cast<int>(xpos),
-                                                  static_cast<int>(ypos),
-                                                  time, 0);
+                pBruce->mPanelData.mTimerFont.draw(
+                    xpos, ypos, time, 0);
             dt_skip:
-                if (timer->mIndex == 0)
+                if (pBruce->mIndex == 0)
                 {
-                    if (static_cast<unsigned int>(ticks - 1) >= 599u)
+                    if (ticks - 1 >= 599u)
                     {
                         Urgent = 600;
                     }
                     else if (ticks < Urgent)
                     {
-                        SFX_PlayX(0x16, 0x2000, 0);
+                        SFX_PlayX(22, 0x2000, 0);
                         sub = Urgent / 10;
                         if (sub < 10)
                             sub = 10;
@@ -1451,15 +941,16 @@ void DisplayTime(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 }
 
 /**
- * Selects the message offset for one viewport layout.
+ * Gives the screen offset of a player's messages for a viewport layout.
+ *
+ * Layouts 8 and 9, and any unknown value, leave the outputs unchanged.
  *
  * Address:   0x80065944
- * Mangled:   Panel_GetViewportMessOffset__FiPsT1
- * Demangled: Panel_GetViewportMessOffset(int, short *, short *)
+ * Panel_GetViewportMessOffset(int, short *, short *)
  *
- * @param viewportMode  Combined viewport layout and player index.
- * @param pOffsetX  OffsetX to operate on.
- * @param pOffsetY  OffsetY to operate on.
+ * @param viewportMode  ViewportMode * 2 plus the player's panel number.
+ * @param pOffsetX      Receives the horizontal message offset in pixels.
+ * @param pOffsetY      Receives the vertical message offset in pixels.
  */
 void Panel_GetViewportMessOffset(int viewportMode, short *pOffsetX, short *pOffsetY)
 {
@@ -1497,22 +988,32 @@ void Panel_GetViewportMessOffset(int viewportMode, short *pOffsetX, short *pOffs
     }
 }
 
-// ====== 0x800659CC DisplayOutOfBounds__FP6CBruceUsUs ===========================
-// DisplayOutOfBounds__FP6CBruceUsUs
-// Address: 0x800659CC
-// Demangled: DisplayOutOfBounds(CBruce *, unsigned short, unsigned short)
+/**
+ * Draws the skater's out-of-bounds message through its text effect, and
+ * clears the message once the effect has finished.
+ *
+ * Nothing is drawn while the game is frozen or paused.  The message is one of
+ * four game texts chosen by mOutOfBounds, moved by the offset for the
+ * player's viewport.
+ *
+ * Address:   0x800659CC
+ * DisplayOutOfBounds(CBruce *, unsigned short, unsigned short)
+ *
+ * @param pBruce  Skater whose out-of-bounds message is shown.
+ * @param xpos    Screen X of the message before the viewport offset.
+ * @param ypos    Screen Y of the message before the viewport offset.
+ */
 void DisplayOutOfBounds(CBruce *pBruce, unsigned short xpos, unsigned short ypos)
 {
-    PanelBruceScoreView *player = PanelBruce(pBruce);
-    if (GameFrozen == 0 && GamePaused == 0 && player->mPanelData.mOutOfBounds != 0)
+    if (GameFrozen == 0 && GamePaused == 0 && pBruce->mPanelData.mOutOfBounds != 0)
     {
         short offsetX;
         short offsetY;
         Panel_GetViewportMessOffset(
-            ViewportMode * 2 + player->mPanelData.mPlayerNum,
+            ViewportMode * 2 + pBruce->mPanelData.mPlayerNum,
             &offsetX, &offsetY);
         char *pString;
-        switch (player->mPanelData.mOutOfBounds)
+        switch (pBruce->mPanelData.mOutOfBounds)
         {
         case 1:
             pString = GameText.pOutOfBounds1;
@@ -1527,51 +1028,58 @@ void DisplayOutOfBounds(CBruce *pBruce, unsigned short xpos, unsigned short ypos
             pString = GameText.pOutOfBounds4;
             break;
         }
-        player->mPanelData.mOutOfBoundsText.update();
-        player->mPanelData.mOutOfBoundsText.bind(
-            &player->mPanelData.mTrickFont);
-        player->mPanelData.mTrickFont.Scale = 0x1000;
-        player->mPanelData.mTrickFont.draw(
-            static_cast<int>(xpos) + static_cast<int>(offsetX),
-            static_cast<int>(ypos) + static_cast<int>(offsetY), pString, 0);
-        player->mPanelData.mOutOfBoundsText.TextEffect.unbind(
-            &player->mPanelData.mTrickFont);
-        if (player->mPanelData.mOutOfBoundsText.handleComplete() != 0)
+        pBruce->mPanelData.mOutOfBoundsText.update();
+        pBruce->mPanelData.mOutOfBoundsText.bind(
+            &pBruce->mPanelData.mTrickFont);
+        pBruce->mPanelData.mTrickFont.Scale = 0x1000;
+        pBruce->mPanelData.mTrickFont.draw(
+            xpos + offsetX,
+            ypos + offsetY, pString, 0);
+        pBruce->mPanelData.mOutOfBoundsText.unbind(
+            &pBruce->mPanelData.mTrickFont);
+        if (pBruce->mPanelData.mOutOfBoundsText.handleComplete() != 0)
         {
-            player->mPanelData.mOutOfBounds = 0;
+            pBruce->mPanelData.mOutOfBounds = 0;
         }
     }
 }
 
-// ====== 0x80065B3C Panel_ReplayInstructions__Fv ================================
-// Panel_ReplayInstructions__Fv
-// Address: 0x80065B3C
-// Demangled: Panel_ReplayInstructions(void)
-// Displays replay instruction text when conditions are met
+/**
+ * Draws the replay instructions along the bottom of the screen during a replay
+ * the player asked for.
+ *
+ * They are not shown in the self-running demo (DemoTimer zero) or on the
+ * end-of-heat replay, judges or ladder screens.
+ * Otherwise they appear for the first 90 frames of the replay while
+ * ReplayHighlight is 0, and throughout while it is 1.
+ *
+ * Address:   0x80065B3C
+ * Panel_ReplayInstructions(void)
+ */
 void Panel_ReplayInstructions(void)
 {
     SVideoInfo *info = &GVInfo1;
     if (info->VideoMode == 2 && DemoTimer != 0)
     {
         int status = Status;
-        if (status == 0x14)
+        if (status == 20)
             return;
-        if (status == 0x16)
+        if (status == 22)
             return;
-        if (status == 0x15)
+        if (status == 21)
             return;
         int phase = info->ReplayHighlight;
         if (phase != 0)
             goto check_phase;
-        if (static_cast<unsigned int>(info->NumFrames - info->FramesLeft) <
+        if (info->NumFrames - info->FramesLeft <
             90u)
             goto draw;
     check_phase:
         if (phase != 1)
             return;
     draw:
-        Mess_SetRGB(0x80, 0x80, 0x80, 0);
-        Mess_SetScale(0xbc);
+        Mess_SetRGB(128, 128, 128, 0);
+        Mess_SetScale(188);
         Mess_SetTextJustify(0);
         int width = 256;
         int y = 220;
@@ -1582,16 +1090,18 @@ void Panel_ReplayInstructions(void)
 }
 
 /**
- * TQ_SpinDisplay__10CPanelDatai
+ * Returns the spin count to show beside a queued trick: the whole run's spins
+ * for the trick that begins a spin run, and zero for every other trick.
+ *
+ * A spin run ends at an entry whose lock state is 1.  An entry with lock state
+ * 2 never shows spins.
  *
  * Address:   0x80065C1C
- * Mangled:   TQ_SpinDisplay__10CPanelDatai
- * Demangled: CPanelData::TQ_SpinDisplay(int)
- * Finds the first trick in the current spin run and displays a multiplier only
- * when the supplied trick begins that run.
+ * CPanelData::TQ_SpinDisplay(int)
  *
  * @param i  Trick-queue index to examine.
- * @return The run's spin multiplier, or zero when this entry does not begin it.
+ * @return The run's total half-turns, or zero when this entry does not begin
+ *         the run.
  */
 int CPanelData::TQ_SpinDisplay(int i)
 {
@@ -1612,16 +1122,13 @@ int CPanelData::TQ_SpinDisplay(int i)
 }
 
 /**
- * TQ_SpinMultiplier__10CPanelDatai
- *
- * Address:   0x80065CB4
- * Mangled:   TQ_SpinMultiplier__10CPanelDatai
- * Demangled: CPanelData::TQ_SpinMultiplier(int)
- *
  * Totals spin values from the first trick in a run through its locked endpoint.
  *
+ * Address:   0x80065CB4
+ * CPanelData::TQ_SpinMultiplier(int)
+ *
  * @param i  Any trick-queue index within the run.
- * @return The accumulated spin multiplier for the run.
+ * @return The run's total spin, in half-turns.
  */
 int CPanelData::TQ_SpinMultiplier(int i)
 {
@@ -1643,13 +1150,11 @@ int CPanelData::TQ_SpinMultiplier(int i)
 }
 
 /**
- * TotalTrickScore__10CPanelData
+ * Applies repeat depreciation and spin multipliers to every queued
+ * trick, then applies the active perfect/sloppy score modifier.
  *
  * Address:   0x80065D80
- * Mangled:   TotalTrickScore__10CPanelData
- * Demangled: CPanelData::TotalTrickScore(void)
- *            Applies repeat depreciation and spin multipliers to every queued
- *            trick, then applies the active perfect/sloppy score modifier.
+ * CPanelData::TotalTrickScore(void)
  *
  * @return The adjusted score for the current trick queue.
  */
@@ -1686,7 +1191,7 @@ int CPanelData::TotalTrickScore()
                     updatedScore = score +
                                    ((trickScore *
                                      (TQ_SpinMultiplier(i) * 4 +
-                                      Spin_Mult_Values[5] - 0x12)) / 2) *
+                                      Spin_Mult_Values[5] - 18)) / 2) *
                                        depreciation / 100;
                 }
                 score = updatedScore;
@@ -1696,12 +1201,11 @@ int CPanelData::TotalTrickScore()
         }
     }
 
-    PanelBruceScoreView *bruce = PanelBruce(mpBruce);
-    if (bruce->mPerfectLanding != 0)
+    if (mpBruce->mPerfectLanding != 0)
     {
         score = score * 150 / 100;
     }
-    if (bruce->mSloppyLanding != 0)
+    if (mpBruce->mSloppyLanding != 0)
     {
         score = score * 75 / 100;
     }
@@ -1711,11 +1215,13 @@ int CPanelData::TotalTrickScore()
 /**
  * Calculates the current trick-chain score including its combo multiplier.
  *
- * Address:   0x80065FB4
- * Mangled:   TotalScore__10CPanelData
- * Demangled: CPanelData::TotalScore(void)
+ * The multiplier is the number of queued tricks up to 14; each trick beyond
+ * that adds one half.
  *
- * @return result
+ * Address:   0x80065FB4
+ * CPanelData::TotalScore(void)
+ *
+ * @return TotalTrickScore() times the combo multiplier.
  */
 int CPanelData::TotalScore()
 {
@@ -1735,33 +1241,39 @@ int CPanelData::TotalScore()
 }
 
 /**
- * DisplayTrick__10CPanelDataP6CBruceUsUs
+ * Draws the trick-chain message through its active text effect, and hands on
+ * from the trick effect to the falling effect, then to none, as each finishes.
+ *
+ * Nothing is drawn during replay playback, with the score display option off,
+ * or when no text effect is active.  The third and second lines, when present,
+ * are drawn from ypos upward, and the main line goes above them over the
+ * falling effect's bloody frame.
  *
  * Address:   0x80066040
- * Mangled:   DisplayTrick__10CPanelDataP6CBruceUsUs
- * Demangled: CPanelData::DisplayTrick(CBruce *, unsigned short, unsigned short)
+ * CPanelData::DisplayTrick(CBruce *, unsigned short, unsigned short)
  *
- * @param pBruce  Active skater (CBruce) being processed.
- * @param xpos  X coordinate.
- * @param ypos  Y coordinate.
+ * @param pBruce  Skater the panel belongs to; picks the graffiti colour and
+ *                supplies the main trick name.
+ * @param xpos    Screen X of the message centre.
+ * @param ypos    Screen Y of the lowest line drawn.
  */
 void CPanelData::DisplayTrick(CBruce *pBruce, unsigned short xpos,
                               unsigned short ypos)
 {
     if ((GVInfo1.VideoMode ^ 2) == 0)
         return;
-    if (PanelCareer(&GCareer)->ScoreDisplayEnabled == 0)
+    if (GCareer.Options.ScoreDisplayEnabled == 0)
         return;
-    mTrickFont.setRGB(0x80, 0x80, 0x80);
+    mTrickFont.setRGB(128, 128, 128);
     GraffitiColor(pBruce);
     mTrickFont.JustX = 1;
-    if (mpTextEffect == &mTrickTextEffect.TextEffect)
+    if (mpTextEffect == &mTrickTextEffect)
     {
         mTrickTextEffect.bind(&mTrickFont);
     }
     else
     {
-        if (mpTextEffect != &mFallingTextEffect.TextEffect)
+        if (mpTextEffect != &mFallingTextEffect)
             return;
         mFallingTextEffect.bind(&mTrickFont);
     }
@@ -1781,26 +1293,27 @@ void CPanelData::DisplayTrick(CBruce *pBruce, unsigned short xpos,
     mFallingTextEffect.drawBloodyFrame(
         xpos, ypos, mTrickFont.width(mTrickName));
     mTrickFont.draw(
-        xpos, ypos, PanelBruce(pBruce)->mPanelData.mTrickName, 0);
-    // Virtual call: activeEffect->update(font)
+        xpos, ypos, pBruce->mPanelData.mTrickName, 0);
+    // Detach the active effect from the trick font.
     TextEffect *effect = mpTextEffect;
-    PanelTextEffectDispatch(effect)->Unbind(effect, &mTrickFont);
+    effect->unbind(&mTrickFont);
     // Check completion
     effect = mpTextEffect;
-    if (effect == &mTrickTextEffect.TextEffect)
+    if (effect == &mTrickTextEffect)
     {
-        int done = PanelTrickEffect(effect)->handleComplete();
+        int done = mTrickTextEffect.handleComplete();
         if (done != 0)
         {
             mFallingTextEffect.init();
             mBailFlag = 0;
-            mFallingTextEffect.setScale(mTrickFont.Scale);
-            mpTextEffect = &mFallingTextEffect.TextEffect;
+            mFallingTextEffect.setScale(
+                mTrickFont.Scale);
+            mpTextEffect = &mFallingTextEffect;
         }
     }
-    else if (effect == &mFallingTextEffect.TextEffect)
+    else if (effect == &mFallingTextEffect)
     {
-        int done = PanelFallingEffect(effect)->handleComplete();
+        int done = mFallingTextEffect.handleComplete();
         if (done != 0)
         {
             mpTextEffect = 0;
@@ -1809,24 +1322,22 @@ void CPanelData::DisplayTrick(CBruce *pBruce, unsigned short xpos,
 }
 
 /**
- * Panel_Display__Fv
+ * Draws the HUD for every active skater using the current viewport
+ * layout, with replay, pause, score, timer, and divider handling.
  *
  * Address:   0x80066268
- * Mangled:   Panel_Display__Fv
- * Demangled: Panel_Display(void)
- *            Draws the HUD for every active skater using the current viewport
- *            layout, with replay, pause, score, timer, and divider handling.
+ * Panel_Display(void)
  */
 void Panel_Display(void)
 {
     if (Cheat_PanelOn != 0)
     {
-        CBruce *pBruce = PanelBruceObject(MechList);
+        CBruce *pBruce = (CBruce *)MechList;
         Panel_ReplayInstructions();
-        for (; pBruce != 0; pBruce = PanelNextBruce(pBruce))
+        for (; pBruce != 0; pBruce = (CBruce *)pBruce->mNextItem)
         {
-        PanelBruce(pBruce)->mPanelData.mFallingTextEffect.update();
-        PanelBruce(pBruce)->mPanelData.mTrickTextEffect.update();
+        pBruce->mPanelData.mFallingTextEffect.update();
+        pBruce->mPanelData.mTrickTextEffect.update();
         DisplayOutOfBounds(pBruce, 256, 90);
         DisplayTapesSkate();
         if (GamePaused != 0)
@@ -1837,65 +1348,65 @@ void Panel_Display(void)
         }
         {
             int vm = ViewportMode;
-            unsigned short playerNum = PanelBruce(pBruce)->mPanelData.mPlayerNum;
+            unsigned short playerNum = pBruce->mPanelData.mPlayerNum;
             unsigned int vpIdx = vm * 2 + playerNum;
             switch (vpIdx)
             {
             case 0:
             case 1:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 1;
+                pBruce->mPanelData.mTrickFont.SpaceX = 1;
                 TrickTips_Display();
                 DisplaySwitchness(pBruce, 430, 30);
                 DisplayHolding(pBruce, 256, 224);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 256, 205);
+                pBruce->mPanelData.DisplayTrick(pBruce, 256, 205);
                 DisplayScore(pBruce, 25, 45);
                 DisplayTime(pBruce, 256, 48);
                 break;
             case 2:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 0;
+                pBruce->mPanelData.mTrickFont.SpaceX = 0;
                 DisplaySwitchness(pBruce, 443, 210);
                 DisplayHolding(pBruce, 384, 224);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 384, 205);
+                pBruce->mPanelData.DisplayTrick(pBruce, 384, 205);
                 DisplayScore(pBruce, 358, 45);
                 break;
             case 4:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 1;
+                pBruce->mPanelData.mTrickFont.SpaceX = 1;
                 DisplaySwitchness(pBruce, 443, 210);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 256, 205);
+                pBruce->mPanelData.DisplayTrick(pBruce, 256, 205);
                 DisplayHolding(pBruce, 256, 224);
                 DisplayScore(pBruce, 25, 145);
                 DisplayTime(pBruce, 452, 145);
                 break;
             case 6:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 0;
+                pBruce->mPanelData.mTrickFont.SpaceX = 0;
                 DisplaySwitchness(pBruce, 55, 150);
                 DisplayHolding(pBruce, 128, 234);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 128, 215);
+                pBruce->mPanelData.DisplayTrick(pBruce, 128, 215);
                 DisplayScore(pBruce, 112, 150);
                 DisplayTime(pBruce, 55, 145);
                 Panel_DrawFlatShadedPoly(256, 0, 256, 120, 30, 30, 30, 1);
                 break;
             case 3:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 0;
+                pBruce->mPanelData.mTrickFont.SpaceX = 0;
                 DisplaySwitchness(pBruce, 25, 210);
                 DisplayHolding(pBruce, 128, 224);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 128, 205);
+                pBruce->mPanelData.DisplayTrick(pBruce, 128, 205);
                 DisplayScore(pBruce, 25, 45);
                 DisplayTime(pBruce, 256, 48);
                 break;
             case 5:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 1;
+                pBruce->mPanelData.mTrickFont.SpaceX = 1;
                 DisplaySwitchness(pBruce, 443, 95);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 256, 85);
+                pBruce->mPanelData.DisplayTrick(pBruce, 256, 85);
                 DisplayHolding(pBruce, 256, 104);
                 DisplayScore(pBruce, 25, 35);
                 DisplayTime(pBruce, 452, 35);
                 break;
             case 7:
-                PanelBruce(pBruce)->mPanelData.mTrickFont.SpaceX = 0;
+                pBruce->mPanelData.mTrickFont.SpaceX = 0;
                 DisplaySwitchness(pBruce, 457, 35);
                 DisplayHolding(pBruce, 384, 119);
-                PanelBruce(pBruce)->mPanelData.DisplayTrick(pBruce, 384, 98);
+                pBruce->mPanelData.DisplayTrick(pBruce, 384, 98);
                 DisplayScore(pBruce, 276, 35);
                 DisplayTime(pBruce, 457, 30);
                 Panel_DrawFlatShadedPoly(0, 120, 257, 2, 30, 30, 30, 1);
@@ -1912,137 +1423,136 @@ void Panel_Display(void)
 }
 
 /**
- * Panel_PlayerInit__FUsP6CBruce
+ * Assigns panel slot 0 to the skater at the head of MechList and
+ * slot 1 to any other skater.
  *
  * Address:   0x8006665C
- * Mangled:   Panel_PlayerInit__FUsP6CBruce
- * Demangled: Panel_PlayerInit(unsigned short, CBruce *)
- *            Assigns the panel slot from the player's position in MechList.
+ * Panel_PlayerInit(unsigned short, CBruce *)
  *
- * @param PlayerNum  Original player-number argument; slot selection uses list order.
- * @param pPlayer  Player to operate on.
+ * @param PlayerNum  Player number from the caller; unused, since the slot
+ *                   follows MechList order.
+ * @param pPlayer    Skater whose panel slot is assigned.
  */
 void Panel_PlayerInit(unsigned short PlayerNum, CBruce *pPlayer)
 {
-    if (PanelBruce(pPlayer) == PanelBruce(MechList))
+    if (pPlayer == MechList)
     {
-        PanelBruce(pPlayer)->mPanelData.mPlayerNum = 0;
+        pPlayer->mPanelData.mPlayerNum = 0;
     }
     else
     {
-        PanelBruce(pPlayer)->mPanelData.mPlayerNum = 1;
+        pPlayer->mPanelData.mPlayerNum = 1;
     }
 }
 
 /**
- * Panel_TakeOff__FP6CBruce
+ * Clears the last shown spin count and starts recording a replay highlight.
  *
  * Address:   0x80066680
- * Mangled:   Panel_TakeOff__FP6CBruce
- * Demangled: Panel_TakeOff(CBruce *)
- *            Clears the displayed spin count and starts highlight capture.
+ * Panel_TakeOff(CBruce *)
  *
- * @param pPlayer  Player to operate on.
+ * @param pPlayer  Skater leaving the ground.
  */
 void Panel_TakeOff(CBruce *pPlayer)
 {
-    PanelBruce(pPlayer)->mPanelData.old_180spins = 0;
+    pPlayer->mPanelData.old_180spins = 0;
     Video_HighlightStart(pPlayer);
 }
 
 /**
- * Panel_HoldTrick__FP6CBrucei
+ * Adds points to the active trick and refreshes its message.
  *
  * Address:   0x800666A0
- * Mangled:   Panel_HoldTrick__FP6CBrucei
- * Demangled: Panel_HoldTrick(CBruce *, int)
- *            Adds points to the active trick and refreshes its message.
+ * Panel_HoldTrick(CBruce *, int)
  *
- * @param pPlayer  Player to operate on.
- * @param Points  Points to add to the most recent trick.
+ * @param pPlayer  Skater holding the trick.
+ * @param Points   Points to add to the most recent trick.
  */
 void Panel_HoldTrick(CBruce *pPlayer, int Points)
 {
-    PanelBruceScoreView *player = PanelBruce(pPlayer);
-    if (player->mPanelData.mTQStack > 0)
+    if (pPlayer->mPanelData.mTQStack > 0)
     {
-        player->mPanelData.mTQ[player->mPanelData.mTQStack - 1].point_value +=
+        pPlayer->mPanelData.mTQ[pPlayer->mPanelData.mTQStack - 1].point_value +=
             Points;
-        player->mPanelData.TrickMessageRefresh();
+        pPlayer->mPanelData.TrickMessageRefresh();
     }
 }
 
 /**
- * Panel_Land__FP6CBruce
+ * Forwards the landing to the player's panel state.
  *
  * Address:   0x800666F4
- * Mangled:   Panel_Land__FP6CBruce
- * Demangled: Panel_Land(CBruce *)
- *            Forwards the landing to the player's panel state.
+ * Panel_Land(CBruce *)
  *
- * @param pPlayer  Player to operate on.
+ * @param pPlayer  Skater who landed.
  */
 void Panel_Land(CBruce *pPlayer)
 {
-    PanelBruce(pPlayer)->mPanelData.Land();
+    pPlayer->mPanelData.Land();
 }
 
 /**
- * Panel_Bail__FP6CBruce
+ * Forwards the bail to the player's panel state.
  *
  * Address:   0x80066714
- * Mangled:   Panel_Bail__FP6CBruce
- * Demangled: Panel_Bail(CBruce *)
- *            Forwards the bail to the player's panel state.
+ * Panel_Bail(CBruce *)
  *
- * @param pPlayer  Player to operate on.
+ * @param pPlayer  Skater who bailed.
  */
 void Panel_Bail(CBruce *pPlayer)
 {
-    PanelBruce(pPlayer)->mPanelData.Bail();
+    pPlayer->mPanelData.Bail();
 }
 
 /**
- * Panel_Letter__Fi
+ * Marks one S-K-A-T-E letter as collected by the first skater and shows the
+ * letters; once all five are held, awards the S-K-A-T-E tape.
  *
  * Address:   0x80066734
- * Mangled:   Panel_Letter__Fi
- * Demangled: Panel_Letter(int)
- *            Sets SKATE letter flag, checks if all 5 collected → calls Panel_Tape(2) and returns 1
+ * Panel_Letter(int)
  *
- * @param Letter  Zero-based S-K-A-T-E letter index.
+ * @param Letter  Zero-based S-K-A-T-E letter index; values of 5 or more only
+ *                show the letters.
  * @return One once all five letters are collected; otherwise zero.
  */
 int Panel_Letter(int Letter)
 {
     SKATE_Display = 40;
-    if (static_cast<unsigned int>(Letter) < 5u)
+    if (Letter < 5u)
     {
-        PanelBruceScoreView *player = PanelBruce(MechList);
-        player->mPanelData.SKATE[Letter] = reinterpret_cast<void *>(1);
+        CBruce *player = (CBruce *)MechList;
+        player->mPanelData.SKATE[Letter] = true;
     }
-    PanelBruceScoreView *p = PanelBruce(MechList);
-    if (p->mPanelData.SKATE[0] != reinterpret_cast<void *>(1))
+    CBruce *p = (CBruce *)MechList;
+    if (p->mPanelData.SKATE[0] != true)
         return 0;
-    if (p->mPanelData.SKATE[1] != reinterpret_cast<void *>(1))
+    if (p->mPanelData.SKATE[1] != true)
         return 0;
-    if (p->mPanelData.SKATE[2] != reinterpret_cast<void *>(1))
+    if (p->mPanelData.SKATE[2] != true)
         return 0;
-    if (p->mPanelData.SKATE[3] != reinterpret_cast<void *>(1))
+    if (p->mPanelData.SKATE[3] != true)
         return 0;
-    if (p->mPanelData.SKATE[4] != reinterpret_cast<void *>(1))
+    if (p->mPanelData.SKATE[4] != true)
         return 0;
     Panel_Tape(2);
     return 1;
 }
 
-// ====== 0x800667E4 Panel_Tape__Fi ==============================================
-// Panel_Tape__Fi
-// Address: 0x800667E4
-// Demangled: Panel_Tape(int)
+/**
+ * Awards one of the current level's tapes, shows the tape counter, and
+ * announces the tape with a goal message (with a sound for every tape but the
+ * S-K-A-T-E one).
+ *
+ * Address:   0x800667E4
+ * Panel_Tape(int)
+ *
+ * @param Tape  Tape index: 0 high score, 1 five goals, 2 S-K-A-T-E letters,
+ *              3 hidden tape, 4 pro score.  Other values are given to the
+ *              career without a message.
+ */
 void Panel_Tape(int Tape)
 {
-    static char buf[32] __attribute__((section(".bss")));
+    static char buf[32];
 
     TAPES_Display = 40;
     Career_GiveTape(GLevel, Tape);
@@ -2052,21 +1562,20 @@ void Panel_Tape(int Tape)
         Mess_Message(GameText.pSKATETape, Messprog_Goal, 1, 0, 0);
         return;
     case 0:
-        SFX_PlayX(0x13, 0x2000, 0);
+        SFX_PlayX(19, 0x2000, 0);
         Mess_Message(GameText.p20000Tape, Messprog_Goal, 1, 0, 0);
         return;
     case 4:
-        SFX_PlayX(0x13, 0x2000, 0);
+        SFX_PlayX(19, 0x2000, 0);
         Mess_Message(GameText.p40000Tape, Messprog_Goal, 1, 0, 0);
         return;
     case 1:
-        SFX_PlayX(0x13, 0x2000, 0);
-        sprintf(buf, GameText.p5GoalsTape,
-                str_goalcounter_name);
+        SFX_PlayX(19, 0x2000, 0);
+        sprintf(buf, GameText.p5GoalsTape, "spank");
         Mess_Message(buf, Messprog_Goal, 1, 0, 0);
         return;
     case 3:
-        SFX_PlayX(0x9f, 0x2000, 0);
+        SFX_PlayX(159, 0x2000, 0);
         Mess_Message(GameText.pHiddenTape, Messprog_Goal, 1, 0, 0);
         return;
     default:
@@ -2075,23 +1584,21 @@ void Panel_Tape(int Tape)
 }
 
 /**
- * Panel_GoalCounter__Fi
+ * In game mode 1, increments the goal counter; the fifth goal awards
+ * Panel_Tape(1), otherwise a goal-count message is shown.
  *
  * Address:   0x80066920
- * Mangled:   Panel_GoalCounter__Fi
- * Demangled: Panel_GoalCounter(int)
- *            Increments goal counter; when all 5 goals reached, calls Panel_Tape(1)
- *            Otherwise formats a message and displays it via Mess_Message
+ * Panel_GoalCounter(int)
  *
- * @param N  Goal identifier retained by the original interface.
+ * @param N  Goal identifier; unused.
  */
 void Panel_GoalCounter(int N)
 {
-    static char Msg[32] __attribute__((section(".bss")));
+    static char Msg[32];
 
     if (GGame == 1)
     {
-        PanelBruceScoreView *player = PanelBruce(MechList);
+        CBruce *player = (CBruce *)MechList;
         ++player->mPanelData.Goals;
         if (player->mPanelData.Goals == 5)
         {
@@ -2100,21 +1607,18 @@ void Panel_GoalCounter(int N)
         }
         else
         {
-            sprintf(Msg, str_goalcounter_fmt,
-                    player->mPanelData.Goals,
-                    str_goalcounter_name);
+            sprintf(Msg, "%d OF 5 %s", player->mPanelData.Goals, "spank");
             Mess_Message(Msg, Messprog_Zoom, 1, 0, 0);
         }
     }
 }
 
 /**
- * Set__6CTrickP7MessagePci
+ * Fills in a trick-queue entry with its message, name and points, starts its
+ * countdown at 18, and clears its spins and lock state.
  *
  * Address:   0x800669C0
- * Mangled:   Set__6CTrickP7MessagePci
- * Demangled: CTrick::Set(Message *, char *, int)
- *            Stores message pointer, string, count, fixed timer=0x12, clears fields
+ * CTrick::Set(Message *, char *, int)
  *
  * @param m  Message associated with the trick.
  * @param n  Trick display name.
@@ -2131,90 +1635,80 @@ void CTrick::Set(Message *m, char *n, int p)
 }
 
 /**
- * Construct one gameplay panel and its owned fonts and text effects.
+ * Constructs a skater's panel state: clears the score, trick queue,
+ * S-K-A-T-E letters and goal count, and sets up the panel's own copies of the
+ * timer, score and trick fonts.
  *
- * Address: 0x800669E0
- * Mangled: __10CPanelDataP6CBruce
- * Demangled: CPanelData::CPanelData(CBruce *)
+ * The score and trick fonts get a two-pixel shadow in a one-player game and a
+ * one-pixel shadow otherwise.
  *
- * @param pBruce Skater whose score and trick state the panel presents.
+ * Address:   0x800669E0
+ * CPanelData::CPanelData(CBruce *)
+ *
+ * @param pBruce  Skater whose score and trick state the panel presents.
  */
-CPanelData *__10CPanelDataP6CBruce(CPanelData *self,
-                                   CBruce *pBruce)
+CPanelData::CPanelData(CBruce *pBruce)
+    : mpBruce(pBruce), mTotalScore(0), mFallingEnabled(0), mOutOfBounds(0)
 {
-    self->mpBruce = pBruce;
-    self->mTotalScore = 0;
-    self->mFallingEnabled = 0;
-    self->mOutOfBounds = 0;
-    ::new (&self->mTimerFont) Font();
-    ::new (&self->mTrickFont) Font();
-    ::new (&self->mScoreFont) Font();
-    ::new (&self->mFallingTextEffect) FallingTextEffect();
-    TrickTextEffect_ConstructAbi(&self->mTrickTextEffect);
-    ::new (&self->mOutOfBoundsText) FallingTextEffect();
-
     int i = 0;
-    self->mTQStack = 0;
-    self->prev_xblanks = 0;
-    self->mHoldingTankFlashTimer = 0;
+    mTQStack = 0;
+    prev_xblanks = 0;
+    mHoldingTankFlashTimer = 0;
     do
     {
-        self->SKATE[i++] = 0;
+        SKATE[i++] = false;
     } while (i < 5);
 
-        printf(str_cpanel_print);
-    self->Goals = 0;
+    printf("CPanelData::CPanelData() called\n");
+    Goals = 0;
 
-    *reinterpret_cast<PanelAssignableFont *>(&self->mTimerFont) =
-        *reinterpret_cast<PanelAssignableFont *>(
-            FontManager::GetFont(str_panel_font1));
-    self->mTimerFont.JustX = 1;
-    self->mTimerFont.JustY = 3;
-    self->mTimerFont.setRGB(0x80, 0x30, 0x30);
-    self->mTimerFont.Shadow = reinterpret_cast<void *>(1);
-    self->mTimerFont.SpaceX = 4;
-    self->mTimerFont.SpaceY = 0;
-    self->mTimerFont.Scale = 0x1000;
-    self->mTimerFont.CharMap = 1;
-    self->mTimerFont.FixedWidth = 1;
+    mTimerFont = *FontManager::GetFont("time.fnt");
+    mTimerFont.JustX = 1;
+    mTimerFont.JustY = 3;
+    mTimerFont.setRGB(128, 48, 48);
+    mTimerFont.Shadow = true;
+    mTimerFont.SpaceX = 4;
+    mTimerFont.SpaceY = 0;
+    mTimerFont.Scale = 0x1000;
+    mTimerFont.CharMap = 1;
+    mTimerFont.FixedWidth = 1;
 
-    *reinterpret_cast<PanelAssignableFont *>(&self->mScoreFont) =
-        *reinterpret_cast<PanelAssignableFont *>(
-            FontManager::GetFont(str_panel_font2));
-    self->mScoreFont.JustX = 2;
-    self->mScoreFont.JustY = 3;
-    self->mScoreFont.setRGB(0x80, 0x80, 0x80);
-    self->mScoreFont.Shadow = reinterpret_cast<void *>(1);
-    self->mScoreFont.SpaceX = 4;
-    self->mScoreFont.SpaceY = 0;
-    self->mScoreFont.Scale = 0x1000;
-    self->mScoreFont.CharMap = 1;
-    self->mScoreFont.ShadowDx = GNumberOfPlayers == 1 ? 2 : 1;
-    self->mScoreFont.ShadowDy = GNumberOfPlayers == 1 ? 2 : 1;
+    mScoreFont = *FontManager::GetFont("score.fnt");
+    mScoreFont.JustX = 2;
+    mScoreFont.JustY = 3;
+    mScoreFont.setRGB(128, 128, 128);
+    mScoreFont.Shadow = true;
+    mScoreFont.SpaceX = 4;
+    mScoreFont.SpaceY = 0;
+    mScoreFont.Scale = 0x1000;
+    mScoreFont.CharMap = 1;
+    mScoreFont.ShadowDx = GNumberOfPlayers == 1 ? 2 : 1;
+    mScoreFont.ShadowDy = GNumberOfPlayers == 1 ? 2 : 1;
 
-    *reinterpret_cast<PanelAssignableFont *>(&self->mTrickFont) =
-        *reinterpret_cast<PanelAssignableFont *>(
-            FontManager::GetFont(str_panel_font3));
-    self->mTrickFont.JustX = 1;
-    self->mTrickFont.JustY = 3;
-    self->mTrickFont.setRGB(0x80, 0x80, 0x80);
-    self->mTrickFont.Shadow = reinterpret_cast<void *>(1);
-    self->mTrickFont.SpaceX = 0;
-    self->mTrickFont.SpaceY = 0;
-    self->mTrickFont.Scale = 0x1000;
-    self->mTrickFont.ShadowDx = GNumberOfPlayers == 1 ? 2 : 1;
-    self->mTrickFont.ShadowDy = GNumberOfPlayers == 1 ? 2 : 1;
-    self->mpTextEffect = 0;
-    return self;
+    mTrickFont = *FontManager::GetFont("s2tricks.fnt");
+    mTrickFont.JustX = 1;
+    mTrickFont.JustY = 3;
+    mTrickFont.setRGB(128, 128, 128);
+    mTrickFont.Shadow = true;
+    mTrickFont.SpaceX = 0;
+    mTrickFont.SpaceY = 0;
+    mTrickFont.Scale = 0x1000;
+    mTrickFont.ShadowDx = GNumberOfPlayers == 1 ? 2 : 1;
+    mTrickFont.ShadowDy = GNumberOfPlayers == 1 ? 2 : 1;
+    mpTextEffect = 0;
 }
 
 /**
  * Rebuilds the three-line trick-chain message from the queued tricks.
  *
- * Address: 0x80066CA8
- * Mangled: TrickMessageRefresh__10CPanelData
- * Demangled: CPanelData::TrickMessageRefresh(void)
+ * The newest trick's spins are first brought up to date from the skater if it
+ * is still open.  The first line starts with PERFECT or SLOPPY for such a
+ * landing, and each trick shows its run's spin in degrees where it begins a
+ * spin run.  Lines wrap at 240 or 480 pixels depending on the viewport; a
+ * chain that needs more than three lines ends the third with " + ...".
  *
+ * Address:   0x80066CA8
+ * CPanelData::TrickMessageRefresh(void)
  */
 void CPanelData::TrickMessageRefresh()
 {
@@ -2230,8 +1724,7 @@ void CPanelData::TrickMessageRefresh()
     this->mTrickName3[0] = 0;
 
     int viewport = ViewportMode * 2 +
-                   reinterpret_cast<PanelBruceScoreView *>(this->mpBruce)
-                       ->mPanelData.mPlayerNum;
+                   this->mpBruce->mPanelData.mPlayerNum;
     if (viewport < 2)
     {
         goto width_480;
@@ -2252,9 +1745,9 @@ void CPanelData::TrickMessageRefresh()
 width_480:
     lineWidth = 480;
 width_done:
-    steadyScale = 0xbc0;
+    steadyScale = 3008;
     if (GNumberOfPlayers >= 2)
-        steadyScale = 0x940;
+        steadyScale = 2368;
 
     if (this->mTQStack == 0)
     {
@@ -2266,54 +1759,50 @@ width_done:
     if (this->mTQ[last].locked == 0)
     {
         if (this->mTQ[last].spins !=
-            reinterpret_cast<PanelBruceScoreView *>(this->mpBruce)
-                ->mNum180Spins)
+            this->mpBruce->mNum180Spins)
         {
             this->mTQ[last].spins =
-                reinterpret_cast<PanelBruceScoreView *>(this->mpBruce)
-                    ->mNum180Spins;
+                this->mpBruce->mNum180Spins;
         }
     }
 
-    if (reinterpret_cast<PanelBruceScoreView *>(this->mpBruce)
-            ->mPerfectLanding != 0)
+    if (this->mpBruce->mPerfectLanding != 0)
     {
         if (this->TQ_SpinDisplay(0) != 0)
         {
-            sprintf(p, str_tmr_perfect_spin,
+            sprintf(p, "~PERFECT& %d %s",
                     this->TQ_SpinDisplay(0) * 180,
                     this->mTQ[0].name);
         }
         else
         {
-            sprintf(p, str_tmr_perfect, this->mTQ[0].name);
+            sprintf(p, "~PERFECT& %s", this->mTQ[0].name);
         }
     }
-    else if (reinterpret_cast<PanelBruceScoreView *>(this->mpBruce)
-                 ->mSloppyLanding != 0)
+    else if (this->mpBruce->mSloppyLanding != 0)
     {
         if (this->TQ_SpinDisplay(0) != 0)
         {
-            sprintf(p, str_tmr_sloppy_spin,
+            sprintf(p, "|SLOPPY` %d %s",
                     this->TQ_SpinDisplay(0) * 180,
                     this->mTQ[0].name);
         }
         else
         {
-            sprintf(p, str_tmr_sloppy, this->mTQ[0].name);
+            sprintf(p, "|SLOPPY` %s", this->mTQ[0].name);
         }
     }
     else
     {
         if (this->TQ_SpinDisplay(0) != 0)
         {
-            sprintf(p, str_tmr_spin,
+            sprintf(p, "%d %s",
                     this->TQ_SpinDisplay(0) * 180,
                     this->mTQ[0].name);
         }
         else
         {
-            sprintf(p, str_tmr_name, this->mTQ[0].name);
+            sprintf(p, "%s", this->mTQ[0].name);
         }
     }
 
@@ -2326,14 +1815,13 @@ width_done:
             {
                 if (this->TQ_SpinDisplay(i) != 0)
                 {
-                    sprintf(tbuf, str_tmr_cont_spin, p,
+                    sprintf(tbuf, "%s + %d %s", p,
                             this->TQ_SpinDisplay(i) * 180,
                             this->mTQ[i].name);
                 }
                 else
                 {
-                    sprintf(tbuf, str_tmr_cont, p,
-                            this->mTQ[i].name);
+                    sprintf(tbuf, "%s + %s", p, this->mTQ[i].name);
                 }
 
                 if (lineWidth < this->mTrickFont.width(tbuf))
@@ -2346,20 +1834,19 @@ width_done:
 
                     if (currLine == 3)
                     {
-                        sprintf(p, str_tmr_overflow, p);
+                        sprintf(p, "%s + ...", p);
                         return;
                     }
 
                     if (this->TQ_SpinDisplay(i) != 0)
                     {
-                        sprintf(p, str_tmr_break_spin,
+                        sprintf(p, "+ %d %s",
                                 this->TQ_SpinDisplay(i) * 180,
                                 this->mTQ[i].name);
                     }
                     else
                     {
-                        sprintf(p, str_tmr_break,
-                                this->mTQ[i].name);
+                        sprintf(p, "+ %s", this->mTQ[i].name);
                     }
                 }
                 else
@@ -2374,150 +1861,106 @@ width_done:
 }
 
 /**
- * TrickMessage__10CPanelData
+ * Restarts the trick message: sets mFallingEnabled so a bail can drop the
+ * message, stops the falling effect and, when tricks are queued, restarts the
+ * trick text effect and rebuilds the message.
  *
  * Address:   0x80067050
- * Mangled:   TrickMessage__10CPanelData
- * Demangled: CPanelData::TrickMessage(void)
- *            Enables falling text and activates the trick effect when needed.
- *
+ * CPanelData::TrickMessage(void)
  */
 void CPanelData::TrickMessage()
 {
     mFallingEnabled = 1;
-    mFallingTextEffect.TextEffect.disable();
+    mFallingTextEffect.disable();
     if (mTQStack != 0)
     {
         mTrickTextEffect.init();
-        mpTextEffect = &mTrickTextEffect.TextEffect;
+        mpTextEffect = &mTrickTextEffect;
         TrickMessageRefresh();
     }
 }
 
 /**
- * Trick__10CPanelDataPciii
+ * Queues a trick, captures spin and stance history, and refreshes
+ * the on-screen trick message.
+ *
+ * The first trick of a chain banks any landed points into the total score.
+ * If the previous trick is still open (lock state 0) it takes the skater's
+ * spins so far.  The trick's spins and switch stance are added to the
+ * skater's history, whose repeat count drives depreciation.  The big-score
+ * cheat multiplies the points by ten, and once the queue is full the last
+ * entry is reused.
  *
  * Address:   0x800670AC
- * Mangled:   Trick__10CPanelDataPciii
- * Demangled: CPanelData::Trick(char *, int, int, int)
- *            Queues a trick, captures spin and stance history, and refreshes
- *            the on-screen trick message.
+ * CPanelData::Trick(char *, int, int, int)
  *
- * @param pName  Display name for the queued trick.
+ * @param pName   Display name for the queued trick.
  * @param Points  Base point value for the trick.
- * @param Lock  Lock state recorded with the queue entry.
- * @param Dep  Whether repeat-score depreciation applies.
+ * @param Lock    Spin lock state: 0 leaves the spins to be filled in by the
+ *                next trick, 1 takes the skater's spins now and ends a spin
+ *                run, 2 records a trick that shows no spins.
+ * @param Dep     Whether repeat-score depreciation applies.
  */
 void CPanelData::Trick(char *pName, int Points, int Lock, int Dep)
 {
-    int Flipped;
-
     if (Cheat_BigScore != 0)
+        Points *= 10;
+
+    if (mTQStack == 0)
     {
-        Points = Points * 10;
-    }
-    int count = mTQStack;
-    if (count == 0)
-    {
-        int oldTotal = mTotalScore;
-        int landed = mLandedTotal;
+        mTotalScore += mLandedTotal;
         mLandedTotal = 0;
         mLandedMultiplier = 0;
         mHoldingTankFlashTimer = 0;
-        mTotalScore = oldTotal + landed;
     }
-    mTQ[count].Set(0, pName, Points);
-    count = mTQStack;
-    if (count <= 0)
+
+    mTQ[mTQStack].Set(0, pName, Points);
+    if (mTQStack > 0 && mTQ[mTQStack - 1].locked == 0)
     {
-        goto check_lock;
+        mTQ[mTQStack - 1].spins = mpBruce->Get180s();
+        mpBruce->mNum180Spins = 0;
     }
+    else if (Lock != 2)
     {
-        int prevIdx = count - 1;
-        int prevState = mTQ[prevIdx].locked;
-        if (prevState != 0)
-        {
-            goto check_lock;
-        }
-        // Previous trick has state 0 - get 180s
-        CBruce *bruce = mpBruce;
-        int halfTurns = bruce->Get180s();
-        // Store halfTurns in the previous entry's spin slot
-        int cnt2 = mTQStack;
-        mTQ[cnt2 - 1].spins = halfTurns;
-        CBruce *bruce2 = mpBruce;
-        PanelBruce(bruce2)->mNum180Spins = 0;
-        goto after_lock;
+        if (Lock == 1)
+            mpBruce->mNum180Spins = mpBruce->Get180s();
+        mTQ[mTQStack].spins = mpBruce->mNum180Spins;
     }
-check_lock:
-{
-    if (Lock == 2)
-        goto skip_lock;
-    if (Lock == 1)
-    {
-        CBruce *bruce = mpBruce;
-        int halfTurns = bruce->Get180s();
-        CBruce *bruce2 = mpBruce;
-        PanelBruce(bruce2)->mNum180Spins = halfTurns;
-        count = mTQStack;
-    }
-    {
-        CBruce *bruce3 = mpBruce;
-        int val = PanelBruce(bruce3)->mNum180Spins;
-        mTQ[count].spins = val;
-    }
-after_lock:
-    count = mTQStack;
-}
-skip_lock:
-{
-    // Switchness check
-    PanelBruceScoreView *bruce = PanelBruce(mpBruce);
-    unsigned int flags = bruce->mExtraFlags;
-    int skaterType = bruce->mSkaterType;
-    Flipped = (flags >> 1) & 1;
-    // Switched-stance value in this skater's Stats entry.
-    SStats *stats = Stats;
-    int isZero = stats[skaterType].Ability[11] < 1;
-    if (Flipped != isZero)
-    {
-        mTQ[count].switched = 1;
-    }
+
+    const int Flipped = (mpBruce->mExtraFlags & CSuper::Mirrored) != 0;
+    const bool startsMirrored =
+        Stats[mpBruce->mSkaterType].Ability[SkaterStanceSlot] == 0;
+    if (Flipped != startsMirrored)
+        mTQ[mTQStack].switched = 1;
     else
-    {
-        mTQ[count].switched = 0;
-    }
-    // History_Add
-    int cnt3 = mTQStack;
-    CBruce *bruce4 = mpBruce;
-    char *name = mTQ[cnt3].name;
-    int bc = mTQ[cnt3].spins;
-    int sc = mTQ[cnt3].switched;
-    int histVal = bruce4->History_Add(name, bc * 2 + sc);
-    // Store results
-    int cnt4 = mTQStack;
-    mTQ[cnt4].count = histVal;
-    int cnt5 = mTQStack;
-    mTQ[cnt5].locked = Lock;
-    int cnt6 = mTQStack;
-    mTQ[cnt6].depreciate = Dep;
-    int cnt7 = mTQStack;
-    if (cnt7 < 19)
-    {
-        mTQStack = cnt7 + 1;
-    }
+        mTQ[mTQStack].switched = 0;
+
+    const int spinAndStance =
+        mTQ[mTQStack].spins * 2 + mTQ[mTQStack].switched;
+    mTQ[mTQStack].count = mpBruce->History_Add(
+        mTQ[mTQStack].name, spinAndStance);
+    mTQ[mTQStack].locked = Lock;
+    mTQ[mTQStack].depreciate = Dep;
+
+    // Once the count reaches 19, the final slot still receives new tricks.
+    const int capacity = sizeof(mTQ) / sizeof(mTQ[0]);
+    if (mTQStack < capacity - 1)
+        ++mTQStack;
+
     TrickMessage();
-}
 }
 
 /**
- * Land__10CPanelData
+ * Lands the queued trick chain and ends the replay highlight.
+ *
+ * A non-empty chain adds its tricks to the landed-trick count and its score to
+ * the landed total, replaces the best combo (score, trick count and message
+ * lines) if it beats it, empties the queue, and starts the holding-score
+ * flash when the score display is on.  In game mode 2 a scoring landing
+ * resets the total score to zero.
  *
  * Address:   0x8006733C
- * Mangled:   Land__10CPanelData
- * Demangled: CPanelData::Land(void)
- *            Processes trick landing: accumulate score, update best trick, timer, etc.
- *
+ * CPanelData::Land(void)
  */
 void CPanelData::Land()
 {
@@ -2525,20 +1968,20 @@ void CPanelData::Land()
     if (mTQStack > 0)
     {
         mNumTricksLanded =
-            mNumTricksLanded + static_cast<unsigned short>(mTQStack);
+            mNumTricksLanded + mTQStack;
         mLandedScore = TotalScore();
         mLandedTotal += mLandedScore;
         if (mBestComboScore < mLandedScore)
         {
             mBestComboScore = mLandedScore;
-            mNumTricksInCombo = static_cast<unsigned short>(mTQStack);
+            mNumTricksInCombo = mTQStack;
             strcpy(mBestComboName, mTrickName);
             strcpy(mBestComboName2, mTrickName2);
             strcpy(mBestComboName3, mTrickName3);
         }
         mTQStack = 0;
         mHoldingTankFlashTimer = 40;
-        if (PanelCareer(&GCareer)->ScoreDisplayEnabled == 0)
+        if (GCareer.Options.ScoreDisplayEnabled == 0)
         {
             mHoldingTankFlashTimer = 0;
         }
@@ -2552,13 +1995,14 @@ void CPanelData::Land()
 }
 
 /**
- * Bail__10CPanelData
+ * Counts a bail, ends the replay highlight with the lost chain score, and
+ * empties the trick queue.
+ *
+ * If the trick message could still fall and its effect has not finished, the
+ * effect switches to its bail animation and mBailFlag is set.
  *
  * Address:   0x80067430
- * Mangled:   Bail__10CPanelData
- * Demangled: CPanelData::Bail(void)
- *            Increments bail count, computes penalty, clears trick display
- *
+ * CPanelData::Bail(void)
  */
 void CPanelData::Bail()
 {
@@ -2577,13 +2021,11 @@ void CPanelData::Bail()
 }
 
 /**
- * OutOfBounds__10CPanelData
+ * Picks one of the four out-of-bounds messages at random and restarts its
+ * text effect without blood.
  *
  * Address:   0x800674B0
- * Mangled:   OutOfBounds__10CPanelData
- * Demangled: CPanelData::OutOfBounds(void)
- *            Selects an out-of-bounds message and initializes its text effect.
- *
+ * CPanelData::OutOfBounds(void)
  */
 void CPanelData::OutOfBounds()
 {
@@ -2591,3 +2033,12 @@ void CPanelData::OutOfBounds()
     mOutOfBoundsText.init();
     mOutOfBoundsText.SetBloodiness(0);
 }
+
+/** Nonzero while the big-score cheat multiplies trick points by ten. */
+int Cheat_BigScore = 0;
+/** Handle of the in-game message font loaded by Panel_Init. */
+int GGameFont = 0;
+/** Last held-trick score times its multiplier, shown while the skater bails. */
+unsigned int LastHoldingScore = 0;
+/** Set once Panel_addPrim has added a primitive. */
+bool prim_added = false;

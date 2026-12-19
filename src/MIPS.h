@@ -40,7 +40,8 @@ struct SizesFileVansRecord {
 };
 
 /**
- * Front-end file-size metadata embedded in the original MIPS text section.
+ * Named lists of file sizes, each list ended by 0xFFFFFFFF, read by the front
+ * end.
  */
 struct SizesFileTable {
     SizesFileCommonRecord common;
@@ -50,10 +51,10 @@ struct SizesFileTable {
     unsigned int padding;
 };
 
-extern "C" const SizesFileTable SizesFile;
+extern const SizesFileTable SizesFile;
 
 /**
- * Returns the sign of the modulo-2^64 sum of two signed 32-bit products.
+ * Returns the sign of a * b + c * d, computed in 64 bits.
  */
 extern "C" int Mips_DotProd2Sign(int a, int b, int c, int d);
 
@@ -63,13 +64,14 @@ extern "C" int Mips_DotProd2Sign(int a, int b, int c, int d);
 int Mips_FixMul(int a, int b);
 
 /**
- * Adds two signed product bit patterns modulo 2^64 and shifts the sum right
+ * Returns the fixed-point value of a * b + c * d: the 64-bit sum shifted right
  * by 12.
  */
 extern "C" int Mips_DotProd2(int a, int b, int c, int d);
 
 /**
- * Computes a fixed-point vector dot product with modulo-2^64 accumulation.
+ * Returns the fixed-point dot product of two vectors, summed in 64 bits and
+ * shifted right by 12.
  */
 int Mips_CVecDotProd(CVector *a, CVector *b);
 

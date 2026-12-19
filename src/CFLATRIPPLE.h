@@ -20,10 +20,10 @@ struct CFlatRipple : CPolyLine
         const CVector &position, int maxRadius,
         unsigned char red, unsigned char green, unsigned char blue,
         int numSegments, int growRate);
-    /** Restore the derived dispatch table before base destruction. */
-    ~CFlatRipple();
+    /** Destroy the ripple and its inherited line-segment storage. */
+    virtual ~CFlatRipple();
     /** Expand, fade, and rebuild this ripple for one frame. */
-    void Move();
+    virtual void Move();
 };
 
 #endif // THPS2_CFLATRIPPLE_H

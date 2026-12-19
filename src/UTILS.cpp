@@ -1,8 +1,9 @@
 // Core timing, fixed-point maths, collision-query, and visibility utilities.
 
-#define UTILS_OWNER_DECLARATIONS
 #include "UTILS.h"
-#undef UTILS_OWNER_DECLARATIONS
+#include "CVECTOR.h"
+#include "CSVECTOR.h"
+#include "SFXREVERBTIMER.h"
 #include "MAIN.h"
 #include "BADDY.h"
 #include "MECH.h"
@@ -12,182 +13,91 @@
 #include <LIBGTE.H>
 #include <INLINE_C.H>
 #include "PSXREGION.h"
-#define M3DCOLIJ_LINE_INFO_LAYOUT
 #include "M3DCOLIJ.h"
-#undef M3DCOLIJ_LINE_INFO_LAYOUT
-
-struct UtilsBodyVTable {
-    void *reserved[2];
-    void (*Destroy)(CBody *body, int reason);
-    void (*Die)(CBody *body);
-};
-
-/** Complete CBody storage with the CItem fields used by this owner named. */
-struct CBody {
-    unsigned short mFlags;
-    unsigned short mInquiry;
-    CVector mPos;
-    unsigned char _itemFieldsToNext[12];
-    CBody *mNextItem;
-    unsigned char _itemFieldsToVTable[40];
-    UtilsBodyVTable *mVTable;
-    unsigned char _remainingBodyFields[188];
-
-    /** Return whether this body has been marked dead. */
-    int IsDead() const;
-};
-
-typedef char utils_body_size_must_be_264[
-    (sizeof(CBody) == 264) ? 1 : -1
-];
-
+#include "CBODY.h"
 #include "CFRICTION.h"
-
-/** Base particle fields used to find non-rendered light objects. */
-struct CBit {
-    CBit *mPrevious;
-    CBit *mNext;
-    short mAge;
-    unsigned short mLifetime;
-    CVector mTweenPos;
-    CVector mPos;
-    CVector mVel;
-    CVector mAcc;
-    CFriction mFric;
-    unsigned char mDead;
-    unsigned short mFrigDeltaZ;
-    unsigned char mProtected;
-    unsigned char mType;
-    void **_vf;
-
-    static void operator delete(void *p);
-};
-
+#include "CBIT.h"
 #include "CNONRENDEREDBIT.h"
-
 #include "CLIGHT.h"
-
 #include "SCAMERA.h"
-
-typedef char utils_bit_size_must_be_72[
-    (sizeof(CBit) == 72) ? 1 : -1
-];
-typedef char utils_light_size_must_be_100[
-    (sizeof(CLight) == 100) ? 1 : -1
-];
-typedef char utils_matrix_size_must_be_32[
-    (sizeof(MATRIX) == 32) ? 1 : -1
-];
-typedef char utils_sdk_vector_size_must_be_16[
-    (sizeof(VECTOR) == 16) ? 1 : -1
-];
-typedef char utils_sdk_svector_size_must_be_8[
-    (sizeof(SVECTOR) == 8) ? 1 : -1
-];
 #include "OB.h"
 #include "POWERUP.h"
 #include "DB.h"
+#include "FADEPAGE.h"
 #include <LIBGPU.H>
-
-struct CBruce;
-
-// === External globals (absolute addressing) ===
-/** Packed fixed-point sine/cosine entry used by the original table macros. */
-struct SSinCos
-{
-    short Sin;
-    short Cos;
-};
-
-union UtilsTrigTableBase
-{
-    int Word;
-    SSinCos Entry;
-};
-/** Linker-visible Psy-Q trigonometry table viewed through its first entry. */
-#define RCOSSIN_DECL_TYPE UtilsTrigTableBase
-#define RCOSSIN_SCALAR_VIEW
+#include "CBRUCE.h"
 #include "RCOSSIN.h"
-
-/**
- * Read a sine entry through the table's target-proven single-word base view.
- * This preserves cc1plus's original address scheduling in the stereo mixer.
- */
-static inline SSinCos *Utils_TrigEntries(void)
-{
-    return &rcossin_tbl.Entry;
-}
-
-static inline short Utils_Sine(int heading)
-{
-    return Utils_TrigEntries()[heading & 0xFFF].Sin;
-}
-
-static inline short Utils_Cosine(int heading)
-{
-    return Utils_TrigEntries()[heading & 0xFFF].Cos;
-}
 #include "CAMERASELECTION.h"
-#define ENVIROLIST_ABSOLUTE_DECLARATION
 #include "ENVIROLIST.h"
-#define BODYLISTS_DECLARE_SUSPENDED_LIST
 #include "BODYLISTS.h"
-#define BODYLISTS_DECLARE_ENVIRONMENTAL_OBJECT_LIST
-#include "BODYLISTS.h"
-#define BITSTATE_DECLARE_NON_RENDERED_BIT_LIST
-#include "BITSTATE.h"
+#include "BIT.h"
 #include "MECHLIST.h"
-/**
- * Layout-compatible owner for the global explosion-centre vectors.
- *
- * The original CVector default constructor is empty but non-trivial, while
- * the generated TU header currently carries only its fields.
- */
-struct UtilsExplosionCentreVector : CVector
-{
-    UtilsExplosionCentreVector() {}
+#include "M3DMATHS.h"
+#include "SQUAREDLENGTH.h"
+#include "SFX.h"
+#include "CPOWERUP.h"
+
+/** A full turn spans the 4096 entries in the SDK sine and cosine table. */
+enum {
+    UtilsFullTurn = 4096,
+    UtilsHalfTurn = UtilsFullTurn / 2,
+    UtilsQuarterTurn = UtilsFullTurn / 4,
+    UtilsAngleMask = UtilsFullTurn - 1
 };
 
-UtilsExplosionCentreVector ExplosionCentre[3];
-
-// === Owner-local globals (gp-relative, <=8 bytes for -G8) ===
-int ExplosionStackIndex __attribute__((section(".sdata"))) = 0;
-volatile unsigned int GameFade __attribute__((section(".sdata"))) = 0;
-volatile unsigned int Vblanks __attribute__((section(".sdata"))) = 0;
-volatile unsigned int Xblanks __attribute__((section(".sdata"))) = 0;
-unsigned int LastVblanks __attribute__((section(".sdata"))) = 0;
-int DoDisplayDraw __attribute__((section(".sdata"))) = 0;
-int DoVblankProcessing __attribute__((section(".sdata"))) = 1;
-int VblankUpdateBar __attribute__((section(".sdata"))) = 0;
-int ExplosionType[3] __attribute__((section(".sdata"))) = {};
-int ExplosionRadius[3] __attribute__((section(".sdata"))) = {};
-int ExplosionDamage[3] __attribute__((section(".sdata"))) = {};
-int ExplosionPriority[3] __attribute__((section(".sdata"))) = {};
-
-// === External function declarations ===
-#include "M3DMATHS.h"
 /**
- * Compiler-live no-result view used only by the vblank callback.
+ * Look up the sine of a 12-bit angle (4096 units per turn) as a 4.12
+ * fixed-point value, where 4096 is 1.0.
  *
- * The canonical SDK declaration is the integer-returning DrawSync above.
- * GCC 2.91 reorders the callback's pinned packet-width value when that unused
- * return is visible, changing two target instructions.  A narrow C-linkage
- * declaration preserves the historical call schedule without an ASM alias,
- * cast, or new pin.
+ * @param heading Angle reduced to its low 12 bits.
  */
-namespace UtilsDrawSyncAbi
+static inline short Utils_Sine(unsigned short heading)
 {
-extern "C" void DrawSync(int mode);
+    return SinCosTable[heading & UtilsAngleMask].Sin;
 }
-#include "SFX.h"
 
+/**
+ * Look up the cosine of a 12-bit angle (4096 units per turn) as a 4.12
+ * fixed-point value, where 4096 is 1.0.
+ *
+ * @param heading Angle reduced to its low 12 bits.
+ */
+static inline short Utils_Cosine(unsigned short heading)
+{
+    return SinCosTable[heading & UtilsAngleMask].Cos;
+}
+
+// Globals
+
+/** Centres of the three most recent explosions. */
+CVector ExplosionCentre[3];
+
+int ExplosionStackIndex = 0;
+volatile unsigned int GameFade = 0;
+volatile unsigned int Vblanks = 0;
+volatile unsigned int Xblanks = 0;
+unsigned int LastVblanks = 0;
+int DoDisplayDraw = 0;
+int DoVblankProcessing = 1;
+int VblankUpdateBar = 0;
+int ExplosionType[3] = {};
+int ExplosionRadius[3] = {};
+int ExplosionDamage[3] = {};
+int ExplosionPriority[3] = {};
+
+
+// Random-number generator state.
 static int RandSeed;
 static int RandA;
 static int RandB;
 
-// === Function implementations (address order) ===
+// Functions
 
-/** Draw the transient fade primitive and service the reverb-depth timer. */
+/**
+ * Advance the fade and the reverb-depth timer on each enabled update.
+ * After decrementing GameFade, subtract blue on odd counts and red and
+ * green on even counts, including the final update at zero.
+ */
 void Utils_VblankProcessing(void)
 {
     if (GameFade != 0)
@@ -195,39 +105,35 @@ void Utils_VblankProcessing(void)
         POLY_F4 aPoly;
         DR_TPAGE ptpage;
 
+        enum { FadeChannelStep = 8 };
+
         GameFade--;
-        ptpage.tag = 0x01000000;
-        ptpage.code[0] = 0xE1000640;
-        setlen(&aPoly, 5);
-        aPoly.code = 0x2A;
+        ptpage.tag = FadePageTag;
+        ptpage.code[0] = FadeSubtractiveMode;
+        setPolyF4(&aPoly);
+        setSemiTrans(&aPoly, 1);
         if ((GameFade & 1) != 0)
         {
-            aPoly.r0 = 0;
-            aPoly.g0 = 0;
-            aPoly.b0 = 8;
+            setRGB0(&aPoly, 0, 0, FadeChannelStep);
         }
         else
         {
-            aPoly.r0 = 8;
-            aPoly.g0 = 8;
-            aPoly.b0 = 0;
+            setRGB0(&aPoly, FadeChannelStep, FadeChannelStep, 0);
         }
 
-        // Ordinary width storage changes six instructions.
-        register int screenWidth asm("$2") = 512;
         aPoly.x0 = 0;
-        aPoly.x1 = screenWidth;
+        aPoly.x1 = DbScreenWidth;
         aPoly.y0 = 0;
         aPoly.y1 = 0;
         aPoly.x2 = 0;
-        aPoly.x3 = screenWidth;
-        aPoly.y2 = 240;
-        aPoly.y3 = 240;
+        aPoly.x3 = DbScreenWidth;
+        aPoly.y2 = DbScreenHeight;
+        aPoly.y3 = DbScreenHeight;
 
-        UtilsDrawSyncAbi::DrawSync(0);
-        DrawPrim(const_cast<DR_TPAGE *>(&ptpage));
+        DrawSync(0);
+        DrawPrim(&ptpage);
         DrawPrim(&aPoly);
-        UtilsDrawSyncAbi::DrawSync(0);
+        DrawSync(0);
     }
 
     if (SFX_ReverbDepthSetTimer != 0)
@@ -235,17 +141,20 @@ void Utils_VblankProcessing(void)
         SFX_ReverbDepthSetTimer--;
         if (SFX_ReverbDepthSetTimer == 0)
         {
-            SFX_SetReverbDepth(' ', ' ');
+            SFX_SetReverbDepth(SFX_REVERB_DELAYED_DEPTH, SFX_REVERB_DELAYED_DEPTH);
         }
     }
 }
 
-/** Advance frame timing and run the per-vblank game callbacks. */
+/**
+ * Service display and sound every vertical blank. Vblanks tracks elapsed
+ * time while Xblanks advances only when gameplay is running.
+ * DoVblankProcessing controls the fade and delayed reverb change
+ * independently of the pause and freeze flags.
+ */
 void MyVSync(void)
 {
-    // cc1plus otherwise selects v0 and changes three target instructions.
-    register unsigned int vblanks asm("$3") = Vblanks;
-    Vblanks = vblanks + 1;
+    Vblanks++;
     Db_Vblank();
     SFX_ProcessingPerFrame();
     if (!GamePaused && !GameFrozen)
@@ -265,15 +174,11 @@ void MyVSync(void)
  */
 void Pause(int Time)
 {
-    unsigned int Until = Vblanks + Time;
-    if (Vblanks < Until)
+    const int Until = Vblanks + Time;
+    while (Vblanks < unsigned(Until))
     {
-        do
-        {
-        } while (Vblanks < Until);
     }
 }
-
 
 /**
  * Initialize the evolving linear-congruential random-number state.
@@ -311,15 +216,13 @@ int Rnd(int n)
  */
 void Utils_RotateY(CVector &ans, const CVector &in, int a)
 {
-    a &= 0xFFF;
-    // One shared table base is load-bearing; the typed helper form changes
-    // three instructions, while direct array spelling changes thirty-three.
-    SSinCos *table = Utils_TrigEntries();
-    ans.vx = ((in.vx >> 3) * table[a].Cos +
-              (in.vz >> 3) * table[a].Sin) >> 9;
+    a &= UtilsAngleMask;
+    // Sine and cosine of the angle come from the same table entry.
+    ans.vx = ((in.vx >> 3) * SinCosTable[a].Cos +
+              (in.vz >> 3) * SinCosTable[a].Sin) >> 9;
     ans.vy = in.vy;
-    ans.vz = ((in.vz >> 3) * table[a].Cos -
-              (in.vx >> 3) * table[a].Sin) >> 9;
+    ans.vz = ((in.vz >> 3) * SinCosTable[a].Cos -
+              (in.vx >> 3) * SinCosTable[a].Sin) >> 9;
 }
 
 /**
@@ -330,42 +233,24 @@ void Utils_RotateY(CVector &ans, const CVector &in, int a)
  */
 void Utils_CalcUnit(CVector &Unit, const CVector &Vec)
 {
-    // The original allocation keeps the source in s1. Removing this pin
-    // changes four instructions, while removing its lifetime barrier changes
-    // 23 of the routine's 60 instructions.
-    register const CVector *source asm("$17") = &Vec;
-    CVector *destination = &Unit;
-    asm("" : "+r"(source));
-    CVector u;
+    CVector u(Vec.vx >> 12, Vec.vy >> 12, Vec.vz >> 12);
     int l;
 
-    // Keeping x in v0 preserves the GTE input-store order; ordinary storage
-    // changes twenty instructions.
-    register int x asm("$2") = source->vx;
-    int y = source->vy;
-    x >>= 12;
-    y >>= 12;
-    u.vx = x;
-    int z = source->vz;
-    CVector *squared = &u;
-    squared->vy = y;
-    z >>= 12;
-    squared->vz = z;
-    gte_ldlvl(squared);
+    gte_ldlvl(&u);
     gte_sqr0();
-    gte_stlvnl(squared);
-    l = M3dMaths_SquareRoot0(u.vx + u.vy + u.vz);
+    gte_stlvnl(&u);
+    l = M3dMaths_SquareRoot0(SumSquaredComponents(u.vx, u.vy, u.vz));
     if (l != 0)
     {
-        destination->vx = source->vx / l;
-        destination->vy = source->vy / l;
-        destination->vz = source->vz / l;
+        Unit.vx = Vec.vx / l;
+        Unit.vy = Vec.vy / l;
+        Unit.vz = Vec.vz / l;
     }
     else
     {
-        destination->vx = 0;
-        destination->vy = 0;
-        destination->vz = 0;
+        Unit.vx = 0;
+        Unit.vy = 0;
+        Unit.vz = 0;
     }
 }
 
@@ -378,11 +263,9 @@ void Utils_CalcUnit(CVector &Unit, const CVector &Vec)
  */
 void Utils_GetVecFromMagDir(CVector &v, int r, const CSVector &a)
 {
-    v.vx = -(((r * Utils_Cosine(static_cast<unsigned short>(a.vx))) >> 12) *
-             Utils_Sine(static_cast<unsigned short>(a.vy)));
-    v.vy = r * Utils_Sine(static_cast<unsigned short>(a.vx));
-    v.vz = -(((r * Utils_Cosine(static_cast<unsigned short>(a.vx))) >> 12) *
-             Utils_Cosine(static_cast<unsigned short>(a.vy)));
+    v.vx = -(((r * Utils_Cosine(a.vx)) >> 12) * Utils_Sine(a.vy));
+    v.vy = r * Utils_Sine(a.vx);
+    v.vz = -(((r * Utils_Cosine(a.vx)) >> 12) * Utils_Cosine(a.vy));
 }
 
 /**
@@ -398,8 +281,7 @@ unsigned int Utils_Dist(const CVector &a, const CVector &b)
     u.vx = (a.vx - b.vx) >> 12;
     u.vy = (a.vy - b.vy) >> 12;
     u.vz = (a.vz - b.vz) >> 12;
-    return M3dMaths_SquareRoot0(
-        u.vx * u.vx + u.vy * u.vy + u.vz * u.vz);
+    return M3dMaths_SquareRoot0(SquaredLength(u.vx, u.vy, u.vz));
 }
 
 /**
@@ -413,7 +295,7 @@ unsigned int Utils_XZDist(const CVector &a, const CVector &b)
 {
     int x = (a.vx - b.vx) >> 12;
     int z = (a.vz - b.vz) >> 12;
-    return M3dMaths_SquareRoot0(x * x + z * z);
+    return M3dMaths_SquareRoot0(SquaredLength(x, z));
 }
 
 /**
@@ -485,7 +367,7 @@ int Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
     {
         if (dz > 0)
         {
-            Dir.vy = 0x800 - catan((dx << 12) / (-dz));
+            Dir.vy = UtilsHalfTurn - catan((dx << 12) / (-dz));
         }
         else
         {
@@ -494,29 +376,30 @@ int Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
     }
     else
     {
-        Dir.vy = (dx <= 0) ? 0x400 : -0x400;
+        Dir.vy = (dx <= 0) ? UtilsQuarterTurn : -UtilsQuarterTurn;
     }
 
-    unsigned int d = M3dMaths_SquareRoot0(dx * dx + dz * dz);
+    unsigned int d = M3dMaths_SquareRoot0(SquaredLength(dx, dz));
     if (d != 0)
     {
+        const unsigned int vertical = dy;
         if (dy > 0)
         {
-            Dir.vx = catan(static_cast<unsigned int>(dy << 12) / d);
+            Dir.vx = catan((vertical << 12) / d);
         }
         else
         {
-            Dir.vx = -catan(static_cast<unsigned int>((-dy) << 12) / d);
+            Dir.vx = -catan((-vertical << 12) / d);
         }
     }
     else
     {
-        Dir.vx = (dy <= 0) ? -0x400 : 0x400;
+        Dir.vx = (dy <= 0) ? -UtilsQuarterTurn : UtilsQuarterTurn;
     }
 
     Dir.vz = 0;
-    Dir.vx = Dir.vx & 0xfff;
-    Dir.vy = Dir.vy & 0xfff;
+    Dir.vx &= UtilsAngleMask;
+    Dir.vy &= UtilsAngleMask;
     return d;
 }
 
@@ -536,21 +419,21 @@ void Utils_TurnTowards(CSVector Current, CSVector &AngVel, CSVector &AngAcc,
     angdiff.vx = Ideal.vx - Current.vx;
     angdiff.vy = Ideal.vy - Current.vy;
 
-    if (angdiff.vx < -0x800)
+    if (angdiff.vx < -UtilsHalfTurn)
     {
-        angdiff.vx += 0x1000;
+        angdiff.vx += UtilsFullTurn;
     }
-    if (angdiff.vx > 0x800)
+    if (angdiff.vx > UtilsHalfTurn)
     {
-        angdiff.vx -= 0x1000;
+        angdiff.vx -= UtilsFullTurn;
     }
-    if (angdiff.vy < -0x800)
+    if (angdiff.vy < -UtilsHalfTurn)
     {
-        angdiff.vy += 0x1000;
+        angdiff.vy += UtilsFullTurn;
     }
-    if (angdiff.vy > 0x800)
+    if (angdiff.vy > UtilsHalfTurn)
     {
-        angdiff.vy -= 0x1000;
+        angdiff.vy -= UtilsFullTurn;
     }
 
     if (angdiff.vx == 0 && angdiff.vy == 0)
@@ -572,46 +455,37 @@ void Utils_ClearExplosionStack(void)
 }
 
 /**
- * Compare two strings case-insensitively with null-pointer handling.
+ * Compare two strings using ASCII case folding. Two null pointers compare
+ * equal. With two strings, the first byte is always compared. A zero limit
+ * wraps on the first decrement and acts like an unbounded comparison.
  *
  * @param pA First string.
  * @param pB Second string.
- * @param MaxLen Maximum characters to compare.
+ * @param MaxLen Maximum bytes to compare, with zero treated as unlimited.
  * @return Nonzero when the bounded strings are equal.
  */
 int Utils_CompareStrings(const char *pA, const char *pB, unsigned int MaxLen)
 {
-    unsigned int lettera, letterb;
-    if (pA == 0)
-    {
-        if (pB != 0)
-            goto return_zero;
+    char lettera, letterb;
+    if (!pA && !pB)
         return 1;
-    }
-    if (pB != 0)
-        goto start;
-return_zero:
-    return 0;
+    if (!pA || !pB)
+        return 0;
 
     do
     {
-        if (MaxLen == 0)
-            goto done;
-    start:
-        lettera = static_cast<unsigned char>(*pA);
-        pA++;
-        letterb = static_cast<unsigned char>(*pB);
-        pB++;
-        if (static_cast<unsigned int>(lettera - 0x41) < 0x1A)
-            lettera = (lettera + 0x20) & 0xFF;
-        if (static_cast<unsigned int>(letterb - 0x41) < 0x1A)
-            letterb = (letterb + 0x20) & 0xFF;
+        lettera = *pA++;
+        letterb = *pB++;
+        if (lettera >= 'A' && lettera <= 'Z')
+            lettera += 'a' - 'A';
+        if (letterb >= 'A' && letterb <= 'Z')
+            letterb += 'a' - 'A';
         if (lettera != letterb)
-            goto done;
+            break;
         MaxLen--;
-    } while (lettera != 0);
-done:
-    return (lettera ^ letterb) < 1;
+    } while (lettera != 0 && MaxLen != 0);
+
+    return lettera == letterb;
 }
 
 /**
@@ -624,10 +498,8 @@ void Utils_CopyString(const char *pSource, char *pDest)
 {
     do
     {
-        *pDest = *pSource;
-        pSource++;
-        pDest++;
-    } while (*(pSource - 1) != 0);
+        *pDest++ = *pSource++;
+    } while (pSource[-1] != 0);
 }
 
 /**
@@ -639,9 +511,8 @@ void Utils_CopyString(const char *pSource, char *pDest)
 int Utils_ArcCos(int a)
 {
     int flag = 0;
-    SSinCos *base;
     int t;
-    register int d asm("$5");
+    int d;
     int c;
 
     if (a < 0)
@@ -650,16 +521,12 @@ int Utils_ArcCos(int a)
         flag = 1;
     }
 
-    d = 0x100;
-    base = Utils_TrigEntries();
-    // The a1 step register and this table-base lifetime are load-bearing:
-    // ordinary allocation changes nine instructions and removing the barrier seven.
-    asm volatile("" : "+r"(base));
-    t = 0x200;
+    d = UtilsQuarterTurn / 4;
+    t = UtilsQuarterTurn / 2;
 
     for (;;)
     {
-        c = base[t].Cos;
+        c = SinCosTable[t].Cos;
         if (a < c)
         {
             t += d;
@@ -679,7 +546,7 @@ int Utils_ArcCos(int a)
 
     if (flag)
     {
-        return 0x800 - t;
+        return UtilsHalfTurn - t;
     }
     return t;
 }
@@ -691,25 +558,16 @@ int Utils_ArcCos(int a)
  * @param pos1 Ray end.
  * @return Nonzero when no item blocks the ray.
  */
-
 int Utils_LineOfSight(const CVector &pos0, const CVector &pos1)
 {
     SLineInfo line_info;
 
-    int _x = pos0.vx;
-    int _y = pos0.vy;
-    int _z = pos0.vz;
-    line_info.StartCoords.vx = _x;
-    line_info.StartCoords.vy = _y;
-    line_info.StartCoords.vz = _z;
-    {
-        int _x = pos1.vx;
-        int _y = pos1.vy;
-        int _z = pos1.vz;
-        line_info.EndCoords.vx = _x;
-        line_info.EndCoords.vy = _y;
-        line_info.EndCoords.vz = _z;
-    }
+    line_info.StartCoords.vx = pos0.vx;
+    line_info.StartCoords.vy = pos0.vy;
+    line_info.StartCoords.vz = pos0.vz;
+    line_info.EndCoords.vx = pos1.vx;
+    line_info.EndCoords.vy = pos1.vy;
+    line_info.EndCoords.vz = pos1.vz;
 
     LineOfSightCheck = 1;
 
@@ -744,13 +602,8 @@ int Utils_GetGroundHeight(const CVector &pos, int above, int below)
     line_info.RecordTriggerZoneHits = 0;
     M3dZone_LineToItem(&line_info, 1);
 
-    if (line_info.pItem != 0)
-    {
-        if (line_info.Normal.vy < -0xBFF)
-        {
-            return line_info.Position.vy;
-        }
-    }
+    if (line_info.pItem && line_info.Normal.vy <= -3 * ONE / 4)
+        return line_info.Position.vy;
     return -1;
 }
 
@@ -760,7 +613,7 @@ int Utils_GetGroundHeight(const CVector &pos, int above, int below)
  * @param min Inclusive lower bounds.
  * @param max Inclusive upper bounds.
  * @param p_list First body in the intrusive list.
- * @param use_die Invoke Die when true; otherwise invoke Destroy with reason 3.
+ * @param use_die Call each body's Die when true; otherwise delete the body.
  * @return Number of affected bodies.
  */
 int Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list, bool use_die)
@@ -768,7 +621,7 @@ int Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list
     int killed = 0;
     while (p_list)
     {
-        CBody *p_next = p_list->mNextItem;
+        CBody *p_next = static_cast<CBody *>(p_list->mNextItem);
         if (!p_list->IsDead())
         {
             CVector pos = p_list->mPos;
@@ -778,14 +631,11 @@ int Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list
             {
                 if (use_die)
                 {
-                    p_list->mVTable->Die(p_list);
+                    p_list->Die();
                 }
                 else
                 {
-                    if (p_list != 0)
-                    {
-                        p_list->mVTable->Destroy(p_list, 3);
-                    }
+                    delete p_list;
                 }
                 killed++;
             }
@@ -823,7 +673,8 @@ int Utils_KillEverythingInBox(const CVector &min, const CVector &max)
  * @param min Lower bounds of the selection box.
  * @param max Upper bounds of the selection box.
  * @param visible Whether selected objects should be shown.
- * @param in Select objects inside the box when true, or outside it when false.
+ * @param in Select objects inside the box when true; when false, select
+ *           objects outside the box's range on all three axes.
  */
 void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visible, bool in)
 {
@@ -833,19 +684,21 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
     int maxvx = max.vx;
     int maxvy = max.vy;
     int maxvz = max.vz;
+    // The renderer selects one hide bit per camera.
+    enum { HideFromFirstCamera = 1, HideFromSecondCamera = 1 << 6 };
     int SetFlags;
     int ClearFlags;
 
     if (pCurrentPlayer == 0 || GNumberOfPlayers == 1 || GGame == 7)
     {
-        SetFlags = 0x41;
+        SetFlags = HideFromFirstCamera | HideFromSecondCamera;
     }
     else
     {
-        SetFlags = 1;
-        if (pCurrentPlayer == (CBruce *)MechList)
+        SetFlags = HideFromFirstCamera;
+        if (pCurrentPlayer == MechList)
         {
-            SetFlags = 0x40;
+            SetFlags = HideFromSecondCamera;
         }
     }
 
@@ -862,9 +715,6 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
     Item *p_item = EnviroList;
     while (p_item != 0)
     {
-        // Keeping the region cursor retains the target's single-base
-        // relocation identity; direct indexing is instruction-exact but adds
-        // two relocation mismatches.
         SPSXRegion *region = &PSXRegion[p_item->Region];
         if (region->Usable != 0)
         {
@@ -894,7 +744,7 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
         p_item = p_item->NextItem;
     }
 
-    CBody *pUp = PowerUpList;
+    CPowerUp *pUp = (CPowerUp *)PowerUpList;
     while (pUp != 0)
     {
         if (in)
@@ -915,7 +765,7 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
                 pUp->mFlags = (pUp->mFlags & ClearFlags) | SetFlags;
             }
         }
-        pUp = pUp->mNextItem;
+        pUp = (CPowerUp *)(pUp->mNextItem);
     }
 
     CBody *pSuspended = SuspendedList;
@@ -939,7 +789,7 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
                 pSuspended->mFlags = (pSuspended->mFlags & ClearFlags) | SetFlags;
             }
         }
-        pSuspended = pSuspended->mNextItem;
+        pSuspended = static_cast<CBody *>(pSuspended->mNextItem);
     }
 
     CBody *pEnvObj = EnvironmentalObjectList;
@@ -963,7 +813,7 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
                 pEnvObj->mFlags = (pEnvObj->mFlags & ClearFlags) | SetFlags;
             }
         }
-        pEnvObj = pEnvObj->mNextItem;
+        pEnvObj = static_cast<CBody *>(pEnvObj->mNextItem);
     }
 
     CBit *pBit = NonRenderedBitList;
@@ -971,6 +821,7 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
     {
         if (pBit->mType == 2)
         {
+            CLight *light = static_cast<CLight *>(pBit);
             if (in)
             {
                 if (pBit->mPos.vx >= minvx && pBit->mPos.vx <= maxvx &&
@@ -979,11 +830,11 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
                 {
                     if (visible)
                     {
-                        static_cast<CLight *>(pBit)->mOn = 1;
+                        light->mOn = 1;
                     }
                     else if (GNumberOfPlayers == 1)
                     {
-                        static_cast<CLight *>(pBit)->mOn = 0;
+                        light->mOn = 0;
                     }
                 }
             }
@@ -995,11 +846,11 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
                 {
                     if (visible)
                     {
-                        static_cast<CLight *>(pBit)->mOn = 1;
+                        light->mOn = 1;
                     }
                     else if (GNumberOfPlayers == 1)
                     {
-                        static_cast<CLight *>(pBit)->mOn = 0;
+                        light->mOn = 0;
                     }
                 }
             }
@@ -1018,21 +869,24 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
  */
 unsigned int Utils_CalculateSpatialAttenuation(const CVector &pos, int near, int far)
 {
-    CVector cam_pos;
-    cam_pos.vx = MikeCamera[Camera_CurrentMikeCamera].Position.vx << 12;
-    // This assignment cursor reproduces the inlined CVector assignment's
-    // target lifetime; direct fields change 148 of 157 instructions.
-    CVector *camera_position = &cam_pos;
-    camera_position->vy = MikeCamera[Camera_CurrentMikeCamera].Position.vy << 12;
-    camera_position->vz = MikeCamera[Camera_CurrentMikeCamera].Position.vz << 12;
+    enum { FullVolume = 4095, RightChannelShift = 16 };
+    const unsigned int RearChannel = 1u << 31;
+    int vol;
 
-    int d = Utils_CrapDist(pos, *camera_position);
+    // Convert the listener position to 20.12, keeping the low word on each axis.
+    const Uint32 fixedUnit = ONE;
+    CVector cam_pos(
+        MikeCamera[Camera_CurrentMikeCamera].Position.vx * fixedUnit,
+        MikeCamera[Camera_CurrentMikeCamera].Position.vy * fixedUnit,
+        MikeCamera[Camera_CurrentMikeCamera].Position.vz * fixedUnit);
+
+    int d = Utils_CrapDist(pos, cam_pos);
     if (d <= near)
-        return 0x0fff0fff;
+        return FullVolume | (FullVolume << RightChannelShift);
     if (d >= far)
         return 0;
 
-    int vol = ((far - d) * 0x0fff) / far;
+    vol = ((far - d) * FullVolume) / far;
 
     gte_SetRotMatrix(&MikeCamera[Camera_CurrentMikeCamera].View);
 
@@ -1046,21 +900,19 @@ unsigned int Utils_CalculateSpatialAttenuation(const CVector &pos, int near, int
     gte_stlvl(&centre);
 
     if (!(centre.vx | centre.vz))
-        return static_cast<unsigned int>(vol) |
-               (static_cast<unsigned int>(vol) << 16);
+        return vol | (vol << RightChannelShift);
 
-    short heading = static_cast<short>(
-        (0x400 - ratan2(centre.vz, centre.vx)) & 0x0fff);
+    short heading = (UtilsQuarterTurn - ratan2(centre.vz, centre.vx)) & UtilsAngleMask;
     unsigned int behind = 0;
-    if (static_cast<unsigned int>(heading - 0x401) < 0x07ff)
+    if (heading > UtilsQuarterTurn && heading < 3 * UtilsQuarterTurn)
     {
-        behind = 0x80000000u;
+        behind = RearChannel;
         vol -= vol >> 4;
     }
 
     unsigned int left;
     unsigned int right;
-    if (heading < 0x800)
+    if (heading < UtilsHalfTurn)
     {
         left = vol - ((vol * Utils_Sine(heading)) >> 12);
         right = vol;
@@ -1071,10 +923,5 @@ unsigned int Utils_CalculateSpatialAttenuation(const CVector &pos, int near, int
         right = vol + ((vol * Utils_Sine(heading)) >> 12);
     }
 
-    return left | (right << 16) | behind;
+    return left | (right << RightChannelShift) | behind;
 }
-
-/**
- * `_GLOBAL_.I.ExplosionCentre` is generated by the ExplosionCentre owner above.
- * Its loop invokes the original empty CVector constructor for all three entries.
- */

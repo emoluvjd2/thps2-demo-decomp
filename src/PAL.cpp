@@ -1,59 +1,38 @@
-// PAL.cpp -- Reconstructed translation unit
-// Original: PAL.CPP
-// Functions: 13 reconstructed entries
-// Address range: 0x8004B6EC - 0x8004BF04
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// PAL.cpp -- Palette allocator: 16- and 256-colour CLUT slots in VRAM,
+// palette records and transparency handling.
+// Object: PAL.CPP, text 0x8004B6EC-0x8004BF04
 
-// Owner-local declarations attributed to PAL.cpp by MAIN.SYM.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef unsigned int uint;
-typedef unsigned char byte;
-typedef int undefined;
-typedef char undefined1;
-typedef short undefined2;
-typedef int undefined4;
-typedef unsigned long ulong;
-typedef unsigned char undefined3[3];
+#include "TYPES.h"
 
-#define PAL256_OWNER_DECLARATIONS
+// Palette coordinates, usage counter and editor transparency flag.
 #include "PAL256.h"
-#undef PAL256_OWNER_DECLARATIONS
-#define TOTALPALETTEUSAGE_OWNER_DECLARATION
 #include "TOTALPALETTEUSAGE.h"
-#define TRANSPARENTPALFOREDITOR_OWNER_DECLARATION
 #include "TRANSPARENTPALFOREDITOR.h"
 
-#define PAL_OWNER_DECLARATIONS
-#define PAL_OWNER_LAYOUT
 #include "PAL.h"
-#undef PAL_OWNER_LAYOUT
-#undef PAL_OWNER_DECLARATIONS
 #include "MEM.h"
 #include "PACK.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-/** Target-era external compiler view of PAL's list head. */
-extern tag_S_Pal *pPaletteList;
+bool TransparentPalForEditor = false;
+int TotalPaletteUsage = 0;
+tag_S_Pal *pPaletteList = 0;
+int Pal16X = 0;
+int Pal16Y = 0;
+int Pal256X = 0;
+int Pal256Y = 0;
 
-static u8 Free16Slots[Palette16SlotCount] __attribute__((section(".bss")));
-static u8 Free256Slots[Palette256SlotCount] __attribute__((section(".bss")));
-u8 HasTrans16[Palette16SlotCount] __attribute__((section(".data"))) = {};
-u8 HasTrans256[Palette256SlotCount] __attribute__((section(".data"))) = {};
+static Uint8 Free16Slots[Palette16SlotCount];
+static Uint8 Free256Slots[Palette256SlotCount];
+Uint8 HasTrans16[Palette16SlotCount] = {};
+Uint8 HasTrans256[Palette256SlotCount] = {};
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * Pal_Init__Fv — Initialize the PS1 palette VRAM system
+ * Initialize the PS1 palette VRAM system
  * Sets up VRAM regions for 256-color and 16-color palettes, initializes
  * availability tracking arrays, and clears the palette linked list.
  * VRAM layout:
@@ -65,14 +44,10 @@ u8 HasTrans256[Palette256SlotCount] __attribute__((section(".data"))) = {};
  *   All other indices = gray (128,128,128) = placeholder
  * After initialization, the availability arrays track which VRAM rows
  * are free for loading new palette data.
- * External globals
  *
- * Address:   0x8004B6EC, Size: 424 bytes (107 instructions)
- * Mangled:   Pal_Init__Fv
- * Demangled: void Pal_Init(void)
- * Match:     PERFECT (107/107)
+ * Address:   0x8004B6EC
+ * void Pal_Init(void)
  */
-
 void Pal_Init(void) {
     int i;
     RECT rec;
@@ -107,9 +82,9 @@ void Pal_Init(void) {
 
     // Clear default 256-color palette (slot 0) in VRAM
     Free256Slots[0] = 0;
-    rec.x = (short)Pal256X;
+    rec.x = Pal256X;
     rec.w = Palette256ColourCount;
-    rec.y = (short)Pal256Y;
+    rec.y = Pal256Y;
     rec.h = 1;
     ClearImage(&rec, 0, 0, 0);
     DrawSync(0);
@@ -122,8 +97,8 @@ void Pal_Init(void) {
 
     // Clear default 16-color palette (slot 0) in VRAM
     Free16Slots[0] = 0;
-    rec.x = (short)Pal16X;
-    rec.y = (short)Pal16Y;
+    rec.x = Pal16X;
+    rec.y = Pal16Y;
     rec.w = Palette16ColourCount;
     rec.h = 1;
     ClearImage(&rec, 0, 0, 0);
@@ -137,26 +112,22 @@ void Pal_Init(void) {
 }
 
 /**
- * Allocate and insert a palette record at the head of the owned list.
+ * Allocate and insert a palette record at the head of pPaletteList.
  * Initializes its checksum, usage, and residency fields and accounts for the
  * allocator's four-byte per-allocation overhead.
  *
- * Address:   0x8004B898, Size: 104 bytes (26 instructions)
- * Mangled:   NewPaletteEntry__FUi
- * Demangled: tag_S_Pal *NewPaletteEntry(unsigned int)
- * Match:     PERFECT (26/26)
+ * Address:   0x8004B898
+ * tag_S_Pal *NewPaletteEntry(unsigned int)
  *
- * @param checksum  Asset hash for content lookup.
+ * @param checksum  Checksum identifying the palette.
  * @return Newly allocated palette record.
  */
-
-tag_S_Pal *NewPaletteEntry(u32 checksum) {
+tag_S_Pal *NewPaletteEntry(Uint32 checksum) {
     tag_S_Pal *pNew;
     int totalUsage;
     tag_S_Pal *listHead;
 
-    pNew = static_cast<tag_S_Pal *>(
-        Mem_New(sizeof(tag_S_Pal), 0, 1));
+    pNew = (tag_S_Pal *)Mem_New(sizeof(tag_S_Pal), 0, 1);
     totalUsage = TotalPaletteUsage;
     listHead = pPaletteList;
     pNew->pPrevious = 0;
@@ -174,20 +145,17 @@ tag_S_Pal *NewPaletteEntry(u32 checksum) {
 }
 
 /**
- * RemovePaletteEntry__FP9tag_S_Pal — Remove palette entry from linked list
+ * Remove a palette entry from pPaletteList.
  * Doubly-linked list unlink: updates next's prev and prev's next to skip
  * around this entry. If entry is the list head, replaces head with next.
  * Frees memory and updates TotalPaletteUsage for the record and allocator
  * overhead.
  *
- * Address:   0x8004B900, Size: 116 bytes (29 instructions)
- * Mangled:   RemovePaletteEntry__FP9tag_S_Pal
- * Demangled: void RemovePaletteEntry(tag_S_Pal *)
- * Match:     PERFECT (29/29)
+ * Address:   0x8004B900
+ * void RemovePaletteEntry(tag_S_Pal *)
  *
- * @param pEntry  Entry to operate on.
+ * @param pEntry  Palette record to unlink and free.
  */
-
 void RemovePaletteEntry(tag_S_Pal *pEntry) {
     // Unlink: update next's prev pointer
     if (pEntry->pNext != 0) {
@@ -208,17 +176,14 @@ void RemovePaletteEntry(tag_S_Pal *pEntry) {
 
 /**
  * Search the palette list for a matching checksum.
- * Returns pointer to the matching tag_S_Pal entry, or 0 if not found.
  *
- * Address:   0x8004B974, Size: 56 bytes (14 instructions)
- * Mangled:   Pal_FindPaletteEntry__FUi
- * Demangled: tag_S_Pal *Pal_FindPaletteEntry(unsigned int)
- * Match:     PERFECT (14/14)
+ * Address:   0x8004B974
+ * tag_S_Pal *Pal_FindPaletteEntry(unsigned int)
  *
- * @param checksum  Asset hash for content lookup.
+ * @param checksum  Checksum of the palette to find.
  * @return Matching palette record, or null when absent.
  */
-tag_S_Pal *Pal_FindPaletteEntry(u32 checksum) {
+tag_S_Pal *Pal_FindPaletteEntry(Uint32 checksum) {
     tag_S_Pal *pSearch;
 
     for (pSearch = pPaletteList;
@@ -229,18 +194,16 @@ tag_S_Pal *Pal_FindPaletteEntry(u32 checksum) {
 }
 
 /**
- * Pal_RemoveUnusedPalettes__Fv — Garbage-collect unreferenced palette entries
- * Walks the entire palette linked list. For each entry with usageCount == 0:
- *   - If typeFlags bit 0 (16-color): marks Free16Slots[slotIndex] = 1
- *   - If typeFlags bit 1 (256-color): marks Free256Slots[slotIndex] = 1
+ * Garbage-collect unreferenced palette entries
+ * Walks the entire palette linked list. For each entry with Usage == 0:
+ *   - If flags bit 0 (16-color): marks Free16Slots[slot] = 1
+ *   - If flags bit 1 (256-color): marks Free256Slots[slot] = 1
  *   - Removes the palette entry from the list
  * Uses a save-next-before-remove pattern since RemovePaletteEntry frees memory.
  *
- * Address:   0x8004B9AC, Size: 188 bytes (47 instructions)
- * Mangled:   Pal_RemoveUnusedPalettes__Fv
- * Demangled: void Pal_RemoveUnusedPalettes(void)
+ * Address:   0x8004B9AC
+ * void Pal_RemoveUnusedPalettes(void)
  */
-
 void Pal_RemoveUnusedPalettes(void) {
     tag_S_Pal *pPal;
     tag_S_Pal *pNext;
@@ -264,17 +227,15 @@ void Pal_RemoveUnusedPalettes(void) {
 }
 
 /**
- * GetFree16Slot__Fv — Find a free 16-color palette VRAM slot
+ * Find a free 16-color palette VRAM slot
  * Scans Free16Slots[0..255] for the first available slot (value != 0).
  * Marks the found slot as used (0) and returns its index.
  * If no slot is free, returns 256 (past end) — caller must handle.
  *
- * Address:   0x8004BA68, Size: 80 bytes (20 instructions)
- * Mangled:   GetFree16Slot__Fv
- * Demangled: int GetFree16Slot(void)
- * Match:     PERFECT (20/20)
+ * Address:   0x8004BA68
+ * int GetFree16Slot(void)
  *
- * @return i
+ * @return Index of the reserved slot, or 256 when none was free.
  */
 int GetFree16Slot(void) {
     int i;
@@ -296,10 +257,8 @@ int GetFree16Slot(void) {
  * slot's CLUT value. When the matching slot is found, marks it as available
  * (Free16Slots[i] = 1).
  *
- * Address:   0x8004BAB8, Size: 100 bytes (25 instructions)
- * Mangled:   Free16Slot__FUs
- * Demangled: void Free16Slot(unsigned short)
- * Match:     PERFECT (25/25)
+ * Address:   0x8004BAB8
+ * void Free16Slot(unsigned short)
  *
  * @param clut  Palette CLUT (color lookup table) address.
  */
@@ -316,16 +275,14 @@ void Free16Slot(unsigned short clut) {
 
 
 /**
- * GetFree256Slot__Fv — Find a free 256-color palette VRAM slot
+ * Find a free 256-color palette VRAM slot
  * Scans Free256Slots[0..74] for the first available slot (value != 0).
  * Marks the found slot as used (0) and returns its index.
  *
- * Address:   0x8004BB1C, Size: 80 bytes (20 instructions)
- * Mangled:   GetFree256Slot__Fv
- * Demangled: int GetFree256Slot(void)
- * Match:     PERFECT (20/20)
+ * Address:   0x8004BB1C
+ * int GetFree256Slot(void)
  *
- * @return i
+ * @return Index of the reserved slot, or 75 when none was free.
  */
 int GetFree256Slot(void) {
     int i;
@@ -347,10 +304,8 @@ int GetFree256Slot(void) {
  * slot's CLUT value. When the matching slot is found, marks it as available
  * (Free256Slots[i] = 1).
  *
- * Address:   0x8004BB6C, Size: 100 bytes (25 instructions)
- * Mangled:   Free256Slot__FUs
- * Demangled: void Free256Slot(unsigned short)
- * Match:     PERFECT (25/25)
+ * Address:   0x8004BB6C
+ * void Free256Slot(unsigned short)
  *
  * @param clut  Palette CLUT (color lookup table) address.
  */
@@ -367,18 +322,16 @@ void Free256Slot(unsigned short clut) {
 
 
 /**
- * Get256SlotNumber__FUs — Look up a 256-color palette slot by CLUT value
+ * Look up a 256-color palette slot by CLUT value
  * Iterates all 75 256-color palette slots, calling GetClut to compute each
  * slot's CLUT value. Returns the slot index when a match is found, or 75
  * if no match exists.
  *
- * Address:   0x8004BBD0, Size: 84 bytes (21 instructions)
- * Mangled:   Get256SlotNumber__FUs
- * Demangled: int Get256SlotNumber(unsigned short)
- * Match:     PERFECT (21/21)
+ * Address:   0x8004BBD0
+ * int Get256SlotNumber(unsigned short)
  *
  * @param clut  Palette CLUT (color lookup table) address.
- * @return i
+ * @return Index of the slot with that CLUT, or 75 when none matches.
  */
 int Get256SlotNumber(unsigned short clut) {
     int i;
@@ -395,36 +348,35 @@ int Get256SlotNumber(unsigned short clut) {
 /**
  * Load palette data into VRAM while detecting and remapping transparency.
  *
- * The `$4` entry cursor, empty scheduling constraint, and explicit 16-bit
- * normalization remain load-bearing under GCC 2.91. Clean-source variants
- * were measured before retaining each one.
+ * The first magenta (0x7C1F) colour becomes transparent black.  Before it,
+ * only black colours get the semi-transparency bit (every colour when
+ * TransparentPalForEditor is set); after it, every non-magenta colour does,
+ * and a palette with no magenta gets the bit on all colours.  With
+ * Remap, the transparent colour is swapped into entry zero and its old index
+ * is kept in RemapIndex.  The colours go to a free 16- or 256-colour slot.
  *
- * Address:   0x8004BC24, Size: 608 bytes (152 instructions)
- * Mangled:   Pal_LoadPalette__FUiPUiUci
- * Demangled: tag_S_Pal *Pal_LoadPalette(unsigned int, unsigned int *, unsigned char, int)
- * Match:     PERFECT (152/152)
+ * Address:   0x8004BC24
+ * tag_S_Pal *Pal_LoadPalette(unsigned int, unsigned int *, unsigned char, int)
  *
  * @param checksum  Asset checksum for the new palette record.
  * @param pData  Packed ABGR1555 palette colours.
- * @param flags  Palette-format flags.
+ * @param flags  PaletteFlag16Colour for a 16-colour palette; otherwise the
+ *               palette has 256 colours.
  * @param Remap  Whether to move the transparent colour to entry zero.
  * @return Newly allocated and resident palette record.
  */
-
 tag_S_Pal *Pal_LoadPalette(
     unsigned int checksum, unsigned int *pData, unsigned char flags, int Remap) {
     tag_S_Pal *pNew;
     int transparent_encountered;
-    register u16 *pEntry asm("$4");
-    int i;
-    int transparent_index;
-    int entries;
-    u16 color;
+    Uint16 *pEntry;
     RECT rec;
+    int entries;
+    int transparent_index;
 
     pNew = NewPaletteEntry(checksum);
     transparent_encountered = 0;
-    pEntry = reinterpret_cast<u16 *>(pData);
+    pEntry = (Uint16 *)pData;
     entries = Palette256ColourCount;
     pNew->flags = flags;
     rec.h = 1;
@@ -433,77 +385,69 @@ tag_S_Pal *Pal_LoadPalette(
         entries = Palette16ColourCount;
     }
 
-    transparent_index = 0;
-    i = 0;
-    if (entries != 0) {
-        do {
-            color = *pEntry;
-            if ((color & 0x7FFF) == 0x7C1F) {
-                // Transparent key color (magenta)
-                if (transparent_encountered == 0) {
-                    *pEntry = 0;
-                    transparent_index = i;
-                    transparent_encountered = 1;
+    {
+        int i;
+        transparent_index = 0;
+        i = 0;
+        if (entries != 0) {
+            do {
+                if ((*pEntry & 0x7FFF) == 0x7c1f) {
+                    // Transparent key color (magenta)
+                    if (transparent_encountered == 0) {
+                        *pEntry = 0;
+                        transparent_index = i;
+                        transparent_encountered = 1;
+                    }
+                } else {
+                    if (transparent_encountered != 0) goto store_color;
+                    if ((*pEntry & 0xFFFF) == 0) goto store_color;
+                    if (TransparentPalForEditor != 0) {
+                        store_color:
+                        *pEntry = *pEntry | 0x8000;
+                    }
                 }
-            } else {
-                if (transparent_encountered != 0) goto store_color;
-                {
-                    u16 colorTest;
-                    asm("andi %0, %1, 0xFFFF"
-                        : "=r"(colorTest) : "r"(color));
-                    if (colorTest == 0) goto store_color;
-                }
-                if (TransparentPalForEditor != 0) {
-                    store_color:
-                    *pEntry = color | 0x8000;
-                }
-            }
-            i = i + 1;
-            pEntry = pEntry + 1;
-        } while (i < entries);
+                i = i + 1;
+                pEntry = pEntry + 1;
+            } while (i < entries);
+        }
     }
 
     // Swap transparent color to index 0
     if (Remap != 0 && transparent_encountered != 0) {
-        u16 tmp;
-        tmp = *reinterpret_cast<u16 *>(pData);
-        u16 transColor = *PAL_COLOUR_AT_INDEX(pData, transparent_index);
+        Uint16 tmp;
+        tmp = *pData;
+        Uint16 transColor = *PAL_COLOUR_AT_INDEX(pData, transparent_index);
         *PAL_COLOUR_AT_INDEX(pData, transparent_index) = tmp;
-        *reinterpret_cast<u16 *>(pData) = transColor;
-        pNew->RemapIndex = (u8)transparent_index;
+        *(Uint16 *)pData = transColor;
+        pNew->RemapIndex = transparent_index;
     } else {
         pNew->RemapIndex = 0;
     }
 
     // If no transparent found, set STP bit on all colors
     if (transparent_encountered == 0) {
-        pEntry = reinterpret_cast<u16 *>(pData);
-        asm("");
-        if (transparent_encountered < entries) {
-            i = 0;
-            do {
-                i = i + 1;
-                *pEntry = *pEntry | 0x8000;
-                pEntry = pEntry + 1;
-            } while (i < entries);
+        pEntry = (Uint16 *)pData;
+        for (int i = 0; i < entries; i++) {
+            *pEntry = *pEntry | 0x8000;
+            pEntry = pEntry + 1;
         }
     }
 
     if (entries == Palette16ColourCount) {
-        pNew->slot = (u8)GetFree16Slot();
-        rec.x = (short)Pal16X;
+        pNew->slot = GetFree16Slot();
+        rec.x = Pal16X;
         rec.y = (short)(Pal16Y + pNew->slot);
-        pNew->Clut = (u16)(((Pal16Y + pNew->slot) << 6) | ((Pal16X >> 4) & 0x3F));
+        pNew->Clut = (Uint16)(((Pal16Y + pNew->slot) << 6) | ((Pal16X >> 4) & 0x3F));
         if (transparent_encountered != 0) {
             HasTrans16[pNew->slot] = 1;
         } else {
             HasTrans16[pNew->slot] = 0;
         }
     } else {
-        pNew->slot = (u8)GetFree256Slot();
-        rec.x = (short)Pal256X;
+        pNew->slot = GetFree256Slot();
+        rec.x = Pal256X;
         rec.y = (short)(Pal256Y + pNew->slot);
-        pNew->Clut = (u16)(((Pal256Y + pNew->slot) << 6) | ((Pal256X >> 4) & 0x3F));
+        pNew->Clut = (Uint16)(((Pal256Y + pNew->slot) << 6) | ((Pal256X >> 4) & 0x3F));
         if (transparent_encountered != 0) {
             HasTrans256[pNew->slot] = 1;
         } else {
@@ -511,26 +455,23 @@ tag_S_Pal *Pal_LoadPalette(
         }
     }
 
-    rec.w = (short)entries;
-    LoadImage(&rec, reinterpret_cast<unsigned long *>(pData));
+    rec.w = entries;
+    LoadImage(&rec, (unsigned long *)pData);
     pNew->InVRAM = 1;
     return pNew;
 }
 
 
 /**
- * Pal_CopyToMemory__FP9tag_S_PalPv — Copy palette data from VRAM to memory
+ * Copy palette data from VRAM to memory
  * Reads a palette's VRAM region into a memory buffer via StoreImage.
  * Builds a RECT on the stack based on the palette type:
- *   16-color (typeFlags bit 0 set):  w=16,  VRAM coords from Pal16 globals
- *   256-color (typeFlags bit 0 clear): w=256, VRAM coords from Pal256 globals
- * Y coordinate = base Y + slotIndex; height is always 1 row.
- * External globals
+ *   16-color (flags bit 0 set):  w=16,  VRAM coords from Pal16 globals
+ *   256-color (flags bit 0 clear): w=256, VRAM coords from Pal256 globals
+ * Y coordinate = base Y + slot; height is always 1 row.
  *
- * Address:   0x8004BE84, Size: 128 bytes (32 instructions)
- * Mangled:   Pal_CopyToMemory__FP9tag_S_PalPv
- * Demangled: void Pal_CopyToMemory(tag_S_Pal *, void *)
- * Match:     PERFECT (32/32)
+ * Address:   0x8004BE84
+ * void Pal_CopyToMemory(tag_S_Pal *, void *)
  *
  * @param p_pal  Palette record identifying the VRAM slot.
  * @param p_buffer  Destination buffer for palette colours.
@@ -540,47 +481,42 @@ void Pal_CopyToMemory(tag_S_Pal *p_pal, void *p_buffer) {
 
     if (p_pal->flags & PaletteFlag16Colour) {
         // 16-color palette
-        rc.x = (short)Pal16X;
+        rc.x = Pal16X;
         rc.w = Palette16ColourCount;
         rc.h = 1;
         rc.y = (short)(Pal16Y + p_pal->slot);
     } else {
         // 256-color palette
-        rc.x = (short)Pal256X;
+        rc.x = Pal256X;
         rc.w = Palette256ColourCount;
         rc.h = 1;
         rc.y = (short)(Pal256Y + p_pal->slot);
     }
-    StoreImage(&rc, reinterpret_cast<unsigned long *>(p_buffer));
+    StoreImage(&rc, (unsigned long *)p_buffer);
 }
 
 /**
- * Pal_StoreFromMemory__FP9tag_S_PalPv — Upload palette from RAM to VRAM
- * Reverse of Pal_CopyToMemory: uploads palette data from RAM to VRAM.
- * Checks typeFlags bit 0 to determine 16-color vs 256-color palette,
+ * Upload palette data from RAM to VRAM; the reverse of Pal_CopyToMemory.
+ * Checks flags bit 0 to determine 16-color vs 256-color palette,
  * then calls the appropriate PSY-Q LoadClut function with VRAM coordinates
  * derived from the palette slot index.
- * For 16-color (bit 0 set): LoadClut2(data, Pal16X, Pal16Y + slotIndex)
- * For 256-color (bit 0 clear): LoadClut(data, Pal256X, Pal256Y + slotIndex)
- * External globals ($gp-relative)
+ * For 16-color (bit 0 set): LoadClut2(data, Pal16X, Pal16Y + slot)
+ * For 256-color (bit 0 clear): LoadClut(data, Pal256X, Pal256Y + slot)
  *
- * Address:   0x8004BF04, Size: 96 bytes (24 instructions)
- * Mangled:   Pal_StoreFromMemory__FP9tag_S_PalPv
- * Demangled: void Pal_StoreFromMemory(tag_S_Pal *, void *)
- * Match:     PERFECT (24/24)
+ * Address:   0x8004BF04
+ * void Pal_StoreFromMemory(tag_S_Pal *, void *)
  *
  * @param p_pal  Palette record identifying the VRAM slot.
  * @param p_buffer  Source buffer containing palette colours.
  */
-
 void Pal_StoreFromMemory(tag_S_Pal *p_pal, void *p_buffer) {
     if (p_pal->flags & PaletteFlag16Colour) {
         /* 16-color palette */
-        LoadClut2(reinterpret_cast<unsigned long *>(p_buffer),
+        LoadClut2((unsigned long *)p_buffer,
                   Pal16X, Pal16Y + p_pal->slot);
     } else {
         /* 256-color palette */
-        LoadClut(reinterpret_cast<unsigned long *>(p_buffer),
+        LoadClut((unsigned long *)p_buffer,
                  Pal256X, Pal256Y + p_pal->slot);
     }
 }

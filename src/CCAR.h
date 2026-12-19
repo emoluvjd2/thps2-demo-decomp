@@ -1,14 +1,17 @@
+#include "CBADDY.h"
+
 #ifndef CCAR_INC_H
 #define CCAR_INC_H
 
-/** Traffic car state extending the shared baddy layout. */
+/** Traffic car: a baddy that drives along a road route. */
 struct CCar : CBaddy {
     /** Initialize a traffic car from one trigger record. */
     CCar(short *pInfo, int nodeIndex, int type);
+    virtual ~CCar();
     /** Advance the car along its road route. */
-    void AI();
+    virtual void AI();
     /** Accept one scripted car command. */
-    int ExecuteCommand(unsigned short command);
+    virtual int ExecuteCommand(unsigned short command);
 
     int mCurrentRoadSegment;
     int mHonkLock;

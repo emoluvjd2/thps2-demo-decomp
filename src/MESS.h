@@ -1,31 +1,25 @@
-// Shared message-animation layout and callable renderer interface.
-#ifdef MESS_DECLARE_OWNER_STATE_VIEW
-struct Message;
+// Message animation programs, font and message-list state, and the text
+// measurement, drawing and font functions of MESS.cpp.
+#ifndef MESS_INC_H
+#define MESS_INC_H
 
-/** Palette slot currently assigned to the active message font. */
+/** CLUT holding the palette of the most recently loaded font. */
 extern unsigned short Clut;
 
 /** Index of the font used by message measurement and rendering. */
 extern int Current_font;
 
-/** Selects the loaded-font renderer instead of the legacy panel font. */
+/** Selects the loaded-font renderer instead of the legacy big font. */
 extern unsigned char NewFont;
 
-/** Number of populated entries in the MESS-owned font table. */
+/** Number of font-table entries in use. */
 extern int Num_fonts;
 
-/** Head of the active intrusive message list. */
-extern Message *pMessages;
-
-#undef MESS_DECLARE_OWNER_STATE_VIEW
-#endif
-
-#ifndef MESS_INC_H
-#define MESS_INC_H
-
-struct Message;
-
-/** One 32-byte message animation program shared with message callers. */
+/**
+ * One step of a message animation program: its duration, start and end scale,
+ * colour, angle and position, flashing and colour cycling, and the offset of
+ * the step that follows.
+ */
 struct SMessageProg {
     unsigned short Duration;
     unsigned char Semitrans;
@@ -49,19 +43,27 @@ struct SMessageProg {
     signed char NextOff;
 };
 
-#ifdef MESS_OWNER_DECLARATIONS
-#define MESS_PROGRAM_DECL_ATTR
-#else
-#define MESS_PROGRAM_DECL_ATTR __attribute__((section(".data")))
-#endif
+/** One active on-screen message, linked into the pMessages list. */
+struct Message {
+    char *pText;
+    unsigned short T;
+    unsigned short T_total;
+    short xOffset;
+    short yOffset;
+    bool recenter;
+    SMessageProg *pProg;
+    Message *pNext;
+    Message *pPrevious;
+};
+
+/** Head of the active intrusive message list. */
+extern Message *pMessages;
 
 /** Standard zoom-in, hold, and zoom-out message animation. */
-extern "C" SMessageProg Messprog_Zoom[5] MESS_PROGRAM_DECL_ATTR;
+extern SMessageProg Messprog_Zoom[5];
 
 /** Goal/tape notification variant with color cycling enabled. */
-extern "C" SMessageProg Messprog_Goal[5] MESS_PROGRAM_DECL_ATTR;
-
-#undef MESS_PROGRAM_DECL_ATTR
+extern SMessageProg Messprog_Goal[5];
 
 /** Select the justification used by subsequent message draws. */
 void Mess_SetTextJustify(unsigned char justify);
@@ -79,7 +81,7 @@ void Mess_SetSort(int sort);
 void Mess_SetRGB(unsigned char red, unsigned char green, unsigned char blue,
                  int semitrans);
 
-/** Draw one string with the active panel font. */
+/** Draw one string with the active font through the panel primitive list. */
 int Mess_DrawPanelText(int x, int y, const char *message, int angle,
                        unsigned int fireRGB, int fireSquash);
 
@@ -113,7 +115,7 @@ int Mess_DrawText(int x, int y, const char *message, int drawSolid,
 int Mess_LoadFont(char *filename, char *fileBuffer, int charSeparation,
                   int shadowOffset, int width);
 
-/** Load a font from the packed-file system. */
+/** Load a font file and install it. */
 int Mess_LoadFont(char *filename, int charSeparation,
                   int shadowOffset, int width);
 
@@ -132,14 +134,4 @@ void Mess_SetFontScale(unsigned int scale);
 /** Return the active font's 8.8 fixed-point scale. */
 int Mess_GetFontScale(void);
 
-typedef char message_program_size_must_be_32[
-    (sizeof(SMessageProg) == 32) ? 1 : -1];
-
 #endif // MESS_INC_H
-
-#ifdef MESS_DECLARE_SAVED_COLOR_STATE_VIEW
-/** GP-relative access view of MESS's owner-local saved text color. */
-extern unsigned int LastFlagsBGR __attribute__((section(".sbss")));
-
-#undef MESS_DECLARE_SAVED_COLOR_STATE_VIEW
-#endif

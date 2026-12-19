@@ -1,37 +1,18 @@
-// TRICKTIPS.cpp -- Reconstructed translation unit
-// Original: TRICKTIPS.CPP
-// Functions: 7
-// Address range: 0x80073274 - 0x80074008
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// TRICKTIPS.cpp -- Trick tips: the hint messages shown during career play,
+// chosen from what the skater has been doing.
+// Object: TRICKTIPS.CPP, text 0x80073274-0x80074008
 
 #include "TRICKTIPS.h"
 #include "MAIN.h"
 #include "STATS.h"
 
-/** First-field view needed for the playback-mode guards. */
-struct SVideoInfo {
-    int VideoMode;
-};
+#include "SVIDEOINFO.h"
 
-/** Proven CBruce counter slice used by the monitor. */
-struct TrickTipsSkater {
-    char pad_0000[0xec0];
-    int mNumGrinds;
-    char pad_0ec4[0x120];
-    int mBails;
-    int mPerpendicularBails;
-    int mTrickBails;
-    int mRailBails;
-    int mJumps;
-    int mWeakJumps;
-    int mAirs;
-    int mTricks;
-    int mRails;
-    int mAirPolys;
-    int mAirPolyBreaks;
-    int mBigAirs;
-};
+#include "CBRUCE.h"
+#include "CAREER.h"
+#include "MESS.h"
+#include "PAD.h"
+#include "MECHLIST.h"
 
 enum TrickTipsConstant {
     TrickTipsPlaybackVideoMode = 2,
@@ -47,371 +28,89 @@ enum TrickTipsConstant {
     TrickTipsReminderDelay = 600
 };
 
-typedef char TrickTips_Skater_prefix_must_be_4116[
-    (sizeof(TrickTipsSkater) == 4116) ? 1 : -1];
-typedef char TrickTips_Monitor_size_must_be_276[
-    (sizeof(CTrickTipMonitor) == 276) ? 1 : -1];
-
-#define CAREER_LAYOUT_DECLARATIONS
-#include "CAREER.h"
-#undef CAREER_LAYOUT_DECLARATIONS
-#include "MESS.h"
-#include "PAD.h"
-
-/** View the counter fields proved for the current gameplay skater. */
-static inline TrickTipsSkater *TrickTips_AsSkater(CBruce *skater)
-{
-    return reinterpret_cast<TrickTipsSkater *>(skater);
-}
-
-// === Vtable forward declarations ===
-#define TRICKTIPS_DECLARE_MONITOR_VTABLE_ADDRESSES
-#include "TRICKTIPS.h"
-#include "MECHLIST.h"
-
-/** Deferred owner-local destructor bodies referenced by the two vtables. */
-extern "C" {
-static inline void __DOT__16CTrickTipMonitor(
-    CTrickTipMonitor *self, int __in_chrg);
-static inline void __DOT__6CClass_80073FD8(
-    CClass *self, int __in_chrg);
-}
-
-/** Restore the private base vtable and optionally release the object. */
-inline void __DOT__6CClass_80073FD8(CClass *self, int __in_chrg)
-{
-    self->vtable = &__vt_16CTrickTipMonitor;
-    if (__in_chrg & 1)
-        CClass::operator delete(self);
-}
-
-/** Destroy the complete monitor through its recovered owner-local vtable. */
-inline void __DOT__16CTrickTipMonitor(
-    CTrickTipMonitor *self, int __in_chrg)
-{
-    self->CClass.vtable = &__vt_16CTrickTipMonitor;
-    if (__in_chrg & 1)
-        CClass::operator delete(self);
-}
-
-/**
- * Long trick-tip lines emitted in read-only data by the original owner.
- *
- * The fixed field widths preserve the compiler's four-byte string alignment
- * while retaining meaningful names for every line used by TRICKTIP.
- */
-struct TrickTipLongTextBlock
-{
-    char DontHoldForward[0x14];
-    char LandStraightTo[0x14];
-    char FinishYourTricks[0x14];
-    char ReleaseXToJump[0x1c];
-    char HoldJumpLonger[0x14];
-    char TheTopOfRamps[0x14];
-    char GetOverPoolLip[0x14];
-    char RightToBalance[0x14];
-    char PressJumpWhile[0x14];
-    char GrindingToOllieOut[0x18];
-    char SpinVertTricks[0x14];
-};
-
-typedef char TrickTipLongTextBlock_size_must_be_0xE8[
-    (sizeof(TrickTipLongTextBlock) == 0xe8) ? 1 : -1];
-
-static TrickTipLongTextBlock TrickTipLongText
-    __attribute__((section(".rdata"), aligned(4))) = {
-    "DONT HOLD FORWARD",
-    "LAND STRAIGHT TO",
-    "FINISH YOUR TRICKS",
-    "RELEASE X TO JUMP (OLLIE)",
-    "HOLD JUMP LONGER",
-    "THE TOP OF RAMPS",
-    "GET OVER POOL LIP",
-    "RIGHT TO BALANCE",
-    "PRESS JUMP WHILE",
-    "GRINDING TO OLLIE OUT",
-    "SPIN VERT TRICKS",
-};
-
 /** Labels prepended to trick-tip and reminder messages. */
-static char TrickTipLabel[] __attribute__((section(".sdata"), aligned(4))) =
-    "TIP: ";
-char *TEXT_TIP __attribute__((section(".sdata"))) = TrickTipLabel;
-static char TrickTipRememberLabel[]
-    __attribute__((section(".sdata"), aligned(4))) = "REMEMBER: ";
-char *TEXT_REMEMBER __attribute__((section(".sdata"))) =
-    TrickTipRememberLabel;
+char *TEXT_TIP = "TIP: ";
+char *TEXT_REMEMBER = "REMEMBER: ";
 
 /**
- * Complete-object vtable installed by the static monitor constructor.
+ * Trick-tip descriptors and their message lines.
  */
-int __vt_16CTrickTipMonitor_complete
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-struct TrickTipMonitorCompleteVtableTailLayout
-{
-    void *reserved;
-    void (*destroy)(CTrickTipMonitor *, int);
-    void *unused;
-};
-static TrickTipMonitorCompleteVtableTailLayout
-    TrickTipMonitorCompleteVtableTail
-    __attribute__((section(".sdata"), aligned(4))) = {
-    0,
-    &__DOT__16CTrickTipMonitor,
-    0,
-};
-
-/**
- * Destruction-phase vtable installed before the CClass base destructor.
- */
-int __vt_16CTrickTipMonitor
-    __attribute__((section(".sdata"), aligned(4))) = 0;
-struct TrickTipMonitorVtableTailLayout
-{
-    void *reserved;
-    void (*destroyBase)(CClass *, int);
-};
-static TrickTipMonitorVtableTailLayout TrickTipMonitorVtableTail
-    __attribute__((section(".sdata"), aligned(4))) = {
-    0,
-    &__DOT__6CClass_80073FD8,
-};
-
-/**
- * Short trick-tip lines emitted in small data by the original owner.
- *
- * These fixed field widths make the original four-byte string padding
- * explicit without reducing the recovered text to an opaque byte blob.
- */
-struct TrickTipSmallTextBlock
-{
-    char HoldJumpTo[0x10];
-    char CrouchAnd[0x0c];
-    char GoFaster[0x0c];
-    char UnlessYouWant[0x10];
-    char ToLeaveRamps[0x10];
-    char AvoidBailing[0x10];
-    char BeforeLanding[0x10];
-    char ToOllieHigher[0x10];
-    char ReleaseJumpAt[0x10];
-    char ForBigAir[0x0c];
-    char HoldForwardTo[0x10];
-    char PressGrind[0x0c];
-    char ButtonNear[0x0c];
-    char RailsAndLips[0x10];
-    char UseLeftAnd[0x10];
-    char WhileGrinding[0x10];
-    char LandingTricks[0x10];
-    char IncreasesYour[0x10];
-    char TopSpeed[0x0c];
-    char VaryYour[0x0c];
-    char TricksFor[0x0c];
-    char HigherScores[0x10];
-    char LookForGaps[0x10];
-    char ToJumpFor[0x0c];
-    char ExtraPoints[0x10];
-    char GrindEvery[0x0c];
-    char LipAndEdge[0x10];
-    char ScorePoints[0x10];
-    char ToFillYour[0x10];
-    char SpecialBar[0x0c];
-    char Line540Or720For[0x10];
-    char HugeMultipiers[0x10];
-    char AttemptSpecial[0x10];
-    char TricksWhen[0x0c];
-    char PoweredUp[0x0c];
-    char EarnTapes[0x0c];
-    char ByCompleting[0x10];
-    char LevelGoals[0x0c];
-    char TapesUnlock[0x10];
-    char NewLevels[0x0c];
-    char AndDecks[0x0c];
-    char TapUp[0x08];
-    char ThenJump[0x0c];
-    char ToNollie[0x0c];
-    char DoubleTapUp[0x10];
-    char ToFastplant[0x10];
-    char UseFastplants[0x10];
-    char ToLaunchTo[0x10];
-    char HighLedges[0x0c];
-    char UseR1AndL1[0x10];
-    char ToSpinFaster[0x10];
-    char OllieIntoWall[0x10];
-    char AndHitGrind[0x10];
-    char ToWallride[0x0c];
-    char HoldUpAnd[0x0c];
-    char GrindToDoA[0x10];
-    char Handplant[0x0c];
-};
-
-typedef char TrickTipSmallTextBlock_size_must_be_0x32C[
-    (sizeof(TrickTipSmallTextBlock) == 0x32c) ? 1 : -1];
-typedef char CTrickTipText_size_must_be_0x14[
-    (sizeof(CTrickTipText) == 0x14) ? 1 : -1];
-
-static TrickTipSmallTextBlock TrickTipSmallText
-    __attribute__((section(".sdata"), aligned(4))) = {
-    "HOLD JUMP TO",
-    "CROUCH AND",
-    "GO FASTER",
-    "UNLESS YOU WANT",
-    "TO LEAVE RAMPS",
-    "AVOID BAILING",
-    "BEFORE LANDING",
-    "TO OLLIE HIGHER",
-    "RELEASE JUMP AT",
-    "FOR BIG AIR",
-    "HOLD FORWARD TO",
-    "PRESS GRIND",
-    "BUTTON NEAR",
-    "RAILS AND LIPS",
-    "USE LEFT AND",
-    "WHILE GRINDING",
-    "LANDING TRICKS",
-    "INCREASES YOUR",
-    "TOP SPEED",
-    "VARY YOUR",
-    "TRICKS FOR",
-    "HIGHER SCORES",
-    "LOOK FOR GAPS",
-    "TO JUMP FOR",
-    "EXTRA POINTS",
-    "GRIND EVERY",
-    "LIP AND EDGE",
-    "SCORE POINTS",
-    "TO FILL YOUR",
-    "SPECIAL BAR",
-    "540 OR 720 FOR",
-    "HUGE MULTIPIERS",
-    "ATTEMPT SPECIAL",
-    "TRICKS WHEN",
-    "POWERED UP",
-    "EARN TAPES",
-    "BY COMPLETING",
-    "LEVEL GOALS",
-    "TAPES UNLOCK",
-    "NEW LEVELS",
-    "AND DECKS",
-    "TAP UP",
-    "THEN JUMP",
-    "TO NOLLIE",
-    "DOUBLE TAP UP",
-    "TO FASTPLANT",
-    "USE FASTPLANTS",
-    "TO LAUNCH TO",
-    "HIGH LEDGES",
-    "USE R1 AND L1",
-    "TO SPIN FASTER",
-    "OLLIE INTO WALL",
-    "AND HIT GRIND",
-    "TO WALLRIDE",
-    "HOLD UP AND",
-    "GRIND TO DO A",
-    "HANDPLANT",
-};
-
-/**
- * Target-owned trick-tip descriptors and their recovered message lines.
- */
-static CTrickTipText TRICKTIP[27]
-    __attribute__((section(".rdata"), aligned(4))) = {
-    { START_TIP, 2, TrickTipSmallText.HoldJumpTo,
-      TrickTipSmallText.CrouchAnd, TrickTipSmallText.GoFaster },
-    { ANYTIME_TIP, 2, TrickTipLongText.DontHoldForward,
-      TrickTipSmallText.UnlessYouWant, TrickTipSmallText.ToLeaveRamps },
-    { BAIL_TIP, 2, TrickTipLongText.LandStraightTo,
-      TrickTipSmallText.AvoidBailing, 0 },
-    { BAIL_TIP, 2, TrickTipLongText.FinishYourTricks,
-      TrickTipSmallText.BeforeLanding, 0 },
-    { ANYTIME_TIP, 2, TrickTipLongText.ReleaseXToJump, 0, 0 },
-    { ANYTIME_TIP, 2, TrickTipLongText.HoldJumpLonger,
-      TrickTipSmallText.ToOllieHigher, 0 },
-    { ANYTIME_TIP, 2, TrickTipSmallText.ReleaseJumpAt,
-      TrickTipLongText.TheTopOfRamps, TrickTipSmallText.ForBigAir },
-    { ANYTIME_TIP, 2, TrickTipSmallText.HoldForwardTo,
-      TrickTipLongText.GetOverPoolLip, 0 },
-    { START_TIP, 2, TrickTipSmallText.PressGrind,
-      TrickTipSmallText.ButtonNear, TrickTipSmallText.RailsAndLips },
-    { BAIL_TIP, 2, TrickTipSmallText.UseLeftAnd,
-      TrickTipLongText.RightToBalance, TrickTipSmallText.WhileGrinding },
-    { ANYTIME_TIP, 2, TrickTipLongText.PressJumpWhile,
-      TrickTipLongText.GrindingToOllieOut, 0 },
-    { START_TIP, 2, TrickTipSmallText.LandingTricks,
-      TrickTipSmallText.IncreasesYour, TrickTipSmallText.TopSpeed },
-    { START_TIP, 2, TrickTipSmallText.VaryYour,
-      TrickTipSmallText.TricksFor, TrickTipSmallText.HigherScores },
-    { START_TIP, 2, TrickTipSmallText.LookForGaps,
-      TrickTipSmallText.ToJumpFor, TrickTipSmallText.ExtraPoints },
-    { START_TIP, 2, TrickTipSmallText.GrindEvery,
-      TrickTipSmallText.LipAndEdge, 0 },
-    { START_TIP, 2, TrickTipSmallText.ScorePoints,
-      TrickTipSmallText.ToFillYour, TrickTipSmallText.SpecialBar },
-    { START_TIP, 2, TrickTipLongText.SpinVertTricks,
-      TrickTipSmallText.Line540Or720For, TrickTipSmallText.HugeMultipiers },
-    { START_TIP, 2, TrickTipSmallText.AttemptSpecial,
-      TrickTipSmallText.TricksWhen, TrickTipSmallText.PoweredUp },
-    { START_TIP, 2, TrickTipSmallText.EarnTapes,
-      TrickTipSmallText.ByCompleting, TrickTipSmallText.LevelGoals },
-    { START_TIP, 2, TrickTipSmallText.TapesUnlock,
-      TrickTipSmallText.NewLevels, TrickTipSmallText.AndDecks },
-    { START_TIP, 1, TrickTipSmallText.TapUp,
-      TrickTipSmallText.ThenJump, TrickTipSmallText.ToNollie },
-    { START_TIP, 2, TrickTipSmallText.DoubleTapUp,
-      TrickTipSmallText.ThenJump, TrickTipSmallText.ToFastplant },
-    { START_TIP, 2, TrickTipSmallText.UseFastplants,
-      TrickTipSmallText.ToLaunchTo, TrickTipSmallText.HighLedges },
-    { START_TIP, 1, TrickTipSmallText.UseR1AndL1,
-      TrickTipSmallText.ToSpinFaster, 0 },
-    { START_TIP, 2, TrickTipSmallText.OllieIntoWall,
-      TrickTipSmallText.AndHitGrind, TrickTipSmallText.ToWallride },
-    { START_TIP, 2, TrickTipSmallText.HoldUpAnd,
-      TrickTipSmallText.GrindToDoA, TrickTipSmallText.Handplant },
+static const CTrickTipText TRICKTIP[27] = {
+    { START_TIP, 2, "HOLD JUMP TO",
+      "CROUCH AND", "GO FASTER" },
+    { ANYTIME_TIP, 2, "DONT HOLD FORWARD",
+      "UNLESS YOU WANT", "TO LEAVE RAMPS" },
+    { BAIL_TIP, 2, "LAND STRAIGHT TO",
+      "AVOID BAILING", 0 },
+    { BAIL_TIP, 2, "FINISH YOUR TRICKS",
+      "BEFORE LANDING", 0 },
+    { ANYTIME_TIP, 2, "RELEASE X TO JUMP (OLLIE)", 0, 0 },
+    { ANYTIME_TIP, 2, "HOLD JUMP LONGER",
+      "TO OLLIE HIGHER", 0 },
+    { ANYTIME_TIP, 2, "RELEASE JUMP AT",
+      "THE TOP OF RAMPS", "FOR BIG AIR" },
+    { ANYTIME_TIP, 2, "HOLD FORWARD TO",
+      "GET OVER POOL LIP", 0 },
+    { START_TIP, 2, "PRESS GRIND",
+      "BUTTON NEAR", "RAILS AND LIPS" },
+    { BAIL_TIP, 2, "USE LEFT AND",
+      "RIGHT TO BALANCE", "WHILE GRINDING" },
+    { ANYTIME_TIP, 2, "PRESS JUMP WHILE",
+      "GRINDING TO OLLIE OUT", 0 },
+    { START_TIP, 2, "LANDING TRICKS",
+      "INCREASES YOUR", "TOP SPEED" },
+    { START_TIP, 2, "VARY YOUR",
+      "TRICKS FOR", "HIGHER SCORES" },
+    { START_TIP, 2, "LOOK FOR GAPS",
+      "TO JUMP FOR", "EXTRA POINTS" },
+    { START_TIP, 2, "GRIND EVERY",
+      "LIP AND EDGE", 0 },
+    { START_TIP, 2, "SCORE POINTS",
+      "TO FILL YOUR", "SPECIAL BAR" },
+    { START_TIP, 2, "SPIN VERT TRICKS",
+      "540 OR 720 FOR", "HUGE MULTIPIERS" },
+    { START_TIP, 2, "ATTEMPT SPECIAL",
+      "TRICKS WHEN", "POWERED UP" },
+    { START_TIP, 2, "EARN TAPES",
+      "BY COMPLETING", "LEVEL GOALS" },
+    { START_TIP, 2, "TAPES UNLOCK",
+      "NEW LEVELS", "AND DECKS" },
+    { START_TIP, 1, "TAP UP",
+      "THEN JUMP", "TO NOLLIE" },
+    { START_TIP, 2, "DOUBLE TAP UP",
+      "THEN JUMP", "TO FASTPLANT" },
+    { START_TIP, 2, "USE FASTPLANTS",
+      "TO LAUNCH TO", "HIGH LEDGES" },
+    { START_TIP, 1, "USE R1 AND L1",
+      "TO SPIN FASTER", 0 },
+    { START_TIP, 2, "OLLIE INTO WALL",
+      "AND HIT GRIND", "TO WALLRIDE" },
+    { START_TIP, 2, "HOLD UP AND",
+      "GRIND TO DO A", "HANDPLANT" },
     { START_TIP, 2, 0, 0, 0 },
 };
 
-/**
- * Static-storage owner for the trick-tip monitor.  Its inline construction
- * and destruction reproduce the original vtable transitions while leaving
- * the monitor's state zero-initialized until TrickTips_Init fills it.
- */
-struct TrickTipMonitorStorage : CTrickTipMonitor
-{
-    /** Install the complete-object vtable during static construction. */
-    TrickTipMonitorStorage()
-    {
-    CClass.vtable = &__vt_16CTrickTipMonitor_complete;
-    }
+/** Process-lifetime trick-tip monitor. */
+static CTrickTipMonitor TrickTipMonitor;
 
-    /** Restore the destruction-phase vtable before static teardown. */
-    ~TrickTipMonitorStorage()
-    {
-    CClass.vtable = &__vt_16CTrickTipMonitor;
-    }
-};
-
-static TrickTipMonitorStorage TrickTipMonitor
-    __attribute__((section(".bss")));
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * TrickTips_Display__Fv
+ * Draws the active trick-tip text panel and clears it when its timer expires.
  *
  * Address:   0x80073274
- * Mangled:   TrickTips_Display__Fv
- * Demangled: TrickTips_Display(void)
- *
- * Draws the active trick-tip text panel and clears it when its timer expires.
+ * TrickTips_Display(void)
  */
 void TrickTips_Display(void) {
     unsigned short xpos = TrickTipsPanelX;
 
     if (TrickTipMonitor.mTipLine1 != 0) {
-        if (static_cast<unsigned short>(
-                TrickTipsDisplayFrames - TrickTipMonitor.mTipTimer) <
+        if ((unsigned short)(TrickTipsDisplayFrames -
+                             TrickTipMonitor.mTipTimer) <
             TrickTipsSlideFrames) {
-            xpos -= (TrickTipsSlideFrames - static_cast<unsigned short>(
-                TrickTipsDisplayFrames - TrickTipMonitor.mTipTimer)) *
+            xpos -= (TrickTipsSlideFrames -
+                     (unsigned short)(TrickTipsDisplayFrames -
+                                      TrickTipMonitor.mTipTimer)) *
                 TrickTipsSlideDistance;
         }
 
@@ -421,7 +120,7 @@ void TrickTips_Display(void) {
         }
 
         Mess_SetTextJustify(1);
-        Mess_SetRGB(0x80, 0x80, 0, 0);
+        Mess_SetRGB(128, 128, 0, 0);
         Mess_SetScale(TrickTipsTextScale);
         Mess_DrawPanelText(
             xpos, TrickTipsPanelY, TrickTipMonitor.mTipLine1,
@@ -460,13 +159,11 @@ void TrickTips_Display(void) {
     }
 }
 
-
 /**
  * Reset the monitor timers, counters, and active text.
  *
  * Address:   0x8007347C
- * Mangled:   TrickTips_Init__Fv
- * Demangled: TrickTips_Init(void)
+ * TrickTips_Init(void)
  */
 void TrickTips_Init(void) {
     CTrickTipMonitor &monitor = TrickTipMonitor;
@@ -503,7 +200,7 @@ void TrickTips_Init(void) {
     monitor.mOldAirPolyBreaks = 0;
     monitor.mOldGrinds = 0;
     monitor.mHoldingForwardCounter = 0;
-    monitor.mOkayToShow = reinterpret_cast<void *>(1);
+    monitor.mOkayToShow = true;
 }
 
 /** Returns the career bitfield bank containing a trick-tip index. */
@@ -520,15 +217,14 @@ static inline int TrickTips_GetBank(int tip)
 }
 
 /**
- * Update the monitor from current gameplay counters.
- *
- * Address:   0x80073514
- * Mangled:   TrickTips_Update__Fv
- * Demangled: TrickTips_Update(void)
- *
  * Updates the trick-tip monitor from the current skater's gameplay counters,
  * chooses enabled tips that have not been suppressed for this level, and
- * populates the display text consumed by TrickTips_Display().
+ * fills in the display text drawn by TrickTips_Display.  Nothing happens in a
+ * competition, during replay playback, or unless GGame is 1 and DemoTimer is
+ * nonzero.
+ *
+ * Address:   0x80073514
+ * TrickTips_Update(void)
  */
 void TrickTips_Update(void)
 {
@@ -540,7 +236,7 @@ void TrickTips_Update(void)
         DemoTimer &&
         GGame == 1)
     {
-        monitor.pSkater = reinterpret_cast<CBruce *>(MechList);
+        monitor.pSkater = (CBruce *)MechList;
 
         if (monitor.mTimer == 0)
         {
@@ -617,27 +313,27 @@ void TrickTips_Update(void)
         monitor.mJumpTimer++;
 
         if (monitor.mOldTricks <
-            TrickTips_AsSkater(monitor.pSkater)->mTricks)
+            monitor.pSkater->mTricks)
         {
             monitor.mOldTricks =
-                TrickTips_AsSkater(monitor.pSkater)->mTricks;
+                monitor.pSkater->mTricks;
         }
 
         if (monitor.mOldGrinds <
-            TrickTips_AsSkater(monitor.pSkater)->mNumGrinds)
+            monitor.pSkater->mNumGrinds)
         {
             monitor.mOldGrinds =
-                TrickTips_AsSkater(monitor.pSkater)->mNumGrinds;
+                monitor.pSkater->mNumGrinds;
             monitor.mGrindCounter++;
             GCareer.Options.TrickTipUsed[0] |= 0x100;
             GCareer.Options.TrickTipMask[0] |= 0x100;
         }
 
         if (monitor.mOldJumps <
-            TrickTips_AsSkater(monitor.pSkater)->mJumps)
+            monitor.pSkater->mJumps)
         {
             monitor.mOldJumps =
-                TrickTips_AsSkater(monitor.pSkater)->mJumps;
+                monitor.pSkater->mJumps;
             monitor.mJumpTimer = 0;
             monitor.mJumpCounter++;
         }
@@ -692,10 +388,10 @@ void TrickTips_Update(void)
         }
 
         if (monitor.mOldAirPolyBreaks <
-            TrickTips_AsSkater(monitor.pSkater)->mAirPolyBreaks)
+            monitor.pSkater->mAirPolyBreaks)
         {
             monitor.mOldAirPolyBreaks =
-                TrickTips_AsSkater(monitor.pSkater)->mAirPolyBreaks;
+                monitor.pSkater->mAirPolyBreaks;
             monitor.mAirPolyBreakCounter++;
 
             if (monitor.mAirPolyBreakCounter >= 3)
@@ -738,26 +434,26 @@ void TrickTips_Update(void)
         }
 
         if (monitor.mOldAirPolys <
-            TrickTips_AsSkater(monitor.pSkater)->mAirPolys)
+            monitor.pSkater->mAirPolys)
         {
             monitor.mOldAirPolys =
-                TrickTips_AsSkater(monitor.pSkater)->mAirPolys;
+                monitor.pSkater->mAirPolys;
             monitor.mAirPolyCounter++;
         }
 
         if (monitor.mOldBigAirs <
-            TrickTips_AsSkater(monitor.pSkater)->mBigAirs)
+            monitor.pSkater->mBigAirs)
         {
             monitor.mOldBigAirs =
-                TrickTips_AsSkater(monitor.pSkater)->mBigAirs;
+                monitor.pSkater->mBigAirs;
             monitor.mBigAirCounter++;
         }
 
         if (monitor.mOldWeakJumps <
-            TrickTips_AsSkater(monitor.pSkater)->mWeakJumps)
+            monitor.pSkater->mWeakJumps)
         {
             monitor.mOldWeakJumps =
-                TrickTips_AsSkater(monitor.pSkater)->mWeakJumps;
+                monitor.pSkater->mWeakJumps;
             monitor.mWeakJumpCounter++;
 
             if (monitor.mWeakJumpCounter >= 5)
@@ -799,10 +495,10 @@ void TrickTips_Update(void)
         }
 
         if (monitor.mOldBails <
-            TrickTips_AsSkater(monitor.pSkater)->mBails)
+            monitor.pSkater->mBails)
         {
             monitor.mOldBails =
-                TrickTips_AsSkater(monitor.pSkater)->mBails;
+                monitor.pSkater->mBails;
             monitor.mBailCounter++;
 
             if (monitor.mBailCounter >= 3)
@@ -844,10 +540,10 @@ void TrickTips_Update(void)
         }
 
         if (monitor.mOldPerpendicularBails <
-            TrickTips_AsSkater(monitor.pSkater)->mPerpendicularBails)
+            monitor.pSkater->mPerpendicularBails)
         {
             monitor.mOldPerpendicularBails =
-                TrickTips_AsSkater(monitor.pSkater)->mPerpendicularBails;
+                monitor.pSkater->mPerpendicularBails;
             monitor.mPerpendicularBailCounter++;
 
             if (monitor.mPerpendicularBailCounter >= 3)
@@ -889,10 +585,10 @@ void TrickTips_Update(void)
         }
 
         if (monitor.mOldRailBails <
-            TrickTips_AsSkater(monitor.pSkater)->mRailBails)
+            monitor.pSkater->mRailBails)
         {
             monitor.mOldRailBails =
-                TrickTips_AsSkater(monitor.pSkater)->mRailBails;
+                monitor.pSkater->mRailBails;
             monitor.mRailBailCounter++;
 
             if (monitor.mRailBailCounter >= 3)
@@ -934,7 +630,3 @@ void TrickTips_Update(void)
         }
     }
 }
-
-
-// _GLOBAL_.D.TEXT_TIP and _GLOBAL_.I.TEXT_TIP are emitted from the
-// TrickTipMonitorStorage global above.

@@ -1,28 +1,15 @@
-// SPOOLER.cpp -- Reconstructed translation unit
-// Original: SPOOLER.CPP
-// Functions: 15 recovered functions
-// Address range: 0x8005A090 - 0x8005A6E8
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// SPOOLER.cpp -- The file spooler: a queue of up to 64 files loaded one after
+// another in the background, through the PSX region spooler or plain FileIO.
+// Object: SPOOLER.CPP, text 0x8005A090-0x8005A6E8
 
 #include "FILEIO.h"
 #include "SPOOLER.h"
 
-/** Return caller-owned storage for an ordinary placement construction. */
-inline void *operator new(unsigned int, void *storage) { return storage; }
-
-/** Prefix of the GCC 2.x dispatch table used for deleting destruction. */
-struct SpoolerDispatchTable {
-    void *mReserved0;
-    void *mReserved1;
-    void (*Destroy)(Spooler *instance, int flags);
-};
-
-/** Return the typed dispatch prefix stored in the composed CClass base. */
-static inline SpoolerDispatchTable *GetSpoolerDispatch(Spooler *instance)
-{
-    return (SpoolerDispatchTable *)instance->CClass.vtable;
-}
+// PSX region spooling, memory, and C library interfaces.
+#include "SPOOL.h"
+#include "MEM.h"
+#include <STDIO.H>
+#include <STRINGS.H>
 
 /** Advance a cursor that walks one fixed field through the item array. */
 template <class Field>
@@ -31,95 +18,33 @@ static inline Field *NextSpoolItemField(Field *field)
     return (Field *)((char *)field + sizeof(SpoolItem));
 }
 
-// Typed interfaces to the memory and PSX-spool owners.
-#include "SPOOL.h"
-
-#include "MEM.h"
-#include <STDIO.H>
-#include <STRINGS.H>
-
 /** Globally active spooler instance. */
 Spooler *Spooler::SpoolMgr = 0;
 
-/** Filename and platform suffixes used by the spooler in original order. */
-static char DAT_800da698[4]
-    __attribute__((section(".sdata"))) = "%s";
-static char DAT_800da69c[4]
-    __attribute__((section(".sdata"))) = "psx";
-static char DAT_800da6a0[4]
-    __attribute__((section(".sdata"))) = "PSX";
+// Functions
 
-// Keep the call sites opaque to the literals' owner definitions above.  The
-// original compiler addressed these three strings absolutely even though the
-// object stores them in small data; seeing the definitions here makes GCC 2.x
-// incorrectly choose gp-relative addressing.
-#define SPOOLER_DECLARE_OWNER_ADDRESS_VIEWS
-#include "SPOOLER.h"
-
-// Vtables
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-// The filesystem-safe spelling keeps the per-address target assembly reachable.
-extern "C" {
-static void __DOT__6CClass_8005A6B8(CClass *instance, int flags);
-}
-
-// C++ forbids taking a destructor's address, so the manual vtable slot retains
-// an owner-local addressable view of the natural destructor symbol.
-void Spooler_DestructorAbi(Spooler *instance, int flags)
-    asm("_._7Spooler");
-
-typedef void (*SpoolerDestructorSlot)(Spooler *, int);
-typedef void (*CClassDestructorSlot)(CClass *, int);
-
-// Consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_7Spooler
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Spooler_VTableIndex = 0;
-static SpoolerDestructorSlot Spooler_VTableDtor = Spooler_DestructorAbi;
-
-static int __vt_7Spooler_base
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Spooler_BaseVTableIndex = 0;
-static CClassDestructorSlot Spooler_BaseVTableDtor =
-    __DOT__6CClass_8005A6B8;
-
-// === Function implementations (address order) ===
-
-/** Allocate and construct the globally active spooler.
+/**
+ * Allocate and construct the globally active spooler.
  *
  * Address:   0x8005A090
- * Mangled:   Init__7Spooler
- * Demangled: Spooler::Init(void)
+ * Spooler::Init(void)
  */
 void Spooler::Init()
 {
-    Spooler *instance = (Spooler *)::CClass::operator new(sizeof(Spooler));
-    if (instance != 0)
-    {
-        instance = ::new (instance) Spooler();
-    }
-    SpoolMgr = instance;
+    SpoolMgr = new Spooler;
 }
 
 /**
  * Destroy the globally active spooler and clear its singleton pointer.
  *
- * The deleting-destructor flag value 3 requests complete object destruction
- * and deallocation through the owner's GCC 2.x dispatch table.
- *
- * Address:   0x8005A0C0, Size: 60 bytes (15 instructions)
- * Mangled:   Cleanup__7Spooler
- * Demangled: Spooler::Cleanup(void)
- *
+ * Address:   0x8005A0C0
+ * Spooler::Cleanup(void)
  */
 void Spooler::Cleanup()
 {
     if (SpoolMgr != 0)
     {
-        GetSpoolerDispatch(SpoolMgr)->Destroy(SpoolMgr, 3);
+        delete SpoolMgr;
         SpoolMgr = 0;
     }
 }
@@ -128,8 +53,7 @@ void Spooler::Cleanup()
  * Fill an array by alternating outward from a selected first index.
  *
  * Address:   0x8005A0FC
- * Mangled:   OrderHelper__7SpoolerPiii
- * Demangled: Spooler::OrderHelper(int *, int, int)
+ * Spooler::OrderHelper(int *, int, int)
  *
  * @param array Destination array containing exactly `num` entries.
  * @param num Number of circular indices to emit.
@@ -161,11 +85,11 @@ void Spooler::OrderHelper(int *array, int num, int first)
     }
 }
 
-/** Initialize the manager and every fixed queue entry.
+/**
+ * Initialize the manager and every fixed queue entry.
  *
  * Address:   0x8005A154
- * Mangled:   __7Spooler
- * Demangled: Spooler::Spooler(void)
+ * Spooler::Spooler(void)
  */
 Spooler::Spooler()
 {
@@ -173,17 +97,16 @@ Spooler::Spooler()
     int unloadedRegion = -1;
     int *region = &mItem[0].region;
     unsigned char **data = &mItem[0].pData;
-    void **available = &mItem[0].isAvailable;
+    bool *available = &mItem[0].isAvailable;
 
-    CClass.vtable = &__vt_7Spooler;
     mNumItems = 0;
     mCurrentItem = 0;
     mStatus = 0;
-    SpoolerBlocksFileIO = 0;
+    SpoolerBlocksFileIO = false;
 
     do
     {
-        *available = 0;
+        *available = false;
         *data = 0;
         *region = unloadedRegion;
         region = NextSpoolItemField(region);
@@ -193,33 +116,29 @@ Spooler::Spooler()
     } while (i < 64);
 }
 
-/** Reset queued resources, then restore the composed CClass dispatch table.
+/**
+ * Reset every queued resource.
  *
  * Address:   0x8005A1B0
- * Mangled:   _._7Spooler
- * Demangled: Spooler::~Spooler() [deleting]
+ * Spooler::~Spooler() [deleting]
  */
 Spooler::~Spooler()
 {
-    CClass.vtable = &__vt_7Spooler;
     this->Reset();
-    CClass.vtable = &__vt_7Spooler_base;
-
 }
 
 /**
  * Finish an active request, release every queue entry, and reset the manager.
  *
  * Address:   0x8005A200
- * Mangled:   Reset__7Spooler
- * Demangled: Spooler::Reset(void)
+ * Spooler::Reset(void)
  */
 void Spooler::Reset()
 {
     if (mStatus == 1)
     {
         int type = mItem[mCurrentItem].type;
-        SpoolerBlocksFileIO = 0;
+        SpoolerBlocksFileIO = false;
         if (type == 1)
         {
             Spool_Sync();
@@ -229,8 +148,8 @@ void Spooler::Reset()
             FileIO_Sync();
         }
         int current = mCurrentItem;
-        SpoolerBlocksFileIO = 1;
-        mItem[current].isAvailable = (void *)1;
+        SpoolerBlocksFileIO = true;
+        mItem[current].isAvailable = true;
     }
 
     int i = 0;
@@ -243,7 +162,7 @@ void Spooler::Reset()
     mNumItems = 0;
     mCurrentItem = 0;
     mStatus = 0;
-    SpoolerBlocksFileIO = 0;
+    SpoolerBlocksFileIO = false;
 }
 
 /**
@@ -253,8 +172,7 @@ void Spooler::Reset()
  * stripped from its stored region name. Other files use ordinary FileIO.
  *
  * Address:   0x8005A2C4
- * Mangled:   AddFile__7SpoolerPci
- * Demangled: Spooler::AddFile(char *, int)
+ * Spooler::AddFile(char *, int)
  *
  * @param filename  File path to queue.
  * @param ignoreExt  Nonzero to force normal FileIO loading.
@@ -263,7 +181,7 @@ void Spooler::Reset()
 int Spooler::AddFile(char *filename, int ignoreExt)
 {
     int n;
-    sprintf(mItem[mNumItems].name, SpoolerAddressViews::DAT_800da698, filename);
+    sprintf(mItem[mNumItems].name, "%s", filename);
 
     n = 0;
     if (*filename != '.')
@@ -277,8 +195,8 @@ int Spooler::AddFile(char *filename, int ignoreExt)
     if (ignoreExt == 0)
     {
         char *extension = filename + n + 1;
-        if (strcmp(extension, SpoolerAddressViews::DAT_800da69c) == 0 ||
-            strcmp(extension, SpoolerAddressViews::DAT_800da6a0) == 0)
+        if (strcmp(extension, "psx") == 0 ||
+            strcmp(extension, "PSX") == 0)
         {
             mItem[mNumItems].type = 1;
             mItem[mNumItems].name[n] = 0;
@@ -295,42 +213,41 @@ done:
 /**
  * Mark the queue active and begin its first pending request.
  *
- * Address:   0x8005A3E8, Size: 48 bytes (12 instructions)
- * Mangled:   Spooool__7Spooler
- * Demangled: Spooler::Spooool(void)
+ * Address:   0x8005A3E8
+ * Spooler::Spooool(void)
  */
 void Spooler::Spooool()
 {
     mStatus = 1;
-    SpoolerBlocksFileIO = 1;
+    SpoolerBlocksFileIO = true;
     this->BeginSpoolingCurrentFile();
 }
 
 /**
  * Report whether every queued item has been processed.
  *
- * Address:   0x8005A418, Size: 24 bytes (6 instructions)
- * Mangled:   IsSetDone__7Spooler
- * Demangled: Spooler::IsSetDone(void)
- * @return Nonzero when the current index has reached the item count.
+ * Address:   0x8005A418
+ * Spooler::IsSetDone(void)
+ *
+ * @return True when the current index has reached the item count.
  */
-int Spooler::IsSetDone()
+bool Spooler::IsSetDone()
 {
     return mCurrentItem == mNumItems;
 }
 
-/** Advance the current asynchronous request and start the next one when ready.
+/**
+ * Advance the current asynchronous request and start the next one when ready.
  *
  * Address:   0x8005A430
- * Mangled:   Update__7Spooler
- * Demangled: Spooler::Update(void)
+ * Spooler::Update(void)
  */
 void Spooler::Update()
 {
     if (mStatus == 1)
     {
         int type = mItem[mCurrentItem].type;
-        SpoolerBlocksFileIO = 0;
+        SpoolerBlocksFileIO = false;
         if (type == 1)
         {
             FileIO_Continue();
@@ -340,15 +257,15 @@ void Spooler::Update()
         {
             FileIO_Continue();
         }
-        SpoolerBlocksFileIO = 1;
+        SpoolerBlocksFileIO = true;
         if (Loading == 0)
         {
-            mItem[mCurrentItem].isAvailable = (void *)1;
+            mItem[mCurrentItem].isAvailable = true;
             mCurrentItem++;
             if (mCurrentItem == mNumItems)
             {
                 mStatus = 0;
-                SpoolerBlocksFileIO = 0;
+                SpoolerBlocksFileIO = false;
             }
             else
             {
@@ -360,16 +277,15 @@ void Spooler::Update()
 
 /**
  * Start the current queue entry with either PSX spooling or FileIO loading,
- * stores the resulting region/data handle, and restores FileIO blocking.
+ * store the resulting region or data handle, and restore FileIO blocking.
  *
  * Address:   0x8005A504
- * Mangled:   BeginSpoolingCurrentFile__7Spooler
- * Demangled: Spooler::BeginSpoolingCurrentFile(void)
+ * Spooler::BeginSpoolingCurrentFile(void)
  */
 void Spooler::BeginSpoolingCurrentFile()
 {
     int current = mCurrentItem;
-    SpoolerBlocksFileIO = 0;
+    SpoolerBlocksFileIO = false;
 
     if (mItem[current].type == 1)
     {
@@ -383,19 +299,19 @@ void Spooler::BeginSpoolingCurrentFile()
         FileIO_Load(mItem[mCurrentItem].pData);
     }
 
-    SpoolerBlocksFileIO = 1;
+    SpoolerBlocksFileIO = true;
 }
 
 /**
  * Report whether the requested queue entry is available.
  *
- * Address:   0x8005A5D0, Size: 20 bytes (5 instructions)
- * Mangled:   IsFileLoaded__7Spooleri
- * Demangled: Spooler::IsFileLoaded(int)
+ * Address:   0x8005A5D0
+ * Spooler::IsFileLoaded(int)
+ *
  * @param id Queue entry index returned by AddFile.
- * @return Nonzero once the entry is ready to consume.
+ * @return True once the entry is ready to consume.
  */
-int Spooler::IsFileLoaded(int id)
+bool Spooler::IsFileLoaded(int id)
 {
     return mItem[id].isAvailable != 0;
 }
@@ -404,8 +320,8 @@ int Spooler::IsFileLoaded(int id)
  * Transfer ownership of a loaded file buffer to the caller.
  *
  * Address:   0x8005A5E4
- * Mangled:   GetFile__7Spooleri
- * Demangled: Spooler::GetFile(int)
+ * Spooler::GetFile(int)
+ *
  * @param id Queue entry index returned by AddFile.
  * @return Loaded data pointer; the queue entry no longer owns it.
  */
@@ -413,17 +329,18 @@ void *Spooler::GetFile(int id)
 {
     unsigned char *pData = mItem[id].pData;
     mItem[id].pData = 0;
-    mItem[id].isAvailable = 0;
+    mItem[id].isAvailable = false;
     return pData;
 }
 
 /**
- * Release a queued or loaded spool entry. PSX entries are processed and cleared
- * through the spool system; normal FileIO entries free their data buffer.
+ * Release a loaded spool entry. PSX entries are processed and cleared through
+ * the spool system; normal FileIO entries free their data buffer.
  *
  * Address:   0x8005A604
- * Mangled:   KillFile__7Spooleri
- * Demangled: Spooler::KillFile(int)
+ * Spooler::KillFile(int)
+ *
+ * @param slot Queue entry index returned by AddFile.
  */
 void Spooler::KillFile(int slot)
 {
@@ -440,22 +357,7 @@ void Spooler::KillFile(int slot)
         {
             Mem_Delete(mItem[slot].pData);
             mItem[slot].pData = 0;
-            mItem[slot].isAvailable = 0;
+            mItem[slot].isAvailable = false;
         }
-    }
-}
-
-/**
- * Restore the private base dispatch table and optionally free the object.
- *
- * GCC emitted this private `CClass::~CClass` copy last in the owner's text,
- * so it stays at the end of the translation unit.
- */
-static void __DOT__6CClass_8005A6B8(CClass *instance, int flags)
-{
-    instance->vtable = &__vt_7Spooler_base;
-    if (flags & 1)
-    {
-        ::CClass::operator delete(instance);
     }
 }

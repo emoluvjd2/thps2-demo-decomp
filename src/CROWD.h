@@ -1,15 +1,12 @@
 #ifndef CROWD_INC_H
 #define CROWD_INC_H
 
-#ifdef CROWD_OWNER_DECLARATIONS
 /**
- * Pending crowd-reaction intensity consumed by the CROWD owner.
- *
- * The owner selector retains the original GP-relative external declaration
- * without exposing unused state through the public crowd API.
+ * Crowd boredom; while it is nonzero the crowd boos now and then, lowering it
+ * each time.  Bails and weak competition tricks adjust it, and a competition
+ * trick worth 100 or more clears it.
  */
 extern int Crowd_Bored;
-#endif
 
 /** Initialize the crowd-audio subsystem. */
 void Crowd_Init(void);

@@ -1,16 +1,9 @@
-/*
- * FRONT physically owns the paused-state word in small data. This header is
- * intentionally re-entrant so each consumer retains its original declaration
- * point and absolute-address import view.
- */
-#ifdef FRONTSTATUS_OWNER_DECLARATION
-#define FRONTSTATUS_DECL_ATTR
-#else
-#define FRONTSTATUS_DECL_ATTR __attribute__((section(".data")))
-#endif
+#ifndef FRONTSTATUS_INC_H
+#define FRONTSTATUS_INC_H
 
-/** Current paused-game/front-end state, physically allocated by FRONT.cpp. */
-extern EPausedStatus Status FRONTSTATUS_DECL_ATTR;
+#include "FRONT.h"
 
-#undef FRONTSTATUS_DECL_ATTR
-#undef FRONTSTATUS_OWNER_DECLARATION
+/** Current paused-game/front-end state, defined by FRONT.cpp. */
+extern EPausedStatus Status;
+
+#endif // FRONTSTATUS_INC_H

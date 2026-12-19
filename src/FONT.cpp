@@ -1,8 +1,12 @@
 // Immediate-mode debug font queue and renderer.
 
-#define FONT_OWNER_DECLARATIONS
 #include "FONT.h"
-#undef FONT_OWNER_DECLARATIONS
+
+#include "globals.h"
+
+// Camera selection and display-buffer globals
+#include "CAMERASELECTION.h"
+#include "PDOUBLEBUFFER.h"
 #include "MAIN.h"
 #include "DB.h"
 #include <STDDEF.H>
@@ -10,76 +14,95 @@
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 #include <LIBGPU.H>
+#include "TEXTURE.h"
+#include "SANIMFRAME.h"
+#include "SVIEWPORT.h"
+#include "SCAMERA.h"
+#include "SPOOL.h"
+#include "CVECTOROPS.h"
+#include "BIGFONTMAPPING.h"
+
+struct SDoubleBuffer;
+struct SViewport;
+
+/** One queued font string: position, text, packed colour and draw options. */
+struct SString {
+    /** Leaves the entry uninitialized. */
+    SString() {}
+
+    int End;
+    unsigned short X;
+    unsigned short Y;
+    char *pString;
+    unsigned int CodeBGR;
+    unsigned char Is3d;
+    unsigned char BigText;
+    struct CVector Pos;
+};
 
 struct tag_S_Pal;
 
-#include "TEXTURE.h"
-
-#include "SANIMFRAME.h"
-
-#include "SVIEWPORT.h"
-
-/** Double-buffer prefix through the two ordering-table pointers. */
-struct SDoubleBuffer {
-    u8 opaque_before_ordering_tables[132];
-    u32 *PanelOT;
-    u32 *OrderingTable;
-};
-
-#include "SCAMERA.h"
-
-typedef char Font_Texture_size_must_be_40[
-    (sizeof(Texture) == 40) ? 1 : -1];
-typedef char Font_StringCommand_size_must_be_32[
-    (sizeof(SString) == 32) ? 1 : -1];
-/** Font command entries constructed by FONT.CPP at startup. */
-SString StringBuffer[100] __attribute__((section(".data")));
+/** Per-frame queue of strings to draw; an entry with End set ends the queue. */
+SString StringBuffer[100];
 
 /**
- * Complete FONT small-data contribution in target order.
- *
- * Defining the original globals before their users also gives ASPSX the
- * section information required to select the original GP-relative forms.
+ * Glyph animations for the small and large fonts, and the textured-quad
+ * primitive code combined with each queued string's colour.
  */
-static SAnimFrame *FontAnim __attribute__((section(".sdata"))) = 0;
-SAnimFrame *BigFontAnim __attribute__((section(".sdata"))) = 0;
-static unsigned int CodeVal __attribute__((section(".sdata"))) = 0x2c000000;
-static char FontAnimName1[12] __attribute__((section(".sdata"))) = "Fontsmll";
-static char FontAnimName2[8] __attribute__((section(".sdata"))) = "Font";
-SString *BufferPos __attribute__((section(".sdata"))) = 0;
-char *pNumberStrings __attribute__((section(".sdata"))) = 0;
+static SAnimFrame *FontAnim = 0;
+SAnimFrame *BigFontAnim = 0;
+static unsigned int CodeVal = 0x2c000000;
 
-// === External function declarations ===
-#include "SPOOL.h"
-#include "CVECTOROPS.h"
+// Externals
 
 /** Copy the packed color and UV words into one Psy-Q font primitive. */
 static inline void Font_SetPolyAppearance(POLY_FT4 *apoly,
                                           const Texture *stored,
                                           unsigned int ColourInfo)
 {
-    *reinterpret_cast<unsigned int *>(&apoly->r0) = ColourInfo;
-    *reinterpret_cast<unsigned int *>(&apoly->u0) =
-        *reinterpret_cast<const unsigned int *>(&stored->u0);
-    *reinterpret_cast<unsigned int *>(&apoly->u1) =
-        *reinterpret_cast<const unsigned int *>(&stored->u1);
-    *reinterpret_cast<unsigned int *>(&apoly->u2) =
-        *reinterpret_cast<const unsigned int *>(&stored->u2);
-    *reinterpret_cast<unsigned short *>(&apoly->u3) =
-        *reinterpret_cast<const unsigned short *>(&stored->u3);
+    *(unsigned int *)&apoly->r0 = ColourInfo;
+    *(unsigned int *)&apoly->u0 =
+        *(const unsigned int *)&stored->u0;
+    *(unsigned int *)&apoly->u1 =
+        *(const unsigned int *)&stored->u1;
+    *(unsigned int *)&apoly->u2 =
+        *(const unsigned int *)&stored->u2;
+    *(unsigned short *)&apoly->u3 =
+        *(const unsigned short *)&stored->u3;
 }
 
-// === Owner-local globals ===
+// Globals
 
-/** FONT-owned small-glyph lookup table, defined after its text users. */
-extern unsigned char Mapping[128];
+/** Character-to-frame mapping for the small font. */
+unsigned char Mapping[128] = {
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x1d, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0x1b, 0x1e, 0x1a, 0xff,
+    0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+    0x27, 0x28, 0xff, 0xff, 0xff, 0xff, 0xff, 0x1c,
+    0xff, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+    0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+    0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+    0x17, 0x18, 0x19, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+    0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+    0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+    0x17, 0x18, 0x19, 0xff, 0xff, 0xff, 0xff, 0xff,
+};
 
-/** FONT-owned transient decimal-formatting storage. */
-extern char NumberStrings[512];
+// Functions
 
-// === Function implementations (address order) ===
-
-/** Append one signed decimal number to the font number-string buffer. */
+/**
+ * Append a signed number, in decimal and null-terminated, at pNumberStrings.
+ *
+ * Address:   0x8004D580
+ * WriteNumber(int)
+ *
+ * @param Num  Number to write.
+ */
 void WriteNumber(int Num) {
     int PrintZeros = 0;
     if (Num < 0) {
@@ -91,7 +114,7 @@ void WriteNumber(int Num) {
         if (Num >= PowerTen) {
             int digit = Num / PowerTen;
             PrintZeros = 1;
-            *pNumberStrings++ = static_cast<char>(digit + '0');
+            *pNumberStrings++ = digit + '0';
             Num = Num - digit * PowerTen;
         } else if ((PrintZeros != 0) || (PowerTen == 1)) {
             *pNumberStrings++ = '0';
@@ -101,35 +124,46 @@ void WriteNumber(int Num) {
     *pNumberStrings++ = 0;
 }
 
-
-/** Resolve the small and large font animation tables. */
+/**
+ * Look up the small and large font animations.
+ *
+ * Address:   0x8004D65C
+ * Font_Init(void)
+ */
 void Font_Init(void) {
-    // This incomplete redeclaration still denotes the owner-local array, while
-    // retaining the target's absolute address formation at this call site.
-    extern char FontAnimName2[];
-    FontAnim = Spool_FindAnim(FontAnimName1);
-    BigFontAnim = Spool_FindAnim(FontAnimName2);
+    FontAnim = Spool_FindAnim("Fontsmll");
+    BigFontAnim = Spool_FindAnim("Font");
 }
 
+/** Next command slot and next decimal string byte in the current frame. */
+SString *BufferPos = 0;
+char *pNumberStrings = 0;
 
-/** Reset the per-frame font command and number-string cursors. */
+/**
+ * Empty the string queue and the number-string buffer for a new frame.
+ *
+ * Address:   0x8004D690
+ * Font_Reset(void)
+ */
 void Font_Reset(void) {
     BufferPos = StringBuffer;
     StringBuffer[0].End = 1;
     pNumberStrings = NumberStrings;
 }
 
-
 /**
  * Queue a string for the next font-display pass.
  *
- * @param X Screen X coordinate.
- * @param Y Screen Y coordinate.
- * @param pString Null-terminated text; storage must remain valid this frame.
- * @param r Red component.
- * @param g Green component.
- * @param b Blue component.
- * @param BigText Nonzero to draw the enlarged font variant.
+ * Address:   0x8004D6B8
+ * Font_String(unsigned short, unsigned short, char *, unsigned char, unsigned char, unsigned char, unsigned char)
+ *
+ * @param X        Screen X of the first character's left edge.
+ * @param Y        Screen Y of the top of the text.
+ * @param pString  Null-terminated text; storage must remain valid this frame.
+ * @param r        Red component of the text colour.
+ * @param g        Green component of the text colour.
+ * @param b        Blue component of the text colour.
+ * @param BigText  Nonzero to draw the glyphs enlarged.
  */
 void Font_String(unsigned short X, unsigned short Y, char *pString,
                  unsigned char r, unsigned char g, unsigned char b,
@@ -141,23 +175,25 @@ void Font_String(unsigned short X, unsigned short Y, char *pString,
     BufferPos->BigText = BigText;
     BufferPos->pString = pString;
     BufferPos->CodeBGR = CodeVal |
-                         (static_cast<unsigned int>(b) << 16) |
-                         (static_cast<unsigned int>(g) << 8) | r;
+                         (b << 16) |
+                         (g << 8) | r;
     BufferPos++;
     BufferPos->End = 1;
 }
 
-
 /**
  * Format and queue a signed number for the next font-display pass.
  *
- * @param X Screen X coordinate.
- * @param Y Screen Y coordinate.
- * @param Num Number to format.
- * @param r Red component.
- * @param g Green component.
- * @param b Blue component.
- * @param BigText Nonzero to draw the enlarged font variant.
+ * Address:   0x8004D71C
+ * Font_Number(unsigned short, unsigned short, int, unsigned char, unsigned char, unsigned char, unsigned char)
+ *
+ * @param X        Screen X of the first character's left edge.
+ * @param Y        Screen Y of the top of the text.
+ * @param Num      Number to write in decimal.
+ * @param r        Red component of the text colour.
+ * @param g        Green component of the text colour.
+ * @param b        Blue component of the text colour.
+ * @param BigText  Nonzero to draw the glyphs enlarged.
  */
 void Font_Number(unsigned short X, unsigned short Y, int Num,
                  unsigned char r, unsigned char g, unsigned char b,
@@ -169,15 +205,22 @@ void Font_Number(unsigned short X, unsigned short Y, int Num,
     BufferPos->BigText = BigText;
     BufferPos->pString = pNumberStrings;
     BufferPos->CodeBGR = CodeVal |
-                         (static_cast<unsigned int>(b) << 16) |
-                         (static_cast<unsigned int>(g) << 8) | r;
+                         (b << 16) |
+                         (g << 8) | r;
     WriteNumber(Num);
     BufferPos++;
     BufferPos->End = 1;
 }
 
-
-/** Render every queued 2D or projected 3D font string. */
+/**
+ * Draw every queued string, projecting 3D strings through the active camera.
+ *
+ * 3D strings outside the viewport's depth range are skipped. Drawing stops
+ * when the primitive buffer is full.
+ *
+ * Address:   0x8004D7A0
+ * Font_Display(void)
+ */
 void Font_Display(void) {
     SString *pStringInfo;
     char *CurrentChar;
@@ -221,12 +264,12 @@ void Font_Display(void) {
 
             ColourInfo = pStringInfo->CodeBGR;
 
-            // The original path sorts using the projected MAC3 depth.
+            // Sort by the projected MAC3 depth.
             gte_stlvnl2(&zed);
 
             // Depth clip check
-            if (zed < static_cast<int>(pCurrentViewport->Hither)) goto SKIP;
-            if (static_cast<int>(pCurrentViewport->Yon) < zed) goto SKIP;
+            if (zed < pCurrentViewport->Hither) goto SKIP;
+            if (pCurrentViewport->Yon < zed) goto SKIP;
 
             // Read the projected screen coordinate only after depth clipping.
             gte_stsxy(&y0x0);
@@ -264,13 +307,13 @@ void Font_Display(void) {
                     LetterX++;
                 }
 
-                // The renderer owns pPoly as a word cursor. A distinct typed
-                // global alias delays its store and changes ten instructions.
-                apoly = reinterpret_cast<POLY_FT4 *>(pPoly);
-                newppoly = reinterpret_cast<unsigned char *>(apoly + 1);
+                // Claim the next POLY_FT4 from the primitive buffer, stopping
+                // if it would run past the end.
+                apoly = (POLY_FT4 *)pPoly;
+                newppoly = (unsigned char *)(apoly + 1);
                 if (newppoly > PolyBufferEnd) return;
 
-                pPoly = reinterpret_cast<unsigned int *>(newppoly);
+                pPoly = (unsigned int *)newppoly;
                 apoly->tag = 0x09000000;
                 Font_SetPolyAppearance(apoly, stored, ColourInfo);
                 Width = apoly->u1 - apoly->u0;
@@ -285,7 +328,7 @@ void Font_Display(void) {
                     apoly->v3--;
                 }
 
-                if (LetterFrame == 0x1e) {
+                if (LetterFrame == 30) {
                     if (letter == '_') {
                         setXYWH(apoly, LetterX, LetterY + 5, Width, Height);
                     } else {
@@ -298,7 +341,7 @@ void Font_Display(void) {
                 if (pStringInfo->Is3d) {
                     addPrim(
                         &pDoubleBuffer->OrderingTable[
-                            (static_cast<unsigned int>(zed) >> 2) & 0xfff],
+                            (zed >> 2) & 0xfff],
                         apoly);
                 } else {
                     addPrim(pDoubleBuffer->PanelOT, apoly);
@@ -318,31 +361,8 @@ void Font_Display(void) {
     } while (pStringInfo->End == 0);
 }
 
-
-/** Character-to-frame mapping for the small font. */
-unsigned char Mapping[128] __attribute__((section(".data"))) = {
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0x1d, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0x1b, 0x1e, 0x1a, 0xff,
-    0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
-    0x27, 0x28, 0xff, 0xff, 0xff, 0xff, 0xff, 0x1c,
-    0xff, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
-    0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
-    0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
-    0x17, 0x18, 0x19, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
-    0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
-    0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
-    0x17, 0x18, 0x19, 0xff, 0xff, 0xff, 0xff, 0xff,
-};
-
 /** Character-to-frame mapping for the large message font. */
-#define BIGFONTMAPPING_OWNER_DECLARATION
-#include "BIGFONTMAPPING.h"
-unsigned char BigFont_Mapping[256] __attribute__((section(".data"))) = {
+unsigned char BigFont_Mapping[256] = {
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
@@ -378,4 +398,4 @@ unsigned char BigFont_Mapping[256] __attribute__((section(".data"))) = {
 };
 
 /** Scratch storage for decimal strings queued by Font_Number. */
-char NumberStrings[512] __attribute__((section(".data"))) = {};
+char NumberStrings[512] = {};

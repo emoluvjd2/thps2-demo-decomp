@@ -1,25 +1,12 @@
-/*
- * REDBOOK physically owns these XA control words in small data. This header
- * is intentionally re-entrant so the owner's original per-symbol declaration
- * order can coexist with absolute consumer views.
- */
-#ifdef REDBOOKSTATE_GP_RELATIVE_DECLARATIONS
-#define REDBOOKSTATE_DECL_ATTR
-#else
-#define REDBOOKSTATE_DECL_ATTR __attribute__((section(".data")))
-#endif
+#ifndef REDBOOKSTATE_INC_H
+#define REDBOOKSTATE_INC_H
 
-#ifdef REDBOOKSTATE_DECLARE_VSYNC_SECTOR_CHECK
+/* XA control words, defined by REDBOOK.cpp. */
+
 /** Whether the VSync path should validate the current XA sector. */
-extern bool Redbook_XACheckSectorOnVSync REDBOOKSTATE_DECL_ATTR;
-#endif
+extern bool Redbook_XACheckSectorOnVSync;
 
-#ifdef REDBOOKSTATE_DECLARE_XA_MODE_SET
 /** Whether XA playback mode has already been configured. */
-extern bool Redbook_XAModeSet REDBOOKSTATE_DECL_ATTR;
-#endif
+extern bool Redbook_XAModeSet;
 
-#undef REDBOOKSTATE_DECLARE_VSYNC_SECTOR_CHECK
-#undef REDBOOKSTATE_DECLARE_XA_MODE_SET
-#undef REDBOOKSTATE_DECL_ATTR
-#undef REDBOOKSTATE_GP_RELATIVE_DECLARATIONS
+#endif // REDBOOKSTATE_INC_H

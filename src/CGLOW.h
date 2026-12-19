@@ -2,6 +2,8 @@
 #ifndef CGLOW_INC_H
 #define CGLOW_INC_H
 
+#include "CBIT.h"
+
 struct CVector;
 struct SSection;
 struct SFringeQuad;
@@ -27,7 +29,7 @@ struct CGlow : CBit {
     /** Destroy the allocated geometry and unlink the glow. */
     ~CGlow();
     /** Update a plain glow; the base implementation is empty. */
-    void Move();
+    void Move() {}
     /** Set every radial-section radius. */
     void SetRadius(int Radius);
     /** Set every segment width in one fringe ring. */
@@ -43,8 +45,6 @@ struct CGlow : CBit {
     /** Set one radial spoke and its corresponding fringe colours. */
     void SetRadialRGB(
         int Spoke, unsigned char r, unsigned char g, unsigned char b);
-    /** Release glow storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CGLOW_INC_H

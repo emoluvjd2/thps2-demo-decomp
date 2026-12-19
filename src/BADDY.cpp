@@ -1,20 +1,23 @@
-// BADDY.cpp -- Reconstructed translation unit
-// Original: BADDY.CPP
-// Functions: 15 reconstructed entries
-// Address range: 0x8004080C - 0x80042364
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// BADDY.cpp -- Scripted baddies: the script interpreter shared by every
+// scripted object, and script-only actors with looping sounds, smoke jets and
+// rain.
+// Object: BADDY.CPP, text 0x8004080C-0x80042364
 
-#define __SKIP_CBADDY_EXTERNS__
-
-#define BADDY_OWNER_DECLARATIONS
-#define BADDY_LAYOUT_DECLARATIONS
 #include "BADDY.h"
-#undef BADDY_LAYOUT_DECLARATIONS
-#undef BADDY_OWNER_DECLARATIONS
+#include "M3D.h"
+
+#include "globals.h"
+#include "BIT.h"
+#include "CAMERALIST.h"
+#include "VIDEOINFO.h"
+#include "SVIDEOINFO.h"
+#include "VIDEO.h"
+#include "GAMEFMV.h"
+#include "TRIGSTATE.h"
+#include "SOUNDLEVELS.h"
+#include "CBADDY.h"
 #include "MAIN.h"
 #include "MECH.h"
-#include "BIT.h"
 #include "OB.h"
 #include "CITEM.h"
 #include "CBODY.h"
@@ -22,44 +25,13 @@
 #include "CPOWERUP.h"
 #include "SPOOL.h"
 #include "TRIG.h"
+#include "TRIGOBJECT.h"
 #include "PANEL.h"
+#include "CCAMERA.h"
 
-/** Return caller-owned storage for an ordinary placement construction. */
-inline void *operator new(unsigned int, void *storage)
-{
-    return storage;
-}
-
-struct CGPolyLine;
-
-/** Camera-shake magnitudes recovered from MAIN_STRUCTS.h. */
-enum EShakeType
-{
-    CAMERASHAKE_BIG = 0,
-    CAMERASHAKE_MEDIUM = 1,
-    CAMERASHAKE_SMALL = 2,
-};
-
-/** Opaque, exact-size camera view used by scripted shake commands. */
-struct CCamera
-{
-    unsigned char opaque[1668];
-
-    /** Apply a camera-shake envelope from a world-space source. */
-    void Shake(const CVector &position, EShakeType magnitude);
-};
-
-typedef char Baddy_CCamera_size_check[
-    (sizeof(CCamera) == 1668) ? 1 : -1];
-
-// Typed aliases for methods whose owner-local layouts remain composition-only.
-#define CSUPER_DECLARE_DESTRUCTOR
-#define CSUPER_DESTRUCTOR_NAME Baddy_CSuperDestructorAbi
-#include "CSUPER.h"
+// Fixed-point vector operators.
 #include "CVECTOROPS.h"
-
-#include "BIT.h"
-
+#include "ZEROVECTOR.h"
 #include "SFX.h"
 #include "MEM.h"
 #include "CAREER.h"
@@ -68,16 +40,30 @@ typedef char Baddy_CCamera_size_check[
 #include "SMOKE.h"
 #include "FLASH.h"
 #include <STDIO.H>
+#include "MECHLIST.h"
+#include "BODYLISTS.h"
+#include "SFXV.h"
+#include "CBIT.h"
+#include "CSPARK.h"
+#include "CSPECIALDISPLAY.h"
+#include "CTEXTUREDRIBBON.h"
+#include "CSMOKEJET.h"
+#include "SLINESEG.h"
+#include "CGPOLYLINE.h"
 
-/** Replay modes used by the goal-counter video guard. */
-#include "VIDEO.h"
+struct CBruce;
 
-/** Owner-local prefix needed for the goal-counter video-mode guard. */
-struct SVideoInfo {
-    enum EVideoMode VideoMode;
+/** One rain streak: its velocity and the line drawn for it. */
+struct SRainEntry {
+    struct CVector vel;
+    struct CGPolyLine *p_line;
 };
 
-/** Clear the three components of the original inline CVector value. */
+// Globals
+
+struct CGPolyLine;
+
+/** Clear the three components of a CVector. */
 static inline void Baddy_ClearVector(CVector &vector)
 {
     vector.vz = 0;
@@ -85,269 +71,64 @@ static inline void Baddy_ClearVector(CVector &vector)
     vector.vx = 0;
 }
 
-/** Method-bearing owner-local view of the original inline CSVector type. */
-struct BaddyCSVector : CSVectorOwner {
-    /** Assign all three fixed-point vector components. */
-    void Set(int x, int y, int z)
-    {
-        vx = x;
-        vy = y;
-        vz = z;
-    }
-};
-
-/** Variable-reading slot used in both its normal and register-shaped forms. */
-union BaddyVariableSlot
-{
-    short (*GetVariable)(CBaddy *, unsigned short);
-    int (*GetVariableInt)(CBaddy *, unsigned short);
-};
-
-/** Typed view of the twelve-slot CBaddy dispatch table. */
-struct BaddyVTable
-{
-    void *reserved[2];
-    void (*Destroy)(CBaddy *, int);
-    void (*Die)(CBaddy *);
-    void (*AI)(CBaddy *);
-    void (*EveryFrame)(CBodyOwner *);
-    void (*DoLightingSetup)(CBodyOwner *);
-    int (*Hit)(CBodyOwner *, int, const CVector &, int);
-    void (*DeleteStuff)(CBodyOwner *);
-    int (*ExecuteCommand)(CBaddy *, unsigned short);
-    void (*SetVariable)(CBaddy *, unsigned short);
-    BaddyVariableSlot Variable;
-};
-
-/** Exact function types stored in the base CBaddy table definition. */
-struct BaddyBaseVTableDefinition
-{
-    void *reserved[2];
-    void (*Destroy)(CBaddy *, int);
-    void (*Die)(CBaddy *);
-    void (*AI)(CBodyOwner *);
-    void (*EveryFrame)(CBodyOwner *);
-    void (*DoLightingSetup)(CBodyOwner *);
-    int (*Hit)(CBodyOwner *, int, const CVector &, int);
-    void (*DeleteStuff)(CBodyOwner *);
-    int (*ExecuteCommand)(CBaddy *, unsigned short);
-    void (*SetVariable)(CBaddy *, unsigned short);
-    short (*GetVariable)(CBaddy *, unsigned short);
-};
-
-/** Exact function types stored in CScriptOnlyBaddy's table definition. */
-struct BaddyScriptOnlyVTableDefinition
-{
-    void *reserved[2];
-    void (*Destroy)(CScriptOnlyBaddy *, int);
-    void (*Die)(CBaddy *);
-    void (*AI)(CScriptOnlyBaddy *);
-    void (*EveryFrame)(CBodyOwner *);
-    void (*DoLightingSetup)(CBodyOwner *);
-    int (*Hit)(CBodyOwner *, int, const CVector &, int);
-    void (*DeleteStuff)(CBodyOwner *);
-    int (*ExecuteCommand)(CScriptOnlyBaddy *, unsigned short);
-    void (*SetVariable)(CScriptOnlyBaddy *, unsigned short);
-    short (*GetVariable)(CBaddy *, unsigned short);
-};
-
-/** Typed prefix shared by every CBit-derived effect table. */
-struct BaddyEffectVTable
-{
-    void *reserved[2];
-    void (*Destroy)(void *, int);
-};
-
-/** Recover a baddy's target dispatch table from the composed CItem base. */
-static inline BaddyVTable *Baddy_Dispatch(CBaddy *baddy)
-{
-    return (BaddyVTable *)baddy->CSuper.CBody.CItem.vtable;
-}
-
-typedef char BaddyVTable_size_check[
-    (sizeof(BaddyVTable) == 48) ? 1 : -1];
-typedef char BaddyEffectVTable_size_check[
-    (sizeof(BaddyEffectVTable) == 12) ? 1 : -1];
-typedef char BaddyBaseVTableDefinition_size_check[
-    (sizeof(BaddyBaseVTableDefinition) == 48) ? 1 : -1];
-typedef char BaddyScriptOnlyVTableDefinition_size_check[
-    (sizeof(BaddyScriptOnlyVTableDefinition) == 48) ? 1 : -1];
-
-// === External globals (absolute via incomplete array) ===
-// DAT_800EA278 has no target identity or BADDY references.
-
-// === External globals ===
-extern BaddyScriptOnlyVTableDefinition const __vt_16CScriptOnlyBaddy;
-extern BaddyBaseVTableDefinition const __vt_6CBaddy;
+// Globals
 int NumBaddies = 0;
 int NumGenericBaddies = 0;
 int NumHoverSWATS = 0;
 int NumZombies = 0;
-// Scalar storage view of the first word; the helper below restores the full
-// CVector type carried by the linker-visible ZeroVector object.
-#define ZEROVECTOR_SCALAR_DECLARATION
-#include "ZEROVECTOR.h"
-#undef ZEROVECTOR_SCALAR_DECLARATION
+CBody *BaddyList;
 
-/** Return the full vector stored at the linker-visible `ZeroVector` base. */
-static inline CVector &Baddy_ZeroVector()
-{
-    return *(CVector *)&ZeroVector;
-}
-#include "MECHLIST.h"
-#define BODYLISTS_DECLARE_ENVIRONMENTAL_OBJECT_LIST
-#include "BODYLISTS.h"
-#define SFXV_ABSOLUTE_DECLARATION
-#include "SFXV.h"
-
-/** Target-complete transient-bit base used by the weather-line consumer. */
-struct CBit {
-    CBit *mPrevious;
-    CBit *mNext;
-    short mAge;
-    unsigned short mLifetime;
-    CVector mTweenPos;
-    CVector mPos;
-    CVector mVel;
-    CVector mAcc;
-    CFriction mFric;
-    unsigned char mDead;
-    unsigned short mFrigDeltaZ;
-    unsigned char mProtected;
-    unsigned char mType;
-    BaddyEffectVTable *_vf;
-
-    /** Allocate zero-initialized storage from the transient-bit heap. */
-    static void *operator new(unsigned int size);
-    /** Release transient-bit storage through its owning allocator. */
-    static void operator delete(void *p);
-};
-
-/** Exact-size spark storage used only for construction in this owner. */
-struct CSpark {
-    unsigned char opaque[BIT_SPARK_STORAGE_SIZE];
-
-    /** Construct one transient spark. */
-    CSpark(CVector &position, int velocity, int gravity, int life);
-};
-
-#include "CSPECIALDISPLAY.h"
-#include "CTEXTUREDRIBBON.h"
-#include "CSMOKEJET.h"
-
-#include "SLINESEG.h"
-#include "CGPOLYLINE.h"
-
-typedef char Baddy_SLineSeg_size_must_be_16[
-    (sizeof(struct SLineSeg) == 16) ? 1 : -1];
-typedef char Baddy_CBit_size_must_be_72[
-    (sizeof(CBit) == 72) ? 1 : -1];
-typedef char Baddy_CSpecialDisplay_size_must_be_72[
-    (sizeof(CSpecialDisplay) == 72) ? 1 : -1];
-typedef char Baddy_CTexturedRibbon_size_must_be_108[
-    (sizeof(CTexturedRibbon) == 108) ? 1 : -1];
-typedef char Baddy_SWidthWobble_size_must_be_8[
-    (sizeof(SWidthWobble) == 8) ? 1 : -1];
-typedef char Baddy_CSmokeJet_size_must_be_364[
-    (sizeof(CSmokeJet) == 364) ? 1 : -1];
-typedef char Baddy_CGPolyLine_size_must_be_100[
-    (sizeof(CGPolyLine) == 100) ? 1 : -1];
-typedef char Baddy_SRainEntry_size_must_be_16[
-    (sizeof(SRainEntry) == 16) ? 1 : -1];
-
-// === Extern "C" forward declarations ===
-#define CBADDY_DECLARE_CONSTRUCTOR
-#define CBADDY_CONSTRUCTOR_NAMESPACE BaddyConstructorABI
-#define CBADDY_CONSTRUCTOR_RECEIVER CBaddy
-#define CBADDY_DECLARE_DESTRUCTOR
-#define CBADDY_DESTRUCTOR_NAME Baddy_CBaddyDestructorAbi
-#define CBADDY_DESTRUCTOR_RECEIVER CBaddy
-#define CBADDY_DECLARE_SCRIPT_ONLY_DESTRUCTOR
-#define CBADDY_SCRIPT_ONLY_DESTRUCTOR_NAME Baddy_ScriptOnlyDestructorAbi
-#define CBADDY_SCRIPT_ONLY_DESTRUCTOR_RECEIVER CScriptOnlyBaddy
-#include "CBADDYABI.h"
-#define CBaddy_construct BaddyConstructorABI::__6CBaddy
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * __6CBaddy (extern "C")
+ * Initialize CBaddy defaults and bump the active baddy count.
  *
  * Address:   0x8004080C
- * Mangled:   __6CBaddy
- * Demangled: CBaddy::CBaddy(void)
- *            Initialize CBaddy defaults and bump the active baddy count.
- *
- * @param baddy  Baddy instance being initialized.
- * @return `this` pointer (GCC 2.x ctor convention).
+ * CBaddy::CBaddy(void)
  */
-CBaddy *CBaddy_construct(CBaddy *baddy)
+CBaddy::CBaddy()
 {
-    ::new (reinterpret_cast<CSuper *>(&baddy->CSuper)) CSuper();
-    CBaddy *retVal = baddy;
-    asm volatile("" : "+r"(retVal));
-    int tmpV1 = (int)&__vt_6CBaddy;
-    baddy->CSuper.CBody.CItem.vtable = (void *)tmpV1;
-    tmpV1 = 0x80;
-    baddy->CSuper.CBody.mRMinor = (u16)tmpV1;
-    tmpV1 = 0x40;
-    baddy->CSuper.CBody.mPushVal = tmpV1;
-    tmpV1 = NumBaddies;
-    int tmpA0 = 0xFFFF;
-    baddy->CSuper.CBody.mNode = (u16)tmpA0;
-    tmpA0 = 0x20;
-    baddy->mVerticalCompliance = (u16)tmpA0;
-    tmpA0 = -1;
-    baddy->mWaitTimer = 0;
-    baddy->mpWeaponAttributes = 0;
-    baddy->mLoopingSound = 0;
-    baddy->mLoopingSoundUpdate = tmpA0;
-    NumBaddies = tmpV1 + 1;
-    return retVal;
+    mNode = 0xFFFF;
+    mRMinor = 128;
+    mVerticalCompliance = 32;
+    mPushVal = 64;
+    mWaitTimer = 0;
+    mpWeaponAttributes = 0;
+    mLoopingSound = 0;
+    mLoopingSoundUpdate = -1;
+    NumBaddies++;
 }
 
 /**
  * Destroy CBaddy-owned sound state.
  *
  * Address:   0x80040880
- * Mangled:   _._6CBaddy
- * Demangled: CBaddy::~CBaddy()
- *
- * The compiler supplies the original hidden in-charge flag and emits the
- * target `_._6CBaddy` ABI entry.
+ * CBaddy::~CBaddy()
  */
 CBaddy::~CBaddy()
 {
     int cnt = NumBaddies;
-    CSuper.CBody.CItem.vtable = (void *)&__vt_6CBaddy;
     int scriptData = mLoopingSound;
     NumBaddies = cnt - 1;
     if (scriptData != 0)
     {
         SFX_Stop(scriptData);
     }
-    Baddy_CSuperDestructorAbi(&CSuper, 0);
 }
 
 /**
- * Die__6CBaddy
+ * Send the death pulse once, mark the body dead and hide the item.
  *
  * Address:   0x800408F4
- * Mangled:   Die__6CBaddy
- * Demangled: CBaddy::Die(void)
- *
+ * CBaddy::Die(void)
  */
 void CBaddy::Die()
 {
-    if (reinterpret_cast<const CBody *>(&CSuper.CBody)->IsDead() == 0)
+    if (IsDead() == 0)
     {
         SendDeathPulse();
-        u16 flags52 = CSuper.CBody.mCBodyFlags;
-        u16 flags00 = CSuper.CBody.CItem.mFlags;
-        flags52 |= 0x40;
-        flags00 |= 0x41;
-        CSuper.CBody.mCBodyFlags = flags52;
-        CSuper.CBody.CItem.mFlags = flags00;
+        mCBodyFlags |= MarkedDead;
+        mFlags |= M3dItem_HiddenInBothViews;
     }
 }
 
@@ -355,39 +136,38 @@ void CBaddy::Die()
  * Send the death pulse once for a valid linked trigger node.
  *
  * Address:   0x80040940
- * Mangled:   SendDeathPulse__6CBaddy
- * Demangled: CBaddy::SendDeathPulse(void)
- *
+ * CBaddy::SendDeathPulse(void)
  */
 void CBaddy::SendDeathPulse()
 {
     ushort node;
 
     if ((mDeathPulseSent == '\0') &&
-        (CSuper.CBody.mNode != (u16)0xffff)) {
-        node = CSuper.CBody.mNode;
+        (mNode != 0xffff)) {
+        node = mNode;
         mDeathPulseSent = '\x01';
         Trig_SendPulse((ushort *)(OffsetList[node] + 3));
     }
 }
 
 /**
- * SkipToEndif__6CBaddy
+ * Advance the script pointer past the endif (0x4120) that closes the current
+ * conditional block.  Nested conditionals (opcodes 0x4112-0x4116) are
+ * counted so that their own endifs are skipped; the scan also stops after
+ * reading an end-of-script word (0x4100).
  *
  * Address:   0x8004099C
- * Mangled:   SkipToEndif__6CBaddy
- * Demangled: CBaddy::SkipToEndif(void)
- *
+ * CBaddy::SkipToEndif(void)
  */
 void CBaddy::SkipToEndif()
 {
     int conditionals = 0;
-    int endif_cmd = 0x4120;
+    int endif_cmd = 16672;
     int if_cmd = 0x4100;
-    u16 token;
+    Uint16 token;
     do
     {
-        u16 *scriptPtr = mpScript;
+        Uint16 *scriptPtr = mpScript;
         token = *scriptPtr;
         mpScript = scriptPtr + 1;
         if (token == endif_cmd)
@@ -398,7 +178,7 @@ void CBaddy::SkipToEndif()
         }
         else
         {
-            if ((u32)(token - 0x4112) < 5)
+            if ((Uint32)(token - 16658) < 5)
             {
                 conditionals++;
             }
@@ -407,32 +187,32 @@ void CBaddy::SkipToEndif()
 }
 
 /**
- * ParseScript__6CBaddyPUs
+ * Run the baddy's script from p_script until a command pauses it or the
+ * end-of-script word (0x4100) is reached.  Words with bit 0x4000 set are
+ * commands passed to ExecuteCommand; words with bit 0x2000 set are variable
+ * assignments passed to SetVariable.  Reaching the end of the script clears
+ * mDoScript; a pause leaves mpScript at the point to resume from.
  *
  * Address:   0x800409F4
- * Mangled:   ParseScript__6CBaddyPUs
- * Demangled: CBaddy::ParseScript(unsigned short *)
+ * CBaddy::ParseScript(unsigned short *)
  *
  * @param p_script  Script command stream to execute.
  */
-void CBaddy::ParseScript(u16 *p_script)
+void CBaddy::ParseScript(Uint16 *p_script)
 {
     mpScript = p_script;
-    u16 cmd = *p_script;
+    Uint16 cmd = *p_script;
     if (cmd == 0x4100)
         goto end_mark;
     do
     {
-        u16 *scriptPtr = mpScript;
-        u16 command = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 command = *scriptPtr;
         scriptPtr++;
         mpScript = scriptPtr;
         if (command & 0x4000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            int (*execute)(CBaddy *, unsigned short) =
-                vtable->ExecuteCommand;
-            int result = execute(this, command);
+            int result = ExecuteCommand(command);
             if (result == 0)
                 goto ret0;
             goto loop_cont;
@@ -441,15 +221,12 @@ void CBaddy::ParseScript(u16 *p_script)
             int masked = command & 0x2000;
             if (masked)
             {
-                BaddyVTable *vtable = Baddy_Dispatch(this);
-                void (*setVariable)(CBaddy *, unsigned short) =
-                    vtable->SetVariable;
-                setVariable(this, command);
+                SetVariable(command);
             }
         }
     loop_cont:
         ;
-        u16 *scriptPtr2 = mpScript;
+        Uint16 *scriptPtr2 = mpScript;
         cmd = *scriptPtr2;
     } while (cmd != 0x4100);
 end_mark:
@@ -459,11 +236,18 @@ ret0:
 }
 
 /**
- * ExecuteCommand__6CBaddyUs
+ * Execute one script command common to every baddy, reading its operands
+ * from mpScript.  The command set covers script flow (labels, jumps, jumps
+ * into a trigger node's script, and the if-flags / compare-variables
+ * conditionals), adding to or subtracting from variables, waiting (a frame
+ * count, or until input bit 0 is set), stopping the script, animation,
+ * item flags and death, sounds and music fades, sparks, screen flash, camera
+ * shake, power-up creation, water level and damage, trigger signals and
+ * pulses, and the career goal counter.  Operands flagged with 0x2000 are
+ * read through GetVariable.  FMV commands are consumed and ignored.
  *
  * Address:   0x80040AB4
- * Mangled:   ExecuteCommand__6CBaddyUs
- * Demangled: CBaddy::ExecuteCommand(unsigned short)
+ * CBaddy::ExecuteCommand(unsigned short)
  *
  * @param command  Script opcode to execute.
  * @return 0 when script execution must pause; otherwise 1.
@@ -472,10 +256,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
 {
     int dispatchCommand = command;
 
-    // The original sparse command dispatch is a balanced comparison tree.
-    // Keeping the ranges explicit avoids a large jump table for mostly unused
-    // opcodes and leaves the individual command implementations below in
-    // their natural source order.
+    // Dispatch through a comparison tree over the sparse opcodes.
     if (command == 0x4281)
     {
         goto command_4281;
@@ -727,16 +508,15 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short type = *mpScript++;
         if (type & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            type = vtable->Variable.GetVariable(this, type);
+            type = GetVariable(type);
         }
 
         unsigned int flags = *mpScript++;
         int lifetime = *mpScript++;
         int gravity = *mpScript++;
         CPowerUp *p_powerup = PowerUp_Create(
-            type, *(const CVector *)&CSuper.CBody.CItem.mPos,
-            flags, lifetime, Baddy_ZeroVector());
+            type, mPos,
+            flags, lifetime, ZeroVector);
         if (p_powerup)
         {
             p_powerup->SetGravity(gravity << 12, 5);
@@ -747,16 +527,16 @@ int CBaddy::ExecuteCommand(unsigned short command)
     command_429E:
         if (mpCreatedByPlayer != 0)
         {
-            if ((CBodyOwner *)mpCreatedByPlayer ==
-                reinterpret_cast<CBodyOwner *>(MechList))
+            if ((CBody *)mpCreatedByPlayer ==
+                MechList)
             {
-                CurrentWaterLevel = CSuper.CBody.CItem.mPos.vy;
+                CurrentWaterLevel = mPos.vy;
                 goto command_default;
             }
-            CurrentWaterLevel2 = CSuper.CBody.CItem.mPos.vy;
+            CurrentWaterLevel2 = mPos.vy;
             goto command_default;
         }
-        CurrentWaterLevel = CSuper.CBody.CItem.mPos.vy;
+        CurrentWaterLevel = mPos.vy;
         CurrentWaterLevel2 = CurrentWaterLevel;
         goto command_default;
 
@@ -764,25 +544,23 @@ int CBaddy::ExecuteCommand(unsigned short command)
         CurrentWaterDamage = *mpScript++;
         goto command_default;
 
+    command_429A:
+    command_42A6:
     {
         CVector pos;
-
-    command_429A:
-    {
-        unsigned short node = *mpScript++;
-        if (node & 0x2000)
+        if (command == 0x429A)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            node = vtable->Variable.GetVariable(this, node);
+            unsigned short node = *mpScript++;
+            if (node & 0x2000)
+            {
+                node = GetVariable(node);
+            }
+            Trig_GetPosition(pos, node);
         }
-        Trig_GetPosition(pos, node);
-        goto process_position;
-    }
-
-    command_42A6:
-        pos = *(const CVector *)&CSuper.CBody.CItem.mPos;
-
-    process_position:
+        else
+        {
+            pos = mPos;
+        }
         switch (*mpScript++)
         {
         case 0:
@@ -801,7 +579,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short interval = *mpScript++;
         if (interval)
         {
-            mComplexSurfaceInterval = (unsigned char)interval;
+            mComplexSurfaceInterval = interval;
             mComplexSurfaceTimer = 0;
             mSpecificFlags |= 2;
             goto command_default;
@@ -815,8 +593,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short shake = *mpScript++;
         if (shake & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            shake = vtable->Variable.GetVariable(this, shake);
+            shake = GetVariable(shake);
         }
 
         if (CameraList == 0)
@@ -826,19 +603,19 @@ int CBaddy::ExecuteCommand(unsigned short command)
         if (shake == 0)
         {
             ((CCamera *)CameraList)->Shake(
-                *(const CVector *)&CSuper.CBody.CItem.mPos,
+                mPos,
                 CAMERASHAKE_SMALL);
             return 1;
         }
         if (shake == 1)
         {
             ((CCamera *)CameraList)->Shake(
-                *(const CVector *)&CSuper.CBody.CItem.mPos,
+                mPos,
                 CAMERASHAKE_MEDIUM);
             return 1;
         }
         ((CCamera *)CameraList)->Shake(
-            *(const CVector *)&CSuper.CBody.CItem.mPos,
+            mPos,
             CAMERASHAKE_BIG);
         return 1;
     }
@@ -877,8 +654,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short node = *mpScript++;
         if (node & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            node = vtable->Variable.GetVariable(this, node);
+            node = GetVariable(node);
         }
         unsigned short *p_links = Trig_GetLinksPointer(node);
         if (command == 0x42B1)
@@ -897,8 +673,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short node = *mpScript++;
         if (node & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            node = vtable->Variable.GetVariable(this, node);
+            node = GetVariable(node);
         }
         if (command == 0x42B3)
         {
@@ -943,13 +718,12 @@ int CBaddy::ExecuteCommand(unsigned short command)
 
     command_4226:
         Baddy_ClearVector(
-            reinterpret_cast<CVector &>(CSuper.CBody.mVel));
+            mVel);
         goto command_default;
 
     command_4200:
     {
-        reinterpret_cast<CItem *>(&CSuper.CBody.CItem)->InitItem(
-            (char *)mpScript);
+        InitItem((char *)mpScript);
         char *p_string = (char *)mpScript;
         while (*p_string)
         {
@@ -972,8 +746,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         unsigned short node = *mpScript++;
         if (node & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            node = vtable->Variable.GetVariable(this, node);
+            node = GetVariable(node);
         }
         unsigned short *pNode = Trig_GetPosition(dummy, node);
         mpScript = pNode + 3;
@@ -1043,7 +816,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         int dummy_script_index = 0;
         int var_id = *mpScript++;
         unsigned short *p_start = mpScript;
-        int v0 = Baddy_Dispatch(this)->Variable.GetVariable(this, var_id);
+        int v0 = GetVariable(var_id);
         if (p_start != mpScript)
         {
             do
@@ -1057,15 +830,14 @@ int CBaddy::ExecuteCommand(unsigned short command)
         int v1 = *mpScript++;
         if (v1 & 0x2000)
         {
-            v1 = Baddy_Dispatch(this)->Variable.GetVariable(this, v1);
+            v1 = GetVariable(v1);
         }
         dummy_script[dummy_script_index] =
             (command == 0x4110) ? v0 + v1 : v0 - v1;
 
         p_start = mpScript;
         mpScript = dummy_script;
-        BaddyVTable *vtable = Baddy_Dispatch(this);
-        vtable->SetVariable(this, var_id);
+        SetVariable(var_id);
         mpScript = p_start;
         goto command_default;
     }
@@ -1075,15 +847,13 @@ int CBaddy::ExecuteCommand(unsigned short command)
         int v0 = *mpScript++;
         if (v0 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v0 = vtable->Variable.GetVariable(this, v0);
+            v0 = GetVariable(v0);
         }
 
         int v1 = *mpScript++;
         if (v1 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v1 = vtable->Variable.GetVariable(this, v1);
+            v1 = GetVariable(v1);
         }
 
         if (v1 < v0)
@@ -1098,15 +868,13 @@ int CBaddy::ExecuteCommand(unsigned short command)
         int v0 = *mpScript++;
         if (v0 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v0 = vtable->Variable.GetVariable(this, v0);
+            v0 = GetVariable(v0);
         }
 
         int v1 = *mpScript++;
         if (v1 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v1 = vtable->Variable.GetVariable(this, v1);
+            v1 = GetVariable(v1);
         }
 
         if (v0 < v1)
@@ -1121,15 +889,13 @@ int CBaddy::ExecuteCommand(unsigned short command)
         int v0 = *mpScript++;
         if (v0 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v0 = vtable->Variable.GetVariable(this, v0);
+            v0 = GetVariable(v0);
         }
 
         int v1 = *mpScript++;
         if (v1 & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            v1 = vtable->Variable.GetVariable(this, v1);
+            v1 = GetVariable(v1);
         }
 
         if (v0 == v1)
@@ -1147,9 +913,8 @@ int CBaddy::ExecuteCommand(unsigned short command)
         mWaitTimer = *mpScript++;
         if (mWaitTimer & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
             mWaitTimer =
-                vtable->Variable.GetVariable(this, mWaitTimer);
+                GetVariable(mWaitTimer);
         }
         return 0;
     }
@@ -1173,28 +938,25 @@ int CBaddy::ExecuteCommand(unsigned short command)
     {
         int anim = *mpScript++;
         int direction = *mpScript++;
-        reinterpret_cast< ::CSuper *>(&CSuper)->CycleAnim(
-            anim, direction);
+        CycleAnim(anim, direction);
         return 1;
     }
 
     command_4202:
-        reinterpret_cast< ::CSuper *>(&CSuper)->RunAnim(
-            *mpScript++, 0, -1, -1);
+        RunAnim(*mpScript++, 0, -1, -1);
         return 1;
 
     command_4203:
-        CSuper.CBody.CItem.mFlags &= ~1;
+        mFlags &= ~1;
         goto command_default;
 
     command_4204:
-        CSuper.CBody.CItem.mFlags |= 0x41;
+        mFlags |= M3dItem_HiddenInBothViews;
         goto command_default;
 
     command_4205:
     {
-        BaddyVTable *vtable = Baddy_Dispatch(this);
-        vtable->Die(this);
+        Die();
         return 1;
     }
 
@@ -1205,7 +967,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
     command_4291:
         SFX_PlayPos(
             (short)*mpScript++,
-            *(const CVector *)&CSuper.CBody.CItem.mPos, 0);
+            mPos, 0);
         return 1;
 
     command_4292:
@@ -1217,12 +979,12 @@ int CBaddy::ExecuteCommand(unsigned short command)
         }
 
         Bit_SetSparkTrajectory(
-            *(const CSVector *)&CSuper.CBody.CItem.mAngles);
-        BaddyCSVector cone;
-        cone.Set(0x200, 0x1000, 0);
-        Bit_SetSparkTrajectoryCone(*(const CSVector *)&cone);
+            mAngles);
+        CSVector cone;
+        cone.Set(512, 0x1000, 0);
+        Bit_SetSparkTrajectoryCone(cone);
         Bit_SetSparkSize(1);
-        Bit_SetSparkRGB(0x80, 0x80, 0x80);
+        Bit_SetSparkRGB(128, 128, 128);
         Bit_SetSparkFadeRGB(4, 4, 4);
 
         UseCacheForBits = 0;
@@ -1230,14 +992,7 @@ int CBaddy::ExecuteCommand(unsigned short command)
         {
             if (Mem_GetFree(1) > 10000)
             {
-                CSpark *spark = static_cast<CSpark *>(
-                    CBit::operator new(BIT_SPARK_STORAGE_SIZE));
-                if (spark)
-                {
-                    ::new (spark) CSpark(
-                        *(CVector *)&CSuper.CBody.CItem.mPos,
-                        0x20, 0x2000, 0x20);
-                }
+                new CSpark(mPos, 32, 2 * ONE, 32);
             }
         }
         UseCacheForBits = 1;
@@ -1246,9 +1001,9 @@ int CBaddy::ExecuteCommand(unsigned short command)
 
     command_429C:
         Flash_Screen(
-            (unsigned char)mpScript[0],
-            (unsigned char)mpScript[1],
-            (unsigned char)mpScript[2],
+            mpScript[0],
+            mpScript[1],
+            mpScript[2],
             mpScript[3], 0, mpScript[4]);
         mpScript += 5;
         goto command_default;
@@ -1265,67 +1020,24 @@ int CBaddy::ExecuteCommand(unsigned short command)
  */
 unsigned short CBaddy::GetScriptValue()
 {
-    u16 *scriptPtr = mpScript;
-    u16 value = *scriptPtr;
+    Uint16 *scriptPtr = mpScript;
+    Uint16 value = *scriptPtr;
     mpScript = scriptPtr + 1;
     if ((value & 0x8000) == 0)
     {
         if (value & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            value = vtable->Variable.GetVariable(this, value);
+            value = GetVariable(value);
         }
     }
     return value;
 }
 
 /**
- * Virtual dispatch table emitted by the script-only baddy owner.
- *
- * The original GCC 2.x translation unit places both baddy vtables between
- * ExecuteCommand's diagnostic strings and the SetVariable switch table.
- */
-BaddyScriptOnlyVTableDefinition const __vt_16CScriptOnlyBaddy = {
-    0,
-    0,
-    Baddy_ScriptOnlyDestructorAbi,
-    (void (*)(CBaddy *))&CBaddy::Die,
-    (void (*)(CScriptOnlyBaddy *))&CScriptOnlyBaddy::AI,
-    (void (*)(CBodyOwner *))&CBody::EveryFrame,
-    (void (*)(CBodyOwner *))&CBody::DoLightingSetup,
-    (int (*)(CBodyOwner *, int, const CVector &, int))&CBody::Hit,
-    (void (*)(CBodyOwner *))&CBody::DeleteStuff,
-    (int (*)(CScriptOnlyBaddy *, unsigned short))
-        &CScriptOnlyBaddy::ExecuteCommand,
-    (void (*)(CScriptOnlyBaddy *, unsigned short))
-        &CScriptOnlyBaddy::SetVariable,
-    (short (*)(CBaddy *, unsigned short))&CBaddy::GetVariable,
-};
-
-/**
- * Virtual dispatch table emitted by the base baddy owner.
- */
-BaddyBaseVTableDefinition const __vt_6CBaddy = {
-    0,
-    0,
-    Baddy_CBaddyDestructorAbi,
-    (void (*)(CBaddy *))&CBaddy::Die,
-    (void (*)(CBodyOwner *))&CBody::AI,
-    (void (*)(CBodyOwner *))&CBody::EveryFrame,
-    (void (*)(CBodyOwner *))&CBody::DoLightingSetup,
-    (int (*)(CBodyOwner *, int, const CVector &, int))&CBody::Hit,
-    (void (*)(CBodyOwner *))&CBody::DeleteStuff,
-    (int (*)(CBaddy *, unsigned short))&CBaddy::ExecuteCommand,
-    (void (*)(CBaddy *, unsigned short))&CBaddy::SetVariable,
-    (short (*)(CBaddy *, unsigned short))&CBaddy::GetVariable,
-};
-
-/**
- * SetVariable__6CBaddyUs (extern "C")
+ * Store one script-visible baddy variable.
  *
  * Address:   0x800419A4
- * Mangled:   SetVariable__6CBaddyUs
- * Demangled: CBaddy::SetVariable(unsigned short)
+ * CBaddy::SetVariable(unsigned short)
  *
  * @param variable  Script variable selector.
  */
@@ -1338,7 +1050,7 @@ void CBaddy::SetVariable(unsigned short variable)
         unsigned int *p_checksum =
             (unsigned int *)(((int)mpScript + 3) & ~3);
         unsigned int val = *p_checksum;
-        mpScript = (u16 *)(p_checksum + 1);
+        mpScript = (Uint16 *)(p_checksum + 1);
         mDeadChecksum = val;
         break;
     }
@@ -1346,94 +1058,94 @@ void CBaddy::SetVariable(unsigned short variable)
     {
         unsigned int *p_checksum =
             (unsigned int *)(((int)mpScript + 3) & ~3);
-        u16 model = Spool_GetModel(
-            *p_checksum, CSuper.CBody.CItem.mRegion);
-        CSuper.CBody.CItem.mModel = model;
-        mpScript = (u16 *)(p_checksum + 1);
+        Uint16 model = Spool_GetModel(
+            *p_checksum, mRegion);
+        mModel = model;
+        mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
     case 0x2140:
     {
         int val = GetScriptValue();
-        CSuper.CBody.CItem.mPos.vx = (val << 16) >> 4;
+        mPos.vx = (val << 16) >> 4;
         break;
     }
     case 0x2141:
     {
         int val = GetScriptValue();
-        CSuper.CBody.CItem.mPos.vy = (val << 16) >> 4;
+        mPos.vy = (val << 16) >> 4;
         break;
     }
     case 0x2142:
     {
         int val = GetScriptValue();
-        CSuper.CBody.CItem.mPos.vz = (val << 16) >> 4;
+        mPos.vz = (val << 16) >> 4;
         break;
     }
     case 0x2131:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         if (val != 0)
         {
-            CSuper.CBody.CItem.mFlags =
-                CSuper.CBody.CItem.mFlags | 8;
+            mFlags =
+                mFlags | 8;
         }
         else
         {
-            CSuper.CBody.CItem.mFlags =
-                CSuper.CBody.CItem.mFlags & 0xFFF7;
+            mFlags =
+                mFlags & 0xFFF7;
         }
         break;
     }
     case 0x212e:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mVerticalCompliance = val;
         break;
     }
     case 0x212c:
     {
-        u16 *scriptPtr = mpScript;
-        u8 val = *(u8 *)scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint8 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mInputSignal = val;
         break;
     }
     case 0x212d:
     {
-        u16 *scriptPtr = mpScript;
-        u8 val = *(u8 *)scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint8 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mHit = val;
         break;
     }
     case 0x2100:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
-        CSuper.CBody.mHealth = val;
+        mHealth = val;
         break;
     }
     case 0x2101:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
-        CSuper.CBody.mRMinor = val;
+        mRMinor = val;
         break;
     }
     case 0x2125:
     {
-        u16 *p = mpScript;
-        u16 idx = *p;
+        Uint16 *p = mpScript;
+        Uint16 idx = *p;
         p++;
         mpScript = p;
-        u16 val2 = *p;
+        Uint16 val2 = *p;
         p++;
         mBaddyAttributes[idx] = val2;
         mpScript = p;
@@ -1441,43 +1153,43 @@ void CBaddy::SetVariable(unsigned short variable)
     }
     case 0x2114:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mPattern = val;
         break;
     }
     case 0x2115:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mSubPattern = val;
         break;
     }
     case 0x2120:
     {
-        u16 *scriptPtr = mpScript;
-        u16 idx = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 idx = *scriptPtr;
         mpScript = scriptPtr + 1;
-        u16 val = GetScriptValue();
+        Uint16 val = GetScriptValue();
         mRegister[idx & 0xFF] = val;
         break;
     }
     case 0x2121:
     {
-        u16 *scriptPtr = mpScript;
-        short val = *(short *)scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        short val = *scriptPtr;
         mpScript = scriptPtr + 1;
-        CSuper.mAnimSpeed = (int)val;
+        mAnimSpeed = val;
         break;
     }
     case 0x2122:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
-        mGroundToOrigin = (s16)val;
+        mGroundToOrigin = val;
         break;
     }
     }
@@ -1487,8 +1199,7 @@ void CBaddy::SetVariable(unsigned short variable)
  * Read a script-visible baddy variable.
  *
  * Address:   0x80041C28
- * Mangled:   GetVariable__6CBaddyUs
- * Demangled: CBaddy::GetVariable(unsigned short)
+ * CBaddy::GetVariable(unsigned short)
  *
  * @param variable Script variable selector.
  * @return The selected signed 16-bit value, or zero when unavailable.
@@ -1500,36 +1211,32 @@ short CBaddy::GetVariable(unsigned short variable)
     switch (variable)
     {
     case 0x2136:
-        value = *(short *)GameFMV_CurrentFrame;
+        value = GameFMV_CurrentFrame;
         break;
 
     case 0x2132:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
             unsigned int dist = Utils_XZDist(
-                *reinterpret_cast<const CVector *>(
-                    &this->CSuper.CBody.CItem.mPos),
-                *reinterpret_cast<const CVector *>(
-                    &reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos));
+                this->mPos,
+                MechList->mPos);
             if (dist >= 0x2000)
             {
                 dist = 0x1FFF;
             }
-            value = (unsigned short)dist;
+            value = dist;
             break;
         }
         return 0x1FFF;
 
     case 0x2133:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
-            CVector eye_pos = reinterpret_cast<const CVector &>(
-                this->CSuper.CBody.CItem.mPos);
+            CVector eye_pos = this->mPos;
             eye_pos.vy -= this->mOriginToEye << 12;
             return (short)Utils_LineOfSight(
                 eye_pos,
-                *reinterpret_cast<const CVector *>(
-                    &reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos));
+                MechList->mPos);
         }
         return 0;
 
@@ -1546,40 +1253,40 @@ short CBaddy::GetVariable(unsigned short variable)
         break;
 
     case 0x2140:
-        value = (short)(this->CSuper.CBody.CItem.mPos.vx >> 12);
+        value = (short)(this->mPos.vx >> 12);
         break;
 
     case 0x2141:
-        value = (short)(this->CSuper.CBody.CItem.mPos.vy >> 12);
+        value = (short)(this->mPos.vy >> 12);
         break;
 
     case 0x2142:
-        value = (short)(this->CSuper.CBody.CItem.mPos.vz >> 12);
+        value = (short)(this->mPos.vz >> 12);
         break;
 
     case 0x2150:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
-            return (short)(reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos.vx >> 12);
+            return (short)(MechList->mPos.vx >> 12);
         }
         return 0;
 
     case 0x2151:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
-            return (short)(reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos.vy >> 12);
+            return (short)(MechList->mPos.vy >> 12);
         }
         return 0;
 
     case 0x2152:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
-            return (short)(reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos.vz >> 12);
+            return (short)(MechList->mPos.vz >> 12);
         }
         return 0;
 
     case 0x2100:
-        value = this->CSuper.CBody.mHealth;
+        value = this->mHealth;
         break;
 
     case 0x2129:
@@ -1587,21 +1294,21 @@ short CBaddy::GetVariable(unsigned short variable)
         unsigned short *script = this->mpScript;
         unsigned short limit = *script;
         this->mpScript = script + 1;
-        value = (short)Rnd(limit);
+        value = Rnd(limit);
         break;
     }
 
     case 0x2120:
     {
         unsigned short *script = this->mpScript;
-        unsigned char index = *(unsigned char *)script;
+        unsigned char index = *script;
         this->mpScript = script + 1;
         value = this->mRegister[index];
         break;
     }
 
     case 0x212A:
-        value = this->CSuper.CBody.mNode;
+        value = this->mNode;
         break;
 
     case 0x212B:
@@ -1611,10 +1318,7 @@ short CBaddy::GetVariable(unsigned short variable)
         this->mpScript = script + 1;
         if (node & 0x2000)
         {
-            BaddyVTable *vtable = Baddy_Dispatch(this);
-            int (*method)(CBaddy *, unsigned short) =
-                vtable->Variable.GetVariableInt;
-            node = method(this, node) & 0xFFFF;
+            node = GetVariable(node) & 0xFFFF;
         }
 
         unsigned short *p_links = Trig_GetLinksPointer(node);
@@ -1633,55 +1337,44 @@ short CBaddy::GetVariable(unsigned short variable)
 }
 
 /**
- * __16CScriptOnlyBaddyPsi
+ * Initialize a script-only baddy from trigger data and attach it to the baddy list.
  *
  * Address:   0x80041E80
- * Mangled:   __16CScriptOnlyBaddyPsi
- * Demangled: CScriptOnlyBaddy::(short *, int)
- *            Initialize a script-only baddy from trigger data and attach it to the baddy list.
+ * CScriptOnlyBaddy::(short *, int)
  *
  * @param p_info  Packed position, angle, and script data.
- * @param node_index  Trigger node associated with the baddy.
+ * @param node_index  Index of the baddy's trigger node in OffsetList.
  */
 CScriptOnlyBaddy::CScriptOnlyBaddy(short *p_info, int node_index)
 {
-    void *vtable = (void *)&__vt_16CScriptOnlyBaddy;
     CBruce *createdByPlayer = pCurrentPlayer;
-    CSuper.CBody.CItem.vtable = vtable;
     mpCreatedByPlayer = createdByPlayer;
-    CBody *body = reinterpret_cast<CBody *>(&CSuper.CBody);
-    short *pos = body->SquirtPos(p_info);
-    short *angles = body->SquirtAngles(pos);
-    mpScript = (u16 *)angles;
-    unsigned short flags = CSuper.CBody.CItem.mFlags;
+    short *pos = SquirtPos(p_info);
+    short *angles = SquirtAngles(pos);
+    mpScript = (Uint16 *)angles;
+    unsigned short flags = mFlags;
     mLoopingSoundUpdate = -1;
-    unsigned short field52 = CSuper.CBody.mCBodyFlags;
+    unsigned short bodyFlags = mCBodyFlags;
     mDoScript = 1;
-    CSuper.CBody.mNode = (unsigned short)node_index;
-    flags |= 0x41;
-    field52 &= 0xFFEF;
-    CSuper.CBody.CItem.mFlags = flags;
-    CSuper.CBody.mCBodyFlags = field52;
-    body->AttachTo(reinterpret_cast<CBody **>(&BaddyList));
-    CSuper.CBody.mRMinor = 0;
-    CSuper.CBody.CItem.mType = 0xCB;
+    mNode = node_index;
+    flags |= M3dItem_HiddenInBothViews;
+    bodyFlags &= ~0x10;
+    mFlags = flags;
+    mCBodyFlags = bodyFlags;
+    AttachTo(&BaddyList);
+    mRMinor = 0;
+    mType = ScriptOnlyObjectType;
 }
 
 /**
  * Destroy script-only baddy effects and weather state.
  *
  * Address:   0x80041F38
- * Mangled:   _._16CScriptOnlyBaddy
- * Demangled: CScriptOnlyBaddy::~CScriptOnlyBaddy()
- *
- * The compiler supplies the original hidden in-charge flag and emits the
- * target `_._16CScriptOnlyBaddy` ABI entry.
+ * CScriptOnlyBaddy::~CScriptOnlyBaddy()
  */
 CScriptOnlyBaddy::~CScriptOnlyBaddy()
 {
-    CSuper.CBody.CItem.vtable = (void *)&__vt_16CScriptOnlyBaddy;
-    reinterpret_cast<CBody *>(&CSuper.CBody)->DeleteFrom(
-        reinterpret_cast<CBody **>(&BaddyList));
+    DeleteFrom(&BaddyList);
 
     if (mLoopingSound != 0)
     {
@@ -1692,9 +1385,7 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
         CSmokeJet *obj = mpSmokeJet;
         if (obj != 0)
         {
-            BaddyEffectVTable *vtbl = obj->_vf;
-            void (*dtor)(void *, int) = vtbl->Destroy;
-            dtor(obj, 3);
+            delete obj;
         }
     }
 
@@ -1702,7 +1393,7 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
         SRainEntry *arr = mpWeather;
         if (arr != 0)
         {
-            for (int i = 0; i < (int)mWeatherData; i++)
+            for (int i = 0; i < mWeatherData; i++)
             {
                 int idx = i;
                 SRainEntry *base = mpWeather;
@@ -1710,9 +1401,7 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
                 CGPolyLine *obj = p_entry->p_line;
                 if (obj != 0)
                 {
-                    BaddyEffectVTable *vtbl = obj->_vf;
-                    void (*dtor)(void *, int) = vtbl->Destroy;
-                    dtor(obj, 3);
+                    delete obj;
                 }
             }
             Mem_Delete(mpWeather);
@@ -1722,22 +1411,21 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
 }
 
 /**
- * Advance script state, looping audio, and weather streaks.
+ * Advance script state, looping audio, and rain streaks; the actor dies once
+ * its script ends.
  *
  * Address:   0x80042054
- * Mangled:   AI__16CScriptOnlyBaddy
- * Demangled: CScriptOnlyBaddy::AI(void)
- *
+ * CScriptOnlyBaddy::AI(void)
  */
 void CScriptOnlyBaddy::AI()
 {
-    unsigned short inputFlags = CSuper.CBody.mInputFlags;
-    CSuper.CBody.CItem.mFlags |= 0x41;
+    unsigned short inputFlags = mInputFlags;
+    mFlags |= M3dItem_HiddenInBothViews;
     mInputFlagsCopy = inputFlags;
 
     if (inputFlags & 1)
     {
-        CSuper.CBody.mInputFlags = inputFlags & 0xFFFE;
+        mInputFlags = inputFlags & 0xFFFE;
         mInputSignal++;
     }
 
@@ -1754,9 +1442,7 @@ void CScriptOnlyBaddy::AI()
     }
     else
     {
-        BaddyVTable *vtable = Baddy_Dispatch(this);
-        void (*quickAI)(CBaddy *) = vtable->Die;
-        quickAI(this);
+        Die();
     }
 
     if (mLoopingSoundUpdate != -1 &&
@@ -1767,14 +1453,14 @@ void CScriptOnlyBaddy::AI()
         SFXLEVEL = t * mLoopingSoundVol / 100;
         SFX_ModifyPos(
             sound,
-            *(const CVector *)&CSuper.CBody.CItem.mPos,
+            mPos,
             0);
         SFXLEVEL = t;
     }
 
     if (mpWeather != 0)
     {
-        int ground = reinterpret_cast<CBodyOwner *>(MechList)->mShadowPos.vy;
+        int ground = MechList->mShadowPos.vy;
         int i = 0;
 
         if (mWeatherData != 0)
@@ -1794,25 +1480,19 @@ void CScriptOnlyBaddy::AI()
                 if (ground < pos.vy)
                 {
                     CVector offset;
-                    int randomX = (Rnd(0x960) - 0x4B0) << 12;
-                    int randomY = (Rnd(0x190) - 0x4B0) << 12;
-                    int randomZ = (Rnd(0x960) - 0x4B0) << 12;
+                    int randomX = (Rnd(2400) - 1200) << 12;
+                    int randomY = (Rnd(400) - 1200) << 12;
+                    int randomZ = (Rnd(2400) - 1200) << 12;
                     offset.vx = randomX;
                     offset.vy = randomY;
                     offset.vz = randomZ;
-                    pos = reinterpret_cast<const CVector &>(
-                              reinterpret_cast<CBodyOwner *>(MechList)
-                                  ->CItem.mPos) +
-                          offset;
+                    pos = MechList->mPos + offset;
                 }
 
                 p_entry->p_line->mStart = pos;
                 SLineSeg *segment = p_entry->p_line->mSegs;
                 CVector offset =
-                    (pos - p_entry->vel) +
-                    (reinterpret_cast<const CVector &>(
-                         reinterpret_cast<CBodyOwner *>(CameraList)->mVel) >>
-                     1);
+                    (pos - p_entry->vel) + (CameraList->mVel >> 1);
                 segment->End = offset;
 
                 i++;
@@ -1822,11 +1502,11 @@ void CScriptOnlyBaddy::AI()
 }
 
 /**
- * SetVariable__16CScriptOnlyBaddyUs
+ * Store one script variable.  Script-only actors add no variables of their
+ * own; this passes straight through to CBaddy::SetVariable.
  *
  * Address:   0x80042344
- * Mangled:   SetVariable__16CScriptOnlyBaddyUs
- * Demangled: CScriptOnlyBaddy::SetVariable(unsigned short)
+ * CScriptOnlyBaddy::SetVariable(unsigned short)
  *
  * @param variable  Script variable selector.
  */
@@ -1836,11 +1516,11 @@ void CScriptOnlyBaddy::SetVariable(unsigned short variable)
 }
 
 /**
- * Execute one of the commands owned by a script-only environmental actor.
+ * Execute a script-only actor command (looping sounds, following the skater,
+ * smoke jets and rain), passing any other command to CBaddy::ExecuteCommand.
  *
  * Address:   0x80042364
- * Mangled:   ExecuteCommand__16CScriptOnlyBaddyUs
- * Demangled: CScriptOnlyBaddy::ExecuteCommand(unsigned short)
+ * CScriptOnlyBaddy::ExecuteCommand(unsigned short)
  *
  * @param command  Script opcode to execute.
  * @return One when the command was handled, otherwise the base handler's result.
@@ -1884,7 +1564,7 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
         mLoopingSoundUpdate = *mpScript++;
         unsigned int handle = SFX_PlayPos(
             sound,
-            *(const CVector *)&CSuper.CBody.CItem.mPos,
+            mPos,
             0);
         int volume = SFX_v;
         mLoopingSound = handle;
@@ -1901,10 +1581,10 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
         break;
 
     case 0x4506:
-        if (reinterpret_cast<CBodyOwner *>(MechList) != 0)
+        if (MechList != 0)
         {
-            CSuper.CBody.CItem.mPos =
-                reinterpret_cast<CBodyOwner *>(MechList)->CItem.mPos;
+            mPos =
+                MechList->mPos;
         }
         break;
 
@@ -1929,25 +1609,10 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
         // Fall through: this variant skips four leading script parameters.
     case 0x429B:
     {
-        CSmokeJet *smoke = static_cast<CSmokeJet *>(
-            CBit::operator new(sizeof(CSmokeJet)));
-        if (smoke != 0)
-        {
-            unsigned short *script = mpScript;
-            smoke = ::new (smoke) CSmokeJet(
-                reinterpret_cast<const CVector &>(
-                    CSuper.CBody.CItem.mPos),
-                reinterpret_cast<const CSVector &>(
-                    CSuper.CBody.CItem.mAngles),
-                script[0],
-                0xFFFF,
-                script[1],
-                script[2],
-                script[3],
-                script[4],
-                *((unsigned char *)script + 10),
-                0xCCE0187C);
-        }
+        CSmokeJet *smoke = new CSmokeJet(
+            mPos, mAngles, mpScript[0], SMOKE_PERMANENT_LIFETIME,
+            mpScript[1], mpScript[2], mpScript[3], mpScript[4],
+            mpScript[5], ReflectionMapTextureChecksum);
 
         mpSmokeJet = smoke;
         smoke->mProtected = 1;
@@ -1957,25 +1622,10 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
 
     case 0x42A1:
     {
-        CSmokeJet *smoke = static_cast<CSmokeJet *>(
-            CBit::operator new(sizeof(CSmokeJet)));
-        if (smoke != 0)
-        {
-            unsigned short *script = mpScript;
-            smoke = ::new (smoke) CSmokeJet(
-                reinterpret_cast<const CVector &>(
-                    CSuper.CBody.CItem.mPos),
-                reinterpret_cast<const CSVector &>(
-                    CSuper.CBody.CItem.mAngles),
-                script[0],
-                0xFFFF,
-                script[1],
-                script[2],
-                script[3],
-                script[4],
-                *((unsigned char *)script + 10),
-                0x68B7B136);
-        }
+        CSmokeJet *smoke = new CSmokeJet(
+            mPos, mAngles, mpScript[0], SMOKE_PERMANENT_LIFETIME,
+            mpScript[1], mpScript[2], mpScript[3], mpScript[4],
+            mpScript[5], SmokeJetTextureChecksum);
 
         mpSmokeJet = smoke;
         mpScript += 6;
@@ -1987,8 +1637,7 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
         CSmokeJet *smoke = mpSmokeJet;
         if (smoke != 0)
         {
-            void (*destroy)(void *, int) = smoke->_vf->Destroy;
-            destroy(smoke, 3);
+            delete smoke;
         }
         mpSmokeJet = 0;
         break;
@@ -1998,13 +1647,13 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
     {
         mWeatherData = GetScriptValue();
         SRainEntry *weather = (SRainEntry *)Mem_New(
-            (unsigned int)mWeatherData << 4, 0, 1);
-        CBodyOwner *mech = reinterpret_cast<CBodyOwner *>(MechList);
+            mWeatherData << 4, 0, 1);
+        CBody *mech = MechList;
         unsigned int weatherCount = mWeatherData;
         mpWeather = weather;
         UseCacheForBits = 0;
 
-        origin = reinterpret_cast<const CVector &>(mech->CItem.mPos);
+        origin = mech->mPos;
         i = 0;
         if (weatherCount != 0)
         {
@@ -2012,27 +1661,22 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
             {
                 p_entry = &mpWeather[i];
 
-                int offsetX = (Rnd(0x960) - 0x4B0) << 12;
-                int offsetY = (Rnd(0x190) - 0x4B0) << 12;
-                int offsetZ = (Rnd(0x960) - 0x4B0) << 12;
+                int offsetX = (Rnd(2400) - 1200) << 12;
+                int offsetY = (Rnd(400) - 1200) << 12;
+                int offsetZ = (Rnd(2400) - 1200) << 12;
                 offset.vx = offsetX;
                 offset.vy = offsetY;
                 offset.vz = offsetZ;
                 offset += origin;
 
-                int velocityX = (Rnd(0x10) - 8) << 12;
-                int velocityY = (Rnd(0x30) + 0x30) << 12;
-                int velocityZ = (Rnd(0x10) - 8) << 12;
+                int velocityX = (Rnd(16) - 8) << 12;
+                int velocityY = (Rnd(48) + 48) << 12;
+                int velocityZ = (Rnd(16) - 8) << 12;
                 p_entry->vel.vx = velocityX;
                 p_entry->vel.vy = velocityY;
                 p_entry->vel.vz = velocityZ;
 
-                p_droplet = static_cast<CGPolyLine *>(
-                    CBit::operator new(sizeof(CGPolyLine)));
-                if (p_droplet != 0)
-                {
-                    p_droplet = ::new (p_droplet) CGPolyLine(1);
-                }
+                p_droplet = new CGPolyLine(1);
 
                 p_entry->p_line = p_droplet;
                 p_droplet->mProtected = 1;
@@ -2040,17 +1684,14 @@ int CScriptOnlyBaddy::ExecuteCommand(unsigned short command)
 
                 SLineSeg *segment = p_droplet->mSegs;
                 segment->End =
-                    (offset - p_entry->vel) +
-                    (reinterpret_cast<const CVector &>(
-                         reinterpret_cast<CBodyOwner *>(CameraList)->mVel) >>
-                     1);
+                    (offset - p_entry->vel) + (CameraList->mVel >> 1);
 
-                p_droplet->mStartR = 0x40;
-                p_droplet->mStartG = 0x40;
-                p_droplet->mStartB = 0x50;
-                p_droplet->mSegs->r = 0x10;
-                p_droplet->mSegs->g = 0x10;
-                p_droplet->mSegs->b = 0x20;
+                p_droplet->mStartR = 64;
+                p_droplet->mStartG = 64;
+                p_droplet->mStartB = 80;
+                p_droplet->mSegs->r = 16;
+                p_droplet->mSegs->g = 16;
+                p_droplet->mSegs->b = 32;
                 p_droplet->SetSemiTransparent();
 
                 i++;

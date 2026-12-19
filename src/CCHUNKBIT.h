@@ -2,6 +2,11 @@
 #ifndef CCHUNKBIT_INC_H
 #define CCHUNKBIT_INC_H
 
+#include "CBIT.h"
+#include "CSVECTOR.h"
+#include <SYS/TYPES.H>
+#include <LIBGTE.H>
+
 /** Four-corner textured chunk in model-local and world space. */
 struct CChunkBit : CBit {
     SVECTOR mPosA;
@@ -37,8 +42,6 @@ struct CChunkBit : CBit {
                 unsigned char u2, unsigned char v2);
     /** Transform the four model-local corners into world space. */
     void CalculateWorldCoords();
-    /** Release chunk storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CCHUNKBIT_INC_H

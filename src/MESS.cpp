@@ -1,22 +1,29 @@
-// MESS.cpp -- Reconstructed translation unit
-// Original: MESS.CPP
-// Functions: 30 reconstructed
-// Address range: 0x8002D6A8 - 0x8002F4E0
-//
-// Hand-maintained clean-room reconstruction compiled with cc1plus
-// (GCC 2.91.66-psx), which emits the original C++ symbol spellings.
+// MESS.cpp -- On-screen text: animated messages, text measurement and drawing, font loading
+// Object: MESS.CPP, text 0x8002D6A8-0x8002F4E0
 
-// MESS.cpp is the sole consumer of these legacy font and runtime records.
-// Keep the recovered layouts with their owner instead of a generated TU header.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed short s16;
-typedef unsigned long ulong;
-
+#include "TYPES.h"
 #include "UTILS.h"
 #include "MAIN.h"
 #include "DB.h"
+#include "MESS.h"
+#include "BIGFONTMAPPING.h"
+#include "SANIMFRAME.h"
+#include "FONT.h"
+
+// Active display buffer (pDoubleBuffer).
+#include "PDOUBLEBUFFER.h"
+
+// File I/O and palette services.
+#include "FILEIO.h"
+#include "PAL.h"
+#include "MEM.h"
+#include "PACK.h"
+#include <STDDEF.H>
+#include <LIBGTE.H>
+#include <LIBGPU.H>
+#include "PANEL.h"
+#include <STDIO.H>
+#include <STRINGS.H>
 
 /** Runtime glyph placement and texture metadata. */
 struct Character {
@@ -49,81 +56,16 @@ struct FontInfo {
     int mSpace_width;
 };
 
-#define MESS_DECLARE_OWNER_STATE_VIEW
-#define MESS_OWNER_DECLARATIONS
-#include "MESS.h"
-#undef MESS_OWNER_DECLARATIONS
-#include "BIGFONTMAPPING.h"
-
 struct Texture;
-
-#include "SANIMFRAME.h"
-#include "FONT.h"
-
-/** Intrusive message-list entry allocated and updated by MESS.cpp. */
-struct Message {
-    char *pText;
-    unsigned short T;
-    unsigned short T_total;
-    short xOffset;
-    short yOffset;
-    void *recenter;
-    SMessageProg *pProg;
-    Message *pNext;
-    Message *pPrevious;
-};
-
-/** One glyph-metadata record at the front of a font file. */
-struct MessFontFileGlyph {
-    int width;
-    int height;
-    int baseline;
-    int realWidth;
-};
-
-/** Owner-local display-buffer slice through the panel ordering table. */
-struct MessDoubleBuffer {
-    unsigned char beforePanelOT[0x84];
-    unsigned int *PanelOT;
-};
 
 enum {
     MessFontHeaderSize = sizeof(int),
-    MessFontFileGlyphSize = sizeof(MessFontFileGlyph),
-    MessCharacterHeightOffset = 4,
-    MessCharacterBaselineOffset = 16,
+    MessFontFileGlyphSize = 4 * sizeof(int),
     MessPaletteColorCount = 16,
     MessPaletteEntrySize = sizeof(unsigned short)
 };
 
-// Precise source view of the DB-owned active display-buffer pointer.
-#include "PDOUBLEBUFFER.h"
-
-// Natural C++ spellings for imported game services used by this owner.
-#include "FILEIO.h"
-#include "PAL.h"
-
-typedef char mess_program_size_must_be_32[(sizeof(SMessageProg) == 32) ? 1 : -1];
-typedef char mess_message_size_must_be_28[(sizeof(Message) == 28) ? 1 : -1];
-typedef char mess_font_file_glyph_size_must_be_16[
-    (sizeof(MessFontFileGlyph) == 16) ? 1 : -1];
-typedef char mess_double_buffer_size_must_be_136[
-    (sizeof(MessDoubleBuffer) == 136) ? 1 : -1];
-#include "MEM.h"
-#include "PACK.h"
-#include <STDDEF.H>
-#include <LIBGTE.H>
-#include <LIBGPU.H>
-#define PANEL_PRIMITIVE_API
-#include "PANEL.h"
-#undef PANEL_PRIMITIVE_API
-#include <STDIO.H>
-#include <STRINGS.H>
-
-typedef char mess_poly_gt4_size_must_be_52[
-    (sizeof(POLY_GT4) == 52) ? 1 : -1];
-
-// === Free function declarations ===
+// Prototypes
 int Mess_TextWidth2(const char *pMessage);
 int Mess_TextHeight2(const char *pMessage);
 int Mess_TextHeightAboveBaseline2(const char *pMessage);
@@ -133,7 +75,7 @@ void Mess_DeleteMessage(Message *pMessage);
 int GetCharIndex(char ch);
 void Mess_SetNewFont(unsigned char which);
 
-// === Source-owned message programs and font table ===
+// Message programs and font table
 #define MESSAGE_PROGRAM(duration, start_scale, end_scale, color_cycle, next_offset) \
     {                                                                            \
         duration, 1, 0, start_scale, end_scale,                                  \
@@ -142,64 +84,62 @@ void Mess_SetNewFont(unsigned char which);
     }
 
 /** Standard zoom-in, hold, and zoom-out message animation. */
-SMessageProg Messprog_Zoom[5] __attribute__((section(".data"))) = {
-    MESSAGE_PROGRAM(5, 0, 0x180, 0, 1),
-    MESSAGE_PROGRAM(1, 0x180, 0x180, 0, 1),
-    MESSAGE_PROGRAM(4, 0x180, 0x100, 0, 1),
-    MESSAGE_PROGRAM(10, 0x100, 0x100, 0, 1),
-    MESSAGE_PROGRAM(15, 0x100, 0, 0, 0),
+SMessageProg Messprog_Zoom[5] = {
+    MESSAGE_PROGRAM(5, 0, 384, 0, 1),
+    MESSAGE_PROGRAM(1, 384, 384, 0, 1),
+    MESSAGE_PROGRAM(4, 384, 256, 0, 1),
+    MESSAGE_PROGRAM(10, 256, 256, 0, 1),
+    MESSAGE_PROGRAM(15, 256, 0, 0, 0),
 };
 
 /** Goal/tape notification variant with color cycling enabled. */
-SMessageProg Messprog_Goal[5] __attribute__((section(".data"))) = {
-    MESSAGE_PROGRAM(5, 0, 0x180, 1, 1),
-    MESSAGE_PROGRAM(1, 0x180, 0x180, 1, 1),
-    MESSAGE_PROGRAM(4, 0x180, 0x100, 1, 1),
-    MESSAGE_PROGRAM(30, 0x100, 0x100, 1, 1),
-    MESSAGE_PROGRAM(15, 0x100, 0, 1, 0),
+SMessageProg Messprog_Goal[5] = {
+    MESSAGE_PROGRAM(5, 0, 384, 1, 1),
+    MESSAGE_PROGRAM(1, 384, 384, 1, 1),
+    MESSAGE_PROGRAM(4, 384, 256, 1, 1),
+    MESSAGE_PROGRAM(30, 256, 256, 1, 1),
+    MESSAGE_PROGRAM(15, 256, 0, 1, 0),
 };
 
 /** Runtime font descriptors populated by Mess_LoadFont. */
-FontInfo Font_table[10]
-    __attribute__((section(".data"))) = {{0}};
+FontInfo Font_table[10] = {{0}};
 
 #undef MESSAGE_PROGRAM
 
-// Recovered MESS small-data prefix in target order. MAIN.SYM records the first
-// four definitions as owner-local rather than XDEFs.
-static u8 TextJustification = 0;
-static u32 FlagsBGR = 0x2c808080;
-static u16 Scale = 0;
-static u16 Sort = 0;
-int MessFade = 0x40;
-static char MessMemoryError[] __attribute__((section(".sdata"))) =
-    "\nmemory error";
+// Loaded-font count, current font and the active message list.
+int Num_fonts = 0;
+int Current_font = 0;
+Message *pMessages = 0;
+
+// Text drawing state: justification, packed colour and GPU command, legacy
+// font scale, ordering-table bucket, and fade level.
+static Uint8 TextJustification = 0;
+
+// The GPU command occupies the high byte of the first colour word.
+static const Uint32 MessSemiTransparent = 2u << 24;
+static const Uint32 MessQuadCommand = 0x2Cu << 24;
+static const Uint32 MessTranslucentQuadCommand = MessQuadCommand | MessSemiTransparent;
+static const Uint32 MessTranslucentGlyphCommand = (0x3Cu << 24) | MessSemiTransparent;
+
+static Uint32 FlagsBGR = MessQuadCommand | 0x808080;
+static Uint16 Scale = 0;
+static Uint16 Sort = 0;
+int MessFade = 64;
+
+/** Text colour saved by an inline colour code and restored by the reset code. */
+static Uint32 LastFlagsBGR;
+
+// CLUT of the most recently loaded font, and the loaded-font renderer switch.
+unsigned short Clut;
+unsigned char NewFont;
+
+// Functions
 
 /**
- * MESS-owned saved color state.
- *
- * Keep the section-qualified external access view so GCC retains the target's
- * GP-relative instruction form.  The distinct owner storage declaration emits
- * the local LNK identity recorded by MAIN.SYM without publishing a false XDEF.
- */
-#define MESS_DECLARE_SAVED_COLOR_STATE_VIEW
-#include "MESS.h"
-namespace MessSavedColorOwner
-{
-extern "C"
-{
-static u32 LastFlagsBGR;
-}
-}
-
-// === Function implementations (address order) ===
-
-/**
- * Mess_SetTextJustify__FUc
+ * Set the horizontal justification used by subsequent text drawing.
  *
  * Address:   0x8002D6A8
- * Mangled:   Mess_SetTextJustify__FUc
- * Demangled: Mess_SetTextJustify(unsigned char)
+ * Mess_SetTextJustify(unsigned char)
  *
  * @param j  Text alignment: centered (0), left (1), or right (2).
  */
@@ -209,12 +149,11 @@ void Mess_SetTextJustify(unsigned char j)
 }
 
 /**
- * Mess_SetScale__Fi
+ * Set the text scale: the current loaded font's scale in new-font mode,
+ * otherwise the legacy big-font scale.
  *
  * Address:   0x8002D6B4
- * Mangled:   Mess_SetScale__Fi
- * Demangled: Mess_SetScale(int)
- *            If NewFont is set, calls Mess_SetFontScale; else stores to Scale
+ * Mess_SetScale(int)
  *
  * @param scale  8.8 fixed-point text scale.
  */
@@ -231,12 +170,11 @@ void Mess_SetScale(int scale)
 }
 
 /**
- * Mess_GetScale__Fv
+ * Get the text scale: the current loaded font's scale in new-font mode,
+ * otherwise the legacy big-font scale.
  *
  * Address:   0x8002D6E8
- * Mangled:   Mess_GetScale__Fv
- * Demangled: Mess_GetScale(void)
- *            If NewFont is set, calls Mess_GetFontScale; else returns Scale
+ * Mess_GetScale(void)
  *
  * @return The active 8.8 fixed-point text scale.
  */
@@ -248,16 +186,15 @@ int Mess_GetScale(void)
     }
     else
     {
-        return (u16)Scale;
+        return Scale;
     }
 }
 
 /**
- * Mess_SetSort__Fi
+ * Set the ordering-table bucket used for text drawn outside the panel list.
  *
  * Address:   0x8002D71C
- * Mangled:   Mess_SetSort__Fi
- * Demangled: Mess_SetSort(int)
+ * Mess_SetSort(int)
  *
  * @param sort  Panel ordering-table bucket used for emitted primitives.
  */
@@ -266,42 +203,42 @@ void Mess_SetSort(int sort)
     Sort = sort;
 }
 
+/** Pack the red, green and blue bytes in GPU order. */
+static inline Uint32 Mess_PackRGB(Uint8 r, Uint8 g, Uint8 b)
+{
+    return (b << 16) | (g << 8) | r;
+}
+
 /**
- * Mess_SetRGB__FUcUcUci
+ * Set the text colour, packed with the textured-quad GPU command into FlagsBGR.
  *
  * Address:   0x8002D728
- * Mangled:   Mess_SetRGB__FUcUcUci
- * Demangled: Mess_SetRGB(unsigned char, unsigned char, unsigned char, int)
- *            Packs R,G,B into FlagsBGR with GPU command code
+ * Mess_SetRGB(unsigned char, unsigned char, unsigned char, int)
  *
- * @param r  Red component (0-255).
- * @param g  Green component (0-255).
- * @param b  Blue component (0-255).
+ * @param r  Red level of the text colour.
+ * @param g  Green level of the text colour.
+ * @param b  Blue level of the text colour.
  * @param semitrans  Whether to select the semitransparent GPU command.
  */
 void Mess_SetRGB(unsigned char r, unsigned char g, unsigned char b, int semitrans)
 {
-    u32 rgb = ((u32)(b & 0xff) << 16) |
-              ((u32)(g & 0xff) << 8) |
-              (u32)(r & 0xff);
-    FlagsBGR = rgb;
-    FlagsBGR = rgb | (semitrans ? 0x2E000000 : 0x2C000000);
+    FlagsBGR = Mess_PackRGB(r, g, b);
+    FlagsBGR |= (semitrans ? MessTranslucentQuadCommand : MessQuadCommand);
 }
 
 /**
- * Mess_DrawPanelText__FiiPCciUii
+ * Draw text through the panel primitive list (Mess_DrawText with IsPanel set).
  *
  * Address:   0x8002D764
- * Mangled:   Mess_DrawPanelText__FiiPCciUii
- * Demangled: Mess_DrawPanelText(int, int, const char *, int, unsigned int, int)
- *            Wrapper that calls Mess_DrawText with drawPanel=true
+ * Mess_DrawPanelText(int, int, const char *, int, unsigned int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param pMessage  Message to operate on.
+ * @param x  Screen X of the justification anchor.
+ * @param y  Screen Y of the text baseline.
+ * @param pMessage  Null-terminated text to draw.
  * @param Angle  Legacy solid-text selector forwarded to Mess_DrawText.
  * @param FireRGB  Reserved fire-effect colour argument.
  * @param FireSquash  Reserved fire-effect squash argument.
+ * @return The rendered text width.
  */
 int Mess_DrawPanelText(int x, int y, const char *pMessage, int Angle, unsigned int FireRGB, int FireSquash)
 {
@@ -309,38 +246,39 @@ int Mess_DrawPanelText(int x, int y, const char *pMessage, int Angle, unsigned i
 }
 
 /**
- * Mess_TextWidth2__FPCc
+ * Measure text width in the legacy big font.
+ *
+ * Characters without a glyph count as 10 pixels before scaling.
  *
  * Address:   0x8002D798
- * Mangled:   Mess_TextWidth2__FPCc
- * Demangled: Mess_TextWidth2(const char *)
+ * Mess_TextWidth2(const char *)
  *
- * @param pMessage  Message to operate on.
- * @return width + count * 3
+ * @param pMessage  Null-terminated text to measure.
+ * @return The scaled width plus 3 pixels of spacing per drawn glyph.
  */
 int Mess_TextWidth2(const char *pMessage)
 {
     const char *pScan = pMessage;
     int Length = 0;
     int NumLetters = 0;
-    if (*(u8 *)pScan)
+    if (*pScan)
     {
         do
         {
-            int frame = BigFont_Mapping[*(u8 *)pScan];
-            if (frame == 0xFE)
+            int frame = BigFont_Mapping[*pScan];
+            if (frame == 254)
                 frame = -1;
-            if (frame == 0xFD)
+            if (frame == 253)
                 frame = -1;
-            if (frame == 0xFC)
+            if (frame == 252)
                 frame = -1;
-            if (frame == 0xFB)
+            if (frame == 251)
                 frame = -1;
-            if (frame == 0xF9)
+            if (frame == 249)
                 frame = -1;
-            if (frame == 0xF8)
+            if (frame == 248)
                 frame = -1;
-            if (frame == 0xFA)
+            if (frame == 250)
                 frame = -1;
             if (frame == 0xFF)
                 frame = -1;
@@ -355,44 +293,43 @@ int Mess_TextWidth2(const char *pMessage)
                 Length += 10;
             }
             pScan++;
-        } while (*(u8 *)pScan);
+        } while (*pScan);
     }
-    Length = Length * (u16)Scale >> 8;
+    Length = Length * Scale >> 8;
     return Length + NumLetters * 3;
 }
 
 /**
- * Mess_TextHeight2__FPCc
+ * Measure the tallest glyph of text in the legacy big font.
  *
  * Address:   0x8002D8B8
- * Mangled:   Mess_TextHeight2__FPCc
- * Demangled: Mess_TextHeight2(const char *)
+ * Mess_TextHeight2(const char *)
  *
- * @param pMessage  Message to operate on.
- * @return maxHeight * (u16)Scale >> 8
+ * @param pMessage  Null-terminated text to measure.
+ * @return The tallest glyph height, scaled by the legacy text scale.
  */
 int Mess_TextHeight2(const char *pMessage)
 {
     const char *pScan = pMessage;
     int Height = 0;
-    if (*(u8 *)pScan)
+    if (*pScan)
     {
         do
         {
-            int frame = BigFont_Mapping[(u8)*pScan];
-            if (frame == 0xFE)
+            int frame = BigFont_Mapping[*pScan];
+            if (frame == 254)
                 frame = -1;
-            if (frame == 0xFD)
+            if (frame == 253)
                 frame = -1;
-            if (frame == 0xFC)
+            if (frame == 252)
                 frame = -1;
-            if (frame == 0xFB)
+            if (frame == 251)
                 frame = -1;
-            if (frame == 0xF9)
+            if (frame == 249)
                 frame = -1;
-            if (frame == 0xF8)
+            if (frame == 248)
                 frame = -1;
-            if (frame == 0xFA)
+            if (frame == 250)
                 frame = -1;
             if (frame == 0xFF)
                 frame = -1;
@@ -405,20 +342,19 @@ int Mess_TextHeight2(const char *pMessage)
                 }
             }
             pScan++;
-        } while (*(u8 *)pScan);
+        } while (*pScan);
     }
-    return Height * (u16)Scale >> 8;
+    return Height * Scale >> 8;
 }
 
 /**
- * Mess_TextHeightAboveBaseline2__FPCc
+ * Measure text height above the baseline in the legacy big font, which is its
+ * full height (Mess_TextHeight2).
  *
  * Address:   0x8002D9C0
- * Mangled:   Mess_TextHeightAboveBaseline2__FPCc
- * Demangled: Mess_TextHeightAboveBaseline2(const char *)
- *            Calls Mess_TextHeight2 and returns its result
+ * Mess_TextHeightAboveBaseline2(const char *)
  *
- * @param pMessage  Message to operate on.
+ * @param pMessage  Null-terminated text to measure.
  * @return The legacy font height above the baseline.
  */
 int Mess_TextHeightAboveBaseline2(const char *pMessage)
@@ -427,13 +363,13 @@ int Mess_TextHeightAboveBaseline2(const char *pMessage)
 }
 
 /**
- * Mess_TextHeightBelowBaseline2__FPCc
+ * Measure text height below the baseline in the legacy big font.
  *
  * Address:   0x8002D9E0
- * Mangled:   Mess_TextHeightBelowBaseline2__FPCc
- * Demangled: Mess_TextHeightBelowBaseline2(const char *)
- * @param pMessage  Message to operate on.
- * @return 0
+ * Mess_TextHeightBelowBaseline2(const char *)
+ *
+ * @param pMessage  Null-terminated text to measure (unused).
+ * @return Always zero.
  */
 int Mess_TextHeightBelowBaseline2(const char *pMessage)
 {
@@ -441,14 +377,12 @@ int Mess_TextHeightBelowBaseline2(const char *pMessage)
 }
 
 /**
- * CreateMessage__Fv
+ * Allocate a message and insert it at the head of the pMessages list.
  *
  * Address:   0x8002D9E8
- * Mangled:   CreateMessage__Fv
- * Demangled: CreateMessage(void)
- *            Allocates a new Message (28 bytes), inserts at head of pMessages linked list
+ * CreateMessage(void)
  *
- * @return msg
+ * @return The new, otherwise uninitialized message.
  */
 static Message *CreateMessage(void)
 {
@@ -465,14 +399,12 @@ static Message *CreateMessage(void)
 }
 
 /**
- * Mess_DeleteMessage__FP7Message
+ * Unlink a message from the active message list and free it.
  *
  * Address:   0x8002DA28
- * Mangled:   Mess_DeleteMessage__FP7Message
- * Demangled: Mess_DeleteMessage(Message *)
- *            Unlinks message from doubly-linked list and frees it
+ * Mess_DeleteMessage(Message *)
  *
- * @param pMessage  Message to operate on.
+ * @param pMessage  Message to delete.
  */
 void Mess_DeleteMessage(Message *pMessage)
 {
@@ -494,13 +426,10 @@ void Mess_DeleteMessage(Message *pMessage)
 }
 
 /**
- * Mess_DeleteAll__Fv
+ * Free every active message and empty the pMessages list.
  *
  * Address:   0x8002DA94
- * Mangled:   Mess_DeleteAll__Fv
- * Demangled: Mess_DeleteAll(void)
- *            Frees all messages in linked list and clears pMessages
- *
+ * Mess_DeleteAll(void)
  */
 void Mess_DeleteAll(void)
 {
@@ -521,18 +450,17 @@ void Mess_DeleteAll(void)
 }
 
 /**
- * Mess_Message__FPCcP12SMessageProgbss
+ * Start displaying an animated on-screen message.
  *
  * Address:   0x8002DADC
- * Mangled:   Mess_Message__FPCcP12SMessageProgbss
- * Demangled: Mess_Message(const char *, SMessageProg *, bool, short, short)
- *            Allocate, populate, and return a new message entry.
+ * Mess_Message(const char *, SMessageProg *, bool, short, short)
  *
- * @param pText  Text to operate on.
- * @param pProg  Prog to operate on.
+ * @param pText  Text to display; the pointer is stored, not copied.
+ * @param pProg  First step of the message's animation program.
  * @param recenter  Whether the message participates in vertical recentering.
  * @param xOffset  Horizontal offset from the animation-program position.
  * @param yOffset  Vertical offset from the animation-program position.
+ * @return The new message.
  */
 Message *Mess_Message(const char *pText, SMessageProg *pProg, bool recenter, short xOffset, short yOffset)
 {
@@ -541,20 +469,21 @@ Message *Mess_Message(const char *pText, SMessageProg *pProg, bool recenter, sho
     pNew->pProg = pProg;
     pNew->T = 0;
     pNew->T_total = 0;
-    pNew->recenter = (void *)recenter;
+    pNew->recenter = recenter;
     pNew->xOffset = xOffset;
     pNew->yOffset = yOffset;
     return pNew;
 }
 
 /**
- * Mess_Update__Fv
+ * Advance every active message's animation timer.
+ *
+ * A message whose current program step has run its Duration moves on by the
+ * step's NextOff; an offset of 0 deletes the message and 0x7F holds the final
+ * step.
  *
  * Address:   0x8002DB54
- * Mangled:   Mess_Update__Fv
- * Demangled: Mess_Update(void)
- *            Walk active messages, advance timers, and delete completed entries.
- *
+ * Mess_Update(void)
  */
 void Mess_Update(void)
 {
@@ -580,7 +509,7 @@ void Mess_Update(void)
                 pMess = pNext;
                 goto check;
             }
-            if (nextProg == 0x7f)
+            if (nextProg == 127)
                 goto done_msg;
             newProg = pProg + nextProg;
             nextProg = pMess->T_total;
@@ -605,126 +534,82 @@ void Mess_Update(void)
     }
 }
 
+/** Interpolate an animation value with integer division toward zero. */
+static inline int Mess_Interpolate(int start, int end, int elapsed, int duration)
+{
+    return start + (end - start) * elapsed / duration;
+}
+
 /**
- * Mess_Display__Fv
+ * Draw every active message at its current animation state.
+ *
+ * Scale, colour, position and the solid-text selector are interpolated between
+ * the program step's start and end values. Flashing steps skip alternate
+ * intervals. Messages marked for recentering are stacked 32 pixels apart
+ * around the program's Y position.
  *
  * Address:   0x8002DBFC
- * Mangled:   Mess_Display__Fv
- * Demangled: Mess_Display(void)
- *            Counts recentered messages, then animates and renders each visible message.
- *
+ * Mess_Display(void)
  */
 void Mess_Display(void)
 {
-    Message *pMess = pMessages;
+    const int lineSpacing = 32;
+    Message *pMess;
     int i = 0;
-    Message *first = pMess;
-    if (pMess)
+    for (pMess = pMessages; pMess; pMess = pMess->pNext)
     {
-        do
-        {
-            if (pMess->recenter)
-            {
-                i++;
-            }
-            pMess = pMess->pNext;
-        } while (pMess);
+        if (pMess->recenter)
+            i++;
     }
 
-    int y_offset = (i - 1) << 4;
-    pMess = first;
-    if (pMess)
+    int y_offset = (i - 1) * (lineSpacing / 2);
+    for (pMess = pMessages; pMess; pMess = pMess->pNext)
     {
-        do
+        const SMessageProg *pProg = pMess->pProg;
+        if (pProg->FlashDuration && ((pMess->T / pProg->FlashDuration) & 1) == 0)
+            continue;
+
+        TextJustification = pProg->Justify;
+        const Uint16 Dur = pProg->Duration;
+        Scale = pProg->StartScale +
+            (pProg->EndScale - pProg->StartScale) * pMess->T / Dur;
+        Mess_SetScale(Scale);
+
+        const Uint8 r = pProg->StartR +
+            (pProg->EndR - pProg->StartR) * pMess->T / Dur;
+        const Uint8 g = pProg->StartG +
+            (pProg->EndG - pProg->StartG) * pMess->T / Dur;
+        const Uint8 b = pProg->StartB +
+            (pProg->EndB - pProg->StartB) * pMess->T / Dur;
+        FlagsBGR = Mess_PackRGB(r, g, b);
+        const Uint8 semitrans = pProg->Semitrans;
+        FlagsBGR |= (semitrans ? MessTranslucentQuadCommand : MessQuadCommand);
+
+        if (pProg->ColorCycle)
+            Mess_SetRGB((Xblanks % 20) * 12, 100, 100, 0);
+
+        int TextY = Mess_Interpolate(pProg->StartY, pProg->EndY, pMess->T, Dur)
+                    + pMess->yOffset;
+        int TextX = Mess_Interpolate(pProg->StartX, pProg->EndX, pMess->T, Dur)
+                    + pMess->xOffset;
+        if (pMess->recenter)
         {
-            SMessageProg *pProg = pMess->pProg;
-            if (pProg->FlashDuration)
-            {
-                int flash = pMess->T / pProg->FlashDuration;
-                flash &= 1;
-                if (flash == 0)
-                    goto next;
-            }
-            {
-                TextJustification = pProg->Justify;
-                unsigned short Dur = pProg->Duration;
-                int scaleEnd = pProg->EndScale;
-                int scaleStart = pProg->StartScale;
-                int timer = pMess->T;
-                int scaleVal = scaleStart + (scaleEnd - scaleStart) * timer / Dur;
-                Scale = scaleVal;
-                Mess_SetScale(scaleVal & 0xFFFF);
+            TextY += y_offset;
+            y_offset -= lineSpacing;
+        }
 
-                int t = pMess->T;
-                // Clean expression variants either swapped the red/green
-                // temporaries or changed load order, so retain this one
-                // target-proven assignment.
-                register int rDiff asm("$5") =
-                    (pProg->EndR - pProg->StartR) * t / Dur;
-                int r = (pProg->StartR + rDiff) & 0xFF;
-
-                int g1 = pProg->EndG;
-                int g0 = pProg->StartG;
-                int gDiff = (g1 - g0) * t / Dur;
-
-                int b0 = pProg->StartB;
-                int b1 = pProg->EndB;
-                int bDiff = (b1 - b0) * t / Dur;
-
-                int g = (g0 + gDiff) & 0xFF;
-                int b = (b0 + bDiff) & 0xFF;
-                int bgr = (b << 16) | (g << 8) | r;
-                FlagsBGR = bgr;
-
-                int semi = pProg->Semitrans;
-                FlagsBGR = bgr | (semi ? 0x2E000000 : 0x2C000000);
-
-                if (pProg->ColorCycle)
-                {
-                    Mess_SetRGB(((Xblanks % 20) * 12) & 0xFC, 100, 100, 0);
-                }
-
-                int y0 = pProg->StartY;
-                int y1 = pProg->EndY;
-                int t2 = pMess->T;
-                int yInterp = (y1 - y0) * t2 / Dur;
-
-                int x0 = pProg->StartX;
-                int x1 = pProg->EndX;
-                int xInterp = (x1 - x0) * t2 / Dur;
-
-                int yOff = pMess->yOffset;
-                int xOff = pMess->recenter != 0;
-                int TextY = y0 + yInterp + yOff;
-                int xm = pMess->xOffset;
-                int TextX = x0 + xInterp + xm;
-
-                if (xOff)
-                {
-                    TextY += y_offset;
-                    y_offset -= 0x20;
-                }
-
-                int w0 = pProg->StartAngle;
-                int w1 = pProg->EndAngle;
-                int wInterp = (w1 - w0) * t2 / Dur;
-                int width = w0 + wInterp;
-
-                Mess_DrawPanelText(TextX, TextY, pMess->pText, width, 0, 0x100);
-            }
-        next:
-            pMess = pMess->pNext;
-        } while (pMess);
+        const int angle = Mess_Interpolate(pProg->StartAngle, pProg->EndAngle,
+                                           pMess->T, Dur);
+        Mess_DrawPanelText(TextX, TextY, pMess->pText, angle, 0, 256);
     }
 }
 
 /**
- * Mess_TextWidth__FPCc
+ * Measure rendered text width with either the legacy big font or the current
+ * loaded font. Formatting codes take no space.
  *
  * Address:   0x8002DEDC
- * Mangled:   Mess_TextWidth__FPCc
- * Demangled: Mess_TextWidth(const char *)
- *            Measures rendered text width with either the legacy big font or the loaded font table.
+ * Mess_TextWidth(const char *)
  *
  * @param pMessage  Null-terminated text to measure.
  * @return The scaled width of all drawable characters and spaces.
@@ -737,20 +622,20 @@ int Mess_TextWidth(const char *pMessage)
     }
     const char *pScan = pMessage;
     int Length = 0;
-    if (*(u8 *)pScan)
+    if (*pScan)
     {
         do
         {
-            int c = GetCharIndex(*(u8 *)pScan);
-            if ((unsigned)(c - 0xFB) < 3)
+            int c = GetCharIndex(*pScan);
+            if ((unsigned)(c - 251) < 3)
                 goto skip;
-            if (c == 0xF9)
+            if (c == 249)
                 goto skip;
-            if (c == 0xF8)
+            if (c == 248)
                 goto skip;
-            if (c == 0xFE)
+            if (c == 254)
                 goto skip;
-            if (c == 0xFA)
+            if (c == 250)
                 goto skip;
             if (c == 0xFF)
             {
@@ -765,19 +650,18 @@ int Mess_TextWidth(const char *pMessage)
             }
         skip:
             pScan++;
-        } while (*(u8 *)pScan);
+        } while (*pScan);
     }
     return Length;
 }
 
 /**
- * Mess_TextHeightBelowBaseline__FPCc
+ * Measure the deepest glyph extent below the baseline in the current font.
  *
  * Address:   0x8002E02C
- * Mangled:   Mess_TextHeightBelowBaseline__FPCc
- * Demangled: Mess_TextHeightBelowBaseline(const char *)
+ * Mess_TextHeightBelowBaseline(const char *)
  *
- * @param pMessage  Message to operate on.
+ * @param pMessage  Null-terminated text to measure.
  * @return The scaled maximum glyph extent below the baseline.
  */
 int Mess_TextHeightBelowBaseline(const char *pMessage)
@@ -788,58 +672,44 @@ int Mess_TextHeightBelowBaseline(const char *pMessage)
     }
     const char *pScan = pMessage;
     int Height = 0;
-    if (*(u8 *)pScan)
+    if (*pScan)
     {
-        // This interior-base form is retained because three typed indexing
-        // variants changed the target's temporary-allocation.
-        int charDataBase = (int)Font_table + 0x14;
         do
         {
-            int c = GetCharIndex(*(u8 *)pScan);
+            int c = GetCharIndex(*pScan);
             int temph = 0;
-            if ((unsigned)(c - 0xFB) < 3)
+            if ((unsigned)(c - 251) < 3)
                 goto check_max;
-            if (c == 0xF9)
+            if (c == 249)
                 goto check_max;
-            if (c == 0xF8)
+            if (c == 248)
                 goto check_max;
-            if (c == 0xFE)
+            if (c == 254)
                 goto check_max;
-            if (c == 0xFA)
+            if (c == 250)
                 goto check_max;
             if (c == 0xFF)
                 goto check_max;
-            {
-                int cf = Current_font;
-                int off = cf * 36;
-                int charData = *(int *)(off + charDataBase);
-                int entry = c * 36 + charData;
-                temph = *(int *)(entry + MessCharacterHeightOffset) -
-                    *(int *)(entry + MessCharacterBaselineOffset);
-            }
+            temph = Font_table[Current_font].mChar_table[c].h -
+                    Font_table[Current_font].mChar_table[c].baseline;
         check_max:
             if (Height < temph)
             {
                 Height = temph;
             }
             pScan++;
-        } while (*(u8 *)pScan);
+        } while (*pScan);
     }
-    int base = (int)Font_table;
-    int cf = Current_font;
-    int off = cf * 36;
-    int scale = *(u16 *)(base + off + 0x1A);
-    return (Height * scale) >> 8;
+    return (Height * Font_table[Current_font].mFont_scale) >> 8;
 }
 
 /**
- * Mess_TextHeightAboveBaseline__FPCc
+ * Measure the tallest glyph extent above the baseline in the current font.
  *
  * Address:   0x8002E168
- * Mangled:   Mess_TextHeightAboveBaseline__FPCc
- * Demangled: Mess_TextHeightAboveBaseline(const char *)
+ * Mess_TextHeightAboveBaseline(const char *)
  *
- * @param pMessage  Message to operate on.
+ * @param pMessage  Null-terminated text to measure.
  * @return The scaled maximum glyph baseline height.
  */
 int Mess_TextHeightAboveBaseline(const char *pMessage)
@@ -850,21 +720,21 @@ int Mess_TextHeightAboveBaseline(const char *pMessage)
     }
     const char *pScan = pMessage;
     int Height = 0;
-    if (*(u8 *)pScan)
+    if (*pScan)
     {
         do
         {
-            int c = GetCharIndex(*(u8 *)pScan);
+            int c = GetCharIndex(*pScan);
             int temph;
-            if ((unsigned)(c - 0xFB) < 3)
+            if ((unsigned)(c - 251) < 3)
                 goto set_h_zero;
-            if (c == 0xF9)
+            if (c == 249)
                 goto set_h_zero;
-            if (c == 0xF8)
+            if (c == 248)
                 goto set_h_zero;
-            if (c == 0xFE)
+            if (c == 254)
                 goto set_h_zero;
-            if (c == 0xFA)
+            if (c == 250)
                 goto set_h_zero;
             if (c == 0xFF)
             {
@@ -873,31 +743,26 @@ int Mess_TextHeightAboveBaseline(const char *pMessage)
             }
             else
             {
-                int cf = Current_font;
-                Character *charData = Font_table[cf].mChar_table;
-                temph = charData[c].baseline;
+                temph = Font_table[Current_font].mChar_table[c].baseline;
             }
             if (Height < temph)
             {
                 Height = temph;
             }
             pScan++;
-        } while (*(u8 *)pScan);
+        } while (*pScan);
     }
-    int cf = Current_font;
-    int scale = Font_table[cf].mFont_scale;
-    return (Height * scale) >> 8;
+    return (Height * Font_table[Current_font].mFont_scale) >> 8;
 }
 
 /**
- * Mess_TextHeight__FPCc
+ * Measure total text height: the heights above and below the baseline in the
+ * current loaded font, or the legacy big-font height.
  *
  * Address:   0x8002E2A0
- * Mangled:   Mess_TextHeight__FPCc
- * Demangled: Mess_TextHeight(const char *)
- *            If NewFont, returns HeightAboveBaseline + HeightBelowBaseline; else returns TextHeight2
+ * Mess_TextHeight(const char *)
  *
- * @param pMessage  Message to operate on.
+ * @param pMessage  Null-terminated text to measure.
  * @return The total scaled text height.
  */
 int Mess_TextHeight(const char *pMessage)
@@ -911,11 +776,13 @@ int Mess_TextHeight(const char *pMessage)
 }
 
 /**
- * GetCharIndex__Fc
+ * Map a character to a glyph index in the current font, or to a formatting
+ * code: 0xFF space, 0xFE restore the saved colour, 0xFD/0xFC/0xFB/0xF9/0xF8
+ * switch to a highlight colour, 0xFA toggle the text scale. Fonts with fewer
+ * than 15 glyphs contain only the digits and ':'.
  *
  * Address:   0x8002E2EC
- * Mangled:   GetCharIndex__Fc
- * Demangled: GetCharIndex(char)
+ * GetCharIndex(char)
  *
  * @param ch  Character to map into the current font's glyph table.
  * @return A glyph index, formatting control code, or fallback glyph index.
@@ -928,94 +795,97 @@ int GetCharIndex(char ch)
 
     if (numChars < 15)
     {
-        characterIndex = ch - 0x30;
-        if ((u8)characterIndex < 10)
+        characterIndex = ch - 48;
+        if ((Uint8)characterIndex < 10)
             return characterIndex;
-        if (ch == 0x3A)
+        if (ch == 58)
             return 10;
         return 0;
     }
 
-    if (ch == 0x20)
+    if (ch == 32)
         return 0xFF;
-    if (ch == 0x5B)
-        return 0xFE;
-    if (ch == 0x5D)
-        return 0xFD;
-    if (ch == 0x7B)
-        return 0xFE;
-    if (ch == 0x7D)
-        return 0xFC;
-    if (ch == 0x3C)
-        return 0xFE;
-    if (ch == 0x3E)
-        return 0xFB;
-    if (ch == 0x7C)
-        return 0xFE;
-    if (ch == 0x60)
-        return 0xF9;
-    if (ch == 0x7E)
-        return 0xFE;
-    if (ch == 0x26)
-        return 0xF8;
-    if (ch == 0x5E)
-        return 0xFA;
+    if (ch == 91)
+        return 254;
+    if (ch == 93)
+        return 253;
+    if (ch == 123)
+        return 254;
+    if (ch == 125)
+        return 252;
+    if (ch == 60)
+        return 254;
+    if (ch == 62)
+        return 251;
+    if (ch == 124)
+        return 254;
+    if (ch == 96)
+        return 249;
+    if (ch == 126)
+        return 254;
+    if (ch == 38)
+        return 248;
+    if (ch == 94)
+        return 250;
 
-    characterIndex = ch - 0x41;
-    if ((u8)characterIndex < 0x1A)
+    characterIndex = ch - 65;
+    if ((Uint8)characterIndex < 26)
         return characterIndex;
-    characterIndex = ch - 0x61;
-    if ((u8)characterIndex < 0x1A)
+    characterIndex = ch - 97;
+    if ((Uint8)characterIndex < 26)
         return characterIndex;
-    if ((u8)(ch - 0x30) < 10)
-        return ch - 0x16;
+    if ((Uint8)(ch - 48) < 10)
+        return ch - 22;
     switch (ch)
     {
     case '!':
-        return 0x25;
+        return 37;
     case ':':
-        return 0x26;
+        return 38;
     case '.':
-        return 0x27;
+        return 39;
     case ',':
-        return 0x28;
+        return 40;
     case '-':
     case '_':
-        return 0x29;
+        return 41;
     case '%':
-        return 0x2A;
+        return 42;
     case '+':
-        return 0x2B;
+        return 43;
     case '\'':
-    {
-        if (Font_table[Current_font].mNum_chars >= 0x2D)
-            return 0x2C;
-        return 0x24;
-    }
-    case '#':
-        return 0x2D;
-    case '"':
-        return 0x2E;
-    case '&':
-        return 0x2F;
-    case '@':
-        return 0x30;
+        if (Font_table[Current_font].mNum_chars >= 45)
+            return 44;
+        // Fall through to the question mark in fonts without an apostrophe.
     case '?':
+        return 36;
+    case '#':
+        return 45;
+    case '"':
+        return 46;
+    case '&':
+        return 47;
+    case '@':
+        return 48;
     default:
-        return 0x24;
+        return 36;
     }
 }
 
 /**
- * Mess_DrawText__FiiPCciUiib
+ * Draw text in the current loaded font, from the last character to the first.
+ *
+ * Each glyph is a Gouraud-shaded textured quad plus two grey semitransparent
+ * copies, one shifted by the font's shadow offset. Inline formatting codes
+ * (see GetCharIndex) change the colour or scale. Drawing stops early when the
+ * primitive buffer is full.
  *
  * Address:   0x8002E4E4
- * Mangled:   Mess_DrawText__FiiPCciUiib
- * Demangled: Mess_DrawText(int, int, const char *, int, unsigned int, int, bool)
+ * Mess_DrawText(int, int, const char *, int, unsigned int, int, bool)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param pMessage  Message to operate on.
+ * @param x  Screen X of the justification anchor.
+ * @param y  Screen Y of the text baseline.
+ * @param pMessage  Null-terminated text to draw.
  * @param DrawSolid  Whether glyphs use the solid rather than semitransparent path.
  * @param FireRGB  Reserved fire-effect colour argument.
  * @param FireSquash  Reserved fire-effect squash argument.
@@ -1024,7 +894,7 @@ int GetCharIndex(char ch)
  */
 int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned int FireRGB, int FireSquash, bool IsPanel)
 {
-    char *pScan;
+    const char *pScan;
     int Off;
     int length;
     int currentScale;
@@ -1056,7 +926,7 @@ int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned in
                  0x10001;
 
     ScreenX = x + Off;
-    pScan = (char *)pMessage;
+    pScan = pMessage;
     ScreenX += length;
     char_count = strlen(pScan);
     pScan += char_count;
@@ -1066,56 +936,52 @@ int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned in
         POLY_GT4 *apoly;
         POLY_FT4 *shadow;
         POLY_FT4 *anothershadow;
-        u8 *newppoly;
-        unsigned int u0;
-        unsigned int u1;
-        unsigned short u2;
-        unsigned short u3;
+        Uint8 *newppoly;
         unsigned char LargestRGB;
 
         --pScan;
         --char_count;
         n = GetCharIndex(*pScan);
 
-        if (n == 0xFA)
+        if (n == 250)
         {
             useCurrentScale = !useCurrentScale;
-            Mess_SetScale(useCurrentScale ? currentScale : 0x100);
+            Mess_SetScale(useCurrentScale ? currentScale : 256);
             continue;
         }
-        if (n == 0xFE)
+        if (n == 254)
         {
             FlagsBGR = LastFlagsBGR;
             continue;
         }
-        if (n == 0xFD)
+        if (n == 253)
         {
             LastFlagsBGR = FlagsBGR;
-            Mess_SetRGB(0, 0x80, 0xFF, 0);
+            Mess_SetRGB(0, 128, 0xFF, 0);
             continue;
         }
-        if (n == 0xFC)
+        if (n == 252)
         {
             LastFlagsBGR = FlagsBGR;
-            Mess_SetRGB(0xFF, 0x80, 0, 0);
+            Mess_SetRGB(0xFF, 128, 0, 0);
             continue;
         }
-        if (n == 0xFB)
+        if (n == 251)
         {
             LastFlagsBGR = FlagsBGR;
-            Mess_SetRGB(0x40, 0x40, 0x40, 0);
+            Mess_SetRGB(64, 64, 64, 0);
             continue;
         }
-        if (n == 0xF9)
+        if (n == 249)
         {
             LastFlagsBGR = FlagsBGR;
-            Mess_SetRGB(0x80, 0x40, 0x40, 0);
+            Mess_SetRGB(128, 64, 64, 0);
             continue;
         }
-        if (n == 0xF8)
+        if (n == 248)
         {
             LastFlagsBGR = FlagsBGR;
-            Mess_SetRGB(0x40, 0x80, 0x40, 0);
+            Mess_SetRGB(64, 128, 64, 0);
             continue;
         }
         if (n == 0xFF)
@@ -1130,84 +996,83 @@ int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned in
                      Font_table[Current_font].mChar_sep) *
                     Font_table[Current_font].mFont_scale) >> 8;
 
-        apoly = (POLY_GT4 *)pPoly;
-        shadow = (POLY_FT4 *)((u8 *)apoly + sizeof(POLY_GT4));
+        apoly = reinterpret_cast<POLY_GT4 *>(pPoly);
+        shadow = reinterpret_cast<POLY_FT4 *>(apoly + 1);
         anothershadow = shadow + 1;
-        newppoly = (u8 *)anothershadow + sizeof(POLY_FT4);
+        newppoly = reinterpret_cast<Uint8 *>(anothershadow + 1);
         if (PolyBufferEnd < newppoly)
             return length;
-        pPoly = (u32 *)newppoly;
+        pPoly = reinterpret_cast<Uint32 *>(newppoly);
 
-        *(u32 *)&apoly->r0 = (FlagsBGR & 0x00FFFFFF) + 0x3E000000;
-        *(u32 *)&apoly->r1 = FlagsBGR;
-        *(u32 *)&apoly->r2 = FlagsBGR;
-        *(u32 *)&apoly->r3 = FlagsBGR;
-        int textureFont = Current_font;
-        apoly->tag = 0x0C000000;
+        const Uint32 glyph = (FlagsBGR & 0x00FFFFFF) + MessTranslucentGlyphCommand;
+        memcpy(&apoly->r0, &glyph, sizeof(P_CODE));
+        memcpy(&apoly->r1, &FlagsBGR, sizeof(P_CODE));
+        memcpy(&apoly->r2, &FlagsBGR, sizeof(P_CODE));
+        memcpy(&apoly->r3, &FlagsBGR, sizeof(P_CODE));
 
-        u0 = *(u32 *)&Font_table[textureFont].mChar_table[n].u0;
-        u1 = *(u32 *)&Font_table[textureFont].mChar_table[n].u1;
-        u2 = *(u16 *)&Font_table[textureFont].mChar_table[n].u2;
-        u3 = *(u16 *)&Font_table[textureFont].mChar_table[n].u3;
-        if (Font_table[textureFont].mFont_scale > 0x100)
+        // The high byte counts the packet words following the tag.
+        apoly->tag = (sizeof(*apoly) / sizeof(Uint32) - 1) << 24;
+
+        // u0 and u1 share their words with the CLUT and texture page.
+        const Character *characters = Font_table[Current_font].mChar_table;
+        Uint32 u0, u1;
+        memcpy(&u0, &characters[n].u0, sizeof(u0));
+        memcpy(&u1, &characters[n].u1, sizeof(u1));
+        Uint16 u2 = *reinterpret_cast<const Uint16 *>(&characters[n].u2);
+        Uint16 u3 = *reinterpret_cast<const Uint16 *>(&characters[n].u3);
+        if (Font_table[Current_font].mFont_scale > 256)
         {
             u1--;
-            u2 -= 0x100;
-            u3 -= 0x101;
+            u2 -= 256;
+            u3 -= 257;
         }
-        *(u32 *)&apoly->u0 = u0;
-        *(u32 *)&apoly->u1 = u1;
-        *(u16 *)&apoly->u2 = u2;
-        *(u16 *)&apoly->u3 = u3;
+        memcpy(&apoly->u0, &u0, sizeof(u0));
+        memcpy(&apoly->u1, &u1, sizeof(u1));
+        *(Uint16 *)&apoly->u2 = u2;
+        *(Uint16 *)&apoly->u3 = u3;
 
-        int geomFont = Current_font;
         apoly->x0 = ScreenX;
-        apoly->y0 = y - ((Font_table[geomFont].mChar_table[n].baseline *
-                          Font_table[geomFont].mFont_scale) >> 8);
-        apoly->x1 = ScreenX + (((Font_table[geomFont].mChar_table[n].w << 2) *
-                               Font_table[geomFont].mFont_scale) >> 8);
+        apoly->y0 = y - ((Font_table[Current_font].mChar_table[n].baseline *
+                          Font_table[Current_font].mFont_scale) >> 8);
+        apoly->x1 = ScreenX + (((Font_table[Current_font].mChar_table[n].w << 2) *
+                               Font_table[Current_font].mFont_scale) >> 8);
         apoly->y1 = apoly->y0;
         apoly->x2 = ScreenX;
-        apoly->y2 = apoly->y0 + ((Font_table[geomFont].mChar_table[n].h *
-                                  Font_table[geomFont].mFont_scale) >> 8);
+        apoly->y2 = apoly->y0 + ((Font_table[Current_font].mChar_table[n].h *
+                                  Font_table[Current_font].mFont_scale) >> 8);
         apoly->x3 = apoly->x1;
         apoly->y3 = apoly->y2;
 
-        apoly->code &= 0xFD;
+        setSemiTrans(apoly, 0);
         if (!DrawSolid)
         {
-            apoly->code |= 2;
+            setSemiTrans(apoly, 1);
             apoly->tpage = (apoly->tpage & 0xFF9F) | 0x20;
         }
 
-        // Read FlagsBGR into a temporary before the tag store: the original's
-        // schedule issues the gp-relative load ahead of the `lui`/`sw` pair,
-        // and cc1plus will not sink a static load past a store through a
-        // struct pointer on its own.
-        u32 shadowFlags = FlagsBGR;
-        shadow->tag = 0x09000000;
-        *(u32 *)&shadow->r0 = shadowFlags;
-        *(u32 *)&shadow->u0 = u0;
-        *(u32 *)&shadow->u1 = u1;
-        *(u16 *)&shadow->u2 = u2;
-        *(u16 *)&shadow->u3 = u3;
+        // Both shadows use the glyph texture and corners.
+        shadow->tag = (sizeof(*shadow) / sizeof(Uint32) - 1) << 24;
+        memcpy(&shadow->r0, &FlagsBGR, sizeof(P_CODE));
+        memcpy(&shadow->u0, &u0, sizeof(u0));
+        memcpy(&shadow->u1, &u1, sizeof(u1));
+        *(Uint16 *)&shadow->u2 = u2;
+        *(Uint16 *)&shadow->u3 = u3;
         setXY4(shadow,
                apoly->x0, apoly->y0,
                apoly->x1, apoly->y1,
                apoly->x2, apoly->y2,
                apoly->x3, apoly->y3);
-        shadow->code |= 2;
-        setRGB0(shadow, 0x80, 0x80, 0x80);
+        setSemiTrans(shadow, 1);
+        setRGB0(shadow, 128, 128, 128);
         shadow->tpage = (shadow->tpage & 0xFF9F) | 0x40;
 
-        // Copy the flat-textured shadow primitive in the original four-word
-        // batches, folding each shadow_off adjustment into the batch that just
-        // loaded the word (MESS.CPP:1011/1016/1017/1020).  The compound-assign
-        // form lets cc1plus add in place instead of allocating a fresh pseudo.
+        // Copy the shadow quad to anothershadow, then move all four vertices
+        // of the first shadow right and down by the shadow offset (shadow_off
+        // adds the same amount to both x and y).
         {
             unsigned int w0, w1, w2, w3;
-            u32 *shadowWords = (u32 *)shadow;
-            u32 *otherShadowWords = (u32 *)anothershadow;
+            Uint32 *shadowWords = (Uint32 *)shadow;
+            Uint32 *otherShadowWords = (Uint32 *)anothershadow;
 
             w0 = shadowWords[0];
             w1 = shadowWords[1];
@@ -1240,9 +1105,9 @@ int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned in
             w0 += shadow_off;
             shadowWords[8] = w0;
         }
-        LargestRGB = 0x80;
+        LargestRGB = 128;
         setRGB0(anothershadow, LargestRGB, LargestRGB, LargestRGB);
-        anothershadow->code |= 2;
+        setSemiTrans(anothershadow, 1);
         anothershadow->tpage = (anothershadow->tpage & 0xFF9F) | 0x40;
 
         if (IsPanel)
@@ -1253,30 +1118,34 @@ int Mess_DrawText(int x, int y, const char *pMessage, int DrawSolid, unsigned in
         }
         else
         {
-            addPrim(reinterpret_cast<MessDoubleBuffer *>(pDoubleBuffer)->PanelOT + Sort, apoly);
-            addPrim(reinterpret_cast<MessDoubleBuffer *>(pDoubleBuffer)->PanelOT + Sort, anothershadow);
-            addPrim(reinterpret_cast<MessDoubleBuffer *>(pDoubleBuffer)->PanelOT + Sort, shadow);
+            addPrim(pDoubleBuffer->PanelOT + Sort, apoly);
+            addPrim(pDoubleBuffer->PanelOT + Sort, anothershadow);
+            addPrim(pDoubleBuffer->PanelOT + Sort, shadow);
         }
     }
 
-    (void)FireRGB;
-    (void)FireSquash;
     return length;
 }
 
 /**
- * Mess_LoadFont__FPcT0iii
+ * Install a font from a loaded font file, enable the loaded-font renderer, and
+ * make the font current.
+ *
+ * Uploads the font's 16-colour palette and each glyph image to VRAM, builds
+ * the glyph table, and frees the file buffer. If a font with the same name is
+ * already loaded, that font is selected instead.
  *
  * Address:   0x8002EBC0
- * Mangled:   Mess_LoadFont__FPcT0iii
- * Demangled: Mess_LoadFont(char *, char *, int, int, int)
+ * Mess_LoadFont(char *, char *, int, int, int)
  *
- * @param filename  Filename string.
- * @param file_buffer  Serialized font metadata, palette, and glyph pixels.
+ * @param filename  Font name recorded in the font table.
+ * @param file_buffer  Serialized font metadata, palette, and glyph pixels;
+ *                     freed by this call.
  * @param char_sep  Inter-glyph spacing, or -1 to derive it from glyph zero.
  * @param shadow_offset  Shadow displacement, or -1 to derive it from glyph zero.
- * @param width  Width in pixels.
- * @return The installed font-table index.
+ * @param width  Glyph advance width: -1 uses each glyph's own width, 0 uses
+ *               glyph zero's width for every glyph, otherwise this fixed width.
+ * @return The installed font-table index, or 0 when the font was already loaded.
  */
 int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_offset, int width)
 {
@@ -1340,30 +1209,31 @@ int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_of
     r.y = cluty;
     r.w = 16;
     r.h = 1;
-    LoadImage(&r, reinterpret_cast<unsigned long *>(clut));
+    LoadImage(&r, (unsigned long *)clut);
     Mem_Delete(clut);
     Clut = GetClut(clutx, cluty);
 
     Font_table[this_font].mChar_table =
         (Character *)Mem_New(Font_table[this_font].mNum_chars * sizeof(Character), 0, 1);
-    Font_table[this_font].mFont_scale = 0x100;
+    Font_table[this_font].mFont_scale = 256;
     if (!Font_table[this_font].mChar_table)
     {
-        printf(MessMemoryError);
+        printf("\nmemory error");
     }
 
     {
         int i;
-        MessFontFileGlyph *tb =
-            (MessFontFileGlyph *)(file_buffer + sizeof(int));
+        // Glyph records (width, height, baseline, real width) follow the
+        // character count; the palette and pixel data follow them.
+        char *tb = file_buffer + sizeof(int);
         db = file_buffer +
              (Font_table[this_font].mNum_chars * MessFontFileGlyphSize +
               MessFontHeaderSize) +
              MessPaletteColorCount * MessPaletteEntrySize;
         for (i = 0; i < Font_table[this_font].mNum_chars; i++)
         {
-            int w = tb->width;
-            int h = tb->height;
+            int w = ((int *)tb)[0];
+            int h = ((int *)tb)[1];
             RECT r;
 
             Pack_Pack(0, w * 4, h, &x, &y, 4, 0, 0);
@@ -1372,18 +1242,18 @@ int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_of
             r.y = y;
             r.w = w;
             r.h = h;
-            LoadImage(&r, reinterpret_cast<unsigned long *>(db));
+            LoadImage(&r, (unsigned long *)db);
             DrawSync(0);
 
             Font_table[this_font].mChar_table[i].x = x;
             Font_table[this_font].mChar_table[i].y = y;
             Font_table[this_font].mChar_table[i].w = w;
             Font_table[this_font].mChar_table[i].h = h;
-            Font_table[this_font].mChar_table[i].baseline = tb->baseline;
+            Font_table[this_font].mChar_table[i].baseline = ((int *)tb)[2];
 
             if (width == -1 || (width == 0 && i == 0))
             {
-                Font_table[this_font].mChar_table[i].real_w = tb->realWidth;
+                Font_table[this_font].mChar_table[i].real_w = ((int *)tb)[3];
             }
             else if (width == 0)
             {
@@ -1395,8 +1265,8 @@ int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_of
                 Font_table[this_font].mChar_table[i].real_w = width;
             }
 
-            Font_table[this_font].mChar_table[i].u0 = (unsigned char)x << 2;
-            Font_table[this_font].mChar_table[i].v0 = (unsigned char)y;
+            Font_table[this_font].mChar_table[i].u0 = x << 2;
+            Font_table[this_font].mChar_table[i].v0 = y;
             Font_table[this_font].mChar_table[i].u1 =
                 Font_table[this_font].mChar_table[i].u0 + w * 4;
             Font_table[this_font].mChar_table[i].v1 =
@@ -1418,7 +1288,7 @@ int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_of
             pixels <<= 1;
             pixels += oddBytes;
             db += pixels;
-            tb++;
+            tb += MessFontFileGlyphSize;
         }
     }
 
@@ -1452,17 +1322,16 @@ int Mess_LoadFont(char *filename, char *file_buffer, int char_sep, int shadow_of
 }
 
 /**
- * Mess_LoadFont__FPciii
+ * Load a font file synchronously and install it (see the file-buffer
+ * overload).
  *
  * Address:   0x8002F1CC
- * Mangled:   Mess_LoadFont__FPciii
- * Demangled: Mess_LoadFont(char *, int, int, int)
- *            Loads a font file into memory, waits for I/O completion, then installs it from the buffer.
+ * Mess_LoadFont(char *, int, int, int)
  *
- * @param filename  Filename string.
+ * @param filename  Font file to load; also the name recorded in the font table.
  * @param char_sep  Inter-glyph spacing, or -1 to derive it from glyph zero.
  * @param shadow_offset  Shadow displacement, or -1 to derive it from glyph zero.
- * @param width  Width in pixels.
+ * @param width  Glyph advance width, as for the file-buffer overload.
  * @return The installed font-table index.
  */
 int Mess_LoadFont(char *filename, int char_sep, int shadow_offset, int width)
@@ -1475,14 +1344,11 @@ int Mess_LoadFont(char *filename, int char_sep, int shadow_offset, int width)
 }
 
 /**
- * Mess_UnloadFont__Fv
+ * Release the current font's VRAM glyph rectangles, CLUT slot, and glyph
+ * table, then trim trailing empty font-table entries.
  *
  * Address:   0x8002F258
- * Mangled:   Mess_UnloadFont__Fv
- * Demangled: Mess_UnloadFont(void)
- *            Releases the current font's texture slots, CLUT, and character table,
- *            then trims trailing empty font entries.
- *
+ * Mess_UnloadFont(void)
  */
 void Mess_UnloadFont(void)
 {
@@ -1517,11 +1383,10 @@ void Mess_UnloadFont(void)
 }
 
 /**
- * Mess_SetCurrentFont__Fi
+ * Select the current font by font-table index.
  *
  * Address:   0x8002F3D4
- * Mangled:   Mess_SetCurrentFont__Fi
- * Demangled: Mess_SetCurrentFont(int)
+ * Mess_SetCurrentFont(int)
  *
  * @param Font  Font-table index to select.
  */
@@ -1531,12 +1396,11 @@ void Mess_SetCurrentFont(int Font)
 }
 
 /**
- * Mess_SetCurrentFont__FPc
+ * Select the current font by name. When no loaded font matches, Current_font
+ * becomes Num_fonts.
  *
  * Address:   0x8002F3E0
- * Mangled:   Mess_SetCurrentFont__FPc
- * Demangled: Mess_SetCurrentFont(char *)
- *            Searches Font_table by name, sets Current_font to matching index
+ * Mess_SetCurrentFont(char *)
  *
  * @param font_name  Name of the font to select.
  */
@@ -1552,13 +1416,11 @@ void Mess_SetCurrentFont(char *font_name)
 }
 
 /**
- * Mess_SetFontScale__FUi
+ * Set the current loaded font's scale, or the legacy text scale in big-font
+ * mode.
  *
  * Address:   0x8002F450
- * Mangled:   Mess_SetFontScale__FUi
- * Demangled: Mess_SetFontScale(unsigned int)
- * Match:     PERFECT (21/21)
- *            If NewFont is not set, calls Mess_SetScale; else stores scale in Font_table
+ * Mess_SetFontScale(unsigned int)
  *
  * @param scale  8.8 fixed-point font scale.
  */
@@ -1575,12 +1437,10 @@ void Mess_SetFontScale(unsigned int scale)
 }
 
 /**
- * Mess_GetFontScale__Fv
+ * Get the current loaded font's scale.
  *
  * Address:   0x8002F4A4
- * Mangled:   Mess_GetFontScale__Fv
- * Demangled: Mess_GetFontScale(void)
- *            If NewFont is set, returns font scale from Font_table[Current_font].scale; else returns 0
+ * Mess_GetFontScale(void)
  *
  * @return The loaded font's 8.8 scale, or zero in legacy-font mode.
  */
@@ -1594,11 +1454,10 @@ int Mess_GetFontScale(void)
 }
 
 /**
- * Mess_SetNewFont__FUc
+ * Choose between the loaded-font renderer and the legacy big font.
  *
  * Address:   0x8002F4E0
- * Mangled:   Mess_SetNewFont__FUc
- * Demangled: Mess_SetNewFont(unsigned char)
+ * Mess_SetNewFont(unsigned char)
  *
  * @param which  Nonzero to use the dynamically loaded font renderer.
  */

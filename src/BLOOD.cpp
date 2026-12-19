@@ -1,53 +1,20 @@
-// BLOOD.cpp -- Reconstructed translation unit
-// Original: BLOOD.CPP
-// Functions: 4 reconstructed entries
-// Address range: 0x8006B56C - 0x8006B680
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// BLOOD.cpp -- Per-skater blood-particle manager
+// Object: BLOOD.CPP, text 0x8006B56C-0x8006B680
 
-#define BIT_BLOOD_MANAGER_LAYOUT
 #include "BIT.h"
-#undef BIT_BLOOD_MANAGER_LAYOUT
+#include "BLOOD.h"
 
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-// The legal per-address identifier keeps the private target copy distinct.
-extern "C"
-{
-static void __DOT__6CClass_8006B690(CClass *self, int flags);
-}
-
-// C++ forbids taking a destructor's address, so the public vtable slot uses an
-// addressable declaration of the symbol this owner already defines.
-void Blood_DestructorAbi(Blood *blood, int inCharge) asm("_._5Blood");
-
-// Consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_5Blood
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Blood_VTableIndex = 0;
-static int Blood_VTableDtor = (int)&Blood_DestructorAbi;
-
-static int Blood_BaseVTable
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Blood_BaseVTableIndex = 0;
-static int Blood_BaseVTableDtor = (int)&__DOT__6CClass_8006B690;
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Initialize an empty blood-particle manager.
  *
  * Address:   0x8006B56C
- * Mangled:   __5Blood
- * Demangled: Blood::Blood(void)
- *
+ * Blood::Blood(void)
  */
 Blood::Blood() {
-    CClass.vtable = &__vt_5Blood;
     int i = 0;
-    BloodBit **ptr = mBloodStack;
+    CBit **ptr = mBloodStack;
     do {
         *ptr = 0;
         i++;
@@ -59,38 +26,31 @@ Blood::Blood() {
 
 
 /**
- * Blood::~Blood()
+ * Destroy the manager, deleting its live blood particles.
  *
  * Address:   0x8006B5A4
- * Mangled:   _._5Blood
- * Demangled: Blood::~Blood()
- *            Destructor: sets Blood vtable, calls Reset, sets base CClass vtable, conditionally deletes
- *
+ * Blood::~Blood()
  */
 Blood::~Blood() {
-    CClass.vtable = &__vt_5Blood;
     Reset();
-    CClass.vtable = &Blood_BaseVTable;
 }
 
 
 /**
- * Destroy all live blood particles and reset the manager state.
+ * Delete every live blood particle, empty its slot, and clear the particle
+ * count and age.
  *
  * Address:   0x8006B5F4
- * Mangled:   Reset__5Blood
- * Demangled: Blood::Reset(void)
- *            Clears active blood bits and resets Blood's counters.
- *
+ * Blood::Reset(void)
  */
 void Blood::Reset() {
     int i = 0;
     if (0 < mBloodCount) {
-        BloodBit **p = mBloodStack;
+        CBit **p = mBloodStack;
         do {
-            BloodBit *bit = *p;
+            CBit *bit = *p;
             if (bit != 0) {
-                bit->vtable->destroy(bit, 3);
+                delete bit;
             }
             *p++ = 0;
             i++;
@@ -102,15 +62,13 @@ void Blood::Reset() {
 
 
 /**
- * Preserve the blood-update working set used by the full game implementation.
+ * Per-frame blood update for a skater. It does nothing: the spark vectors and
+ * hook it declares are never used, and it returns immediately.
  *
  * Address:   0x8006B680
- * Mangled:   Update__5BloodP6CBruce
- * Demangled: Blood::Update(CBruce *)
- *            Reserves the original update scratch frame, but performs no per-frame blood
- *            simulation work in this build.
+ * Blood::Update(CBruce *)
  *
- * @param pBruce  Active skater (CBruce) being processed.
+ * @param pBruce  Skater that owns this blood manager.
  */
 void Blood::Update(CBruce *pBruce) {
     CSVector traj;
@@ -118,27 +76,5 @@ void Blood::Update(CBruce *pBruce) {
     CVector SparkPos;
     CVector tempVector;
     SHook hook;
-    char reservedScratch[16];
-    (void)traj;
-    (void)cone;
-    (void)SparkPos;
-    (void)tempVector;
-    (void)hook;
-    (void)reservedScratch;
     return;
-}
-
-/**
- * Destroy the owner-local CClass base and optionally release its storage.
- *
- * GCC emitted this private copy last in the owner's text, so it remains at
- * the end of the translation unit.
- */
-static void __DOT__6CClass_8006B690(CClass *self, int flags)
-{
-    self->vtable = &Blood_BaseVTable;
-    if (flags & 1)
-    {
-        CClass::operator delete(self);
-    }
 }

@@ -6,34 +6,23 @@ struct CBruce;
 struct CVector;
 struct SCommandPoint;
 
-#ifdef TRIG_OWNER_DECLARATIONS
-#define TRIG_SHARED_STATE_DECL_ATTR
-#else
-#define TRIG_SHARED_STATE_DECL_ATTR __attribute__((section(".data")))
-#endif
-
 /** Number of cheat restart names collected from the active trigger stream. */
-extern "C" int NumCheatRestarts TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA268
+extern int NumCheatRestarts; // 0x800DA268
 
 /** Number of horse restart names collected from the active trigger stream. */
-extern "C" int NumHorseRestarts TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA26C
+extern int NumHorseRestarts; // 0x800DA26C
 
 /** Active trigger node used when executing a gameplay restart. */
-extern "C" int RestartNode TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA274
+extern int RestartNode; // 0x800DA274
 
 /** Region containing the active level's object models. */
-extern "C" unsigned char CurrentObjFileRegion
-    TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA2C8
+extern unsigned char CurrentObjFileRegion; // 0x800DA2C8
 
 /** Region containing the shared item-pickup models. */
-extern "C" unsigned char CurrentItemsFileRegion
-    TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA2C9
+extern unsigned char CurrentItemsFileRegion; // 0x800DA2C9
 
 /** Region containing the shared medal-pickup models. */
-extern "C" unsigned char CurrentMedalsFileRegion
-    TRIG_SHARED_STATE_DECL_ATTR; // 0x800DA2CA
-
-#undef TRIG_SHARED_STATE_DECL_ATTR
+extern unsigned char CurrentMedalsFileRegion; // 0x800DA2CA
 
 /** Score and display metadata for one trigger-defined gap trick. */
 struct SGapTrick {
@@ -41,15 +30,6 @@ struct SGapTrick {
     short Score;
     char *Name;
 };
-
-typedef char SGapTrick_Type_offset_must_be_0[
-    ((unsigned long)&(((SGapTrick *)0)->Type) == 0) ? 1 : -1];
-typedef char SGapTrick_Score_offset_must_be_2[
-    ((unsigned long)&(((SGapTrick *)0)->Score) == 2) ? 1 : -1];
-typedef char SGapTrick_Name_offset_must_be_4[
-    ((unsigned long)&(((SGapTrick *)0)->Name) == 4) ? 1 : -1];
-typedef char SGapTrick_size_must_be_8[
-    (sizeof(SGapTrick) == 8) ? 1 : -1];
 
 /** Clear the trigger-file menu entries. */
 void Trig_ClearTrigMenu(void);
@@ -70,7 +50,7 @@ SCommandPoint *Trig_TriggerCommandPoint(
 /** Select the named restart node. */
 void Trig_SetRestart(char *name);
 
-/** Move mechanics to the selected restart and execute its commands. */
+/** Move the skaters to the selected restart and execute its commands. */
 void Trig_ExecuteRestart(void);
 
 /** Delete the currently loaded trigger file buffer. */
@@ -100,7 +80,7 @@ void SendSignalToLinks(unsigned short *pLinkInfo);
 /** Returns the trigger-link list associated with a node. */
 unsigned short *Trig_GetLinksPointer(int node);
 
-/** Release the temporary dual-buffer command stream. */
+/** Free the dual buffer allocated for trigger command 0x97. */
 void Trig_RemoveDualBuffer(void);
 
 /** Perform the initial parse pass for the loaded trigger stream. */

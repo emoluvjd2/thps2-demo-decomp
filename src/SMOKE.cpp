@@ -1,100 +1,51 @@
 // Smoke-jet construction, positioning, animation, and damage handling.
 
-#define SMOKE_OWNER_DECLARATIONS
 #include "SMOKE.h"
-#undef SMOKE_OWNER_DECLARATIONS
+#include "CBIT.h"
+#include "CSPECIALDISPLAY.h"
+#include "SRIBBONPOINT.h"
+#include "CTEXTUREDRIBBON.h"
+#include "CSMOKEJET.h"
+#include "CBODY.h"
 #include "MECHLIST.h"
 #include "MAIN.h"
 #include "BADDY.h"
 #include "BIT.h"
 #include "UTILS.h"
+#include "RCOSSIN.h"
+#include "CVECTOROPS.h"
+#include "M3DCOLIJ.h"
 
-typedef char smoke_api_size_must_match_layout[
-    (SMOKE_JET_STORAGE_SIZE == sizeof(CSmokeJet)) ? 1 : -1];
-
-/** Packed fixed-point sine/cosine entry used by the original table macros. */
-struct SSinCos
-{
-    short Sin;
-    short Cos;
-};
+struct Texture;
 
 enum
 {
     SMOKE_ANGLE_COUNT = 4096,
     SMOKE_ANGLE_MASK = SMOKE_ANGLE_COUNT - 1,
-    SMOKE_PERMANENT_LIFETIME = 0xffff,
     SMOKE_COLLISION_SCALE = 4096,
 };
 
-#define RCOSSIN_DECL_TYPE int
-#define RCOSSIN_SCALAR_VIEW
-#include "RCOSSIN.h"
-
-/*
- * Keep the argument expression in the caller: an inline function introduces
- * a distinct GCC 2.x parameter and changes Move's register allocation.
- */
+/** Sine of a smoke angle from the shared sine/cosine table. */
 #define Smoke_Sine(angle) \
-    (reinterpret_cast<const SSinCos *>( \
-        &rcossin_tbl + ((angle) & SMOKE_ANGLE_MASK))->Sin)
-#include "CVECTOROPS.h"
-#include "M3DCOLIJ.h"
+    (SinCosTable[(angle) & SMOKE_ANGLE_MASK].Sin)
 
-// C++ cannot take a destructor's address, so the owner keeps a local view of
-// the symbol used by its manual virtual table.
-void Smoke_Destroy(CSmokeJet *jet, int inCharge) asm("_._9CSmokeJet");
-
-/** Exact five-slot virtual table shape emitted for CSmokeJet. */
-struct SmokeJetVTable
-{
-    void (*reserved0)(void);
-    void (*reserved1)(void);
-    void (*destroy)(CSmokeJet *, int);
-    void (*move)(CSmokeJet *);
-    void (*display)(CTexturedRibbon *);
-};
-
-/** CBody virtual-table prefix through the collision-hit method used here. */
-struct SmokeBodyVTable
-{
-    void (*reserved[7])(void);
-    int (*hit)(CBody *, int, CVector *, int);
-};
+// Functions
 
 /**
- * Smoke-jet virtual dispatch table in its original read-only owner section.
- */
-SmokeJetVTable __vt_9CSmokeJet
-    __attribute__((section(".rdata"), aligned(8))) = {
-        0,
-        0,
-        Smoke_Destroy,
-        (void (*)(CSmokeJet *))&CSmokeJet::Move,
-        (void (*)(CTexturedRibbon *))&CTexturedRibbon::Display,
-};
-
-// === Function implementations (address order) ===
-
-/**
- * Initialize a ten-point textured smoke ribbon.
+ * Initialize a ten-point textured smoke ribbon: place its points along the
+ * launch direction, start each point's horizontal and width wobble, and fade
+ * both color banks toward the tip of the jet.
  *
- * The constructor positions the ribbon along its launch direction, initializes
- * each point's horizontal and width wobble, and fades both color banks toward
- * the tip of the jet.
- *
- * Address:   0x800256FC, Size: 868 bytes (217 instructions)
- * Target:    __9CSmokeJetRC7CVectorRC8CSVectoriUsiiiiUcUi
- * Method:    CSmokeJet::CSmokeJet(const CVector &, const CSVector &, int,
+ * Address:   0x800256FC
+ * CSmokeJet::CSmokeJet(const CVector &, const CSVector &, int,
  *            unsigned short, int, int, int, int, unsigned char, unsigned int)
- * Match:     PERFECT (217/217)
  *
  * @param BasePos World-space base of the jet.
  * @param Angles Direction used to place the ribbon points.
  * @param Length Jet length in fixed-point world units.
  * @param Duration Ribbon lifetime.
- * @param Damage Damage amount; values at least 1000 enable baddie damage and
- *        store the remainder as the actual damage.
+ * @param Damage Damage amount; a value of 1000 or more also damages baddies,
+ *        and the amount over 1000 is the damage dealt.
  * @param r Red value at the base of the ribbon.
  * @param g Green value at the base of the ribbon.
  * @param b Blue value at the base of the ribbon.
@@ -114,7 +65,6 @@ CSmokeJet::CSmokeJet(
     unsigned int Checksum)
     : CTexturedRibbon(SMOKE_POINT_COUNT, 0)
 {
-    _vf = &__vt_9CSmokeJet;
     mAngles = Angles;
     mLength = Length;
     SetPos(BasePos);
@@ -178,27 +128,21 @@ CSmokeJet::CSmokeJet(
     }
 }
 
-
 /**
- * Destroy a smoke jet and optionally release its CBit-owned storage.
+ * Destroy a smoke jet.
  *
  * Address:   0x80025A60
- * Target:    _._9CSmokeJet
- * Method:    CSmokeJet::~CSmokeJet()
- *
+ * CSmokeJet::~CSmokeJet()
  */
 CSmokeJet::~CSmokeJet()
 {
-    _vf = &__vt_9CSmokeJet;
 }
-
 
 /**
  * Reposition all ribbon points from a base position and launch direction.
  *
  * Address:   0x80025AB4
- * Target:    SetPos__9CSmokeJetRC7CVector
- * Method:    CSmokeJet::SetPos(const CVector &)
+ * CSmokeJet::SetPos(const CVector &)
  *
  * @param Pos World-space base position.
  */
@@ -218,25 +162,24 @@ void CSmokeJet::SetPos(const CVector &Pos)
     }
 }
 
-
 /**
- * Advance smoke jet animation, lifetime, and collision-driven damage.
+ * Advance smoke jet animation, lifetime, and collision-driven damage.  A
+ * permanent jet is hidden while it is more than 10000 units from the first
+ * skater.
  *
  * Address:   0x80025B74
- * Target:    Move__9CSmokeJet
- * Method:    CSmokeJet::Move(void)
- *
+ * CSmokeJet::Move(void)
  */
 void CSmokeJet::Move()
 {
     if (mLifetime ==
         SMOKE_PERMANENT_LIFETIME) {
         int dx = (mpPoints[0].Pos.vx -
-                  MechList->CItem.mPos.vx) >> 12;
+                  MechList->mPos.vx) >> 12;
         if (dx < 0) dx = -dx;
 
         int dz = (mpPoints[0].Pos.vz -
-                  MechList->CItem.mPos.vz) >> 12;
+                  MechList->mPos.vz) >> 12;
         if (dz < 0) dz = -dz;
 
         int Dist;
@@ -298,7 +241,7 @@ void CSmokeJet::Move()
         CBody *pBody = M3dColij_LineToSphere(
             Start, End, dummy, MechList, 0, SMOKE_COLLISION_SCALE);
         if (pBody != 0) {
-            pBody->CItem._vf->hit(pBody, mDamage, &Unit, 31);
+            pBody->Hit(mDamage, Unit, 31);
             mDamageTimer = 15;
         }
 
@@ -306,8 +249,7 @@ void CSmokeJet::Move()
             CBody *pBody = M3dColij_LineToSphere(
                 Start, End, dummy, BaddyList, 0, SMOKE_COLLISION_SCALE);
             if (pBody != 0) {
-                pBody->CItem._vf->hit(
-                    pBody, mDamage, &Unit, 31);
+                pBody->Hit(mDamage, Unit, 31);
                 mDamageTimer = 15;
             }
         }

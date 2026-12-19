@@ -1,6 +1,7 @@
 #ifndef QUAT_API_INC_H
 #define QUAT_API_INC_H
 
+#include <SYS/TYPES.H>
 #include <LIBGTE.H>
 
 struct CQuat;

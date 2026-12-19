@@ -1,7 +1,8 @@
 #ifndef MEM_INC_H
 #define MEM_INC_H
 
-#ifdef MEM_OWNER_DECLARATIONS
+#include "LOWMEMORY.h"
+
 /** Header stored immediately before each allocator payload. */
 struct SBlockHeader
 {
@@ -10,37 +11,38 @@ struct SBlockHeader
     SBlockHeader *Next;
 };
 
-typedef char SBlockHeader_size_must_be_8[
-    (sizeof(SBlockHeader) == 8) ? 1 : -1];
+/** Linker-provided start address used to place the two runtime heaps. */
+extern int TopOfCode;
 
-extern "C"
-{
-    extern int Mem_NumNew;
-    extern int Mem_NumDelete;
-    extern unsigned int HeapDefs[2][2];
-#define LOWMEMORY_OWNER_DECLARATION
-#include "LOWMEMORY.h"
-    extern int ReturnAddress;
-    extern int Used[2];
-    extern SBlockHeader *FirstFreeBlock[2];
-}
+/** Bottom and top address of each heap, defined by MEM.cpp. */
+extern unsigned int HeapDefs[2][2];
 
+/** Allocated byte count of each heap, defined by MEM.cpp. */
+extern int Used[2];
+
+/** Head of each heap's address-ordered free list. */
+extern SBlockHeader *FirstFreeBlock[2];
+
+/** Insert a block into a heap's free list, coalescing adjacent blocks. */
 void AddToFreeList(SBlockHeader *pNewFreeBlock, int Heap);
-void Mem_Init(void);
-void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure);
-void *Mem_NewTop(unsigned int size);
-void Mem_DeleteX(void *p);
-void Mem_ShrinkX(void *p, unsigned int newsize);
-int Mem_GetBlockSizeX(void *p);
-int Mem_GetFree(char heap);
-void Mem_Copy(void *dest, void *source, int bytes);
-void *Mem_New(unsigned int size, int Heap, int AssertOnFailure);
-void Mem_Delete(void *p);
-void Mem_Shrink(void *p, unsigned int newsize);
-int Mem_GetBlockSize(void *p);
-#else
+
 /** Initializes both game-memory heaps. */
 void Mem_Init(void);
+
+/** Allocate a block from the first suitable hole in the selected heap. */
+void *Mem_NewX(unsigned int size, int Heap, int AssertOnFailure);
+
+/** Allocate from the highest suitable free block in the big heap. */
+void *Mem_NewTop(unsigned int size);
+
+/** Return an internal allocation to its owning heap. */
+void Mem_DeleteX(void *p);
+
+/** Shrink an internal allocation and free the tail block. */
+void Mem_ShrinkX(void *p, unsigned int newsize);
+
+/** Read the payload size stored in an internal block header. */
+int Mem_GetBlockSizeX(void *p);
 
 /** Returns the number of unallocated bytes in one heap. */
 int Mem_GetFree(char heap);
@@ -49,7 +51,7 @@ int Mem_GetFree(char heap);
 void Mem_Copy(void *dest, void *source, int bytes);
 
 /** Allocates one game-memory block. */
-void *Mem_New(unsigned int size, int heap, int assertOnFailure);
+void *Mem_New(unsigned int size, int Heap, int AssertOnFailure);
 
 /** Releases one game-memory block. */
 void Mem_Delete(void *p);
@@ -59,38 +61,5 @@ void Mem_Shrink(void *p, unsigned int newsize);
 
 /** Returns the usable size of one allocated game-memory block. */
 int Mem_GetBlockSize(void *p);
-#endif
 
 #endif // MEM_INC_H
-
-/*
- * HeapDefs and Used physically own these interleaved scalar views.  This
- * selector is intentionally re-entrant so callers can retain the declaration
- * order and address class proven for their translation unit.
- */
-#if defined(MEM_HEAP_SCALARS_DECLARATION) || \
-    defined(MEM_HEAP_SCALARS_ABSOLUTE_DECLARATION)
-#if defined(MEM_HEAP_SCALARS_DECLARATION) && \
-    defined(MEM_HEAP_SCALARS_ABSOLUTE_DECLARATION)
-#error "Select only one MEM heap-scalar declaration view"
-#elif defined(MEM_HEAP_SCALARS_ABSOLUTE_DECLARATION)
-#define MEM_HEAP_SCALAR_DECL_ATTR __attribute__((section(".data")))
-#else
-#define MEM_HEAP_SCALAR_DECL_ATTR
-#endif
-
-/** First word of each two-word HeapDefs entry. */
-extern unsigned int MemBottom MEM_HEAP_SCALAR_DECL_ATTR;
-/** Second word of each two-word HeapDefs entry. */
-extern unsigned int MemTop MEM_HEAP_SCALAR_DECL_ATTR;
-/** First word of the per-heap Used array. */
-extern int MemUsed MEM_HEAP_SCALAR_DECL_ATTR;
-#if defined(MEM_HEAP_SCALARS_DECLARATION)
-/** Second word of the per-heap Used array. */
-extern int MemTopUsed;
-#endif
-
-#undef MEM_HEAP_SCALAR_DECL_ATTR
-#undef MEM_HEAP_SCALARS_ABSOLUTE_DECLARATION
-#undef MEM_HEAP_SCALARS_DECLARATION
-#endif

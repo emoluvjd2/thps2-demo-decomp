@@ -2,104 +2,26 @@
 
 #include "PRE.h"
 #include "PREAPI.h"
-#include "MEM.h"
-
-/** Virtual prefix used when releasing the archive manager. */
-struct PreManagerVTable {
-    void (*reserved0)(PREManager *manager);
-    void (*reserved1)(PREManager *manager);
-    void (*destroy)(PREManager *manager, int flags);
-};
-
-/** Invoke PREManager's deleting destructor through its named vtable slot. */
-static inline void PreManager_Destroy(PREManager *manager) {
-    PreManagerVTable *vtable = (PreManagerVTable *)manager->CClass.vtable;
-    vtable->destroy(manager, 3);
-}
-
-typedef char pre_manager_size_must_be_324[
-    (sizeof(PREManager) == 324) ? 1 : -1];
-
-// String literals (absolute addresses in .rodata)
-static char PRE_full_msg[]; // 0x800B290C "PRE: All slots full\n" (approx)
-static char PRE_open_err[]; // 0x800B2928 "PRE: could not open %s\n" (approx)
-#define PREAPI_DECLARE_OWNER_ADDRESS_VIEWS
-#include "PREAPI.h"
-
-#define PREMGR_OWNER_DECLARATION
 #include "PREMGR.h"
-
-/** PRE archive manager singleton owned by this translation unit. */
-PREManager *PREMgr
-    __attribute__((section(".sdata"))) = 0;
-
-// Small-data order in this owner is PREMgr, PRE_null_arr, PRE_fmt_s, then
-// both vtables, so the recovered definitions follow the string owners.
-namespace PreAddressViewOwners
-{
-extern "C"
-{
-/** Empty name and filename-copy format stored beside the singleton. */
-static char PRE_null_arr[4]
-    __attribute__((section(".sdata"))) = {0, 0, 0, 0};
-static char PRE_fmt_s[4]
-    __attribute__((section(".sdata"))) = "%s";
-}
-}
-
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-// The filesystem-safe spelling keeps the per-address target assembly reachable.
-extern "C" {
-static void __DOT__6CClass_8005AC28(CClass *self, int flags);
-}
-
-// C++ forbids taking a destructor's address, so the public vtable slot uses an
-// addressable declaration of the symbol this owner already defines.
-struct PREManager;
-void Pre_DestructorAbi(PREManager *manager, int inCharge)
-    asm("_._10PREManager");
-
-// Consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_10PREManager
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Pre_VTableIndex __attribute__((section(".sdata"))) = 0;
-static void (*Pre_VTableDtor)(PREManager *, int)
-    __attribute__((section(".sdata"))) = Pre_DestructorAbi;
-
-static int Pre_BaseVTableWord
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Pre_BaseVTableIndex __attribute__((section(".sdata"))) = 0;
-static void (*Pre_BaseVTableDtor)(CClass *, int)
-    __attribute__((section(".sdata"))) = __DOT__6CClass_8005AC28;
-
-// Additional external functions
-
-// === Extern "C" forward declarations ===
-struct PREManager;
-namespace PreManagerConstructorAbi
-{
-/** Addressable constructor entry used by PRE_Init. */
-extern "C" PREManager *__10PREManager(PREManager *manager);
-}
-#define PreManager_Construct PreManagerConstructorAbi::__10PREManager
+#include "MEM.h"
 #include "FILEIO.h"
 #include <STDIO.H>
 #include <STRINGS.H>
 
-// === Function implementations (address order) ===
+/** Diagnostic shared by both archive loaders. */
+static const char NoArchiveSlots[] = "\nOut of PREManager slots";
 
-/** Allocate and publish the global PRE archive manager. */
+/** The PRE archive manager singleton. */
+PREManager *PREMgr = 0;
+
+// File I/O and C library functions
+
+// Functions
+
+/** Create the global PRE archive manager. */
 void PRE_Init(void)
 {
-    PREManager *manager = (PREManager *)PREManager::operator new(sizeof(PREManager));
-    if (manager != 0)
-    {
-        manager = PreManager_Construct(manager);
-    }
-    PREMgr = manager;
+    PREMgr = new PREManager;
 }
 
 /** Destroy the global PRE archive manager and clear its handle. */
@@ -108,46 +30,24 @@ void PRE_Cleanup(void)
     PREManager *manager = PREMgr;
     if (manager != 0)
     {
-        PreManager_Destroy(manager);
+        delete manager;
     }
     PREMgr = 0;
 }
 
-/** Initialize every archive slot and its corresponding filename. */
-PREManager *PreManager_Construct(PREManager *self)
+/** Mark every archive slot empty and clear its name. */
+PREManager::PREManager()
 {
-    self->CClass.vtable = &__vt_10PREManager;
-    int i = 0;
-    // A natural loop moves this address setup behind both field cursors. This
-    // four-instruction slice preserves the original order and relocations,
-    // replacing the former 16-instruction whole-function assembly body.
-    char *emptyNamePage;
-    asm("lui\t%0,%%hi(PRE_null_arr)" : "=r"(emptyNamePage));
-    char *name = self->mPreName[0];
-    char **slot = self->mPre;
-    int more;
-    do
+    for (int i = 0; i < PREManager::SlotCount; i++)
     {
-        *slot = 0;
-        slot++;
-        i++;
-        asm volatile(
-            "lbu\t$3,%%lo(PRE_null_arr)(%2)\n\t"
-            "slt\t%0,%1,16\n\t"
-            "sb\t$3,0(%3)"
-            : "=r"(more)
-            : "r"(i), "r"(emptyNamePage), "r"(name)
-            : "$3", "memory");
-        name += PREManager::NameLength;
-    } while (more);
-    return self;
+        mPre[i] = 0;
+        strcpy(mPreName[i], "");
+    }
 }
 
 /** Release every loaded archive owned by this manager. */
 PREManager::~PREManager()
 {
-    CClass.vtable = &__vt_10PREManager;
-
     {
         int i = 0;
         char **slot = mPre;
@@ -163,8 +63,6 @@ PREManager::~PREManager()
             slot++;
         } while (i < PREManager::SlotCount);
     }
-
-    CClass.vtable = &Pre_BaseVTableWord;
 }
 
 /** Start loading an archive, then wait for the transfer to complete. */
@@ -174,7 +72,12 @@ void PREManager::loadPRE(char *pre_name)
     FileIO_Sync();
 }
 
-/** Load an archive into the first free manager slot. */
+/**
+ * Load an archive file into the first free manager slot.
+ *
+ * Prints a diagnostic and loads nothing when every slot is in use; when the
+ * buffer cannot be allocated the slot stays empty but still takes the name.
+ */
 void PREManager::spoolPRE(char *pre_name)
 {
     int slot = 0;
@@ -198,7 +101,7 @@ check:
 
     if (slot == PREManager::SlotCount)
     {
-        printf(PRE_full_msg);
+        printf(NoArchiveSlots);
         return;
     }
 
@@ -213,12 +116,12 @@ check:
     }
     else
     {
-        printf(PRE_open_err, pre_name);
+        printf("\nMemory error loading %s", pre_name);
     }
 
     // Store filename in names array
     char *nameSlot = mPreName[slot];
-    sprintf(nameSlot, PRE_fmt_s, pre_name);
+    sprintf(nameSlot, "%s", pre_name);
 }
 
 /** Register an already-loaded archive in the first free manager slot. */
@@ -245,7 +148,7 @@ check2:
 
     if (slot == PREManager::SlotCount)
     {
-        printf(PRE_full_msg);
+        printf(NoArchiveSlots);
         return;
     }
 
@@ -255,50 +158,37 @@ check2:
 
     // Store name in names array
     char *nameSlot = mPreName[slot];
-    sprintf(nameSlot, PRE_fmt_s, pre_name);
+    sprintf(nameSlot, "%s", pre_name);
 }
 
 /** Free the named archive and clear its slot. */
 void PREManager::unloadPRE(char *pre_name)
 {
-    int slot = 0;
-    // GCC otherwise schedules this absolute-address setup after the two field
-    // cursors, unlike the original compiler output.
-    register char *null_base asm("$19") = PRE_null_arr;
-    char **slots = mPre;
-    char *names = mPreName[0];
-
-    do
+    for (int slot = 0; slot < PREManager::SlotCount; slot++)
     {
-        int result = strcmp(names, pre_name);
-        if (result != 0)
+        if (strcmp(mPreName[slot], pre_name) == 0)
         {
-            slot++;
-            goto unload_continue;
-        }
-
-        slot++;
-
-        *names = PRE_null_arr[0];
-        {
-            char *data = *slots;
-            if (data != 0)
+            strcpy(mPreName[slot], "");
+            if (mPre[slot] != 0)
             {
-                Mem_Delete(data);
+                Mem_Delete(mPre[slot]);
             }
+            mPre[slot] = 0;
+            break;
         }
-        *slots = 0;
-        goto unload_done;
-
-    unload_continue:
-        slots++;
-        names += PREManager::NameLength;
-    } while (slot < PREManager::SlotCount);
-
-unload_done:;
+    }
 }
 
-/** Find a file in any loaded archive and return its data and size. */
+/**
+ * Search the loaded archives for a file.
+ *
+ * Every occupied slot is searched and each search replaces the previous
+ * result, so the file is only returned if the last occupied slot contains it.
+ *
+ * @param filename  Name of the file inside the archive.
+ * @param size  Receives the file's length in bytes when it is found.
+ * @return Pointer to the file's data inside the archive, or 0.
+ */
 char *PREManager::getFile(char *filename, int *size)
 {
     char *result = 0;
@@ -321,7 +211,13 @@ char *PREManager::getFile(char *filename, int *size)
 /**
  * Find a file inside one archive buffer.
  *
- * Each entry contains a padded filename, its byte length, and padded data.
+ * The archive starts with a file count; each entry then holds the filename
+ * padded to four bytes, its byte length, and its data padded to four bytes.
+ *
+ * @param pre  Archive buffer to search.
+ * @param filename  Name of the file to find.
+ * @param size  Receives the file's length in bytes when it is found.
+ * @return Pointer to the file's data, or 0 when the archive does not contain it.
  */
 char *PREManager::parsePRE(char *pre, char *filename, int *size)
 {
@@ -360,8 +256,8 @@ char *PREManager::parsePRE(char *pre, char *filename, int *size)
     return 0;
 }
 
-/** Return whether the named archive is currently loaded. */
-int PREManager::inPRE(char *pre_name)
+/** Return whether the named archive is loaded, searching slots up to the first empty one. */
+bool PREManager::inPRE(char *pre_name)
 {
     int slot = 0;
     char **slots = mPre;
@@ -374,7 +270,7 @@ int PREManager::inPRE(char *pre_name)
 
         if (strcmp(pre_name, names) == 0)
         {
-            return 1;
+            return true;
         }
 
         if (*slots == 0)
@@ -385,22 +281,5 @@ int PREManager::inPRE(char *pre_name)
     } while (slot < PREManager::SlotCount);
 
 inpre_not_found:
-    return 0;
-}
-
-/** Diagnostics emitted when no PRE slot or allocation is available. */
-static char PRE_full_msg[28]
-    __attribute__((section(".rdata"))) = "\nOut of PREManager slots";
-static char PRE_open_err[28]
-    __attribute__((section(".rdata"))) = "\nMemory error loading %s";
-
-// GCC emitted this private `CClass::~CClass` copy last in the owner's
-// text, so it stays at the end of the translation unit.
-static void __DOT__6CClass_8005AC28(CClass *self, int flags)
-{
-    self->vtable = &Pre_BaseVTableWord;
-    if (flags & 1)
-    {
-        CClass::operator delete(self);
-    }
+    return false;
 }

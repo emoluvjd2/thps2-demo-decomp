@@ -1,26 +1,13 @@
-// Shared animation-tween workspace physically owned by M3DUTILS.cpp.
+// Shared animation-tween workspace, defined by M3DUTILS.cpp.
+
+#ifndef TWEENBUFFER_INC_H
+#define TWEENBUFFER_INC_H
 
 struct SMatrix;
 
-/*
- * This declaration header is intentionally re-entrant so the owner retains
- * MAIN.SYM's complete thirty-element type while address-only consumers keep
- * the original incomplete array declaration emitted by their object.
- */
-#if defined(TWEENBUFFER_OWNER_DECLARATION) && \
-    defined(TWEENBUFFER_CONSUMER_DECLARATION)
-#error "Select only one TweenBuffer declaration view"
-#elif defined(TWEENBUFFER_OWNER_DECLARATION)
-#define TWEENBUFFER_DECL_BOUND 30
-#elif defined(TWEENBUFFER_CONSUMER_DECLARATION)
-#define TWEENBUFFER_DECL_BOUND
-#else
-#error "Select the TweenBuffer owner or consumer declaration view"
-#endif
+enum { M3DUTILS_MAX_TWEEN_PARTS = 30 };
 
-/** Scratch transforms produced while interpolating model parts. */
-extern SMatrix TweenBuffer[TWEENBUFFER_DECL_BOUND];
+/** One scratch transform per part, indexed by the part's position in the pose. */
+extern SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS];
 
-#undef TWEENBUFFER_DECL_BOUND
-#undef TWEENBUFFER_CONSUMER_DECLARATION
-#undef TWEENBUFFER_OWNER_DECLARATION
+#endif // TWEENBUFFER_INC_H

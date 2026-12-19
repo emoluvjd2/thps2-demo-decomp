@@ -6,24 +6,6 @@
 extern "C" {
 #endif
 
-// Primitive types
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef unsigned int uint;
-typedef unsigned char byte;
-typedef int undefined;
-typedef char undefined1;
-typedef short undefined2;
-typedef int undefined4;
-typedef unsigned long ulong;
-typedef unsigned char undefined3[3];
-
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
@@ -31,6 +13,7 @@ typedef unsigned char undefined3[3];
 // Forward declarations for the model-animation interface.
 struct CVector;
 struct CSuper;
+struct Item;
 struct SHook;
 
 #ifdef __cplusplus
@@ -38,13 +21,22 @@ struct SHook;
 
 /** Read a region's model-hook packet. */
 void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket);
-/** Resolve a numbered model hook into world space. */
+/**
+ * Resolve a numbered model hook into world space.
+ * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
+ */
 void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, int Hook);
-/** Resolve an explicit model hook into world space. */
+/**
+ * Resolve an explicit model hook into world space.
+ * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
+ */
 void M3dUtils_GetDynamicHookPosition(
     VECTOR *pResult, CSuper *pSuper, SHook *pHook);
 /** Build the current interpolated model pose. */
 void M3dUtils_InBetween(CSuper *pSuper);
+/** Interpolate packed animation vectors into TweenBuffer. */
+void M3dUtils_InterpolateVectors(int NumVectors, int Interval,
+    unsigned int *pAnimFile, Item *pItem, int Part, int NumParts);
 /** Convert a rotation matrix to Euler angles. */
 void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix);
 /** Find the closest points on two fixed-point line segments. */

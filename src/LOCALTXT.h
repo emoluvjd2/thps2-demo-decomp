@@ -1,23 +1,8 @@
-// LOCALTXT.h -- Localized frontend text owned by localtxt.obj.
+// LOCALTXT.h -- Table of localized front-end and in-game message strings.
+#ifndef LOCALTXT_INC_H
+#define LOCALTXT_INC_H
 
-#if !defined(LOCALTXT_LAYOUT_ONLY) && !defined(LOCALTXT_LAYOUT)
-#define LOCALTXT_LAYOUT
-#define LOCALTXT_LAYOUT_WAS_IMPLIED
-#endif
-
-#if defined(LOCALTXT_LAYOUT_ONLY) && !defined(LOCALTXT_LAYOUT)
-#error "LOCALTXT_LAYOUT_ONLY requires LOCALTXT_LAYOUT"
-#endif
-
-#if defined(LOCALTXT_LAYOUT) && !defined(LOCALTXT_LAYOUT_EMITTED)
-#define LOCALTXT_LAYOUT_EMITTED
-
-/**
- * Target-proven field layout of the localized frontend text table.
- *
- * This narrow public definition mirrors MAIN_STRUCTS.h exactly. Each member
- * is one 32-bit pointer, giving the original 652-byte object layout.
- */
+/** Pointers to the localized message strings, one per message. */
 struct LocalText {
     char *pLevelHints;
     char *pEndGame;
@@ -184,32 +169,11 @@ struct LocalText {
     char *pAPickup;
 };
 
-#endif // LOCALTXT_LAYOUT && !LOCALTXT_LAYOUT_EMITTED
-
-#if !defined(LOCALTXT_LAYOUT_ONLY)
-
-#ifndef LOCALTXT_INC_H
-#define LOCALTXT_INC_H
-
-#ifndef LOCALTXT_LAYOUT_EMITTED
-#error "LOCALTXT.h ordinary API requires the LocalText layout"
-#endif
-
-typedef char LocalText_size_must_be_652[(sizeof(LocalText) == 652) ? 1 : -1];
-
 /**
- * Ordered frontend text pointers used by menus, prompts, and memory-card UI.
+ * Localized text used by menus, prompts, pickups and the memory-card screens.
  *
- * The field layout is the original 652-byte `LocalText` layout recovered from
- * MAIN.SYM.  The strings themselves are defined by LOCALTXT.cpp.
+ * The table and its strings are defined by LOCALTXT.cpp.
  */
-extern "C" LocalText GameText;
+extern LocalText GameText;
 
 #endif // LOCALTXT_INC_H
-
-#endif // !LOCALTXT_LAYOUT_ONLY
-
-#ifdef LOCALTXT_LAYOUT_WAS_IMPLIED
-#undef LOCALTXT_LAYOUT
-#undef LOCALTXT_LAYOUT_WAS_IMPLIED
-#endif

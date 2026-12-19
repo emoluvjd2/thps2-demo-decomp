@@ -18,10 +18,10 @@ void M3dElips_RenderEllipsoid(
     SModel *pModel, MATRIX *pTransform, unsigned int Rgb, int Scale,
     int OTPushback, Texture *pTex);
 
-#endif // M3DELIPS_INC_H
-
-#ifdef M3DELIPS_DECLARE_MIN_DOT_PROD_VIEW
-/** Four-byte external-common view used by the shadow-lighting threshold. */
+/**
+ * Smallest light-vector and plane-normal dot product at which
+ * M3dElips_RenderShadow still draws a shadow.
+ */
 extern int M3dElips_MinDotProd;
-#undef M3DELIPS_DECLARE_MIN_DOT_PROD_VIEW
-#endif
+
+#endif // M3DELIPS_INC_H

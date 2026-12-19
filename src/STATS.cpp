@@ -1,3 +1,5 @@
+// STATS.cpp -- Skater records and biographies, and the level records.
+
 #include "STATS.h"
 
 /** Tony Hawk biography lines displayed by the skater-selection front end. */
@@ -79,14 +81,11 @@ char *CustomBio[UnavailableBioLineCount] = UNAVAILABLE_BIOGRAPHY;
 
 /**
  * The fourteen skater records used by gameplay and the front end.
- *
- * Array order and every initializer are recovered from the original
- * `stats.obj` contribution identified by `original/MAIN.SYM`.
  */
 SStats Stats[SkaterStatsCount] = {
     // Tony Hawk
     {
-        "hawk2", "hawk2_L", "hawk_fe", 0x0,
+        "hawk2", "hawk2_L", "hawk_fe", 0,
         16, 17, 18, 12, 8,
         3, 7, 7, 4, 0, "Tony Hawk",
         0x19B1A71FU, 0x59BD3DD8U, 0x52158AD3U,
@@ -352,20 +351,16 @@ SStats Stats[SkaterStatsCount] = {
     },
 };
 
-#define LEVEL_LOCKED_FLAG ((SLevelFlag)1)
-
 /**
- * The ten level records present in the prototype executable.
- *
- * Explicit char casts retain the raw high-bit STR identifiers in the signed
- * byte field recorded by MAIN_STRUCTS.
+ * Records for the game's levels: eight playable levels, the demo park and an
+ * empty entry that ends the table.
  */
 SLevel Levels[LevelStatsCount] = {
     // Marseille
     {
         "Marseille", "France", "mar",
-        0, 0, "SkMar_T",
-        0U, 0U, 0U, "mar.bmp", (char)0xE5,
+        false, false, "SkMar_T",
+        0U, 0U, 0U, "mar.bmp", 229,
         {0, -21}, "s2levl03.bmp",
         0, 0, 5000, 15000, 1,
         {0, 0}, {0, 0}, 0,
@@ -374,8 +369,8 @@ SLevel Levels[LevelStatsCount] = {
     // SkateStreet
     {
         "SkateStreet", "Ventura", "ware",
-        0, 0, "SkSS_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkSS_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {2638, -8}, "s2levl04.bmp",
         0, 0, 5000, 15000, 0,
         {50000, 50000}, {0, 0}, 0,
@@ -384,8 +379,8 @@ SLevel Levels[LevelStatsCount] = {
     // New York City
     {
         "NY City", "New York", "ware",
-        0, 0, "SkNY_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkNY_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {3238, -24}, "s2levl05.bmp",
         0, 0, 5000, 15000, 0,
         {0, 0}, {0, 0}, 0,
@@ -394,8 +389,8 @@ SLevel Levels[LevelStatsCount] = {
     // School 2
     {
         "School 2", "Southern Cal", "SCHOOL",
-        0, 0, "SkSl2_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkSl2_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {2668, -6}, "s2levl06.bmp",
         0, 0, 5000, 15000, 0,
         {0, 0}, {0, 0}, 0,
@@ -404,8 +399,8 @@ SLevel Levels[LevelStatsCount] = {
     // Philadelphia
     {
         "Philadelphia", "Pennsylvania", "ware",
-        0, 0, "SkPh_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkPh_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {3148, -23}, "s2levl08.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -414,8 +409,8 @@ SLevel Levels[LevelStatsCount] = {
     // Venice Beach
     {
         "Venice Beach", "California", "SF",
-        0, 0, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkVen_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {2668, -6}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -424,8 +419,8 @@ SLevel Levels[LevelStatsCount] = {
     // The Hangar
     {
         "The Hangar", "Tadzhikistan", "SF",
-        0, 0, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkVen_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {760, -19}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -434,8 +429,8 @@ SLevel Levels[LevelStatsCount] = {
     // The Bullring
     {
         "The Bullring", "Mexico", "SF",
-        0, 0, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", (char)0xE4,
+        false, false, "SkVen_T",
+        0U, 0U, 0U, "levna.bmp", 228,
         {2732, -5}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -444,7 +439,7 @@ SLevel Levels[LevelStatsCount] = {
     // Demo park
     {
         "demo park", "", "",
-        0, LEVEL_LOCKED_FLAG, "",
+        false, true, "",
         0U, 0U, 0U, "", 0,
         {0, 0}, "",
         0, 0, 5000, 0, 0,
@@ -454,7 +449,7 @@ SLevel Levels[LevelStatsCount] = {
     // End-of-table placeholder
     {
         "", "", "",
-        0, LEVEL_LOCKED_FLAG, "",
+        false, true, "",
         0U, 0U, 0U, "", 0,
         {0, 0}, "",
         0, 0, 0, 0, 0,
@@ -462,5 +457,3 @@ SLevel Levels[LevelStatsCount] = {
         0, 0, 0, 0, 0, 0,
     },
 };
-
-#undef LEVEL_LOCKED_FLAG

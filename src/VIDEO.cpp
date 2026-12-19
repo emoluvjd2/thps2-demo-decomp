@@ -1,44 +1,63 @@
-// VIDEO.cpp -- Reconstructed translation unit
-// Original: VIDEO.CPP
-// Functions: 32 reconstructed entries
-// Address range: 0x80060EF4 - 0x800632B4
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// VIDEO.cpp -- Replay recording and playback: the compressed per-frame skater
+// stream, sound and event queues, highlights and paused-replay stepping.
+// Object: VIDEO.CPP, text 0x80060EF4-0x800632B4
 
-#define VIDEO_OWNER_DECLARATIONS
 #include "VIDEO.h"
-#undef VIDEO_OWNER_DECLARATIONS
 #include "MAIN.h"
 #include "BADDY.h"
 #include "MECH.h"
 #include "UTILS.h"
 
-/** Replay-local types and cross-owner state used by VIDEO.CPP. */
-typedef unsigned long ulong;
-
+// Replay stream and sound-command types.
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 #include "globals.h"
+#include "EPHYSICSSTATE.h"
+#include "SVIDEOINFO.h"
+
+// Globals defined elsewhere that recording and playback read or write.
+#include "BIT.h"
+#include "DEMOTIMER.h"
+#include "BODYLISTS.h"
+#include "GLEVEL.h"
+#include "MECHLIST.h"
+#include "MUSICSTOPPED.h"
+#include "FRONTSTATUS.h"
+#include "TRICKPLAYER.h"
+#include "MIPS.h"
+#include "M3D.h"
+#include "CBIT.h"
+#include "CGRINDSPARK.h"
+#include "SPOOL.h"
+#include "MEM.h"
+#include <LIBETC.H>
+#include "M3DCOLIJ.h"
+#include "CSUPER.h"
+#include "TRICKOB.h"
+#include "CBRUCE.h"
+#include "OB.h"
+#include "CAMPT.h"
+#include "FRONT.h"
+#include "TRIG.h"
+
+// Grind sparks and power-ups.
+#include "BIT2.h"
+#include "POWERUP.h"
+
+// Head of the trick-object list.
+#include "TRICKOBLIST.h"
+
+// Fixed-point vector operators provided by VECTOR.cpp.
+#include "CVECTOROPS.h"
+#include "SFX.h"
+#include "M3DZONE.h"
+#include "PAD.h"
+#include "PLATFORM.h"
+#include "VIDEOINFO.h"
+#include "REPLAYSOUNDLOCKOUT.h"
 
 struct CBody;
-
-#define VIDEO_HIGHLIGHT_LAYOUT
-#define VIDEO_LAYOUT_ONLY
-#include "VIDEO.h"
-#undef VIDEO_LAYOUT_ONLY
-#undef VIDEO_HIGHLIGHT_LAYOUT
-
-enum EPhysicsState {
-    PHYSICS_ON_GROUND = 0,
-    PHYSICS_ON_RAIL = 4,
-};
-
-enum EPausedStatus {
-    STATUS_ENDHEATREPLAY = 20,
-    STATUS_ENDHEATJUDGES = 21,
-    STATUS_ENDHEATLADDER = 22,
-};
 
 enum ESoundCmdType {
     SFX_EMPTY = 0,
@@ -51,340 +70,85 @@ struct SSoundCmd {
     int SoundNum;
 };
 
-struct SVideoInfo {
-    /** Preserve the original empty construction of the CVector members. */
-    SVideoInfo() {}
-
-    EVideoMode VideoMode;
-    ulong *pBlockStart;
-    ulong *pStreamStart;
-    ulong *pStreamEnd;
-    ulong *pStream;
-    ulong Bits;
-    int BitsLeft;
-    ulong NumFrames;
-    ulong FramesLeft;
-    int CurCameraIndex;
-    CVector CamPos;
-    int CamMode;
-    int CamXblanks;
-    int TabuCam;
-    int NoLOS;
-    int OldCameraIndex;
-    int TrailingCameraType;
-    int ReplayHighlight;
-    SHighlight Highlights[5];
-    EPhysicsState OldPhysicsState;
-    int OldAnim;
-    int OldFrame;
-    SVECTOR Euler;
-    SVECTOR OldEuler;
-    CVector OldPos;
-    CVector OldPos2;
-    int OldFlipAngle;
-    int FlipAngleDelta;
-    int OldXblanks;
-    int Yblanks;
-    int PlaybackFrozen;
-};
-
-#define VIDEO_HEAD_LAYOUT
-#define VIDEO_LAYOUT_ONLY
-#include "VIDEO.h"
-#undef VIDEO_LAYOUT_ONLY
-#undef VIDEO_HEAD_LAYOUT
-
-/** Cross-owner globals addressed by VIDEO.CPP. */
-#define BITSTATE_DECLARE_BIT_COUNT
-#include "BITSTATE.h"
-#define DEMOTIMER_ABSOLUTE_DECLARATION
-#include "DEMOTIMER.h"
-#define BODYLISTS_DECLARE_ENVIRONMENTAL_OBJECT_LIST
-#include "BODYLISTS.h"
-#include "GLEVEL.h"
-#include "MECHLIST.h"
-#include "MUSICSTOPPED.h"
-#include "FRONTSTATUS.h"
-#include "TRICKPLAYER.h"
-#define BITSTATE_DECLARE_USE_CACHE_FOR_BITS
-#include "BITSTATE.h"
-#include "MIPS.h"
-#include "M3D.h"
-/**
- * Owner-local gameplay layouts used by VIDEO.CPP.
- *
- * These slices recover only the fields VIDEO reads or writes. Their offsets
- * come from MAIN_STRUCTS.h and are kept local until shared owners agree.
- */
-#include "BIT.h"
-
-/** Narrow natural interface to the transient-bit allocator owned by BIT. */
-struct CBit
-{
-    /** Allocate zero-initialized storage from the transient-bit heap. */
-    static void *operator new(unsigned int size);
-};
-
-#include "SPOOL.h"
-#include "MEM.h"
-#include <LIBETC.H>
-#define M3DCOLIJ_LINE_INFO_LAYOUT
-#include "M3DCOLIJ.h"
-#undef M3DCOLIJ_LINE_INFO_LAYOUT
-
 struct SControl;
 struct SGapTrick;
 struct CSuper;
 
-/** Replay-local CItem prefix, including its list link and vtable slot. */
-struct VideoCItemOwner {
-    unsigned short mFlags;
-    unsigned short mInquiry;
-    CVector mPos;
-    CSVector mAngles;
-    unsigned short mModel;
-    char mDummyFrame;
-    unsigned char mTintIndex;
-    unsigned char mDummyAnim;
-    unsigned char mRegion;
-    VideoCItemOwner *mNextItem;
-    unsigned int mRGB;
-    u8 _pad0024[36];
-    void (**_vf)();
-};
-
-/** Replay-local target layout slice of CBody. */
-struct CBody {
-    VideoCItemOwner CItem;
-    u8 _pad004C[8];
-    CVector mVel;
-    u8 _pad0060[48];
-    CVector mShadowPos;
-    u8 _pad009C[40];
-    CVector mOldPos;
-    u8 _pad00D0[56];
-};
-
-typedef char Video_CBody_size_must_be_264[
-    (sizeof(CBody) == 264) ? 1 : -1];
-
-/** Invoke the power-up body's collect slot through its recovered vtable. */
+/** Retire the power-up body the replay's line probe collected. */
 static inline void Video_CollectBody(CBody *pBody) {
     if (pBody == 0)
         return;
-    typedef void (*CollectMethod)(CBody *);
-    reinterpret_cast<CollectMethod>(pBody->CItem._vf[3])(pBody);
+    pBody->Die();
 }
 
-/** Return a signed magnitude without introducing a runtime library call. */
+/** Return the absolute value of an integer. */
 static inline int Video_Abs(int value) {
     return (value ^ (value >> 31)) - (value >> 31);
 }
 
-/** Replay-local CSuper prefix through the animation-speed field. */
-struct VideoCSuperOwner {
-    struct CBody CBody;
-    unsigned int mExtraFlags;
-    u8 _pad010C[12];
-    short mFrame;
-    unsigned short mAnim;
-    u8 _pad011C[16];
-    int mAnimSpeed;
-    u8 _pad0130[96];
-};
-
-#define TRICKOB_LAYOUT
-#define TRICKOB_LAYOUT_ONLY
-#include "TRICKOB.h"
-#undef TRICKOB_LAYOUT_ONLY
-#undef TRICKOB_LAYOUT
-
-/**
- * Owner-local CBruce slice covering replay and shared trick state.
- */
-struct CBruce {
-    VideoCSuperOwner CSuper;
-    u8 _pad0190[2292];
-    short *mpTrick;
-    short mTrickPoints;
-    u8 _pad0A8A[2];
-    char *mpTrickName;
-    int mDoingAScript;
-    short *mpOffTrick;
-    short *mpJumpTrick;
-    u8 _pad0A9C[4];
-    short mBailNumber;
-    short mRailBailNumber;
-    u8 _pad0AA4[4];
-    short *mpReturn;
-    u8 _pad0AAC[676];
-    int mDoingATrick;
-    int mCanStartNextTrick;
-    int mTrickAwarded;
-    int mDoingWhatTrick;
-    u8 _pad0D60[8];
-    int mNoSpin;
-    int mNoSpinScore;
-    int mFlipNum;
-    int mFlipAngle;
-    u8 _pad0D78[44];
-    int mNoTrick;
-    int mSkaterType;
-    int mIndex;
-    int mPlayTime;
-    SControl *mPad;
-    u8 _pad0DB8[8];
-    Item *mLastSItem;
-    unsigned int *mLastPSX;
-    u8 _pad0DC8[4];
-    int mAutoTurn;
-    u8 _pad0DD0[64];
-    int mManual;
-    u8 _pad0E14[80];
-    int mRailSlack;
-    u8 _pad0E68[8];
-    MATRIX mOldRotationMatrix;
-    MATRIX mRotationMatrix;
-    u8 _pad0EB0[8];
-    int mTapTurn;
-    u8 _pad0EBC[200];
-    int mMagicPoints;
-    int mMagicTime;
-    u8 _pad0F8C[80];
-    int mGaps;
-    SGapTrick *mpGrindGapTrick;
-    u8 _pad0FE4[56];
-    int mTrickTookOff;
-    int mTallyAngles;
-    int mNum180Spins;
-    u8 _pad1028[4];
-    int mPerfectLanding;
-    int mSloppyLanding;
-    int mLastShadowCheckHeight;
-    u8 _pad1038[52];
-    EPhysicsState mPhysicsState;
-    u8 _pad1070[48];
-    CVector mFront;
-    u8 _pad10AC[136];
-    u8 mAnalogue;
-    char mAX;
-    char mAY;
-    /** Opaque trailing input/history state through CBruce's proven end. */
-    u8 _pad1138[0x334];
-
-    /** Cross-owner member methods invoked while replaying a skater. */
-    void BoardOn();
-    void BoardOff();
-    void BloodSplat(int bodyPart, int maxBits);
-    void DoShadowCheck();
-    void GlowUpdate();
-    void HandleWater();
-    void FRUVectorsFromRotMatrix();
-};
-
-/** Recover a complete skater from the CBody list head used by VIDEO.CPP. */
+/** Return the skater at the head of a body list. */
 static inline CBruce *Video_GetBruce(CBody *pBody) {
-    return reinterpret_cast<CBruce *>(pBody);
+    return (CBruce *)pBody;
 }
 
 /** Follow the CItem list link to the next skater body. */
 static inline CBruce *Video_GetNextBruce(CBody *pBody) {
-    return reinterpret_cast<CBruce *>(pBody->CItem.mNextItem);
+    return (CBruce *)pBody->mNextItem;
 }
-
-/** External replay collaborators with natural C++ source spelling. */
-#include "OB.h"
-#include "CAMPT.h"
-void RestartCompFrig(void);
-#include "FRONT.h"
-#include "TRIG.h"
-
-/** Canonical BIT2-owned grind-spark allocation and construction API. */
-#include "BIT2.h"
-#include "POWERUP.h"
-
-/** Replay collaborators whose owners expose C-linkage storage. */
-#define TRICKOBLIST_ABSOLUTE_DECLARATION
-#include "TRICKOBLIST.h"
-
-/** Fixed-point vector operators provided by VECTOR.cpp. */
-#include "CVECTOROPS.h"
-
-typedef char Video_CBruce_size_must_be_5228[
-    (sizeof(CBruce) == 5228) ? 1 : -1];
-typedef char Video_CItem_size_must_be_76[
-    (sizeof(VideoCItemOwner) == 76) ? 1 : -1];
-typedef char Video_CSuper_size_must_be_400[
-    (sizeof(VideoCSuperOwner) == 400) ? 1 : -1];
-typedef char Video_CTrickOb_size_must_be_24[
-    (sizeof(CTrickOb) == 24) ? 1 : -1];
-#include "SFX.h"
-#include "M3DZONE.h"
-#include "PAD.h"
-#include "PLATFORM.h"
 
 enum {
     VideoWordBits = 32,
-    VideoStreamWords = 32,
     VideoHighlightCount = 5,
     VideoSoundQueueCapacity = 30,
     VideoMaxHighlightFrame = 3599,
-    VideoNoEndFrame = 0x7FFFFFFF,
     VideoAngleMask = 0xfff,
     VideoHalfTurn = 0x800,
     VideoFullTurn = 0x1000,
     VideoAngleWrapBias = 0x4000,
 };
 
-#define VIDEOINFO_DECLARE_GVINFO1
-#define VIDEOINFO_DECLARE_GVINFO2
-#include "VIDEOINFO.h"
+int ReplaySoundLockout = 0;
 
-#define REPLAYSOUNDLOCKOUT_OWNER_DECLARATION
-#include "REPLAYSOUNDLOCKOUT.h"
-int ReplaySoundLockout __attribute__((section(".sdata"))) = 0;
+/** Replay stream state for the first skater. */
+SVideoInfo GVInfo1;
 
-/** Primary replay stream state owned by VIDEO.CPP. */
-SVideoInfo GVInfo1 __attribute__((section(".data")));
-
-/** Secondary replay stream state used by two-player playback. */
-SVideoInfo GVInfo2 __attribute__((section(".data")));
+/** Replay stream state for the second skater in a two-player game. */
+SVideoInfo GVInfo2;
 
 /** Position-delta widths selected by the replay prefix code. */
-static int PosBits[7] __attribute__((section(".data"))) = {3, 4, 5, 7, 8, 16, 20};
+static int PosBits[7] = {3, 4, 5, 7, 8, 16, 20};
 
 /** Euler-angle widths selected by the replay prefix code. */
-static int EulerBits[7] __attribute__((section(".data"))) = {2, 4, 5, 6, 7, 9, 12};
+static int EulerBits[7] = {2, 4, 5, 6, 7, 9, 12};
 
 /** Board-flip widths selected by the replay prefix code. */
-static int FlipAngleBits[7] __attribute__((section(".data"))) = {0, 6, 7, 8, 12, -1, -1};
+static int FlipAngleBits[7] = {0, 6, 7, 8, 12, -1, -1};
 
 /** Variable-length prefix values used by replay compression. */
-static int PrefixCode[7] __attribute__((section(".data"))) = {0, 1, 3, 7, 15, 31, 63};
+static int PrefixCode[7] = {0, 1, 3, 7, 15, 31, 63};
 
 /** Bit lengths for each replay prefix value. */
-static int PrefixBits[7] __attribute__((section(".data"))) = {1, 2, 3, 4, 5, 6, 6};
+static int PrefixBits[7] = {1, 2, 3, 4, 5, 6, 6};
 
 /** Ring buffer of sound commands embedded in a replay stream. */
-SSoundCmd SoundCmd[VideoSoundQueueCapacity]
-    __attribute__((section(".data"))) = {};
+SSoundCmd SoundCmd[VideoSoundQueueCapacity] = {};
 
-/** Replay and highlight bookkeeping, in the original VIDEO.CPP small-data order. */
-int GVideoReplay __attribute__((section(".sdata"))) = 0;
-int HLStartCalled __attribute__((section(".sdata"))) = 0;
-static int StepCount __attribute__((section(".sdata"))) = 0;
-int FirstEntry __attribute__((section(".sdata"))) = 0;
-int LastEntry __attribute__((section(".sdata"))) = 0;
-int Splat1 __attribute__((section(".sdata"))) = 0;
-int Splat2 __attribute__((section(".sdata"))) = 0;
-int TrickOb1 __attribute__((section(".sdata"))) = 0;
-int TrickOb2 __attribute__((section(".sdata"))) = 0;
-int HighlightStartFrame __attribute__((section(".sdata"))) = 0;
-int HighlightEndFrame __attribute__((section(".sdata"))) = 0;
-int HighlightStartY __attribute__((section(".sdata"))) = 0;
-int HighlightEndY __attribute__((section(".sdata"))) = 0;
+/** Replay and highlight bookkeeping. */
+int GVideoReplay = 0;
+int HLStartCalled = 0;
+static int StepCount = 0;
+int FirstEntry = 0;
+int LastEntry = 0;
+int Splat1 = 0;
+int Splat2 = 0;
+int TrickOb1 = 0;
+int TrickOb2 = 0;
+int HighlightStartFrame = 0;
+int HighlightEndFrame = 0;
+int HighlightStartY = 0;
+int HighlightEndY = 0;
 
-// === Free function declarations ===
+// Prototypes
 static long BitsRequired(long n);
 static void PutNBits(SVideoInfo *VInfo, long v, int n);
 static void FlushBits(SVideoInfo *VInfo);
@@ -401,17 +165,17 @@ void Matrix2Euler(MATRIX *m, SVECTOR *a);
 static void PutDataChunk(CBruce *pSkater);
 static void GetDataChunk(CBruce *pSkater, int NChunks);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * BitsRequired__Fl
+ * Returns the number of bits needed to store a value as a signed
+ * two's-complement field, never fewer than two.
  *
  * Address:   0x80060EF4
- * Mangled:   BitsRequired__Fl
- * Demangled: BitsRequired(long)
+ * BitsRequired(long)
  *
- * @param n  Count.
- * @return bits
+ * @param n  Value to be stored.
+ * @return Signed field width in bits.
  */
 static long BitsRequired(long n) {
     long Bits = 2;
@@ -435,18 +199,15 @@ static long BitsRequired(long n) {
     return Bits;
 }
 
-
 /**
- * PutNBits__FP10SVideoInfoli
+ * Append bits to the replay bitstream, flushing full words as needed.
  *
  * Address:   0x80060F48
- * Mangled:   PutNBits__FP10SVideoInfoli
- * Demangled: PutNBits(SVideoInfo *, long, int)
- *            Append bits to the replay bitstream, flushing full words as needed.
+ * PutNBits(SVideoInfo *, long, int)
  *
- * @param VInfo  Video-info structure.
+ * @param VInfo  Replay stream to write to.
  * @param v  Value whose low `n` bits are appended to the stream.
- * @param n  Count.
+ * @param n  Number of bits to append.
  */
 static void PutNBits(SVideoInfo *VInfo, long v, int n) {
     if (n == 0) {
@@ -455,14 +216,13 @@ static void PutNBits(SVideoInfo *VInfo, long v, int n) {
 
     int bitsLeft = VInfo->BitsLeft;
     if (bitsLeft < n) {
-        // The stream cursor's target allocation is load-bearing under GCC 2.91.
         int WordBits = VideoWordBits;
         n -= bitsLeft;
         int shift = WordBits - bitsLeft;
-        ulong shifted = static_cast<ulong>(v) << shift;
+        u_long shifted = v << shift;
         v >>= bitsLeft;
         int bits = VInfo->Bits;
-        register ulong *pWord asm("$4") = VInfo->pStream;
+        u_long *pWord = VInfo->pStream;
         bits &= (1 << shift) - 1;
         bits |= shifted;
         VInfo->Bits = bits;
@@ -474,43 +234,33 @@ static void PutNBits(SVideoInfo *VInfo, long v, int n) {
         bitsLeft = WordBits;
     }
 
-    int remaining = bitsLeft - n;
-    register int WordBits2 asm("$6") = VideoWordBits;
-    int shift2 = WordBits2 - bitsLeft;
-    int mask2 = (1 << shift2) - 1;
-    // Preserve the two scheduling dependencies used by the target compiler.
-    // Removing either barrier reorders the remaining-bit calculation.
-    asm volatile("" : "+r"(mask2));
-    int bits2 = VInfo->Bits;
-    register int shifted2 asm("$4") = static_cast<ulong>(v) << shift2;
-    VInfo->BitsLeft = remaining;
-    bits2 &= mask2;
-    bits2 |= shifted2;
-    VInfo->Bits = bits2;
-    if (remaining == 0) {
-        ulong *pWord = VInfo->pStream;
-        *pWord = bits2;
+    int shift2 = VideoWordBits - bitsLeft;
+    VInfo->Bits &= (1 << shift2) - 1;
+    VInfo->Bits |= v << shift2;
+    VInfo->BitsLeft = bitsLeft - n;
+    if (VInfo->BitsLeft == 0) {
+        u_long *pWord = VInfo->pStream;
+        *pWord = VInfo->Bits;
         pWord++;
         VInfo->pStream = pWord;
-        asm volatile("" : "+r"(remaining));
         VInfo->Bits = 0;
-        VInfo->BitsLeft = WordBits2;
+        VInfo->BitsLeft = VideoWordBits;
     }
 }
 
-
 /**
- * FlushBits__FP10SVideoInfo
+ * Writes a partly filled accumulator word out to the replay stream and
+ * resets the accumulator, so a finished recording ends on a word boundary.
+ * Does nothing when the accumulator holds no bits.
  *
  * Address:   0x8006100C
- * Mangled:   FlushBits__FP10SVideoInfo
- * Demangled: FlushBits(SVideoInfo *)
+ * FlushBits(SVideoInfo *)
  *
- * @param VInfo  Video-info structure.
+ * @param VInfo  Replay stream to flush.
  */
 static void FlushBits(SVideoInfo *VInfo) {
     if (VInfo->BitsLeft != VideoWordBits) {
-        ulong *pWord = VInfo->pStream;
+        u_long *pWord = VInfo->pStream;
         *pWord = VInfo->Bits;
         VInfo->pStream = pWord + 1;
         VInfo->Bits = 0;
@@ -518,46 +268,41 @@ static void FlushBits(SVideoInfo *VInfo) {
     }
 }
 
-
 /**
- * GetNBitsUnsigned__FP10SVideoInfoi
+ * Reads the next `n` bits from the replay stream, least significant bit
+ * first, loading the following stream word whenever the current one runs
+ * out.
  *
  * Address:   0x80061044
- * Mangled:   GetNBitsUnsigned__FP10SVideoInfoi
- * Demangled: GetNBitsUnsigned(SVideoInfo *, int)
+ * GetNBitsUnsigned(SVideoInfo *, int)
  *
- * @param VInfo  Video-info structure.
- * @param n  Count.
- * @return result
+ * @param VInfo  Replay stream to read from.
+ * @param n  Number of bits to read.
+ * @return The bits read, zero-extended.
  */
 static long GetNBitsUnsigned(SVideoInfo *VInfo, int n) {
     int bitsLeft = VInfo->BitsLeft;
     unsigned long res;
-    if (bitsLeft != 0) goto past_refill;
-    {
-        bitsLeft = VideoWordBits;
-        // A normal local, a literal store, and a direct field refill all make
-        // GCC allocate a different refill path; keep the proven target pin.
-        register int WordBits asm("$3") = VideoWordBits;
-        ulong *pWord = VInfo->pStream;
+    if (bitsLeft == 0) {
+        u_long *pWord = VInfo->pStream;
         int word = *pWord;
         pWord = pWord + 1;
         VInfo->pStream = pWord;
-        VInfo->BitsLeft = WordBits;
+        VInfo->BitsLeft = VideoWordBits;
         VInfo->Bits = word;
+        bitsLeft = VideoWordBits;
     }
-past_refill:
     if (bitsLeft < n) goto cross_word;
     {
         VInfo->BitsLeft = bitsLeft - n;
         res = VInfo->Bits & ((1 << n) - 1);
-        VInfo->Bits = static_cast<unsigned int>(VInfo->Bits) >> n;
+        VInfo->Bits = VInfo->Bits >> n;
         goto done;
     }
 cross_word:
     {
         n = n - bitsLeft;
-        ulong *pWord = VInfo->pStream;
+        u_long *pWord = VInfo->pStream;
         res = VInfo->Bits & ((1 << bitsLeft) - 1);
         VInfo->Bits = *pWord;
         pWord = pWord + 1;
@@ -570,17 +315,15 @@ done:
     return res;
 }
 
-
 /**
- * GetNBitsSigned__FP10SVideoInfoi
+ * Reads an `n`-bit field from the replay stream and sign-extends it.
  *
  * Address:   0x80061100
- * Mangled:   GetNBitsSigned__FP10SVideoInfoi
- * Demangled: GetNBitsSigned(SVideoInfo *, int)
+ * GetNBitsSigned(SVideoInfo *, int)
  *
- * @param VInfo  Video-info structure.
- * @param n  Count.
- * @return result
+ * @param VInfo  Replay stream to read from.
+ * @param n  Width of the field in bits.
+ * @return The field as a signed value.
  */
 static long GetNBitsSigned(SVideoInfo *VInfo, int n) {
     long res = GetNBitsUnsigned(VInfo, n);
@@ -590,58 +333,51 @@ static long GetNBitsSigned(SVideoInfo *VInfo, int n) {
     return res;
 }
 
-
 /**
- * GetBit__FP10SVideoInfo
+ * Reads a single bit from the replay stream, loading the next stream word
+ * when the current one is used up.
  *
  * Address:   0x8006114C
- * Mangled:   GetBit__FP10SVideoInfo
- * Demangled: GetBit(SVideoInfo *)
+ * GetBit(SVideoInfo *)
  *
- * @param VInfo  Video-info structure.
- * @return bitBuf & 1
+ * @param VInfo  Replay stream to read from.
+ * @return The bit read, 0 or 1.
  */
 static long GetBit(SVideoInfo *VInfo) {
     int bitsLeft = VInfo->BitsLeft;
-    if (bitsLeft != 0) goto past_refill;
-    {
-        // See GetNBitsUnsigned: this refill constant is register-sensitive.
-        register int WordBits asm("$3") = VideoWordBits;
-        bitsLeft = VideoWordBits;
-        ulong *pWord = VInfo->pStream;
+    if (bitsLeft == 0) {
+        u_long *pWord = VInfo->pStream;
         int word = *pWord;
         VInfo->pStream = pWord + 1;
-        VInfo->BitsLeft = WordBits;
+        VInfo->BitsLeft = VideoWordBits;
         VInfo->Bits = word;
+        bitsLeft = VideoWordBits;
     }
-past_refill:;
     int word = VInfo->Bits;
     VInfo->BitsLeft = bitsLeft - 1;
-    VInfo->Bits = static_cast<u32>(word) >> 1;
+    VInfo->Bits = (Uint32)word >> 1;
     return word & 1;
 }
 
-
 /**
- * InitSoundCmdQueue__Fv
+ * Empties the queue of sound commands waiting to be written into the
+ * replay stream.
  *
  * Address:   0x8006119C
- * Mangled:   InitSoundCmdQueue__Fv
- * Demangled: InitSoundCmdQueue(void)
- *
+ * InitSoundCmdQueue(void)
  */
 void InitSoundCmdQueue(void) {
     FirstEntry = 0;
     LastEntry = 0;
 }
 
-
 /**
- * QueueSoundCmd__F13ESoundCmdTypei
+ * Appends a sound command to the ring buffer that PutDataChunk drains into
+ * the replay stream, one command per recorded frame.  The buffer holds 30
+ * entries and a full buffer is not detected.
  *
  * Address:   0x800611AC
- * Mangled:   QueueSoundCmd__F13ESoundCmdTypei
- * Demangled: QueueSoundCmd(ESoundCmdType, int)
+ * QueueSoundCmd(ESoundCmdType, int)
  *
  * @param SoundCmdType  Replay sound operation to queue.
  * @param SoundNum  Sound identifier consumed by the queued operation.
@@ -652,27 +388,24 @@ void QueueSoundCmd(ESoundCmdType SoundCmdType, int SoundNum) {
     LastEntry = (LastEntry + 1) % VideoSoundQueueCapacity;
 }
 
-
 /**
- * HasSoundCmd__Fv
+ * Reports whether any sound commands are waiting in the replay sound queue.
  *
  * Address:   0x8006120C
- * Mangled:   HasSoundCmd__Fv
- * Demangled: HasSoundCmd(void)
+ * HasSoundCmd(void)
  *
- * @return FirstEntry != LastEntry
+ * @return Nonzero when the queue is not empty.
  */
 int HasSoundCmd(void) {
     return FirstEntry != LastEntry;
 }
 
-
 /**
- * DequeueSoundCmd__FR13ESoundCmdTypeRi
+ * Removes the oldest command from the replay sound queue.  The queue must
+ * not be empty; check HasSoundCmd first.
  *
  * Address:   0x80061224
- * Mangled:   DequeueSoundCmd__FR13ESoundCmdTypeRi
- * Demangled: DequeueSoundCmd(ESoundCmdType &, int &)
+ * DequeueSoundCmd(ESoundCmdType &, int &)
  *
  * @param SoundCmdType  Receives the oldest queued operation.
  * @param SoundNum  Receives the oldest queued sound identifier.
@@ -683,18 +416,20 @@ void DequeueSoundCmd(ESoundCmdType &SoundCmdType, int &SoundNum) {
     FirstEntry = (FirstEntry + 1) % VideoSoundQueueCapacity;
 }
 
-
 /**
- * Video_SFXPlay__Fisi
+ * Called by SFX_PlayX for non-looping sound-table entries.  While a replay
+ * is being recorded and the game is not paused, queues a play command
+ * carrying the value SFX_PlayX passes (three times the table index), which
+ * the next recorded frame stores in eight bits; playback hands that value
+ * back to SFX_PlayX at volume 0x2000.
  *
  * Address:   0x800612A0
- * Mangled:   Video_SFXPlay__Fisi
- * Demangled: Video_SFXPlay(int, short, int)
+ * Video_SFXPlay(int, short, int)
  *
- * @param Sound  Sound identifier to capture while recording.
- * @param Vol  Runtime volume; replay capture records only the identifier.
- * @param PitchOffset  Runtime pitch offset; replay capture records only the
- *                     identifier.
+ * @param Sound  Offset of the sound's entry in the SFX table: three times its
+ *               table index.
+ * @param Vol  Volume passed to SFX_PlayX; not recorded.
+ * @param PitchOffset  Pitch offset passed to SFX_PlayX; not recorded.
  */
 void Video_SFXPlay(int Sound, short Vol, int PitchOffset) {
     if (GVInfo1.VideoMode == VIDEO_RECORD) {
@@ -704,36 +439,32 @@ void Video_SFXPlay(int Sound, short Vol, int PitchOffset) {
     }
 }
 
-
 /**
- * InitBloodSplat__Fv
+ * Clears the pending blood-splat events for both players, so the next
+ * recorded frame carries none.
  *
  * Address:   0x800612E8
- * Mangled:   InitBloodSplat__Fv
- * Demangled: InitBloodSplat(void)
- *
+ * InitBloodSplat(void)
  */
 void InitBloodSplat(void) {
     Splat2 = -1;
     Splat1 = -1;
 }
 
-
 /**
- * Video_BloodSplat__FP6CBruceii
+ * Record which player's body part should emit a blood splat during video capture.
  *
  * Address:   0x800612FC
- * Mangled:   Video_BloodSplat__FP6CBruceii
- * Demangled: Video_BloodSplat(CBruce *, int, int)
- *            Record which player's body part should emit a blood splat during video capture.
+ * Video_BloodSplat(CBruce *, int, int)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater that was hit; the first skater's splat is kept in
+ *                 Splat1 and any other skater's in Splat2.
  * @param BodyPart Body-part index to record for the active player.
- * @param MaxBloodBits Bit width accepted for compatibility with the replay event interface.
+ * @param MaxBloodBits Particle count requested by the splat; not recorded.
  */
 void Video_BloodSplat(CBruce *pSkater, int BodyPart, int MaxBloodBits) {
     if (GVInfo1.VideoMode == VIDEO_RECORD) {
-        if (&pSkater->CSuper.CBody == MechList) {
+        if (pSkater == MechList) {
             Splat1 = BodyPart;
             return;
         }
@@ -741,33 +472,31 @@ void Video_BloodSplat(CBruce *pSkater, int BodyPart, int MaxBloodBits) {
     }
 }
 
-
 /**
- * InitTrickObs__Fv
+ * Clears the pending trick-object events for both players, so the next
+ * recorded frame carries none.
  *
  * Address:   0x80061340
- * Mangled:   InitTrickObs__Fv
- * Demangled: InitTrickObs(void)
- *
+ * InitTrickObs(void)
  */
 void InitTrickObs(void) {
     TrickOb2 = -1;
     TrickOb1 = -1;
 }
 
-
 /**
- * Video_HighlightStart__FP6CBruce
+ * Opens a highlight window when the skater takes off, remembering the
+ * skater's recorded frame count and height.  Does nothing while a window is
+ * already open.
  *
  * Address:   0x80061354
- * Mangled:   Video_HighlightStart__FP6CBruce
- * Demangled: Video_HighlightStart(CBruce *)
+ * Video_HighlightStart(CBruce *)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater whose replay stream supplies the frame count.
  */
 void Video_HighlightStart(CBruce *pSkater) {
     SVideoInfo *VInfo;
-    if (&pSkater->CSuper.CBody == MechList) {
+    if (pSkater == MechList) {
         VInfo = &GVInfo1;
     } else {
         VInfo = &GVInfo2;
@@ -775,20 +504,23 @@ void Video_HighlightStart(CBruce *pSkater) {
     if (HLStartCalled == 0) {
         HLStartCalled = 1;
         HighlightStartFrame = VInfo->NumFrames;
-        HighlightStartY = pSkater->CSuper.CBody.CItem.mPos.vy;
+        HighlightStartY = pSkater->mPos.vy;
     }
 }
 
-
 /**
- * Video_HighlightEnd__FP6CBrucei
+ * Closes the open highlight window when the skater lands or bails, and
+ * inserts it into the skater's five best highlights if its score beats one
+ * of them, pushing the lowest entry out.  A zero score is replaced by one
+ * based on the height change over the window, and any other score gets a
+ * height bonus.  An inserted window starts 15 frames early and runs 8 frames
+ * past the landing, or 30 past a bail, capped at frame 3599.
  *
  * Address:   0x800613A8
- * Mangled:   Video_HighlightEnd__FP6CBrucei
- * Demangled: Video_HighlightEnd(CBruce *, int)
+ * Video_HighlightEnd(CBruce *, int)
  *
- * @param pSkater  Active skater being processed.
- * @param Score  Score value.
+ * @param pSkater  Skater whose highlight table is updated.
+ * @param Score  Trick score for the window; negative when the skater bailed.
  */
 void Video_HighlightEnd(CBruce *pSkater, int Score) {
     SVideoInfo *VInfo;
@@ -796,7 +528,7 @@ void Video_HighlightEnd(CBruce *pSkater, int Score) {
     int i;
     int j;
 
-    if (&pSkater->CSuper.CBody == MechList) {
+    if (pSkater == MechList) {
         VInfo = &GVInfo1;
     } else {
         VInfo = &GVInfo2;
@@ -804,9 +536,9 @@ void Video_HighlightEnd(CBruce *pSkater, int Score) {
 
     HLStartCalled = 0;
     HighlightEndFrame = VInfo->NumFrames;
-    HighlightEndY = pSkater->CSuper.CBody.CItem.mPos.vy;
+    HighlightEndY = pSkater->mPos.vy;
 
-    WasABail = static_cast<unsigned int>(Score) >> 31;
+    WasABail = (unsigned int)Score >> 31;
     if (Score < 0) {
         Score = -Score;
     }
@@ -852,16 +584,12 @@ void Video_HighlightEnd(CBruce *pSkater, int Score) {
 
 }
 
-
 /**
- * Video_SortAndMerge__Fv
+ * Sort recorded highlights by start frame, merge overlapping
+ * ranges, and compact the surviving entries back into GVInfo1.
  *
  * Address:   0x80061534
- * Mangled:   Video_SortAndMerge__Fv
- * Demangled: Video_SortAndMerge(void)
- *            Sort recorded highlights by start frame, merge overlapping
- *            ranges, and compact the surviving entries back into GVInfo1.
- *
+ * Video_SortAndMerge(void)
  */
 void Video_SortAndMerge(void) {
     SHighlight TempHL[VideoHighlightCount];
@@ -884,14 +612,13 @@ void Video_SortAndMerge(void) {
             BestIndex = -1;
             j = 0;
             do {
-                if (static_cast<unsigned int>(
-                        static_cast<int>(GVInfo1.Highlights[j].ToFrame)) >=
+                if (GVInfo1.Highlights[j].ToFrame >=
                     GVInfo1.NumFrames) {
                     GVInfo1.Highlights[j].ToFrame =
-                        static_cast<unsigned short>(GVInfo1.NumFrames) - 1;
+                        GVInfo1.NumFrames - 1;
                 }
                 if (GVInfo1.Highlights[j].Score != 0 &&
-                    static_cast<int>(GVInfo1.Highlights[j].FromFrame) < BestFrom) {
+                    GVInfo1.Highlights[j].FromFrame < BestFrom) {
                     BestFrom = GVInfo1.Highlights[j].FromFrame;
                     BestIndex = j;
                 }
@@ -912,12 +639,12 @@ void Video_SortAndMerge(void) {
     {
         int i;
         for (i = VideoHighlightCount - 1; i > 0; i--) {
-            if (static_cast<int>(TempHL[i].FromFrame) <=
-                    static_cast<int>(TempHL[i - 1].ToFrame) + 15 &&
-                static_cast<int>(TempHL[i].FromFrame) >
-                    static_cast<int>(TempHL[i - 1].FromFrame)) {
-                if (static_cast<int>(TempHL[i - 1].ToFrame) <
-                    static_cast<int>(TempHL[i].ToFrame)) {
+            if (TempHL[i].FromFrame <=
+                    TempHL[i - 1].ToFrame + 15 &&
+                TempHL[i].FromFrame >
+                    TempHL[i - 1].FromFrame) {
+                if (TempHL[i - 1].ToFrame <
+                    TempHL[i].ToFrame) {
                     TempHL[i - 1].ToFrame = TempHL[i].ToFrame;
                 }
                 TempHL[i - 1].Score += TempHL[i].Score;
@@ -930,8 +657,8 @@ void Video_SortAndMerge(void) {
     {
         int i = 0;
         SHighlight *Highlights = GVInfo1.Highlights;
-        // Clear every destination while independently advancing the compacted
-        // output; separate cursors keep both traversals explicit.
+        // Clear every entry of the table while copying the entries that have
+        // a score to its front.
         SHighlight *pSource = TempHL;
         int *pScore = &TempHL[0].Score;
         SHighlight *pClear = Highlights;
@@ -951,14 +678,15 @@ void Video_SortAndMerge(void) {
     }
 }
 
-
 /**
- * Video_SetHeader__FP10SVideoHeadi
+ * Copy replay metadata and the selected skater identities into a video header.
  *
  * Address:   0x80061764
- * Mangled:   Video_SetHeader__FP10SVideoHeadi
- * Demangled: Video_SetHeader(SVideoHead *, int)
- *            Copy replay metadata and the selected skater identities into a video header.
+ * Video_SetHeader(SVideoHead *, int)
+ *
+ * Game_Init stores VideoFlags in the first stream when recording starts.
+ * This routine leaves that byte and the seven padding bytes untouched.
+ * The card and disk writers replace the zero checksum after this call.
  *
  * @param Head  Header to populate.
  * @param SkaterNum  Primary skater index for the recording.
@@ -974,7 +702,7 @@ void Video_SetHeader(SVideoHead *Head, int SkaterNum) {
         i++;
     } while (i < VideoHighlightCount);
 
-    unsigned short numPlayers = static_cast<unsigned short>(GNumberOfPlayers);
+    unsigned short numPlayers = GNumberOfPlayers;
     CBruce *pSkater = Video_GetBruce(MechList);
     Head->NumSkaters = numPlayers;
     CBruce *pSkater2 = Video_GetNextBruce(MechList);
@@ -994,54 +722,49 @@ void Video_SetHeader(SVideoHead *Head, int SkaterNum) {
         break;
     }
 
-    unsigned short level = static_cast<unsigned short>(GLevel);
-    unsigned short game = static_cast<unsigned short>(GGame);
+    unsigned short level = GLevel;
+    unsigned short game = GGame;
     Head->Checksum = 0;
     Head->Level = level;
     Head->GGame = game;
 }
 
-
 /**
- * Video_InitOnce__Fv
+ * Allocate replay buffers for active video slots.
  *
  * Address:   0x80061870
- * Mangled:   Video_InitOnce__Fv
- * Demangled: Video_InitOnce(void)
- *            Allocate replay buffers for active video slots.
+ * Video_InitOnce(void)
  */
 void Video_InitOnce(void) {
     GVInfo1.pBlockStart = GVInfo1.pStreamStart =
-        static_cast<ulong *>(
-            Mem_New(VideoStreamWords * sizeof(ulong), 1, 1));
+        (u_long *)Mem_New(VideoStreamWords * sizeof(u_long), 1, 1);
     if (GNumberOfPlayers == 2) {
         GVInfo2.pBlockStart = GVInfo2.pStreamStart =
-            static_cast<ulong *>(
-                Mem_New(VideoStreamWords * sizeof(ulong), 1, 1));
+            (u_long *)Mem_New(VideoStreamWords * sizeof(u_long), 1, 1);
     } else {
         GVInfo2.pStreamStart = 0;
         GVInfo2.pBlockStart = 0;
     }
 }
 
-
 /**
- * Video_Init__Fv
+ * Level-start hook for the replay system; the body is empty, and the stream
+ * buffers are set up by Video_InitOnce.
  *
  * Address:   0x800618EC
- * Mangled:   Video_Init__Fv
- * Demangled: Video_Init(void)
+ * Video_Init(void)
  */
 void Video_Init(void) {
 }
 
-
 /**
- * Video_SyncObs__Fi
+ * Fast-forwards playback by decoding `NumFrames` recorded frames for each
+ * skater without showing them, running the baddy and environmental-object
+ * AI after every frame so the world keeps step with the skaters.  Replay
+ * sounds are suppressed while it runs.
  *
  * Address:   0x800618F4
- * Mangled:   Video_SyncObs__Fi
- * Demangled: Video_SyncObs(int)
+ * Video_SyncObs(int)
  *
  * @param NumFrames  Number of recorded frames to simulate without replay audio.
  */
@@ -1063,13 +786,13 @@ void Video_SyncObs(int NumFrames) {
     ReplaySoundLockout = 0;
 }
 
-
 /**
- * Video_SyncObsIfNeeded__Fv
+ * Before highlight number GVideoReplay plays, fast-forwards past the
+ * recorded frames leading up to it: from the start of the recording for the
+ * first highlight, or from the end of the previous highlight otherwise.
  *
  * Address:   0x800619B4
- * Mangled:   Video_SyncObsIfNeeded__Fv
- * Demangled: Video_SyncObsIfNeeded(void)
+ * Video_SyncObsIfNeeded(void)
  */
 void Video_SyncObsIfNeeded(void) {
     if (GVideoReplay == 1) {
@@ -1083,36 +806,31 @@ void Video_SyncObsIfNeeded(void) {
     }
 }
 
-
 /**
- * Video_Cleanup__Fv
+ * Switches both replay streams off.  The stream buffers stay allocated.
  *
  * Address:   0x80061A30
- * Mangled:   Video_Cleanup__Fv
- * Demangled: Video_Cleanup(void)
+ * Video_Cleanup(void)
  */
 void Video_Cleanup(void) {
     GVInfo1.VideoMode = VIDEO_OFF;
     GVInfo2.VideoMode = VIDEO_OFF;
 }
 
-
 /**
- * Video_Start__FP6CBruce10EVideoModeii
+ * Initialize the selected skater's replay stream for recording or playback.
  *
  * Address:   0x80061A44
- * Mangled:   Video_Start__FP6CBruce10EVideoModeii
- * Demangled: Video_Start(CBruce *, EVideoMode, int, int)
- *            Initialize the selected skater's replay stream for recording or playback.
+ * Video_Start(CBruce *, EVideoMode, int, int)
  *
- * @param pSkater  Active skater being processed.
- * @param mode  Replay mode to enter.
- * @param startFrame  First playback frame.
- * @param endFrame  Last playback frame, or `0x7fffffff` for the stored frame count.
+ * @param pSkater  Skater whose replay stream is started.
+ * @param VMode  Replay mode to enter.
+ * @param StartFrame  First playback frame.
+ * @param EndFrame  Last playback frame, or VideoNoEndFrame for the stored frame count.
  */
 void Video_Start(CBruce *pSkater, EVideoMode VMode, int StartFrame, int EndFrame) {
     SVideoInfo *VInfo;
-    if (&pSkater->CSuper.CBody == MechList) {
+    if (pSkater == MechList) {
         VInfo = &GVInfo1;
     } else {
         VInfo = &GVInfo2;
@@ -1141,7 +859,7 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, int StartFrame, int EndFrame
 
         // Clear write buffer
         {
-            ulong *pWord = VInfo->pBlockStart;
+            u_long *pWord = VInfo->pBlockStart;
             int i = 0;
             VInfo->ReplayHighlight = 0;
             do {
@@ -1187,25 +905,25 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, int StartFrame, int EndFrame
     VInfo->PlaybackFrozen = 0;
     VInfo->OldXblanks = xblanks;
     VInfo->Yblanks = xblanks;
-    pSkater->CSuper.mAnim = 0;
-    pSkater->CSuper.mFrame = 0;
+    pSkater->mAnim = 0;
+    pSkater->mFrame = 0;
     pSkater->mFlipAngle = 0;
     pSkater->BoardOn();
 }
 
-
 /**
- * Video_Stop__FP6CBruce
+ * Ends recording or playback on the skater's replay stream, writing out any
+ * partly filled word of a recording, and clears the highlight-replay
+ * selection in GVideoReplay.
  *
  * Address:   0x80061BDC
- * Mangled:   Video_Stop__FP6CBruce
- * Demangled: Video_Stop(CBruce *)
+ * Video_Stop(CBruce *)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater whose replay stream is stopped.
  */
 void Video_Stop(CBruce *pSkater) {
     SVideoInfo *VInfo;
-    if (&pSkater->CSuper.CBody == MechList) {
+    if (pSkater == MechList) {
         VInfo = &GVInfo1;
     } else {
         VInfo = &GVInfo2;
@@ -1217,13 +935,14 @@ void Video_Stop(CBruce *pSkater) {
     GVideoReplay = 0;
 }
 
-
 /**
- * Matrix2Euler__FP6MATRIXP7SVECTOR
+ * Breaks a skater's rotation matrix down into the X, Y and Z angles stored
+ * in the replay stream, each masked to 0-4095 (4096 per full turn).  The
+ * matrix's middle column is negated first, the counterpart of the negation
+ * GetDataChunk applies after rebuilding the matrix from these angles.
  *
  * Address:   0x80061C38
- * Mangled:   Matrix2Euler__FP6MATRIXP7SVECTOR
- * Demangled: Matrix2Euler(MATRIX *, SVECTOR *)
+ * Matrix2Euler(MATRIX *, SVECTOR *)
  *
  * @param m  Rotation matrix to convert.
  * @param a  Receives the fixed-point Euler angles.
@@ -1232,9 +951,9 @@ void Matrix2Euler(MATRIX *m, SVECTOR *a) {
     MATRIX mm = *m;
 
     // Negate middle column: m[0][1], m[1][1], m[2][1]
-    mm.m[0][1] = -static_cast<unsigned short>(mm.m[0][1]);
-    mm.m[1][1] = -static_cast<unsigned short>(mm.m[1][1]);
-    mm.m[2][1] = -static_cast<unsigned short>(mm.m[2][1]);
+    mm.m[0][1] = -mm.m[0][1];
+    mm.m[1][1] = -mm.m[1][1];
+    mm.m[2][1] = -mm.m[2][1];
 
     // ratan2(m[0][2], m[2][2]) for Y angle
     int y = ratan2(mm.m[0][2], mm.m[2][2]) & VideoAngleMask;
@@ -1253,15 +972,20 @@ void Matrix2Euler(MATRIX *m, SVECTOR *a) {
     a->vz = z;
 }
 
-
 /**
- * PutDataChunk__FP6CBruce
+ * Encodes one frame of the skater into its replay stream: the position as a
+ * correction to a straight-line prediction from the two previous positions,
+ * the rotation as changes in Euler angle, then the physics state, animation
+ * and frame, mirror flag, flip angle, the vertical blanks elapsed since the
+ * last frame, and any queued sound, blood-splat or trick-object event.
+ * Position, angle and flip changes are written only as wide as they need,
+ * behind a prefix code giving the width, and recording stops once the
+ * stream buffer is nearly full.
  *
  * Address:   0x80061D34
- * Mangled:   PutDataChunk__FP6CBruce
- * Demangled: PutDataChunk(CBruce *)
+ * PutDataChunk(CBruce *)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater to record.
  */
 static void PutDataChunk(CBruce *pSkater) {
     int i;
@@ -1274,13 +998,12 @@ static void PutDataChunk(CBruce *pSkater) {
     int DeltaX;
     int DeltaY;
     int DeltaZ;
-    // The original source retained aggregate scratch vectors alongside the
-    // scalar prediction and delta components consumed below.
+    // Unused vector forms of the prediction and delta.
     CVector PredPos;
     CVector DeltaPos;
     SVideoInfo *VInfo;
 
-    if (&pSkater->CSuper.CBody == MechList)
+    if (pSkater == MechList)
         VInfo = &GVInfo1;
     else
         VInfo = &GVInfo2;
@@ -1296,12 +1019,12 @@ static void PutDataChunk(CBruce *pSkater) {
     PredY = (VInfo->OldPos.vy << 1) - VInfo->OldPos2.vy;
     PredZ = (VInfo->OldPos.vz << 1) - VInfo->OldPos2.vz;
 
-    DeltaX = (pSkater->CSuper.CBody.CItem.mPos.vx >> 12) - PredX;
-    DeltaY = (pSkater->CSuper.CBody.CItem.mPos.vy >> 12) - PredY;
-    DeltaZ = (pSkater->CSuper.CBody.CItem.mPos.vz >> 12) - PredZ;
+    DeltaX = (pSkater->mPos.vx >> 12) - PredX;
+    DeltaY = (pSkater->mPos.vy >> 12) - PredY;
+    DeltaZ = (pSkater->mPos.vz >> 12) - PredZ;
 
     VInfo->OldPos2 = VInfo->OldPos;
-    VInfo->OldPos = pSkater->CSuper.CBody.CItem.mPos >> 12;
+    VInfo->OldPos = pSkater->mPos >> 12;
 
     bx = BitsRequired(DeltaX);
     by = BitsRequired(DeltaY);
@@ -1362,20 +1085,20 @@ static void PutDataChunk(CBruce *pSkater) {
         PutNBits(VInfo, (pSkater->mPhysicsState << 1) | 1, 5);
     VInfo->OldPhysicsState = pSkater->mPhysicsState;
 
-    if (pSkater->CSuper.mAnim == VInfo->OldAnim)
+    if (pSkater->mAnim == VInfo->OldAnim)
         PutNBits(VInfo, 0, 1);
     else
-        PutNBits(VInfo, (pSkater->CSuper.mAnim << 1) | 1, 9);
-    VInfo->OldAnim = pSkater->CSuper.mAnim;
+        PutNBits(VInfo, (pSkater->mAnim << 1) | 1, 9);
+    VInfo->OldAnim = pSkater->mAnim;
 
-    DeltaX = pSkater->CSuper.mFrame - VInfo->OldFrame;
-    if (static_cast<unsigned int>(DeltaX) < 4)
+    DeltaX = pSkater->mFrame - VInfo->OldFrame;
+    if ((unsigned int)DeltaX < 4)
         PutNBits(VInfo, DeltaX << 1, 3);
     else
-        PutNBits(VInfo, (pSkater->CSuper.mFrame << 1) | 1, 9);
-    VInfo->OldFrame = pSkater->CSuper.mFrame;
+        PutNBits(VInfo, (pSkater->mFrame << 1) | 1, 9);
+    VInfo->OldFrame = pSkater->mFrame;
 
-    PutNBits(VInfo, (pSkater->CSuper.mExtraFlags >> 1) & 1, 1);
+    PutNBits(VInfo, (pSkater->mExtraFlags & CSuper::Mirrored) != 0, 1);
 
     if (pSkater->mFlipNum == 0) {
         PutNBits(VInfo, 0, 1);
@@ -1429,7 +1152,7 @@ static void PutDataChunk(CBruce *pSkater) {
         TrickOb1 != -1 || TrickOb2 != -1) {
         PutNBits(VInfo, 1, 1);
 
-        if (&pSkater->CSuper.CBody == MechList) {
+        if (pSkater == MechList) {
             if (Splat1 != -1) {
                 PutNBits(VInfo, 1, 1);
                 PutNBits(VInfo, Splat1, 2);
@@ -1447,7 +1170,7 @@ static void PutDataChunk(CBruce *pSkater) {
             }
         }
 
-        if (&pSkater->CSuper.CBody == MechList) {
+        if (pSkater == MechList) {
             if (TrickOb1 != -1) {
                 PutNBits(VInfo, 1, 1);
                 PutNBits(VInfo, TrickOb1, 8);
@@ -1469,15 +1192,14 @@ static void PutDataChunk(CBruce *pSkater) {
     }
 }
 
-
 /**
- * Video_Record__FP6CBruce
+ * Records the skater's state for this frame into its replay stream, or
+ * stops recording once the run has ended (GState is 1).
  *
  * Address:   0x800624D8
- * Mangled:   Video_Record__FP6CBruce
- * Demangled: Video_Record(CBruce *)
+ * Video_Record(CBruce *)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater being recorded.
  */
 void Video_Record(CBruce *pSkater) {
     if (GState == 1) {
@@ -1487,16 +1209,22 @@ void Video_Record(CBruce *pSkater) {
     }
 }
 
-
 /**
- * GetDataChunk__FP6CBrucei
+ * Decodes the skater's next frame from its replay stream and applies it:
+ * position and velocity, rotation, physics state, animation and frame,
+ * mirror flag, flip angle, sounds, blood splats and trick-object hits.  It
+ * also re-runs trigger zones and power-up pickups along the path moved this
+ * frame, and shows or hides the board to suit the animation.  A displayed
+ * frame also rebuilds the skater's orientation and waits out the recorded
+ * vertical blanks; a skipped frame does neither.
  *
  * Address:   0x80062518
- * Mangled:   GetDataChunk__FP6CBrucei
- * Demangled: GetDataChunk(CBruce *, int)
+ * GetDataChunk(CBruce *, int)
  *
- * @param pSkater  Active skater being processed.
- * @param NChunks  Number of replay chunks being applied in this update.
+ * @param pSkater  Skater to update.
+ * @param NChunks  1 for a displayed frame; any other value (-1 while
+ *                 fast-forwarding) skips the orientation rebuild and frame
+ *                 pacing and resets the frame clock to Xblanks.
  */
 static void GetDataChunk(CBruce *pSkater, int NChunks) {
     int i;
@@ -1505,34 +1233,34 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
     int DeltaZ;
     SVideoInfo *VInfo;
 
-    if (&pSkater->CSuper.CBody == MechList)
+    if (pSkater == MechList)
         VInfo = &GVInfo1;
     else
         VInfo = &GVInfo2;
 
     {
-    pSkater->CSuper.CBody.mOldPos = pSkater->CSuper.CBody.CItem.mPos;
+    pSkater->mOldPos = pSkater->mPos;
 
     for (i = 0; i < 6; i++) {
         if (!GetBit(VInfo))
             break;
     }
 
-    pSkater->CSuper.CBody.CItem.mPos.vx =
+    pSkater->mPos.vx =
         (VInfo->OldPos.vx << 1) - VInfo->OldPos2.vx +
         GetNBitsSigned(VInfo, PosBits[i]);
-    pSkater->CSuper.CBody.CItem.mPos.vy =
+    pSkater->mPos.vy =
         (VInfo->OldPos.vy << 1) - VInfo->OldPos2.vy +
         GetNBitsSigned(VInfo, PosBits[i]);
-    pSkater->CSuper.CBody.CItem.mPos.vz =
+    pSkater->mPos.vz =
         (VInfo->OldPos.vz << 1) - VInfo->OldPos2.vz +
         GetNBitsSigned(VInfo, PosBits[i]);
 
     VInfo->OldPos2 = VInfo->OldPos;
-    VInfo->OldPos = pSkater->CSuper.CBody.CItem.mPos;
-    pSkater->CSuper.CBody.CItem.mPos <<= 12;
-    pSkater->CSuper.CBody.mVel = pSkater->CSuper.CBody.CItem.mPos -
-                                      pSkater->CSuper.CBody.mOldPos;
+    VInfo->OldPos = pSkater->mPos;
+    pSkater->mPos <<= 12;
+    pSkater->mVel = pSkater->mPos -
+                                      pSkater->mOldPos;
 
     for (i = 0; i < 6; i++) {
         if (!GetBit(VInfo))
@@ -1559,31 +1287,31 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
         pSkater->mRotationMatrix.m[2][1] =
             -pSkater->mRotationMatrix.m[2][1];
         pSkater->FRUVectorsFromRotMatrix();
-        M3d_BuildTransform(reinterpret_cast<CSuper *>(&pSkater->CSuper));
+        M3d_BuildTransform(pSkater);
     }
 
     if (GetBit(VInfo) == 1)
         pSkater->mPhysicsState =
-            static_cast<EPhysicsState>(GetNBitsUnsigned(VInfo, 4));
+            (EPhysicsState)GetNBitsUnsigned(VInfo, 4);
 
     if (GetBit(VInfo) == 1)
-        pSkater->CSuper.mAnim =
+        pSkater->mAnim =
             GetNBitsUnsigned(VInfo, 8);
-    VInfo->OldAnim = pSkater->CSuper.mAnim;
+    VInfo->OldAnim = pSkater->mAnim;
 
     if (!GetBit(VInfo))
-        pSkater->CSuper.mFrame =
+        pSkater->mFrame =
             VInfo->OldFrame +
             GetNBitsUnsigned(VInfo, 2);
     else
-        pSkater->CSuper.mFrame =
+        pSkater->mFrame =
             GetNBitsUnsigned(VInfo, 8);
-    VInfo->OldFrame = pSkater->CSuper.mFrame;
+    VInfo->OldFrame = pSkater->mFrame;
 
     if (GetBit(VInfo))
-        pSkater->CSuper.mExtraFlags |= 2;
+        pSkater->mExtraFlags |= CSuper::Mirrored;
     else
-        pSkater->CSuper.mExtraFlags &= ~2;
+        pSkater->mExtraFlags &= ~CSuper::Mirrored;
 
     // Decode the compressed flip state.
     if (!GetBit(VInfo)) {
@@ -1630,14 +1358,14 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
         }
     }
 
-    // Replay blood-splat and trick-observation events.
+    // Replay blood-splat and trick-object events.
     if (GetBit(VInfo)) {
         if (GetBit(VInfo))
             pSkater->BloodSplat(
                 GetNBitsUnsigned(VInfo, 2),
                 50);
 
-        // Read trick observation
+        // Read trick-object hit
         if (GetBit(VInfo)) {
             int TrickObIndex =
                 GetNBitsUnsigned(VInfo, 8);
@@ -1650,7 +1378,7 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
             pTrickOb->mpItem->Flags |= 0x400;
             pTrickOb->mpItem->RGB = 0x202020;
             pTrickOb->mState = 1;
-            if (&pSkater->CSuper.CBody == MechList)
+            if (pSkater == MechList)
                 pTrickOb->mPlayer = 1;
             else
                 pTrickOb->mPlayer = 2;
@@ -1695,14 +1423,14 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
                 Start, End, nearest, PowerUpList, 0, 4096));
     }
 
-    switch (pSkater->CSuper.mAnim) {
+    switch (pSkater->mAnim) {
     case 0x2c:
     case 0x2e:
     case 0x37:
         pSkater->BoardOff();
         break;
     case 0x36:
-        if (pSkater->CSuper.mFrame < 0x70)
+        if (pSkater->mFrame < 112)
             pSkater->BoardOff();
         else
             pSkater->BoardOn();
@@ -1717,15 +1445,18 @@ static void GetDataChunk(CBruce *pSkater, int NChunks) {
         VInfo->Yblanks = Xblanks;
 }
 
-
 /**
- * Video_Playback__FP6CBruce
+ * Plays back one frame of the skater's replay: picks the replay camera,
+ * applies the next recorded frame, and updates grind sparks, shadow, glow,
+ * platform bounce and water.  When the current stretch runs out, a highlight
+ * reel moves on to its next highlight; otherwise playback stops and the
+ * replay menu opens (not for the second skater of a two-player game).
+ * During the end-of-heat screens the whole recording loops instead.
  *
  * Address:   0x80062C88
- * Mangled:   Video_Playback__FP6CBruce
- * Demangled: Video_Playback(CBruce *)
+ * Video_Playback(CBruce *)
  *
- * @param pSkater  Active skater being processed.
+ * @param pSkater  Skater being played back.
  */
 void Video_Playback(CBruce *pSkater) {
     SVideoInfo *VInfo;
@@ -1736,7 +1467,7 @@ void Video_Playback(CBruce *pSkater) {
 
     CamPt_SetClosestCamera(pSkater);
 
-    if (&pSkater->CSuper.CBody == MechList) {
+    if (pSkater == MechList) {
         VInfo = &GVInfo1;
     } else {
         VInfo = &GVInfo2;
@@ -1756,23 +1487,22 @@ has_frames:
     VInfo->FramesLeft = VInfo->FramesLeft - 1;
 
     {
-        // Preserve the original branchless absolute-value macro expansion;
-        // its Mips_DotProd2 argument is evaluated three times.
+        // Magnitude of the velocity across the skater's facing direction.
         IsAGrind =
             (Mips_DotProd2(-pSkater->mFront.vz,
-                 pSkater->CSuper.CBody.mVel.vx, pSkater->mFront.vx,
-                 pSkater->CSuper.CBody.mVel.vz) ^
+                 pSkater->mVel.vx, pSkater->mFront.vx,
+                 pSkater->mVel.vz) ^
              (Mips_DotProd2(-pSkater->mFront.vz,
-                  pSkater->CSuper.CBody.mVel.vx, pSkater->mFront.vx,
-                  pSkater->CSuper.CBody.mVel.vz) >> 31)) -
+                  pSkater->mVel.vx, pSkater->mFront.vx,
+                  pSkater->mVel.vz) >> 31)) -
             (Mips_DotProd2(-pSkater->mFront.vz,
-                 pSkater->CSuper.CBody.mVel.vx, pSkater->mFront.vx,
-                 pSkater->CSuper.CBody.mVel.vz) >> 31);
+                 pSkater->mVel.vx, pSkater->mFront.vx,
+                 pSkater->mVel.vz) >> 31);
 
-        int inRange = (0x9C3F < IsAGrind) ^ 1;
+        int inRange = (39999 < IsAGrind) ^ 1;
         if (pSkater->mPhysicsState != PHYSICS_ON_RAIL) goto skip_sparks;
         if (inRange != 0) goto create_sparks;
-        if (pSkater->CSuper.mAnim != 0x3a) goto skip_sparks;
+        if (pSkater->mAnim != 58) goto skip_sparks;
 
     create_sparks:
         if (BitCount >= 200) goto skip_sparks;
@@ -1784,25 +1514,18 @@ has_frames:
             Angles.vy = _y;
             Angles.vz = _z;
             Bit_SetSparkTrajectory(Angles);
-            cone.vx = 0x1c2;
-            cone.vy = 0x384;
+            cone.vx = 450;
+            cone.vy = 900;
             cone.vz = 0;
             Bit_SetSparkTrajectoryCone(cone);
             UseCacheForBits = 0;
             SparkPos.vz = 0;
             SparkPos.vx = 0;
-            SparkPos.vy = 0x19000;
+            SparkPos.vy = 25 * ONE;
 
             int i = 0;
             do {
-                CGrindSpark *pSpark =
-                    static_cast<CGrindSpark *>(
-                        CBit::operator new(BIT2_GRIND_SPARK_STORAGE_SIZE));
-                if (pSpark != 0) {
-                    Bit2_ConstructGrindSpark(
-                        pSpark, &pSkater->CSuper.CBody,
-                        SparkPos, -0x28, 0x1000, 5);
-                }
+                new CGrindSpark(pSkater, SparkPos, -40, ONE, 5);
                 i++;
             } while (i < 9);
 
@@ -1811,22 +1534,22 @@ has_frames:
 
     skip_sparks:
         if (pSkater->mPhysicsState != PHYSICS_ON_GROUND) goto do_shadow;
-        if (Video_Abs(pSkater->CSuper.CBody.CItem.mPos.vy -
+        if (Video_Abs(pSkater->mPos.vy -
                 pSkater->mLastShadowCheckHeight) < 65) {
             goto no_shadow;
         }
     }
 
 do_shadow:
-    pSkater->mLastShadowCheckHeight = pSkater->CSuper.CBody.CItem.mPos.vy;
+    pSkater->mLastShadowCheckHeight = pSkater->mPos.vy;
     pSkater->DoShadowCheck();
     goto glow;
 
 no_shadow:
-    pSkater->CSuper.CBody.mShadowPos.vx =
-        pSkater->CSuper.CBody.CItem.mPos.vx;
-    pSkater->CSuper.CBody.mShadowPos.vz =
-        pSkater->CSuper.CBody.CItem.mPos.vz;
+    pSkater->mShadowPos.vx =
+        pSkater->mPos.vx;
+    pSkater->mShadowPos.vz =
+        pSkater->mPos.vz;
 
 glow:
     pSkater->GlowUpdate();
@@ -1837,7 +1560,7 @@ glow:
 end_playback:
     {
         int ReplayHighlight = VInfo->ReplayHighlight;
-        if (static_cast<unsigned int>(ReplayHighlight - 1) <
+        if ((unsigned int)(ReplayHighlight - 1) <
             VideoHighlightCount - 1) {
             if (VInfo->Highlights[ReplayHighlight].Score != 0) {
                 int EndFrame = VInfo->Highlights[ReplayHighlight].ToFrame;
@@ -1855,7 +1578,7 @@ end_playback:
 
     Video_Stop(pSkater);
     if (GNumberOfPlayers == 1) goto switch_screen;
-    if (&pSkater->CSuper.CBody == MechList) goto switch_screen;
+    if (pSkater == MechList) goto switch_screen;
     goto done;
 
 switch_screen:
@@ -1864,14 +1587,17 @@ switch_screen:
 done:;
 }
 
-
 /**
- * Video_HandleStepping__Fv
+ * Handles replay pad controls once per game frame.  While DemoTimer is zero
+ * (the self-running demo) a press of any button other than Start or X on
+ * either pad is also reported as an X press.  During a replay the player
+ * asked for, outside the end-of-heat screens, Square freezes and unfreezes
+ * playback and music, and
+ * while frozen holding Circle advances a frame every seventh call and
+ * holding Triangle every other call.
  *
  * Address:   0x80062FDC
- * Mangled:   Video_HandleStepping__Fv
- * Demangled: Video_HandleStepping(void)
- *
+ * Video_HandleStepping(void)
  */
 void Video_HandleStepping(void) {
     static const int RepeatDelay = 12;
@@ -1954,6 +1680,5 @@ void Video_HandleStepping(void) {
     }
 }
 
-
-// ====== 0x800632B4 _GLOBAL_.I.ReplaySoundLockout ===============================
-// _GLOBAL_.I.ReplaySoundLockout [SKIP] — compiler-generated static init
+// Address: 0x800632B4
+// _GLOBAL_.I.ReplaySoundLockout is the static initializer for ReplaySoundLockout.

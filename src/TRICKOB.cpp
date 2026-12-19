@@ -1,103 +1,44 @@
 // Trick-object triggers, completion state, and environment-item tint updates.
-// Target text range: 0x80050414 - 0x8005086C.
+// Object: TRICKOB.CPP, text 0x80050414-0x8005086C
 
-#define TRICKOB_OWNER_DECLARATIONS
 #include "TRICKOB.h"
-#undef TRICKOB_OWNER_DECLARATIONS
 #include "MAIN.h"
 #include "UTILS.h"
 
-/** Virtual prefix shared by active trick-object instances. */
-struct TrickObVtable
-{
-    void (*reserved0)(void *object);
-    void (*reserved1)(void *object);
-    void (*destroy)(CTrickOb *object, int flags);
-};
-
-/** Dispatch destruction through the named CTrickOb vtable slot. */
-static inline void TrickOb_Destroy(CTrickOb *object)
-{
-    TrickObVtable *vtable =
-        reinterpret_cast<TrickObVtable *>(object->CClass.vtable);
-    vtable->destroy(object, 3);
-}
-
-typedef char trickob_owner_size_must_be_24[
-    (sizeof(CTrickOb) == 24) ? 1 : -1];
-/** Load-bearing vtable alias used by the constructor's original store order. */
-static inline int *&TrickOb_VtableAlias(CTrickOb *object)
-{
-    return *reinterpret_cast<int **>(object);
-}
-
 #include "SPOOL.h"
 
-// === Owner-local $gp-relative globals ===
-CTrickOb *TrickObList
-    __attribute__((section(".sdata"))) = 0;
-unsigned short DarkenTimer[3]
-    __attribute__((section(".sdata"))) = {1800, 600, 900};
-static int MapX __attribute__((section(".sdata"))) = 256;
-static int MapY __attribute__((section(".sdata"))) = 220;
-static int MapScale __attribute__((section(".sdata"))) = 128;
-int Missed
-    __attribute__((section(".sdata"))) = 0;
+// Globals
+CTrickOb *TrickObList = 0;
+unsigned short DarkenTimer[3] = {1800, 600, 900};
+static int MapX = 256;
+static int MapY = 220;
+static int MapScale = 128;
+int Missed = 0;
+int TrickPlayer;
+int TrickScore;
 
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and no vtable name at all, so both belong to this owner
-// and neither is an XDEF.  The legal per-address identifier keeps this private
-// target copy distinct.
-extern "C"
-{
-static void __DOT__6CClass_8005083C(CClass *self, int flags);
-}
-
-// C++ forbids taking a destructor's address, so the vtable slot goes through an
-// addressable declaration of the same symbol this owner already defines.
-void TrickOb_DestructorAbi(CTrickOb *object, int inCharge)
-    asm("_._8CTrickOb");
-
-// Both vtables are three consecutive eight-byte-aligned small-data words rather
-// than arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_8CTrickOb
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int TrickOb_VTableIndex __attribute__((section(".sdata"))) = 0;
-static void (*TrickOb_VTableDtor)(CTrickOb *, int)
-    __attribute__((section(".sdata"))) = &TrickOb_DestructorAbi;
-
-static int __vt_8CTrickOb_base
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int TrickOb_BaseVTableIndex __attribute__((section(".sdata"))) = 0;
-static void (*TrickOb_BaseVTableDtor)(CClass *, int)
-    __attribute__((section(".sdata"))) = &__DOT__6CClass_8005083C;
-
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Destroy every currently linked trick object.
  *
  * Address:   0x80050414
- * Mangled:   TrickOb_Init__Fv
- * Demangled: TrickOb_Init(void)
+ * TrickOb_Init(void)
  */
 void TrickOb_Init(void)
 {
     while (TrickObList != 0)
     {
-        TrickOb_Destroy(TrickObList);
+        delete TrickObList;
     }
 }
 
 /**
- * Delete the complete active trick-object list without relying on head reuse.
+ * Delete every trick object, walking the list by the next pointer saved
+ * before each deletion.
  *
  * Address:   0x8005045C
- * Mangled:   TrickOb_DeleteAll__Fv
- * Demangled: TrickOb_DeleteAll(void)
- *
+ * TrickOb_DeleteAll(void)
  */
 void TrickOb_DeleteAll(void)
 {
@@ -107,61 +48,51 @@ void TrickOb_DeleteAll(void)
         do
         {
             CTrickOb *pNext = pTrickOb->mpNext;
-            if (pTrickOb != 0)
-            {
-                TrickOb_Destroy(pTrickOb);
-            }
+            delete pTrickOb;
             pTrickOb = pNext;
         } while (pTrickOb != 0);
     }
 }
 
 /**
- * Construct and link one trick trigger.
+ * Link a trick object into the active list and read its environment item's
+ * checksum from the trigger node.
  *
  * Address:   0x800504B0
- * Mangled:   __8CTrickObUsUs
- * Demangled: CTrickOb::(unsigned short, unsigned short)
- *            Link a trick object into the active list and cache its trigger command pointer.
+ * CTrickOb::(unsigned short, unsigned short)
  *
- * @param Node  Rail / graph node identifier.
- * @param DelayLevel  Initial delay tier (unused in this demo build).
+ * @param Node  Index of the trick's trigger node in OffsetList.
+ * @param DelayLevel  Delay tier; not read.
  */
 CTrickOb::CTrickOb(unsigned short Node, unsigned short DelayLevel)
 {
     CTrickOb *oldHead = TrickObList;
-    // GCC 2.91 hoists the Node mask in each unpinned form, reordering eight
-    // target instructions, so this inherited register variable remains.
-    register int *vtable asm("$2") = &__vt_8CTrickOb;
     TrickObList = this;
     mState = 0;
     short **offsets = OffsetList;
     mNode = Node;
-    TrickOb_VtableAlias(this) = vtable;
     mpItem = 0;
     mpNext = oldHead;
-    short *pNode = offsets[Node];
+    unsigned short *pNode = (unsigned short *)offsets[Node];
     unsigned short count = pNode[1];
-    // The command pointer is aligned after skipping the variable short payload.
+    // The item checksum follows the node's variable-length short payload,
+    // word-aligned.
     pNode += count + 2;
-    if (reinterpret_cast<unsigned int>(pNode) & 3)
+    if ((unsigned int)pNode & 3)
         pNode++;
-    mChecksum = *reinterpret_cast<unsigned int *>(pNode);
+    mChecksum = *(unsigned int *)pNode;
 }
 
 /**
- * CTrickOb::~CTrickOb()
+ * Unlink the trick object from the active list.
  *
  * Address:   0x80050520
- * Mangled:   _._8CTrickOb
- * Demangled: CTrickOb::~CTrickOb()
- *
+ * CTrickOb::~CTrickOb()
  */
 CTrickOb::~CTrickOb()
 {
     CTrickOb *pLast = 0;
     CTrickOb *pTrickOb = TrickObList;
-    CClass.vtable = &__vt_8CTrickOb;
     if (pTrickOb == this)
         goto found;
     do
@@ -178,33 +109,31 @@ found:
     {
         TrickObList = mpNext;
     }
-    CClass.vtable = &__vt_8CTrickOb_base;
 }
 
 /**
- * Handle a trick performed on an environment item.
+ * Called when a trick is done on an environment item; does nothing.
  *
  * Address:   0x80050598
- * Mangled:   TrickOb_TrickedOnItem__FP4ItemPvi
- * Demangled: TrickOb_TrickedOnItem(Item *, void *, int)
+ * TrickOb_TrickedOnItem(Item *, void *, int)
  *
- * @param pItem  Item to operate on.
+ * @param pItem  Environment item the trick was done on.
  * @param pB  Skater/context pointer supplied by the caller.
- * @param Score  Score value.
- * @return Unspecified legacy result; the target body leaves `$v0` untouched.
+ * @param Score  Score of the trick.
+ * @return Unspecified; the function has no return statement.
  */
 int TrickOb_TrickedOnItem(Item *pItem, void *pB, int Score)
 {
 }
 
 /**
- * Mark a matching trick node complete and darken its environment item.
+ * In game type 8, marks the trick object on a trigger node complete, records
+ * the trick's score and player, and darkens its environment item.
  *
  * Address:   0x800505A0
- * Mangled:   TrickOb_DarkenNode__Fi
- * Demangled: TrickOb_DarkenNode(int)
+ * TrickOb_DarkenNode(int)
  *
- * @param NodeIndex  Rail node index.
+ * @param NodeIndex  Index of the trigger node in OffsetList.
  */
 void TrickOb_DarkenNode(int NodeIndex)
 {
@@ -231,11 +160,11 @@ void TrickOb_DarkenNode(int NodeIndex)
                 {
                     Item *pItem = Spool_FindEnviroItem(pTrickOb->mChecksum);
                     unsigned short score =
-                        static_cast<unsigned short>(TrickScore);
+                        TrickScore;
                     pTrickOb->mpItem = pItem;
                     pTrickOb->mScore = score;
                     pTrickOb->mPlayer =
-                        static_cast<unsigned char>(TrickPlayer);
+                        TrickPlayer;
                     unsigned short flags = pItem->Flags;
                     pItem->RGB = darkColor;
                     pItem->Flags = flags | 0x400;
@@ -252,16 +181,14 @@ done:;
 }
 
 /**
- * Updates the red color channel of every active trick object.
+ * Pulses the tint of every completed trick object's environment item.
  *
- * In score mode the channel pulses according to the object's score threshold;
- * otherwise it follows the global frame counter. Player two uses the green
- * channel for the score-mode pulse.
+ * In game type 8 the red channel pulses with a depth and period that grow with
+ * the trick's score (up to 2000), and a trick by player index 1 pulses the
+ * blue channel instead; otherwise the red channel follows the frame counter.
  *
  * Address:   0x8005066C
- * Mangled:   TrickOb_Update__Fv
- * Demangled: TrickOb_Update(void)
- *
+ * TrickOb_Update(void)
  */
 void TrickOb_Update(void)
 {
@@ -280,12 +207,11 @@ void TrickOb_Update(void)
             {
                 int Red;
                 unsigned int pulsePhase =
-                    static_cast<unsigned int>(Xblanks * 4);
+                    Xblanks * 4;
                 if (pTrickOb->mScore < 2001)
                 {
                     Red = pulsePhase %
-                          static_cast<unsigned int>(
-                              ((pTrickOb->mScore << 6) / 2000 + 1) * 2);
+                          (unsigned int)(((pTrickOb->mScore << 6) / 2000 + 1) * 2);
                 }
                 else
                 {
@@ -321,7 +247,7 @@ void TrickOb_Update(void)
             }
             else
             {
-                int Red = static_cast<unsigned int>(Xblanks) >> 1 & 0x3f;
+                int Red = Xblanks >> 1 & 0x3f;
                 if (32 < Red)
                 {
                     Red = 64 - Red;
@@ -334,19 +260,4 @@ void TrickOb_Update(void)
         pTrickOb = pTrickOb->mpNext;
     } while (pTrickOb != 0);
 
-}
-
-/**
- * Destroy the owner-local CClass base and optionally release its storage.
- *
- * GCC emitted this private copy last in the owner's text, so it remains at
- * the end of the translation unit.
- */
-static void __DOT__6CClass_8005083C(CClass *self, int flags)
-{
-    self->vtable = &__vt_8CTrickOb_base;
-    if (flags & 1)
-    {
-        CClass::operator delete(self);
-    }
 }

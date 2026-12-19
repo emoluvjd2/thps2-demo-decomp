@@ -1,18 +1,14 @@
-// CROWD.cpp -- Reconstructed translation unit
-// Original: CROWD.CPP
-// Functions: 9
-// Address range: 0x80020AAC - 0x80021224
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
-
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
+// CROWD.cpp -- Crowd sounds: the ambient crowd voice and the cheers, gasps,
+// groans and boos that follow the skater's tricks and bails.
+// Object: CROWD.CPP, text 0x80020AAC-0x80021224
 
 #include "MAIN.h"
+#include "CROWD.h"
+#include "GLEVEL.h"
+#include "SFX.h"
+#include "STATS.h"
+#include "UTILS.h"
+#include <STDIO.H>
 
 /** Runtime state for the single ambient crowd voice. */
 struct SCrowd {
@@ -24,35 +20,24 @@ struct SCrowd {
     int Pitch;
 };
 
-#define CROWD_OWNER_DECLARATIONS
-#include "CROWD.h"
-#undef CROWD_OWNER_DECLARATIONS
-#include "GLEVEL.h"
+SCrowd Crowd[1] = {};
 
-#include "SFX.h"
-#include "STATS.h"
-#include "UTILS.h"
+int Crowd_Bored = 0;
 
-SCrowd Crowd[1] __attribute__((section(".data"))) = {};
-
-/** Debug trace used when starting the crowd voice. */
-static char CrowdPitchFormat[16]
-    __attribute__((section(".sdata"))) = "Pitch = %d \n";
-
-#include <STDIO.H>
-
-// === Owner-local function declarations ===
+// Prototypes
 void Crowd_Boo(int volume);
 
+// Functions
 
-// === Function implementations (address order) ===
-
-/** Initializes the stateless crowd-audio subsystem. */
+/** Crowd set-up; does nothing. */
 void Crowd_Init(void)
 {
 }
 
-/** Starts and clears the crowd ambience voice for a supported game level. */
+/**
+ * On a level with a crowd, when GGame is 1, clears the boredom count and starts
+ * the crowd ambience voice with both channel volumes at zero.
+ */
 void Crowd_Start(void)
 {
     int i;
@@ -62,9 +47,9 @@ void Crowd_Start(void)
         Crowd_Bored = 0;
         for (i = 0; i < 1; i++)
         {
-            Crowd[i].Voice = SFX_PlayX(0x2c, 0, 0);
-            printf(CrowdPitchFormat,
-                   (int)SFX_GetVoicePitch(Crowd[i].Voice));
+            Crowd[i].Voice = SFX_PlayX(44, 0, 0);
+            printf("Pitch = %d \n",
+                   SFX_GetVoicePitch(Crowd[i].Voice));
             Crowd[i].VolL = Crowd[i].TargetL = Crowd[i].TargetR = Crowd[i].VolR = 0;
         }
     }
@@ -142,7 +127,7 @@ void Crowd_Update(void)
         }
         if ((Crowd_Bored != 0) && (Rnd(50) == 0))
         {
-            Crowd_Boo(Crowd_Bored << 0xd);
+            Crowd_Boo(Crowd_Bored << 13);
             Crowd_Bored--;
         }
     }
@@ -159,16 +144,16 @@ void Crowd_Cheer(int Score)
     {
         if (Levels[GLevel].isCompetition == 0)
         {
-            if (Score < 0x3a99)
+            if (Score < 15001)
             {
                 return;
             }
-            int Volume = (Score << 0xb) / 0x186a;
+            int Volume = (Score << 11) / 6250;
             if (0x4000 < Volume)
             {
                 Volume = 0x4000;
             }
-            SFX_PlayX(0xde, (short)Volume, 0);
+            SFX_PlayX(222, Volume, 0);
             return;
         }
         if (Crowd_Bored != 0)
@@ -183,19 +168,19 @@ void Crowd_Cheer(int Score)
             Crowd_Bored--;
         }
     update_volume:
-        int Volume = (Score << 0xe) / 1000;
+        int Volume = (Score << 14) / 1000;
         if (0x4000 < Volume)
         {
             Volume = 0x4000;
         }
-        if (Volume >= 0x801)
+        if (Volume >= 2049)
         {
-            short vshort = (short)Volume;
-            SFX_PlayX(0x30, vshort, 0);
-            SFX_PlayX(0x2e, vshort, 0);
-            if (Score >= 0x1f40)
+            short vshort = Volume;
+            SFX_PlayX(48, vshort, 0);
+            SFX_PlayX(46, vshort, 0);
+            if (Score >= 8000)
             {
-                SFX_PlayX(0x31, vshort, 0);
+                SFX_PlayX(49, vshort, 0);
             }
             return;
         }
@@ -205,7 +190,7 @@ void Crowd_Cheer(int Score)
             {
                 return;
             }
-            SFX_PlayX(0x2e, (short)(Volume << 2), 0);
+            SFX_PlayX(46, (short)(Volume << 2), 0);
             return;
         }
     }
@@ -222,7 +207,7 @@ void Crowd_Oww(int Speed)
     if ((Levels[GLevel].Crowd != 0) && (GGame == 1))
     {
         Crowd_Bored = Crowd_Bored + 1;
-        Volume = (Speed << 0xe) / 0x50;
+        Volume = (Speed << 14) / 80;
         if (0x4000 < Volume)
         {
             Volume = 0x4000;
@@ -231,7 +216,7 @@ void Crowd_Oww(int Speed)
         {
             Volume = 0x800;
         }
-        SFX_PlayX(0x31, (short)Volume, 0);
+        SFX_PlayX(49, Volume, 0);
     }
 }
 
@@ -249,16 +234,16 @@ void Crowd_Ahh(int Score)
         if (Levels[GLevel].isCompetition == 0)
         {
             int Volume;
-            if (Score < 0x3a99)
+            if (Score < 15001)
             {
                 return;
             }
-            Volume = (Score << 0xb) / 0x186a;
+            Volume = (Score << 11) / 6250;
             if (0x4000 < Volume)
             {
                 Volume = 0x4000;
             }
-            SFX_PlayX(0xdf, (short)Volume, 0);
+            SFX_PlayX(223, Volume, 0);
             return;
         }
         if (Score < 100)
@@ -269,7 +254,7 @@ void Crowd_Ahh(int Score)
         {
             Crowd_Bored = 0;
         }
-        Volume = (Score << 0xe) / 1000;
+        Volume = (Score << 14) / 1000;
         if (0x4000 < Volume)
         {
             Volume = 0x4000;
@@ -283,7 +268,7 @@ void Crowd_Ahh(int Score)
             SFX_PlayX(0x2e, (short)((unsigned int)((Volume + ((unsigned int)Volume >> 0x1f)) * 0x8000) >> 0x10),
                       0);
         }
-        SFX_PlayX(0x2f, (short)Volume, 0);
+        SFX_PlayX(47, Volume, 0);
     }
 }
 
@@ -301,10 +286,10 @@ void Crowd_Boo(int Volume)
 
     if ((Levels[GLevel].Crowd != 0) && (GGame == 1))
     {
-        iVar1 = Rnd(0x14);
-        vl = (short)((Volume * (iVar1 + 0x5a)) / 100);
-        iVar2 = Rnd(0x14);
-        vr = (short)((Volume * (iVar2 + 0x5a)) / 100);
-        SFX_PlayLR(0x32, vl, vr, 0);
+        iVar1 = Rnd(20);
+        vl = (short)((Volume * (iVar1 + 90)) / 100);
+        iVar2 = Rnd(20);
+        vr = (short)((Volume * (iVar2 + 90)) / 100);
+        SFX_PlayLR(50, vl, vr, 0);
     }
 }

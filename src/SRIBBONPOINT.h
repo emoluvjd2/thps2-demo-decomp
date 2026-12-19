@@ -1,10 +1,8 @@
-// Shared ribbon-point sample layout.
+// Ribbon-point record shared by the ribbon effects.
 #ifndef SRIBBONPOINT_INC_H
 #define SRIBBONPOINT_INC_H
 
-#ifndef SRC_GLOBALS_H
-#error "SRIBBONPOINT.h requires the ordinary globals.h core first"
-#endif
+#include "globals.h"
 
 /** One point in a rendered ribbon, including its three screen histories. */
 struct SRibbonPoint {

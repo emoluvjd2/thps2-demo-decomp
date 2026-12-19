@@ -1,9 +1,7 @@
 #ifndef SLINESEG_INC_H
 #define SLINESEG_INC_H
 
-#ifndef SRC_GLOBALS_H
-#error "SLINESEG.h requires the ordinary globals.h core first"
-#endif
+#include "globals.h"
 
 /** One coloured endpoint in a rendered polyline. */
 struct SLineSeg {

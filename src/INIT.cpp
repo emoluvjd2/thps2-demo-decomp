@@ -1,144 +1,36 @@
-// INIT.cpp -- Reconstructed translation unit
-// Original: INIT.CPP
-// Functions: 8 reconstructed entries
-// Address range: 0x8006AAE0 - 0x8006AF38
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// INIT.cpp -- Game start-up, level cleanup and restart: object-list teardown,
+// heap reset and subsystem initialization.
+// Object: INIT.CPP, text 0x8006AAE0-0x8006AF38
 
 #include "BIT.h"
 #include "MESS.h"
 #include "BMR.h"
-#define INIT_OWNER_DECLARATIONS
 #include "INIT.h"
-#undef INIT_OWNER_DECLARATIONS
 #include "MAIN.h"
 #include "BADDY.h"
 #include "SAVEGAME.h"
+#include "RFRONT.h"
+#include "SUSPENDDISTANCE.h"
 
-// Owner-local layouts and fixed-address views used by this translation unit.
-typedef unsigned char InitU8;
-typedef unsigned short InitU16;
-
-struct CBody;
-
-/** CItem vtable prefix through the deleting-destructor slot used by INIT. */
-struct InitBodyVTable
-{
-    void *opaqueSlot0;
-    void *opaqueSlot1;
-    void (*Destroy)(CBody *body, int deleteMode);
-};
-
-/** CItem slice needed while walking and destroying the global body lists. */
-struct InitCItemLayout
-{
-    InitU8 opaqueBeforeNext[0x1c];
-    CBody *mNextItem;
-    InitU8 opaqueBeforeVTable[0x28];
-    InitBodyVTable *_vf;
-};
-
-/** CBody prefix through the flags inspected by INIT's list cleanup. */
-struct CBody
-{
-    InitCItemLayout CItem;
-    CBody **mppOriginalList;
-    InitU16 mInputFlags;
-    InitU16 mCBodyFlags;
-};
+#include "globals.h"
+#include "CBODY.h"
 
 #include "SVIEWPORT.h"
 #include "APOCALYPSEVIEWPORT.h"
 
-typedef char InitCItemLayout_size_must_be_0x4c[
-    (sizeof(InitCItemLayout) == 0x4c) ? 1 : -1];
-typedef char InitCBodyPrefix_size_must_be_0x54[
-    (sizeof(CBody) == 0x54) ? 1 : -1];
-// Absolute-addressed globals used by the initialization owner.
-#define INIT_DECLARE_TOP_OF_CODE_ABSOLUTE_VIEW
-#include "INIT.h"
-
-#define FRONTEND2STATE_ABSOLUTE_DECLARATIONS
-#define FRONTEND2STATE_DECLARE_MUSIC_LOOP_VOICE
+// Globals defined elsewhere that start-up and cleanup read or reset.
 #include "FRONTEND2STATE.h"
 #include "LASTGAMESTATE.h"
-#define FRONTTIMERS_TITLE_TIMEOUT_ABSOLUTE_DECLARATION
 #include "FRONTTIMERS.h"
-#define BITSTATE_DECLARE_TOTAL_BIT_USAGE
-#include "BITSTATE.h"
-#define TOTALCCLASSUSAGE_ABSOLUTE_DECLARATION
 #include "TOTALCCLASSUSAGE.h"
-#define TOTALCOMMANDPOINTMEMORY_ABSOLUTE_DECLARATION
 #include "TOTALCOMMANDPOINTMEMORY.h"
-#define TOTALPALETTEUSAGE_ABSOLUTE_DECLARATION
 #include "TOTALPALETTEUSAGE.h"
-#define TOTALTEXTUREUSAGE_ABSOLUTE_DECLARATION
 #include "TOTALTEXTUREUSAGE.h"
-#define TOTALVABUSAGE_ABSOLUTE_DECLARATION
 #include "TOTALVABUSAGE.h"
 
 #include "MECHLIST.h"
 #include "CAMERALIST.h"
-#define BODYLISTS_DECLARE_ENVIRONMENTAL_OBJECT_LIST
 #include "BODYLISTS.h"
-#define BODYLISTS_DECLARE_BACKGROUND_LIST
-#include "BODYLISTS.h"
-#define BODYLISTS_DECLARE_SUSPENDED_LIST
-#include "BODYLISTS.h"
-
-/** Typed access to one target-fixed global that has no usable source symbol. */
-template <typename T, unsigned int Address>
-static inline T &Init_FixedAddress(void)
-{
-    return *reinterpret_cast<T *>(Address);
-}
-
-/** Start address of the small heap. */
-static inline unsigned int &Init_Heap0Start(void)
-{
-    return Init_FixedAddress<unsigned int, 0x800DA488>();
-}
-
-/** End address of the small heap. */
-static inline unsigned int &Init_Heap0End(void)
-{
-    return Init_FixedAddress<unsigned int, 0x800DA48C>();
-}
-
-/** Start address of the large heap. */
-static inline unsigned int &Init_Heap1Start(void)
-{
-    return Init_FixedAddress<unsigned int, 0x800DA490>();
-}
-
-/** End address of the large heap. */
-static inline unsigned int &Init_Heap1End(void)
-{
-    return Init_FixedAddress<unsigned int, 0x800DA494>();
-}
-
-/** Frontend selection for the first player. */
-static inline int &Init_SelectedSkater(void)
-{
-    return Init_FixedAddress<int, 0x800D7E44>();
-}
-
-/** Frontend selection for the second player. */
-static inline int &Init_SelectedSkater2(void)
-{
-    return Init_FixedAddress<int, 0x800D9614>();
-}
-
-/** Number of active players in the current game. */
-static inline int &Init_NumberOfPlayers(void)
-{
-    return Init_FixedAddress<int, 0x800D95E0>();
-}
-
-/** Distance at which inactive bodies enter the suspended list. */
-static inline unsigned int &Init_SuspendDistance(void)
-{
-    return Init_FixedAddress<unsigned int, 0x800D9B48>();
-}
 
 #include "PACK.h"
 #include "POWERUP.h"
@@ -162,22 +54,18 @@ static inline unsigned int &Init_SuspendDistance(void)
 #include "RAIL.h"
 #include "CAMPT.h"
 
-// Absolute-addressed view of the owner-local startup rectangle.
-#define INIT_DECLARE_STARTUP_RECT_ADDRESS_VIEW
-#include "INIT.h"
-
-// === External function declarations (C++ mangling) ===
+// Externals
 #include "MEM.h"
 
-// === Init_Cleanup external functions ===
+// Used by Init_Cleanup
 #include "CREATE.h"
 #include "TRIG.h"
 #include "SPOOL.h"
 
-// === Init_Restart external functions ===
+// Used by Init_Restart
 #include "PAL.h"
 
-// === Init_AtStart external functions ===
+// Used by Init_AtStart
 #include <LIBETC.H>
 #include "CAMERAAPI.h"
 #include "FILEIO.h"
@@ -186,79 +74,47 @@ static inline unsigned int &Init_SuspendDistance(void)
  * Placeholder trigger name used before a level has supplied its real TRG
  * filename.
  */
-static char Init_DefaultTrigFileName[8]
-    __attribute__((section(".sdata"))) = "prsn_t";
-
-/**
- * Debug continuation marker retained by the original initialization module.
- */
-static const char Init_ContinueTRGName[24]
-    __attribute__((section(".rdata"))) = "********blaablaa";
+static char Init_DefaultTrigFileName[8] = "prsn_t";
 
 /** Active trigger filename initialized to the module's placeholder name. */
-char *TrigFileName
-    __attribute__((section(".sdata"))) = Init_DefaultTrigFileName;
+char *TrigFileName = Init_DefaultTrigFileName;
 
 /** Optional trigger continuation name used by the debug continuation path. */
-char *ContinueTRG
-    __attribute__((section(".sdata"))) = const_cast<char *>(Init_ContinueTRGName);
+char *ContinueTRG = "********blaablaa";
 
-/**
- * Full-screen clear rectangle copied to the stack during boot graphics
- * initialization.
- */
-namespace InitAddressViewOwners
-{
-extern "C"
-{
-static RECT DAT_800daaa4
-    __attribute__((section(".sdata"))) = {0, 0, 1024, 512};
-}
-}
-
-/** Number of trigger continuation requests pending at startup. */
-int NumContinues
-    __attribute__((section(".sdata"))) = 0;
-
-// === Owner-local function declaration ===
+// Prototypes
 static void DeleteList(CBody * pList);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * DeleteList__FP5CBody
+ * Deletes every body in a linked body list, except bodies with body flag
+ * 0x20 set, which are left in place.
  *
  * Address:   0x8006AAE0
- * Mangled:   DeleteList__FP5CBody
- * Demangled: DeleteList(CBody *)
+ * DeleteList(CBody *)
  *
- * @param pList  List to operate on.
+ * @param pList  First body in the list; may be null.
  */
 static void DeleteList(CBody * pList) {
     if (pList != 0) {
-        CBody *pNext = pList->CItem.mNextItem;
+        CBody *pNext = (CBody *)pList->mNextItem;
         while (1) {
             if (!(pList->mCBodyFlags & 0x20)) {
-                if (pList != 0) {
-                    pList->CItem._vf->Destroy(pList, 3);
-                }
+                delete pList;
             }
             if (pNext == 0) break;
             pList = pNext;
-            pNext = pList->CItem.mNextItem;
+            pNext = (CBody *)pList->mNextItem;
         }
     }
 }
 
-
 /**
- * Init_KillAll__Fv
+ * Delete all active gameplay object lists, then clear trick, rail, bit, and message systems.
  *
  * Address:   0x8006AB4C
- * Mangled:   Init_KillAll__Fv
- * Demangled: Init_KillAll(void)
- *            Delete all active gameplay object lists, then clear trick, rail, bit, and message systems.
- *
+ * Init_KillAll(void)
  */
 void Init_KillAll(void) {
     DeleteList(MechList);
@@ -274,15 +130,22 @@ void Init_KillAll(void) {
     Mess_DeleteAll();
 }
 
-
 /**
- * Init_Cleanup__Fi
+ * Clears the running level so it can be restarted or replaced.  Every type
+ * resets the viewport and sound state, stops movies and XA audio, deletes
+ * all game objects, trigger command points and camera points, reseeds the
+ * random number generator, and resets the trigger menu, flashes, frame
+ * counter, pads, suspend distance and water levels.  Type 0 also stops and
+ * unloads the MIDI music, frees custom skaters, unloads all models, removes
+ * the trigger data, defragments the pack memory and clears the last game's
+ * restart name.
  *
  * Address:   0x8006ABF4
- * Mangled:   Init_Cleanup__Fi
- * Demangled: Init_Cleanup(int)
+ * Init_Cleanup(int)
  *
- * @param type  Type code.
+ * @param type  0 for a full cleanup; 1 additionally clears just the
+ *              environment regions; 2 does neither and also skips
+ *              reinitializing zones, trick objects and rails.
  */
 void Init_Cleanup(int type) {
     pCurrentViewport = &ApocalypseViewport;
@@ -305,12 +168,12 @@ void Init_Cleanup(int type) {
         SFX_SpoolOutMIDI();
         SFX_ReverbOff();
 
-        if (Create_UseSkater(Init_SelectedSkater())) {
+        if (Create_UseSkater(SelectedSkater)) {
             Create_FreeSkater();
         }
 
-        if (Init_NumberOfPlayers() >= 2) {
-            if (Create_UseSkater(Init_SelectedSkater2())) {
+        if (GNumberOfPlayers >= 2) {
+            if (Create_UseSkater(SelectedSkater2)) {
                 Create_FreeSkater();
             }
         }
@@ -337,28 +200,25 @@ void Init_Cleanup(int type) {
     TTime = 0;
     Pad_ClearAll();
 
-    Init_SuspendDistance() = 13000;
+    SuspendDistance = 13000;
     CurrentWaterDamage = 0;
     CurrentWaterLevel = 0x7FFFFFFF;
     CurrentWaterLevel2 = 0x7FFFFFFF;
 }
 
-
 /**
- * Init_ResetMemory__Fi
+ * Reset heap boundaries, reinitialize memory, and clear tracked subsystem memory usage.
  *
  * Address:   0x8006ADA4
- * Mangled:   Init_ResetMemory__Fi
- * Demangled: Init_ResetMemory(int)
- *            Reset heap boundaries, reinitialize memory, and clear tracked subsystem memory usage.
+ * Init_ResetMemory(int)
  *
  * @param Heap0Size  Number of bytes reserved for the primary heap.
  */
 int Init_ResetMemory(int Heap0Size) {
-    Init_Heap0Start() = TopOfCode;
-    Init_Heap0End() = TopOfCode + Heap0Size;
-    Init_Heap1Start() = TopOfCode + Heap0Size;
-    Init_Heap1End() = 0x801FE000;
+    HeapDefs[0][0] = TopOfCode;
+    HeapDefs[0][1] = TopOfCode + Heap0Size;
+    HeapDefs[1][0] = TopOfCode + Heap0Size;
+    HeapDefs[1][1] = 0x801FE000;
 
     Mem_Init();
 
@@ -371,15 +231,18 @@ int Init_ResetMemory(int Heap0Size) {
     TotalBitUsage = 0;
 }
 
-
 /**
- * Init_Restart__F13EPackInitTypei
+ * Tears the game down completely and rebuilds memory and video: clears the
+ * background image pointers, runs a full cleanup, resets the heaps, display
+ * buffers and spooler, sets the title timeout, lays out the pack buffers for
+ * 640x480 or the default mode, and reinitializes sound, palettes, fonts and
+ * analog pad locking.
  *
  * Address:   0x8006AE2C
- * Mangled:   Init_Restart__F13EPackInitTypei
- * Demangled: Init_Restart(EPackInitType, int)
+ * Init_Restart(EPackInitType, int)
  *
- * @param Mode  Pack-buffer layout selected for the restarted game mode.
+ * @param Mode  VRAM pack layout to initialize: PACK640x480, or the default
+ *              512x240 layout for any other value.
  * @param SmallHeapSize  Number of bytes reserved for the primary heap.
  */
 void Init_Restart(EPackInitType Mode, int SmallHeapSize) {
@@ -407,14 +270,13 @@ void Init_Restart(EPackInitType Mode, int SmallHeapSize) {
     Pad_LockAnalog();
 }
 
-
 /**
- * Init_ForGame__Fv
+ * Prepares the systems a game needs before a level loads: selects the full
+ * screen viewport and initializes the display buffers, front end, replay
+ * video buffers and camera points.
  *
  * Address:   0x8006AEE0
- * Mangled:   Init_ForGame__Fv
- * Demangled: Init_ForGame(void)
- *
+ * Init_ForGame(void)
  */
 void Init_ForGame(void) {
     pCurrentViewport = &ApocalypseViewport;
@@ -425,27 +287,20 @@ void Init_ForGame(void) {
     Video_Init();
 }
 
-
 /**
- * Init_DebugStuff__Fv
+ * Hook for debug-only setup during startup; the body is empty.
  *
  * Address:   0x8006AF30
- * Mangled:   Init_DebugStuff__Fv
- * Demangled: Init_DebugStuff(void)
- *
+ * Init_DebugStuff(void)
  */
 void Init_DebugStuff(void) {
 }
 
-
 /**
- * Init_AtStart__Fv
+ * Initialize callbacks, graphics, input, boot clearing, RNG, audio, file, FMV, 3D, and XA systems.
  *
  * Address:   0x8006AF38
- * Mangled:   Init_AtStart__Fv
- * Demangled: Init_AtStart(void)
- *            Initialize callbacks, graphics, input, boot clearing, RNG, audio, file, FMV, 3D, and XA systems.
- *
+ * Init_AtStart(void)
  */
 void Init_AtStart(void) {
     ResetCallback();
@@ -459,9 +314,9 @@ void Init_AtStart(void) {
     SetGraphDebug(0);
     Db_InitAtStart();
 
-    // Clear the boot draw area using the startup RECT copied from data.
+    // Clear the whole of VRAM to black.
     {
-        RECT screen = DAT_800daaa4[0];
+        RECT screen = {0, 0, 1024, 512};
         ClearImage(&screen, 0, 0, 0);
     }
 
@@ -475,3 +330,6 @@ void Init_AtStart(void) {
     M3dInit_InitAtStart();
     Redbook_XAInit();
 }
+
+/** Number of trigger continuation requests pending at startup. */
+int NumContinues = 0;

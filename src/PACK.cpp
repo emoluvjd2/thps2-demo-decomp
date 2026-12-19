@@ -1,18 +1,11 @@
-// PACK.cpp -- Reconstructed translation unit
-// Original: PACK.CPP
-// Functions: 14 reconstructed entries
-// Address range: 0x8004A288 - 0x8004B54C
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// PACK.cpp -- VRAM rectangle packer: free and occupied pack lists, texture
+// placement, merging and defragmentation.
+// Object: PACK.CPP, text 0x8004A288-0x8004B54C
 
-#define PACK_OWNER_DECLARATIONS
-#define PACK_TSPACK_LAYOUT
 #include "PACK.h"
-#undef PACK_TSPACK_LAYOUT
-#undef PACK_OWNER_DECLARATIONS
 #include "MEM.h"
 
-// === Owner-local gp-relative globals ===
+// Pack list heads, packing options, and usage statistics
 TSPack *Pack_pFree = 0;
 TSPack *Pack_pFull = 0;
 int TotSlots = 0;
@@ -23,22 +16,21 @@ EPackInitType LastPackInitType = PACK512x240;
 int TotalPackUsage = 0;
 int ZapCalls = 0;
 
-// === Owner-local function declarations ===
+// Prototypes
 int Pack_Merge(TSPack *pMerge);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Allocate one pack-list entry and account for its heap block.
  *
  * Address: 0x8004A288
- * Mangled: Pack_GetSlot__Fv
  *
  * @return A new, uninitialized pack-list entry.
  */
 TSPack *Pack_GetSlot(void)
 {
-    TSPack *ptr = static_cast<TSPack *>(Mem_New(sizeof(TSPack), 0, 1));
+    TSPack *ptr = (TSPack *)Mem_New(sizeof(TSPack), 0, 1);
     TotalPackUsage += sizeof(TSPack) + 8;
     TotSlots += 1;
     return ptr;
@@ -48,7 +40,6 @@ TSPack *Pack_GetSlot(void)
  * Release one pack-list entry and update the allocator statistics.
  *
  * Address: 0x8004A2C4
- * Mangled: Pack_KillSlot__FP6TSPack
  *
  * @param pToFree Entry to release.
  */
@@ -60,9 +51,9 @@ void Pack_KillSlot(TSPack *pToFree)
 }
 
 /**
+ * Allocate a pack-list entry and prepend it to a list.
  *
  * Address: 0x8004A2F8
- * Mangled: Pack_New__FPP6TSPack
  *
  * @param ppHead Address of the list head that receives the new entry.
  * @return The newly prepended entry.
@@ -79,10 +70,9 @@ TSPack *Pack_New(TSPack **ppHead)
  * Add an initialized rectangle to the free-pack list.
  *
  * Address: 0x8004A32C
- * Mangled: Pack_NewFree__Fiiii
  *
- * @param X  X coordinate.
- * @param Y  Y coordinate.
+ * @param X  VRAM X coordinate of the rectangle.
+ * @param Y  VRAM Y coordinate of the rectangle.
  * @param W  Rectangle width.
  * @param H  Rectangle height.
  * @return The new free-list entry.
@@ -101,10 +91,9 @@ TSPack *Pack_NewFree(int X, int Y, int W, int H)
  * Add an initialized rectangle to the occupied-pack list.
  *
  * Address: 0x8004A38C
- * Mangled: Pack_NewFull__Fiiii
  *
- * @param X  X coordinate.
- * @param Y  Y coordinate.
+ * @param X  VRAM X coordinate of the rectangle.
+ * @param Y  VRAM Y coordinate of the rectangle.
  * @param W  Rectangle width.
  * @param H  Rectangle height.
  * @return The new occupied-list entry.
@@ -123,7 +112,6 @@ TSPack *Pack_NewFull(int X, int Y, int W, int H)
  * Unlink and release an entry from a pack list.
  *
  * Address: 0x8004A3EC
- * Mangled: Pack_Remove__FPP6TSPackP6TSPack
  *
  * @param pHead Address of the list head.
  * @param pRemove Entry to unlink and release.
@@ -150,16 +138,15 @@ void Pack_Remove(TSPack **pHead, TSPack *pRemove)
  * Initialize the standard 512-pixel-wide VRAM packing regions.
  *
  * Address: 0x8004A45C
- * Mangled: Pack_Init__Fv
  */
 void Pack_Init(void)
 {
     TotSlots = 0;
     Pack_pFree = 0;
     Pack_pFull = 0;
-    Pack_Width = 0x200;
+    Pack_Width = 512;
     Pack_NewFree(0x200, 0x100, 0x200, 0x100);
-    Pack_NewFree(0x200, 0, 0x200, 0x100);
+    Pack_NewFree(512, 0, 512, 256);
     LastPackInitType = PACK512x240;
 }
 
@@ -167,27 +154,24 @@ void Pack_Init(void)
  * Initialize the 640-pixel-wide VRAM packing regions.
  *
  * Address: 0x8004A4B0
- * Mangled: Pack_Init640x480__Fv
- *
  */
 void Pack_Init640x480(void)
 {
     TotSlots = 0;
-    Pack_Width = 0x280;
+    Pack_Width = 640;
     Pack_pFree = 0;
     Pack_pFull = 0;
     Pack_NewFree(0x280, 0x100, 0x180, 0x100);
-    Pack_NewFree(0x280, 0, 0x180, 0x100);
+    Pack_NewFree(640, 0, 384, 256);
     LastPackInitType = PACK640x480;
 }
 
 /**
+ * Allocate a VRAM rectangle for a texture: find the best-fitting free block,
+ * move it to the occupied list, and return the unused remainder to the free
+ * list.
  *
  * Address: 0x8004A508
- *          VRAM texture packer: searches free blocks for best fit, allocates, splits remainders.
- *          Type=type, WW=width, H=height, X=outX, Y=outY,
- *          BPP=bpp, Aligned=aligned, checksum=asset-hash
- * Mangled: Pack_Pack__FiiiPiT3iiUi
  *
  * @param Type  Allocation type stored in the resulting pack record.
  * @param WW  Requested texture width in pixels.
@@ -196,24 +180,25 @@ void Pack_Init640x480(void)
  * @param Y  Receives the allocated VRAM Y coordinate.
  * @param BPP  Texture bit depth used to convert pixels to VRAM words.
  * @param Aligned  Alignment mode; positive values enable recursive page packing.
- * @param checksum  Asset hash for content lookup.
+ * @param checksum  Checksum of the texture being placed; passed on to the
+ *                  recursive calls but not stored.
  * @return The allocated pack record, or null when no suitable region exists.
  */
 TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned, unsigned int checksum)
 {
-    TSPack *pBest; // $s2
-    TSPack *pPack;  // $s1
-    TSPack *pNew; // $s7
+    TSPack *pBest;
+    TSPack *pPack;
+    TSPack *pNew;
     int OX, OY, OW, OH;
     int Over;
-    int W;        // $s3
+    int W;
 
     W = WW;
 
     // --- Aligned allocation attempt ---
     if (Aligned > 0)
     {
-        if (W == 0x100 && H == W)
+        if (W == 256 && H == W)
         {
             Aligned = 0;
         }
@@ -235,21 +220,21 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
 
             W = WW;
 
-            if ((WW == 0x100) || (H == 0x100))
+            if ((WW == 256) || (H == 256))
             {
                 pPack = Pack_Pack(
-                    Type, 0x100, 0x100, &NewX, &NewY, BPP, 0, checksum);
+                    Type, 256, 256, &NewX, &NewY, BPP, 0, checksum);
                 if (!pPack)
                     return 0;
 
-                OldW = 0x80;
-                OldH = 0x100;
-                if (BPP != 0x10)
+                OldW = 128;
+                OldH = 256;
+                if (BPP != 16)
                     W = (W + 1) / 2;
                 if (BPP == 4)
                 {
                     W = (W + 1) / 2;
-                    OldW = 0x40;
+                    OldW = 64;
                 }
 
                 OldX = pPack->X;
@@ -262,7 +247,7 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
                 if (!pPack)
                     return 0;
 
-                if (BPP != 0x10)
+                if (BPP != 16)
                     W = (W + 1) / 2;
                 if (BPP == 4)
                     W = (W + 1) / 2;
@@ -314,7 +299,7 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
     }
 
     // --- Adjust W for bpp ---
-    if (BPP != 0x10)
+    if (BPP != 16)
     {
         W = (WW + 1) / 2;
     }
@@ -323,19 +308,19 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         W = (W + 1) / 2;
     }
 
-    // === PASS 1: Forward scan of free list ===
+    // PASS 1: Forward scan of free list
     pPack = Pack_pFree;
     pBest = 0;
     for (; pPack; pPack = pPack->pNext)
     {
         int RightEdge;
 
-        if (BPP == 0x10)
-            RightEdge = (pPack->X & -0x40) + 0x100;
+        if (BPP == 16)
+            RightEdge = (pPack->X & -0x40) + 256;
         else if (BPP == 8)
-            RightEdge = (pPack->X & -0x40) + 0x80;
+            RightEdge = (pPack->X & -0x40) + 128;
         else
-            RightEdge = (pPack->X & -0x40) + 0x40;
+            RightEdge = (pPack->X & -0x40) + 64;
 
         Over = pPack->X + W > RightEdge;
         if (!Over && Aligned == -1 &&
@@ -370,17 +355,17 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         if (pBest)
             goto use_best_forward;
 
-        // === PASS 2: Reverse/right-aligned scan ===
+        // PASS 2: Reverse/right-aligned scan
         for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
         {
             int RightEdge;
 
-            if (BPP == 0x10)
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 0x100;
+            if (BPP == 16)
+                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 256;
             else if (BPP == 8)
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 0x80;
+                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 128;
             else
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 0x40;
+                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 64;
 
             Over = pPack->X + pPack->W > RightEdge;
             if (!Over && Aligned == -1 &&
@@ -413,7 +398,7 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         if (pBest)
             goto use_best_reverse;
 
-        // === PASS 3: Relaxed (trim to alignment) ===
+        // PASS 3: Relaxed (trim to alignment)
         if (Aligned == -1)
             return 0;
 
@@ -423,7 +408,7 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
         {
             if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
-                (!Pack_NoRight || WW != 0x100) &&
+                (!Pack_NoRight || WW != 256) &&
                 (pBest == 0 ||
                  (pBest->W != W && pBest->H != H) ||
                  pPack->W == W || pPack->H == H))
@@ -547,13 +532,13 @@ allocation_done:
 }
 
 /**
+ * Free the occupied rectangle at the given VRAM origin and merge it back into
+ * the free list.
  *
  * Address: 0x8004AF54
- *          Frees a packed slot at the given VRAM origin and merges it back into the free list.
- * Mangled: Pack_Unpack__Fss
  *
- * @param X  X coordinate.
- * @param Y  Y coordinate.
+ * @param X  VRAM X coordinate of the occupied rectangle.
+ * @param Y  VRAM Y coordinate of the occupied rectangle.
  */
 void Pack_Unpack(short X, short Y)
 {
@@ -580,7 +565,6 @@ void Pack_Unpack(short X, short Y)
  * Merges two free slots when they are exactly adjacent and share size constraints.
  *
  * Address: 0x8004B008
- * Mangled: Pack_MergeAdjacent__FP6TSPackT0
  *
  * @param p_first  First free rectangle to test.
  * @param p_second  Second free rectangle to test.
@@ -668,7 +652,7 @@ TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
             }
         }
     }
-    // The original ABI leaves v0 unchanged on the no-merge path.
+    // Rectangles that are not adjacent produce no result; see @return.
     return;
 }
 
@@ -676,7 +660,6 @@ TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
  * Repeatedly merges a free slot with any adjacent neighbor in the free list.
  *
  * Address: 0x8004B210
- * Mangled: Pack_Merge__FP6TSPack
  *
  * @param p_merge Free rectangle to merge repeatedly.
  * @return Nonzero when at least one merge occurred.
@@ -685,7 +668,7 @@ int Pack_Merge(TSPack *p_merge)
 {
     int merged = 0;
     int worth_continuing;
-    // Share the selected axis values across the common comparison path.
+    // Edge and coordinates along the axis on which the two rectangles align.
     int mergeEdge;
     int mergeCoord;
     int freeCoord;
@@ -745,12 +728,11 @@ int Pack_Merge(TSPack *p_merge)
  * returning each uncovered piece to the free-pack list.
  *
  * Address: 0x8004B31C
- * Mangled: Pack_Zap__Fiiii
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param w  Width.
- * @param h  Height.
+ * @param x  VRAM X coordinate of the rectangle to expose.
+ * @param y  VRAM Y coordinate of the rectangle to expose.
+ * @param w  Rectangle width.
+ * @param h  Rectangle height.
  */
 void Pack_Zap(int x, int y, int w, int h)
 {
@@ -787,7 +769,7 @@ REDO:
         }
 
         // Small regions are clipped at the first intersecting pack edge.
-        if ((w < 0x20) && (h < 0x20))
+        if ((w < 32) && (h < 32))
         {
             if (x < p_loop->X)
             {
@@ -845,7 +827,6 @@ REDO:
  * Rebuild and fully merge the free-region list around all occupied packs.
  *
  * Address: 0x8004B54C
- * Mangled: Pack_DefragmentFully__Fv
  */
 void Pack_DefragmentFully(void)
 {
@@ -874,21 +855,21 @@ void Pack_DefragmentFully(void)
             Pack_Zap(0x140, 0x100, 0x40, 0x100);
             Pack_Zap(Pack_Width + 0x40, 0x100, 0x80, 0x100);
             Pack_Zap(Pack_Width + 0xC0, 0x100, 0x200, 0x100);
-            Pack_Zap(Pack_Width, 0, 0x40, 0x100);
-            Pack_Zap(Pack_Width + 0x40, 0, 0x80, 0x100);
-            Pack_Zap(Pack_Width + 0xC0, 0, 0x200, 0x100);
+            Pack_Zap(Pack_Width, 0, 64, 256);
+            Pack_Zap(Pack_Width + 64, 0, 128, 256);
+            Pack_Zap(Pack_Width + 192, 0, 512, 256);
             break;
         case 0x280:
             // 640-wide mode
             Pack_Zap(0x280, 0x100, 0x80, 0x100);
             Pack_Zap(Pack_Width + 0x80, 0x100, 0x100, 0x100);
-            Pack_Zap(Pack_Width, 0, 0x80, 0x100);
-            Pack_Zap(Pack_Width + 0x80, 0, 0x100, 0x100);
+            Pack_Zap(Pack_Width, 0, 128, 256);
+            Pack_Zap(Pack_Width + 128, 0, 256, 256);
             break;
         default:
             // Default mode
-            Pack_Zap(Pack_Width, 0x100, 0x400 - Pack_Width, 0x100);
-            Pack_Zap(Pack_Width, 0, 0x400 - Pack_Width, 0x100);
+            Pack_Zap(Pack_Width, 256, 1024 - Pack_Width, 256);
+            Pack_Zap(Pack_Width, 0, 1024 - Pack_Width, 256);
         }
 
         // Merge all free blocks repeatedly until stable

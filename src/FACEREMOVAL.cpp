@@ -1,39 +1,34 @@
 // Face-clipping and embedded-area helpers used by generated model geometry.
 
-#define FACEREMOVAL_OWNER_DECLARATIONS
 #include "FACEREMOVAL.h"
-#undef FACEREMOVAL_OWNER_DECLARATIONS
 #include "MEM.h"
 
+FP *FPBuf;
+FP *CurrentFP;
+int NumUsedFps;
 
 static FP *GetIntersection(FP *first1, FP *first2);
 static int CrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * FaceRemoval_Setup__Fv
- *
- * Address:   0x80051F0C
- * Mangled:   FaceRemoval_Setup__Fv
- * Demangled: FaceRemoval_Setup(void)
  * Allocate the fixed face-point pool and reset its cursor.
  *
+ * Address:   0x80051F0C
+ * FaceRemoval_Setup(void)
  */
 void FaceRemoval_Setup(void) {
-    FPBuf = static_cast<FP *>(
-        Mem_New(sizeof(FP) * FaceRemovalPoolCapacity, 1, 1));
+    FPBuf = (FP *)Mem_New(sizeof(FP) * FaceRemovalPoolCapacity, 1, 1);
     CurrentFP = FPBuf;
 }
 
 
 /**
- * FaceRemoval_Cleanup__Fv
+ * Release the face-point pool and clear its base pointer.
  *
  * Address:   0x80051F38
- * Mangled:   FaceRemoval_Cleanup__Fv
- * Demangled: FaceRemoval_Cleanup(void)
- * Release the face-point pool and clear its base pointer.
+ * FaceRemoval_Cleanup(void)
  */
 void FaceRemoval_Cleanup(void) {
     Mem_Delete(FPBuf);
@@ -42,39 +37,27 @@ void FaceRemoval_Cleanup(void) {
 
 
 /**
- * NewFP__Fv
+ * Allocate the next point in the fixed pool, marked inside and unlinked.
  *
  * Address:   0x80051F5C
- * Mangled:   NewFP__Fv
- * Demangled: NewFP(void)
- * Allocate and initialize the next point in the fixed pool.
+ * NewFP(void)
  *
+ * @return The new point.
  */
 FP *NewFP(void) {
-    // The target reuses one scalar register for the active flag and next cursor.
-    union {
-        int active;
-        FP *next;
-    } cursor;
-    cursor.active = 1;
-    NumUsedFps = NumUsedFps + 1;
-    CurrentFP->in = cursor.active;
-    FP *point = CurrentFP;
-    cursor.next = point + 1;
-    point->next = 0;
-    point->next2 = 0;
-    CurrentFP = cursor.next;
-    return point;
+    ++NumUsedFps;
+    CurrentFP->in = 1;
+    CurrentFP->next = 0;
+    CurrentFP->next2 = 0;
+    return CurrentFP++;
 }
 
 
 /**
- * ResetFPList__Fv
+ * Reset the face-point pool cursor and allocation count.
  *
  * Address:   0x80051F94
- * Mangled:   ResetFPList__Fv
- * Demangled: ResetFPList(void)
- * Reset the face-point pool cursor and allocation count.
+ * ResetFPList(void)
  */
 void ResetFPList(void) {
     NumUsedFps = 0;
@@ -116,15 +99,21 @@ static inline int FaceDotProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1)
 
 
 /**
- * GetEmbeddedArea__FP2FPT0
+ * Measures the region where two face outlines overlap, so the caller can take
+ * it off both faces' areas.  Each point loses its inside flag if it lies
+ * outside an edge of the other outline, edge crossings are spliced into the
+ * lists, and matching points in the two lists are cross-linked through next2.
+ * The overlap is then traced from the first inside point, switching lists at
+ * the cross-links, and measured with GetArea.  Both lists are modified.
  *
  * Address:   0x80051FA8
- * Mangled:   GetEmbeddedArea__FP2FPT0
- * Demangled: GetEmbeddedArea(FP *, FP *)
+ * GetEmbeddedArea(FP *, FP *)
  *
  * @param points1  First circular face-point list.
  * @param points2  Second circular face-point list.
- * @return Area of the embedded polygon, or zero when no closed area exists.
+ * @return Area of the overlap, or zero when the lists' first points differ in
+ *         z by two or more, no point lies inside the other outline, or the
+ *         trace cannot be closed.
  */
 int GetEmbeddedArea(FP *points1, FP *points2) {
     FP *points[2];
@@ -210,11 +199,11 @@ int GetEmbeddedArea(FP *points1, FP *points2) {
     t = start;
     do {
         FP *other = other_first;
-        int shared = 0;
+        bool shared = false;
 
         do {
             if (PointsAreShared(t, other)) {
-                shared = 1;
+                shared = true;
                 goto shared_point_found;
             }
             other = other->next;
@@ -257,11 +246,13 @@ shared_point_found:
 
 
 /**
- * GetArea__FP2FP
+ * Computes the area enclosed by a circular point list from the x and y
+ * coordinates of its points, using the shoelace formula.  The doubled area is
+ * halved before its sign is removed, so when it is odd a list with a negative
+ * doubled area comes out one larger than the same list wound the other way.
  *
  * Address:   0x800522C8
- * Mangled:   GetArea__FP2FP
- * Demangled: GetArea(FP *)
+ * GetArea(FP *)
  *
  * @param list  Circular polygon point list.
  * @return Absolute area of the polygon.
@@ -281,12 +272,10 @@ int GetArea(FP *list) {
 
 
 /**
- * GetIntersection__FP2FPT0
+ * Computes intersection of two line segments from polygon edge lists
  *
  * Address:   0x8005232C
- * Mangled:   GetIntersection__FP2FPT0
- * Demangled: GetIntersection(FP *, FP *)
- *            Computes intersection of two line segments from polygon edge lists
+ * GetIntersection(FP *, FP *)
  *
  * @param first1  First directed polygon edge.
  * @param first2  Second directed polygon edge.
@@ -392,12 +381,11 @@ static FP *GetIntersection(FP *first1, FP *first2) {
 
 
 /**
- * CrossProduct__FR6VectorN30
+ * Returns the two-dimensional cross product of the directions a0->a1 and
+ * b0->b1: (a1.x-a0.x)*(b1.y-b0.y) - (a1.y-a0.y)*(b1.x-b0.x).
  *
  * Address:   0x80052D28
- * Mangled:   CrossProduct__FR6VectorN30
- * Demangled: CrossProduct(Vector &, Vector &, Vector &, Vector &)
- *            Returns (b.x-a.x)*(d.y-c.y) - (b.y-a.y)*(d.x-c.x)
+ * CrossProduct(Vector &, Vector &, Vector &, Vector &)
  *
  * @param a0  First point of the first directed pair.
  * @param a1  Second point of the first directed pair.

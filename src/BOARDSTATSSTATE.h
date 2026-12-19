@@ -3,8 +3,10 @@
 
 #include "MECH.h"
 
-/* MECH owns the two-entry array; MAIN uses its target-proven scalar view. */
-/** Per-player board-stat bonuses selected during skater construction. */
-extern BoardStats GBoardStats __attribute__((section(".data")));
+/**
+ * Per-player board-stat bonuses selected during skater construction, defined
+ * by MECH.cpp.
+ */
+extern BoardStats GBoardStats[2];
 
 #endif // BOARDSTATSSTATE_INC_H

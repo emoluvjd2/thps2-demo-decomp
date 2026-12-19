@@ -1,38 +1,15 @@
-/*
- * M3D physically owns these renderer-initialization globals in small data.
- * This header is intentionally re-entrant so the owner and M3DINIT retain
- * their original per-symbol declaration points and addressing views.
- */
+#ifndef M3DINITSTATE_INC_H
+#define M3DINITSTATE_INC_H
+
+#include "TYPES.h"
+
+/* Renderer-initialization globals, defined by M3D.cpp. */
 struct SRotatedVertex;
 
-#if defined(M3DINITSTATE_OWNER_DECLARATION) && \
-    defined(M3DINITSTATE_ABSOLUTE_DECLARATION)
-#error "Select only one M3DINIT state declaration view"
-#elif defined(M3DINITSTATE_OWNER_DECLARATION)
-#define M3DINITSTATE_DECL_ATTR
-#elif defined(M3DINITSTATE_ABSOLUTE_DECLARATION)
-#define M3DINITSTATE_DECL_ATTR __attribute__((section(".data")))
-#else
-#error "Select the M3DINIT state owner or absolute declaration view"
-#endif
-
-#if !defined(M3DINITSTATE_DECLARE_DEFAULT_LOD_DISTANCE) && \
-    !defined(M3DINITSTATE_DECLARE_ROTATED_VERTICES)
-#error "Select at least one M3DINIT state symbol"
-#endif
-
-#ifdef M3DINITSTATE_DECLARE_DEFAULT_LOD_DISTANCE
 /** Default far depth assigned to models without an explicit LOD distance. */
-extern s16 M3d_DefaultLODDistance M3DINITSTATE_DECL_ATTR;
-#endif
+extern Sint16 M3d_DefaultLODDistance;
 
-#ifdef M3DINITSTATE_DECLARE_ROTATED_VERTICES
-/** Rotated-vertex view into the shared transformed-vertex workspace. */
-extern SRotatedVertex *RotatedVertices M3DINITSTATE_DECL_ATTR;
-#endif
+/** Rotated vertices: the second half of the transformed-vertex workspace. */
+extern SRotatedVertex *RotatedVertices;
 
-#undef M3DINITSTATE_DECLARE_DEFAULT_LOD_DISTANCE
-#undef M3DINITSTATE_DECLARE_ROTATED_VERTICES
-#undef M3DINITSTATE_DECL_ATTR
-#undef M3DINITSTATE_ABSOLUTE_DECLARATION
-#undef M3DINITSTATE_OWNER_DECLARATION
+#endif // M3DINITSTATE_INC_H

@@ -1,88 +1,24 @@
-// DUST.cpp -- Reconstructed translation unit
-// Original: DUST.CPP
-// Functions: 11 reconstructed entries
-// Address range: 0x8006B6C0 - 0x8006BFBC
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// DUST.cpp -- Per-skater dust clouds raised by landing, bailing and braking
+// Object: DUST.CPP, text 0x8006B6C0-0x8006BFBC
 
-
-// === Forward type declarations ===
-// Empty struct bodies allow by-value/by-reference parameters in C++
-
-#define BIT_DUST_MANAGER_LAYOUT
-#define BIT_DUST_CONSTRUCTOR_DECLARATIONS
 #include "BIT.h"
-#undef BIT_DUST_CONSTRUCTOR_DECLARATIONS
-#undef BIT_DUST_MANAGER_LAYOUT
+#include "DUST.h"
 #include "M3DUTILS.h"
 #include "PSXREGION.h"
 #include "UTILS.h"
+#include "CBRUCE.h"
+#include <LIMITS.H>
 
-/** Return caller-provided storage for an in-place construction. */
-inline void *operator new(unsigned int, void *storage)
-{
-    return storage;
-}
-
-/** Owner-local named skater view used by Dust::Update. */
-struct CBruce : DustBruceLayout {};
-
-/** Absolute-address view used by the particle animation call site. */
-extern char DAT_800dab10[];
-
-namespace DustAddressViewOwner
-{
-extern "C"
-{
-
-/** Particle animation selected for dust puffs. */
-char DAT_800dab10[8]
-    __attribute__((section(".sdata"))) = "smoke";
-
-}
-}
-
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies, so the copy is file-local here.  It sits immediately
-// after the animation name, which is why that array is eight bytes and not the
-// sixteen its declaration used to claim.
-extern "C"
-{
-static void __DOT__6CClass_8006BF8C(CClass *, int);
-}
-
-// C++ forbids taking a destructor's address, so the public vtable slot uses
-// an addressable declaration of the symbol this owner already defines.
-void Dust_DestructorAbi(Dust *dust, int inCharge) asm("_._4Dust");
-
-// Consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off`.
-// MAIN.SYM names Dust's public vtable, while the private base table is
-// owner-local.
-int __vt_4Dust
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Dust_VTableIndex = 0;
-static int Dust_VTableDtor = (int)&Dust_DestructorAbi;
-
-static int __vt_4Dust_base
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Dust_BaseVTableIndex = 0;
-static int Dust_BaseVTableDtor = (int)&__DOT__6CClass_8006BF8C;
-
-
-// === Function implementations (address order) ===
+/** Mode selected when a skater starts raising dust. */
+enum DustMode { LandingDust, BailDust, BrakeDust };
 
 /**
  * Initialize an empty dust-particle manager.
  *
  * Address:   0x8006B6C0
- * Mangled:   __4Dust
- * Demangled: Dust::(void)
- *
+ * Dust::(void)
  */
 Dust::Dust() {
-    CClass.vtable = &__vt_4Dust;
     int i = 0;
     do {
         mDustStack[i] = 0;
@@ -94,41 +30,36 @@ Dust::Dust() {
 
 
 /**
- * Dust::~Dust()
+ * Destroy the manager, deleting its live dust particles and clearing the
+ * particle count.
  *
  * Address:   0x8006B6F4
- * Mangled:   _._4Dust
- * Demangled: Dust::~Dust()
- *            Destroy any active dust particles, reset the Dust object, and optionally free it.
- *
+ * Dust::~Dust()
  */
 Dust::~Dust() {
     int i = 0;
-    CClass.vtable = &__vt_4Dust;
     if (mDustCount > 0) {
         do {
             if (mDustStack[i] != 0) {
-                mDustStack[i]->CFT4Bit.CBit._vf->destroy(
-                    &mDustStack[i]->CFT4Bit.CBit, 3);
+                delete mDustStack[i];
             }
             mDustStack[i] = 0;
             i++;
         } while (i < mDustCount);
     }
     mDustCount = 0;
-    CClass.vtable = &__vt_4Dust_base;
 }
 
 
 /**
- * Reset the pending cloud count and select a dust-generation mode.
+ * Start a dust effect: select the dust mode and set the number of clouds to
+ * generate from that mode's parameters for the terrain.
  *
  * Address:   0x8006B7A4
- * Mangled:   Reset__4Dustii
- * Demangled: Dust::Reset(int, int)
+ * Dust::Reset(int, int)
  *
- * @param terrainType  Terrain type code.
- * @param dustType  Land, bail, or brake dust mode.
+ * @param terrainType  Terrain type under the skater.
+ * @param dustType  Dust mode: 0 landing, 1 bail, 2 braking.
  */
 void Dust::Reset(int terrainType, int dustType) {
     unsigned char tint = 64;
@@ -145,42 +76,35 @@ void Dust::Reset(int terrainType, int dustType) {
 
 
 /**
- * Advance live particles and emit the next terrain-dependent dust cloud.
+ * Advance the dust effect by one frame.  Every live particle grows while its
+ * scale is below 512, fades, drifts with the skater's horizontal velocity
+ * (half of it outside bail mode) and rises a random amount.  While clouds
+ * remain, one new cloud is spawned with the terrain's parameters: on a random
+ * part of the skater's model for a bail, which also doubles its size and
+ * growth, otherwise scattered around the skater's position.  Once no clouds
+ * remain and every particle has faded to black, the particles are deleted.
  *
  * Address:   0x8006B814
- * Mangled:   Update__4DustP6CBruce
- * Demangled: Dust::Update(CBruce *)
+ * Dust::Update(CBruce *)
  *
- * @param pBruce  Active skater (CBruce) being processed.
+ * @param pBruce  Skater raising the dust.
  */
 void Dust::Update(CBruce *pBruce) {
     int i = 0;
     if (mDustCount > 0) {
         do {
-            CFlatBit *pDust = mDustStack[i];
-            short scale = pDust->CFT4Bit.mScale;
-            unsigned short unsignedScale =
-                *(unsigned short *)&pDust->CFT4Bit.mScale;
-            if (scale < 512) {
-                *(unsigned short *)&pDust->CFT4Bit.mScale =
-                    unsignedScale + *(unsigned short *)&
-                        pDust->CFT4Bit.mScaleDecay;
-            }
-            mDustStack[i]->CFT4Bit.Fade(0);
-            int shift = (mDustType != 1);
-            mDustStack[i]->CFT4Bit.CBit.mPos.vx =
-                mDustStack[i]->CFT4Bit.CBit.mPos.vx +
-                (pBruce->mVelocity.vx >> shift);
-            mDustStack[i]->CFT4Bit.CBit.mPos.vz =
-                mDustStack[i]->CFT4Bit.CBit.mPos.vz +
-                (pBruce->mVelocity.vz >> shift);
-            int r = Rnd(3);
-            mDustStack[i]->CFT4Bit.CBit.mPos.vy =
-                mDustStack[i]->CFT4Bit.CBit.mPos.vy - (r << 12);
+            if (mDustStack[i]->mScale < 512)
+                mDustStack[i]->mScale += mDustStack[i]->mScaleDecay;
+            mDustStack[i]->Fade(0);
+            const int shift = mDustType != BailDust;
+            mDustStack[i]->mPos.vx += pBruce->mVel.vx >> shift;
+            mDustStack[i]->mPos.vz += pBruce->mVel.vz >> shift;
+            mDustStack[i]->mPos.vy -= Rnd(3) << 12;
             i++;
         } while (i < mDustCount);
     }
-    // Set up locals for new particle spawn
+
+    // Default parameters for a new cloud
     short scale = 0;
     unsigned char tint = 64;
     short transDecay = 1;
@@ -188,26 +112,25 @@ void Dust::Update(CBruce *pBruce) {
     int randomOffset = 16;
     int dummy;
     if (mCloudsLeftToGenerate <= 0) {
-        // Timer expired: check if all particles are faded
+        // Wait for the last clouds to fade.
         int done = 1;
         int i = 0;
         if (mDustCount > 0) {
             do {
-                if (mDustStack[i]->CFT4Bit.mColour.mCodeBGR != 0) {
+                if (mDustStack[i]->mCodeBGR != 0) {
                     done = 0;
                 }
             } while (++i < mDustCount);
         }
         if (done == 0) return;
-        // Destroy all particles
+        // Delete all particles
         if (mDustCount > 0) {
             int i = 0;
             CFlatBit **slot = mDustStack;
             do {
                 CFlatBit *object = *slot;
                 if (object != 0) {
-                    object->CFT4Bit.CBit._vf->destroy(
-                        &object->CFT4Bit.CBit, 3);
+                    delete object;
                 }
                 *slot = 0;
                 slot++;
@@ -220,143 +143,111 @@ void Dust::Update(CBruce *pBruce) {
         get_terrain_parameters(
             pBruce->mTerrain, &scale, &tint, &transDecay,
             &scaleDecay, &dummy, &randomOffset);
-        CFlatBit *pDust = static_cast<CFlatBit *>(
-            CBit::operator new(sizeof(CFlatBit)));
-        if (pDust != 0) {
-            pDust = ::new (pDust) CFlatBit();
-        }
-        // Copy bruce position to new bit position (batched CVector assignment)
-        pDust->CFT4Bit.CBit.mPos = pBruce->mPosition;
-        CVector *pResult = &pDust->CFT4Bit.CBit.mPos;
-        if (mDustType == 1) {
-            // Bail mode
-            CVector tempVector;
-            tempVector.vx = 0;
-            tempVector.vy = 0;
-            tempVector.vz = 0;
+        CFlatBit *pDust = new CFlatBit();
+        // Start at the skater's position
+        pDust->mPos = pBruce->mPos;
+        if (mDustType == BailDust) {
+            CVector tempVector(0, 0, 0);
             apply_random_offset(tempVector, 32, 0);
-            // Look up hook from PSXRegion table
+            // Place the cloud on a random part of the skater's model
             unsigned short numParts = PSXRegion[pBruce->mRegion].NumParts;
+            // The demo sets only X and Z. The hook transform also reads Y,
+            // so the previous stack contents can move a bail cloud.
             SHook hook;
-            hook.Offset.vx = (short)tempVector.vx;
-            hook.Offset.vz = (short)tempVector.vz;
-            int r = Rnd(numParts);
-            hook.Part = (unsigned short)r;
+            hook.Offset.vx = tempVector.vx;
+            hook.Offset.vz = tempVector.vz;
+            hook.Part = Rnd(numParts);
             M3dUtils_GetDynamicHookPosition(
-                reinterpret_cast<VECTOR *>(pResult),
-                reinterpret_cast<CSuper *>(pBruce),
-                &hook);
-            // Double the particle size for bail
-            int doubledScale = scale;
-            int doubledScaleDecay = scaleDecay;
-            scale = doubledScale + doubledScale;
-            scaleDecay = doubledScaleDecay + doubledScaleDecay;
+                reinterpret_cast<VECTOR *>(&pDust->mPos), pBruce, &hook);
+
+            // Bail clouds start and grow at twice the usual scale.
+            scale *= 2;
+            scaleDecay *= 2;
         } else {
-            // Normal mode
-            apply_random_offset(*pResult, randomOffset, 12);
+            apply_random_offset(pDust->mPos, randomOffset, 12);
         }
-        pDust->CFT4Bit.SetAnim(DAT_800dab10);
-        pDust->CFT4Bit.SetSemiTransparent();
-        pDust->CFT4Bit.ChooseRandomFrame();
-        unsigned short finalScale = (unsigned short)scale;
-        pDust->CFT4Bit.mAnimSpeed = 85;
-        pDust->CFT4Bit.mScale = finalScale;
-        unsigned int dustTint = (unsigned int)tint;
-        pDust->CFT4Bit.SetTint(dustTint, dustTint, dustTint);
-        unsigned short finalTransDecay = (unsigned short)transDecay;
-        unsigned short finalScaleDecay = (unsigned short)scaleDecay;
-        pDust->CFT4Bit.mTransDecay = finalTransDecay;
-        pDust->CFT4Bit.mScaleDecay = finalScaleDecay;
+        pDust->SetAnim("smoke");
+        pDust->SetSemiTransparent();
+        pDust->ChooseRandomFrame();
+        pDust->mAnimSpeed = 85;
+        pDust->mScale = scale;
+        pDust->SetTint(tint, tint, tint);
+        pDust->mTransDecay = transDecay;
+        pDust->mScaleDecay = scaleDecay;
         insert_dust(pDust);
     }
 }
 
 
+/** Read a colour byte from the particle command word. */
+static inline Uint8 DustChannel(const Uint32 &color, int channel)
+{
+    return reinterpret_cast<const Uint8 *>(&color)[channel];
+}
+
 /**
  * Insert a particle, replacing the dimmest live particle when full.
  *
  * Address:   0x8006BB60
- * Mangled:   insert_dust__4DustP8CFlatBit
- * Demangled: Dust::insert_dust(CFlatBit *)
+ * Dust::insert_dust(CFlatBit *)
  *
- * @param pDust  Dust to operate on.
+ * @param pDust  New dust particle to add.
  */
 void Dust::insert_dust(CFlatBit *pDust) {
-    // Clean locals reschedule the full replacement path (40 real and two
-    // relocation mismatches), so retain the target's count/index registers.
-    register int count asm("$3") = mDustCount;
-    if (count < 12) {
-        register int idx asm("$2");
-        idx = count * 4;
-        DUST_STACK_SLOT_AT_BYTE_OFFSET(this, idx) = pDust;
-        mDustCount = mDustCount + 1;
+    if (mDustCount < 12) {
+        mDustStack[mDustCount] = pDust;
+        mDustCount++;
         return;
     }
 
     int unusedSlot = -1;
-    int dimmestColor = 65535;
-    int i = 0;
-    CFlatBit **base = mDustStack;
-    if (count > 0) {
-        int countLoop = count;
-        CFlatBit **slot = base;
-        do {
-            struct CFlatBit *oldDust = *slot;
-            int newColor = (int)oldDust->CFT4Bit.mColour.Components.mRed
-                         + (int)oldDust->CFT4Bit.mColour.Components.mGreen
-                         + (int)oldDust->CFT4Bit.mColour.Components.mBlue;
-            if (newColor < dimmestColor) {
-                dimmestColor = newColor;
-                unusedSlot = i;
-            }
-            i++;
-            slot++;
-        } while (i < countLoop);
+    int dimmestColor = USHRT_MAX;
+    for (int i = 0; i < mDustCount; i++) {
+        const Uint32 &color = mDustStack[i]->mCodeBGR;
+        int newColor = DustChannel(color, 0) + DustChannel(color, 1) +
+                       DustChannel(color, 2);
+        if (newColor < dimmestColor) {
+            dimmestColor = newColor;
+            unusedSlot = i;
+        }
     }
 
-    int offset = unusedSlot * 4;
-    CFlatBit **target =
-        (CFlatBit **)((char *)base + offset);
-    struct CFlatBit *oldDust = *target;
-    if (oldDust != 0) {
-        oldDust->CFT4Bit.CBit._vf->destroy(&oldDust->CFT4Bit.CBit, 3);
-    }
-    *target = pDust;
+    delete mDustStack[unusedSlot];
+    mDustStack[unusedSlot] = pDust;
 }
 
 
 /**
- * Dispatch terrain parameters to the active dust mode.
+ * Look up the particle parameters for a terrain type in the current dust mode
+ * (landing, bail or braking).  Nothing is written for any other mode.
  *
  * Address:   0x8006BC48
- * Mangled:   get_terrain_parameters__4DustiPsPUcT2T2PiPi
- * Demangled: Dust::get_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
- *            Dispatches by the manager's named dust-mode field.
+ * Dust::get_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
  *
- * @param terrainType  Terrain type code.
- * @param pScale  Scale to operate on.
- * @param pTint  Tint to operate on.
- * @param pTransDecay  TransDecay to operate on.
- * @param pScaleDecay  ScaleDecay to operate on.
- * @param pNumClouds  NumClouds to operate on.
- * @param pRandomOffset  RandomOffset to operate on.
+ * @param terrainType  Terrain type to look up.
+ * @param pScale  Receives the starting particle scale.
+ * @param pTint  Receives the grey tint level.
+ * @param pTransDecay  Receives the per-frame tint fade.
+ * @param pScaleDecay  Receives the per-frame scale growth.
+ * @param pNumClouds  Receives the number of clouds to generate.
+ * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_terrain_parameters(
     int terrainType, short *pScale, unsigned char *pTint,
-    short *pTransDecay, short *pScaleDecay, DustCloudCount *pNumClouds,
+    short *pTransDecay, short *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (mDustType) {
-    case 0:
+    case LandingDust:
         get_land_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
         break;
-    case 1:
+    case BailDust:
         get_bail_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
         break;
-    case 2:
+    case BrakeDust:
         get_brake_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
@@ -366,73 +257,72 @@ void Dust::get_terrain_parameters(
 
 
 /**
- * Select particle parameters for ordinary landing dust.
+ * Select landing-dust particle parameters.  Terrain types 3 and 6 raise dust;
+ * every other terrain gets zero for every parameter, so no clouds.
  *
  * Address:   0x8006BCF8
- * Mangled:   get_land_terrain_parameters__4DustiPsPUcT2T2PiPi
- * Demangled: Dust::get_land_terrain_parameters(int, short*, unsigned char*, short*, short*, int*, int*)
- *            Leaf function: switch on terrain type, sets 6 output parameters
+ * Dust::get_land_terrain_parameters(int, short*, unsigned char*, short*, short*, int*, int*)
  *
- * @param terrainType  Terrain type code.
- * @param pScale  Scale to operate on.
- * @param pTint  Tint to operate on.
- * @param pTransDecay  TransDecay to operate on.
- * @param pScaleDecay  ScaleDecay to operate on.
- * @param pNumClouds  NumClouds to operate on.
- * @param pRandomOffset  RandomOffset to operate on.
+ * @param terrainType  Terrain type to look up.
+ * @param pScale  Receives the starting particle scale.
+ * @param pTint  Receives the grey tint level.
+ * @param pTransDecay  Receives the per-frame tint fade.
+ * @param pScaleDecay  Receives the per-frame scale growth.
+ * @param pNumClouds  Receives the number of clouds to generate.
+ * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_land_terrain_parameters(
     int terrainType, short *pScale, unsigned char *pTint,
-    short *pTransDecay, short *pScaleDecay, DustCloudCount *pNumClouds,
+    short *pTransDecay, short *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset)
 {
-    if (terrainType == 3) goto land_case3;
-    if (terrainType != 6) goto land_default;
-    // case 6
-    *pScale = 1024;
-    *pTint = 64;
-    *pTransDecay = 8;
-    *pScaleDecay = 64;
-    *pNumClouds = 12;
-    *pRandomOffset = 32;
-    return;
-land_case3:
-    *pScale = 256;
-    *pTint = 64;
-    *pTransDecay = 1;
-    *pScaleDecay = 8;
-    *pNumClouds = 8;
-    *pRandomOffset = 16;
-    return;
-land_default:
-    *pScale = 0;
-    *pTint = 0;
-    *pTransDecay = 0;
-    *pScaleDecay = 0;
-    *pNumClouds = 0;
-    *pRandomOffset = 0;
+    switch (terrainType) {
+    case 6:
+        *pScale = 1024;
+        *pTint = 64;
+        *pTransDecay = 8;
+        *pScaleDecay = 64;
+        *pNumClouds = 12;
+        *pRandomOffset = 32;
+        break;
+    case 3:
+        *pScale = 256;
+        *pTint = 64;
+        *pTransDecay = 1;
+        *pScaleDecay = 8;
+        *pNumClouds = 8;
+        *pRandomOffset = 16;
+        break;
+    default:
+        *pScale = 0;
+        *pTint = 0;
+        *pTransDecay = 0;
+        *pScaleDecay = 0;
+        *pNumClouds = 0;
+        *pRandomOffset = 0;
+        break;
+    }
 }
 
 
 /**
- * Select particle parameters for bail dust.
+ * Select bail-dust particle parameters.  Terrain types 2, 3, 5, 8 and 13 raise
+ * dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * Address:   0x8006BD94
- * Mangled:   get_bail_terrain_parameters__4DustiPsPUcT2T2PiPi
- * Demangled: Dust::get_bail_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
- *            Switch on terrain type, sets 6 output parameters for bail dust
+ * Dust::get_bail_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
  *
- * @param terrainType  Terrain type code.
- * @param pScale  Scale to operate on.
- * @param pTint  Tint to operate on.
- * @param pTransDecay  TransDecay to operate on.
- * @param pScaleDecay  ScaleDecay to operate on.
- * @param pNumClouds  NumClouds to operate on.
- * @param pRandomOffset  RandomOffset to operate on.
+ * @param terrainType  Terrain type to look up.
+ * @param pScale  Receives the starting particle scale.
+ * @param pTint  Receives the grey tint level.
+ * @param pTransDecay  Receives the per-frame tint fade.
+ * @param pScaleDecay  Receives the per-frame scale growth.
+ * @param pNumClouds  Receives the number of clouds to generate.
+ * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_bail_terrain_parameters(
     int terrainType, short *pScale, unsigned char *pTint,
-    short *pTransDecay, short *pScaleDecay, DustCloudCount *pNumClouds,
+    short *pTransDecay, short *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (terrainType) {
     case 3:
@@ -444,14 +334,8 @@ void Dust::get_bail_terrain_parameters(
         *pRandomOffset = 4;
         break;
     case 2:
-    case 4:
     case 5:
-    case 7:
     case 8:
-    case 9:
-    case 10:
-    case 11:
-    case 12:
     case 13:
         *pScale = 64;
         *pTint = 64;
@@ -473,24 +357,23 @@ void Dust::get_bail_terrain_parameters(
 
 
 /**
- * Select particle parameters for braking dust.
+ * Select braking-dust particle parameters.  Terrain types 2, 3, 8 and 13 raise
+ * dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * Address:   0x8006BE4C
- * Mangled:   get_brake_terrain_parameters__4DustiPsPUcT2T2PiPi
- * Demangled: Dust::get_brake_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
- *            If-else chain on terrain type, sets 6 output parameters for brake dust
+ * Dust::get_brake_terrain_parameters(int, short *, unsigned char *, short *, short *, int *, int *)
  *
- * @param terrainType  Terrain type code.
- * @param pScale  Scale to operate on.
- * @param pTint  Tint to operate on.
- * @param pTransDecay  TransDecay to operate on.
- * @param pScaleDecay  ScaleDecay to operate on.
- * @param pNumClouds  NumClouds to operate on.
- * @param pRandomOffset  RandomOffset to operate on.
+ * @param terrainType  Terrain type to look up.
+ * @param pScale  Receives the starting particle scale.
+ * @param pTint  Receives the grey tint level.
+ * @param pTransDecay  Receives the per-frame tint fade.
+ * @param pScaleDecay  Receives the per-frame scale growth.
+ * @param pNumClouds  Receives the number of clouds to generate.
+ * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_brake_terrain_parameters(
     int terrainType, short *pScale, unsigned char *pTint,
-    short *pTransDecay, short *pScaleDecay, DustCloudCount *pNumClouds,
+    short *pTransDecay, short *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     if (terrainType != 3) goto not3;
     goto case3;
@@ -528,44 +411,24 @@ def:
 
 
 /**
- * Apply independent random horizontal offsets to a particle position.
+ * Add independent random offsets to a position's X and Z.  Each offset is
+ * drawn from [-2 * randomRange, 2 * randomRange) and then shifted left by
+ * shiftAmount.
  *
  * Address:   0x8006BF0C
- * Mangled:   apply_random_offset__4DustR7CVectorii
- * Demangled: Dust::apply_random_offset(CVector &, int, int)
- *            Applies random offset to vec.x and vec.z, range scaled by 4, shifted by shift
+ * Dust::apply_random_offset(CVector &, int, int)
  *
- * @param pos  Position vector.
- * @param randomRange  Exclusive random range before centering.
- * @param shiftAmount  Fixed-point shift applied to each offset.
+ * @param pos  Position to scatter in place.
+ * @param randomRange  Scatter size; offsets span four times this value.
+ * @param shiftAmount  Left shift applied to each offset (12 converts whole
+ *                     units to fixed point).
  */
-// Shared Dust member function
 void Dust::apply_random_offset(
     CVector &pos, int randomRange, int shiftAmount) {
-    int range4 = randomRange << 2;
-    int r = Rnd(range4);
-    int sh = shiftAmount;
-    int neg_half = -(range4 >> 1);
-    int offset = neg_half + r;
-
-    int val = pos.vx;
-    int off = offset << sh;
-    pos.vx = val + off;
-    r = Rnd(range4);
-    offset = neg_half + r;
-    sh = offset << sh;
-    pos.vz = pos.vz + sh;
-}
-
-/**
- * Destroy the owner-local CClass base and optionally release its storage.
- *
- * GCC emitted this private copy last in the owner's text, so it remains at
- * the end of the translation unit.
- */
-static void __DOT__6CClass_8006BF8C(CClass *self, int flags) {
-    self->vtable = &__vt_4Dust_base;
-    if (flags & 1) {
-        CClass::operator delete(self);
-    }
+    const int span = 4 * randomRange;
+    // Shift unsigned values to preserve the low word for negative offsets.
+    int offset = -(span >> 1) + Rnd(span);
+    pos.vx += Uint32(offset) << shiftAmount;
+    offset = -(span >> 1) + Rnd(span);
+    pos.vz += Uint32(offset) << shiftAmount;
 }

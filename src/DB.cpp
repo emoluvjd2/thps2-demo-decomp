@@ -1,29 +1,8 @@
 // Double-buffered display setup and GPU frame submission.
 
-#define DB_BUFFER_LAYOUT
-#define DB_OWNER_DECLARATIONS
-#include "DB.h"
-#undef DB_OWNER_DECLARATIONS
-#undef DB_BUFFER_LAYOUT
-
-/*
- * DB-owned data and the foreign state used by this owner remain local to the
- * translation unit.  Their declaration spelling and encounter point preserve
- * the target's absolute-versus-GP-relative addressing decisions.
- */
-#define DB_DECLARE_OWNER_ADDRESS_VIEWS
-#include "DB.h"
-#define POLYBUFFERSIZE_OWNER_DECLARATION
+#include "PDOUBLEBUFFER.h"
 #include "POLYBUFFERSIZE.h"
-#define DOUBLEBUFFER_DECLARE_KNOWN_BOUND
 #include "DOUBLEBUFFER.h"
-#undef DOUBLEBUFFER_DECLARE_KNOWN_BOUND
-#define PDOUBLEBUFFER_OWNER_DECLARATIONS
-#include "PDOUBLEBUFFER.h"
-#undef PDOUBLEBUFFER_OWNER_DECLARATIONS
-#define PDOUBLEBUFFER_DECLARE_OWNER_ADDRESS_VIEWS
-#include "PDOUBLEBUFFER.h"
-
 #include "GLEVEL.h"
 #include "BMR.h"
 #include "M3DINIT.h"
@@ -32,39 +11,38 @@
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
-
-enum {
-    DbBufferCount = 2,
-    DbScreenWidth = 512,
-    DbScreenHeight = 240,
-    DbFrameBufferHeight = 256,
-    DbFullVramHeight = 511,
-    DbBasePolyBufferSize = 97280,
-    DbCachedAddressMask = 0x7FFFFFFF
-};
-
-/** The two GPU display buffers, initialized before the first frame is built. */
-SDoubleBuffer DoubleBuffer[DbBufferCount]
-    __attribute__((section(".data"))) = {{0}};
-
-/**
- * The ordering-table word follows Db_Init's display-area constant and the two
- * reserved buffer-pointer words in this owner's small-data contribution.
- */
-/** Legacy global ordering-table pointer owned by the display-buffer module. */
-unsigned int *OrderingTable;
-
 #include <LIBAPI.H>
 #include "MAIN.h"
 #include "M3DASM_FLAT.h"
 #include "MEM.h"
 
-/** Convert the CPU polygon-buffer pointer to the address consumed by DMA. */
-static inline unsigned int *Db_GetDmaPolyAddress(SDoubleBuffer *buffer)
-{
-    return reinterpret_cast<unsigned int *>(
-        reinterpret_cast<unsigned int>(buffer->Polys) & DbCachedAddressMask);
-}
+/** Nonzero while a background image replaces the clear colour. */
+int Db_Background = 0;
+unsigned int Db_SkyColor = 0;
+int POLYBUFFERSIZE = 0;
+/** Number of entries in the current ordering table. */
+int CurrentOTSize = 0;
+SDoubleBuffer *pDoubleBuffer;
+/** The display buffer not being built. */
+SDoubleBuffer *pOtherBuffer;
+/** Global ordering-table pointer. */
+unsigned int *OrderingTable;
+unsigned int *pPoly;
+/** The display buffer Db_WaitRender waits on. */
+SDoubleBuffer *pVB;
+
+#include "DB.h"
+#include "ORDERINGTABLE.h"
+
+enum {
+    DbBufferCount = 2,
+    DbFrameBufferHeight = 256,
+    DbFullVramHeight = 511,
+    DbBasePolyBufferSize = 97280
+};
+
+/** The two GPU display buffers, initialized before the first frame is built. */
+SDoubleBuffer DoubleBuffer[DbBufferCount] = {{0}};
 
 /**
  * Return the active ordering-table depth.
@@ -77,12 +55,15 @@ int Db_OTSize(void)
 }
 
 /**
- * Apply the configured sky-clear color to both drawing environments.
+ * Apply Db_SkyColor to both drawing environments.
+ *
+ * A value of -1 disables background clearing; any other value enables it and
+ * clears to that 0xRRGGBB colour.
  */
 void Db_UpdateSky(void)
 {
     unsigned int skyColor = Db_SkyColor;
-    if (skyColor == static_cast<unsigned int>(-1))
+    if (skyColor == -1)
     {
         SDoubleBuffer *buffers = DoubleBuffer;
         buffers[0].Draw.isbg = 0;
@@ -90,14 +71,12 @@ void Db_UpdateSky(void)
     }
     else
     {
-        // These cursors keep one array base live across the component stores;
-        // direct indexing changes fifteen of this function's 23 instructions.
         SDoubleBuffer *buffers = DoubleBuffer;
         buffers[0].Draw.isbg = 1;
         buffers[0].Draw.r0 = skyColor >> 16;
         buffers[0].Draw.g0 = skyColor >> 8;
         buffers[1].Draw.isbg = 1;
-        unsigned char b = static_cast<unsigned char>(Db_SkyColor);
+        unsigned char b = Db_SkyColor;
         SDoubleBuffer *secondBuffer = buffers + 1;
         secondBuffer->Draw.r0 = skyColor >> 16;
         secondBuffer->Draw.g0 = skyColor >> 8;
@@ -111,9 +90,9 @@ void Db_UpdateSky(void)
  */
 void Db_CallBack(void)
 {
-    SDoubleBuffer *buffers = DoubleBuffer;
+    int i;
 
-    if (buffers[0].Rendering == 0 && buffers[1].Rendering == 0)
+    if (DoubleBuffer[0].Rendering == 0 && DoubleBuffer[1].Rendering == 0)
     {
         return;
     }
@@ -124,21 +103,13 @@ void Db_CallBack(void)
         return;
     }
 
-    int i = 0;
-    // Hoisting the ready value preserves its allocation across the loop;
-    // spelling the literal at the store changes three instructions.
-    int ready = 1;
-    int *readyFlag = &buffers->FlipNow;
-    int *renderingFlag = &buffers->Rendering;
     for (i = 0; i < DbBufferCount; i++)
     {
-        if (*renderingFlag != 0)
+        if (DoubleBuffer[i].Rendering != 0)
         {
-            *renderingFlag = 0;
-            *readyFlag = ready;
+            DoubleBuffer[i].Rendering = 0;
+            DoubleBuffer[i].FlipNow = 1;
         }
-        readyFlag += sizeof(SDoubleBuffer) / sizeof(*readyFlag);
-        renderingFlag += sizeof(SDoubleBuffer) / sizeof(*renderingFlag);
     }
 }
 
@@ -153,19 +124,16 @@ void Db_Vblank(void)
         {
             if (DoubleBuffer[i].FlipNow)
             {
-                int *lastVblanks = &DoubleBuffer[i].LastVblanks;
-                unsigned int currentVblanks;
-                // Vblanks and these flags are interrupt-shared. Preserve both
-                // counter samples and publish the post-call state in this order.
-                // Folding either local changes 5-101 instructions because it
-                // shortens the buffer-address lifetimes across PutDispEnv.
-                currentVblanks = Vblanks;
+                int &lastVblanks = DoubleBuffer[i].LastVblanks;
+                // The demo reads the interrupt clock on either side of the flip.
+                // Only the second read timestamps the completed display change.
+                (void)Vblanks;
                 PutDispEnv(&DoubleBuffer[1 - i].Disp);
-                currentVblanks = Vblanks;
+                const unsigned int currentVblanks = Vblanks;
                 DoubleBuffer[i].FlipNow = 0;
                 DoubleBuffer[i].Visible = 1;
                 DoubleBuffer[1 - i].Visible = 0;
-                *lastVblanks = currentVblanks;
+                lastVblanks = currentVblanks;
             }
         }
     }
@@ -182,8 +150,8 @@ void Db_Vblank(void)
                 DoubleBuffer[i].RenderNow = 0;
                 DoubleBuffer[i].Rendering = 1;
                 PutDrawEnv(&DoubleBuffer[i].Draw);
-                DrawOTag(reinterpret_cast<unsigned long *>(
-                    DoubleBuffer[i].PanelOT + Db_OTSize() - 1));
+                DrawOTag((unsigned long *)(DoubleBuffer[i].PanelOT +
+                                           Db_OTSize() - 1));
             }
         }
     }
@@ -194,30 +162,25 @@ void Db_Vblank(void)
  */
 void Db_WaitRender(void)
 {
-    // This initial cursor must occupy $v0 so the callback wait loop retains
-    // the target load schedule; an ordinary local changes ten instructions.
-    register SDoubleBuffer *buffer asm("$2") = pDoubleBuffer;
-    int renderNow = buffer->RenderNow;
-    pVB = buffer;
+    int renderNow = pDoubleBuffer->RenderNow;
+    pVB = pDoubleBuffer;
 
     if (renderNow != 0)
     {
         do
         {
             Pause(1);
-            buffer = pVB;
-        } while (buffer->RenderNow != 0);
+        } while (pVB->RenderNow != 0);
     }
 
-    buffer = pDoubleBuffer;
-    if (buffer->Rendering != 0)
+    if (pDoubleBuffer->Rendering != 0)
     {
         DrawSync(0);
         Db_CallBack();
     }
 
     int otsize = Db_OTSize();
-    ClearOTagR(reinterpret_cast<unsigned long *>(pDoubleBuffer->PanelOT),
+    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT,
               otsize);
 
     pPoly = Db_GetDmaPolyAddress(pDoubleBuffer);
@@ -243,25 +206,20 @@ void Db_Render(void)
 
     CompactOTagR(pDoubleBuffer->PanelOT, Db_OTSize());
 
+    SDoubleBuffer *buffers = DoubleBuffer;
+    SDoubleBuffer *nextBuffer = buffers;
+    SDoubleBuffer *activeBuffer = pDoubleBuffer;
+    activeBuffer->RenderNow = 1;
+    if (activeBuffer == buffers)
     {
-        // The old compiler must keep this array base in $v1 across both
-        // comparisons. Ordinary/reordered locals changed 3-12 instructions,
-        // so only the base retains a legacy allocation annotation.
-        register SDoubleBuffer *buffers asm("$3") = DoubleBuffer;
-        SDoubleBuffer *nextBuffer = buffers;
-        SDoubleBuffer *activeBuffer = pDoubleBuffer;
-        activeBuffer->RenderNow = 1;
-        if (activeBuffer == buffers)
-        {
-            nextBuffer = buffers + 1;
-        }
-        pDoubleBuffer = nextBuffer;
-        if (nextBuffer == buffers)
-        {
-            buffers = buffers + 1;
-        }
-        pOtherBuffer = buffers;
+        nextBuffer = buffers + 1;
     }
+    pDoubleBuffer = nextBuffer;
+    if (nextBuffer == buffers)
+    {
+        buffers = buffers + 1;
+    }
+    pOtherBuffer = buffers;
 }
 
 /**
@@ -291,7 +249,7 @@ void Db_Init(void)
     DrawSync(0);
 
     Db_SkyColor = 0;
-    CurrentOTSize = (GNumberOfPlayers << 12) + 2;
+    CurrentOTSize = GNumberOfPlayers * DbViewportEntries + DbPanelEntries;
     POLYBUFFERSIZE =
         Levels[GLevel].ExtraPolyBuffer[GNumberOfPlayers - 1] +
         DbBasePolyBufferSize;
@@ -299,16 +257,16 @@ void Db_Init(void)
     if (DoubleBuffer[0].Polys == 0)
     {
         DoubleBuffer[0].Polys =
-            static_cast<unsigned char *>(Mem_New(POLYBUFFERSIZE * 2, 1, 1));
+            (unsigned char *)Mem_New(POLYBUFFERSIZE * 2, 1, 1);
         DoubleBuffer[1].Polys = DoubleBuffer[0].Polys + POLYBUFFERSIZE;
 
-        DoubleBuffer[0].PanelOT = static_cast<unsigned int *>(Mem_New(
-            (Db_OTSize() << 2) | 2, 1, 1));
-        DoubleBuffer[0].OrderingTable = DoubleBuffer[0].PanelOT + 2;
+        DoubleBuffer[0].PanelOT =
+            (unsigned int *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+        DoubleBuffer[0].OrderingTable = DoubleBuffer[0].PanelOT + DbPanelEntries;
 
-        DoubleBuffer[1].PanelOT = static_cast<unsigned int *>(Mem_New(
-            (Db_OTSize() << 2) | 2, 1, 1));
-        DoubleBuffer[1].OrderingTable = DoubleBuffer[1].PanelOT + 2;
+        DoubleBuffer[1].PanelOT =
+            (unsigned int *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+        DoubleBuffer[1].OrderingTable = DoubleBuffer[1].PanelOT + DbPanelEntries;
     }
 
     DoubleBuffer[0].Top = 0;
@@ -342,8 +300,7 @@ void Db_Init(void)
             DoubleBuffer[i].Window.y = DoubleBuffer[i].Top;
             DoubleBuffer[i].Window.w = DbScreenWidth;
             DoubleBuffer[i].Window.h = DbScreenHeight;
-            ClearOTagR(reinterpret_cast<unsigned long *>(
-                           DoubleBuffer[i].PanelOT),
+            ClearOTagR((unsigned long *)DoubleBuffer[i].PanelOT,
                        Db_OTSize());
         }
     }
@@ -365,15 +322,6 @@ void Db_Init(void)
 }
 
 /**
- * Reserve the two small-data words occupied by the active and alternate
- * buffer pointers. Defining them here would place their labels after their
- * first use, making ASPSX choose absolute loads instead of the target's
- * GP-relative form.
- */
-static unsigned int DbSharedBufferPointers[2]
-    __attribute__((section(".sdata"))) = {0, 0};
-
-/**
  * Exchange display buffers without submitting a frame, then clear the new OT.
  */
 void Db_FlipClear(void)
@@ -382,7 +330,7 @@ void Db_FlipClear(void)
     pDoubleBuffer = pDoubleBuffer == DoubleBuffer
         ? DoubleBuffer + 1 : DoubleBuffer;
     int size = Db_OTSize();
-    ClearOTagR(reinterpret_cast<unsigned long *>(pDoubleBuffer->PanelOT),
+    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT,
               size);
     pPoly = Db_GetDmaPolyAddress(pDoubleBuffer);
     CalcPolyBufferEnd();
@@ -407,7 +355,7 @@ void Db_DisplayDraw(void)
             r.y = pDoubleBuffer->Top;
             r.w = DbScreenWidth;
             r.h = DbScreenHeight;
-            LoadImage(&r, reinterpret_cast<unsigned long *>(pBMR));
+            LoadImage(&r, (unsigned long *)pBMR);
             DrawSync(0);
             goto after_bg;
         }
@@ -416,15 +364,11 @@ void Db_DisplayDraw(void)
 after_bg:
     CompactOTagR(pDoubleBuffer->PanelOT, Db_OTSize());
 
-    // The post-compaction sample must remain in $v1; an ordinary or direct
-    // condition commutes two instructions in the final submission path.
-    register int bg2 asm("$3") = Db_Background;
-    if (bg2 != 0)
+    if (Db_Background != 0)
     {
         DrawSync(0);
     }
 
     int otsize2 = Db_OTSize();
-    DrawOTag(reinterpret_cast<unsigned long *>(
-        pDoubleBuffer->PanelOT + otsize2 - 1));
+    DrawOTag((unsigned long *)(pDoubleBuffer->PanelOT + otsize2 - 1));
 }

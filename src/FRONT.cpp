@@ -1,41 +1,86 @@
 // FRONT.cpp -- Front-end menus, pause flow, and level-loading coordination.
-// Compiled with the original GCC 2.91.66 PSX toolchain.
 
 #include <STDDEF.H>
 #include <LIBGTE.H>
-#define FRONT_OWNER_DECLARATIONS
 #include "FRONT.h"
-#undef FRONT_OWNER_DECLARATIONS
 #include "M3DINIT.h"
 #include "INIT.h"
 #include "LEVELEDITOR_STATE.h"
 #include "PHYSICS.h"
+#include "BIT.h"
 #include "RFRONT.h"
 #include "VIDEO.h"
 #include "STATS.h"
+#include "STARTUPGAMESTATE.h"
+#include "FRONTFLOWSTATE.h"
+#include "STARTSCREEN.h"
+#include "DEMOTIMER.h"
+#include "SOUNDLEVELS.h"
+#include "FRONTSTATUS.h"
+#include "YESNOMENU.h"
+#include "FRONTCHEATS.h"
+#include "CURRENTGAMELEVEL.h"
+#include "GLEVEL.h"
+#include "VIDEOINFO.h"
+#include "GENERATELEVEL.h"
+#include "OTENTRY.h"
+#include "PDOUBLEBUFFER.h"
+#include "PAUSEDSPRITE.h"
+#include "globals.h"
+#include "CMENU.h"
+#include "FONTTOOLS.h"
+#include "TEXTEFFECTS.h"
+#include "PAD.h"
+#include "PSXREGION.h"
+#include <LIBGPU.H>
+#include "LOCALTXT.h"
+#include "SVIDEOINFO.h"
+#include "SCREENTOOLS.h"
+#include "CBRUCE.h"
+#include "CTAPE.h"
+#include "SANIMFRAME.h"
+#include "SFX.h"
+#include "LEVELGEN.h"
+#include "MESS.h"
+#include "LEVELGENERATOR.h"
+#include "PANEL.h"
+#include "TAPES.h"
+#include "TRIG.h"
+#include "SHELL.h"
+#include "CARD.h"
+#include "CAREER.h"
+#include "FLASH.h"
+#include "MIPS.h"
+#include "UTILS.h"
+#include "FONT.h"
+#include "COMPCHECK_H.h"
+#include "MECHLIST.h"
+#include "IMAGE.h"
+#include "SPRITE.h"
+#include "PROMPTSCREENELEMENT.h"
+#include "DB.h"
+#include "GAMEPREFERENCES.h"
+#include "FRONTTIMERS.h"
 
-    // Primitive types
-    typedef unsigned char u8;
-    typedef unsigned short u16;
-    typedef unsigned int u32;
-    typedef signed char s8;
-    typedef signed short s16;
-    typedef signed int s32;
-    typedef unsigned char uchar;
-    typedef unsigned short ushort;
-    typedef unsigned int uint;
-    typedef unsigned char byte;
-    typedef int undefined;
-    typedef char undefined1;
-    typedef short undefined2;
-    typedef int undefined4;
-    typedef unsigned long ulong;
-    typedef unsigned char undefined3[3];
+/* Collected-tape objects and the HORSE falling-text effect. */
+#include "GTAPE.h"
+#include "MAIN.h"
+#include "COMPETITION.h"
+#include <STDIO.H>
+#include <MEMORY.H>
+#include <STRINGS.H>
+#include "GSKATER_STATE.h"
+#include "RCOSSIN.h"
+#include "RESTARTNAMETABLES.h"
+#include "FILEIO.h"
+#include "SPOOL.h"
+#include "CREATE.h"
+#include "RAIL.h"
+#include "DEMONAME.h"
 
-    // Small front-end records are defined below or in FRONT.cpp's owner-local layout block.
-
-    // Forward declarations for large/opaque types
+    // Forward declarations
     struct SAnimFrame;
+    class CItem;
     struct CBody;
     struct CSuper;
     struct EditorOutModel;
@@ -50,115 +95,7 @@
     struct SCareer;
     struct SVideoInfo;
     struct SDoubleBuffer;
-    struct CMenu;
     struct Sprite;
-
-    // Save-game and front-end preference records are defined below.
-
-    // Front-end memcard enums and local helper layout
-    enum EMemCardState
-    {
-        SVSTATUS_CHECKINGCARDPAUSE = 0,
-        SVSTATUS_CHECKINGCARD = 1,
-        SVSTATUS_ENTERNAME = 2,
-        SVSTATUS_OKTOOVERWRITE = 3,
-        SVSTATUS_SAVING = 4,
-        SVSTATUS_SAVING2 = 5,
-        SVSTATUS_SAVEFAILED = 6,
-        SVSTATUS_SAVECOMPLETED = 7,
-        SVSTATUS_CARDFULL = 8,
-        SVSTATUS_INSERTCARD = 9,
-        SVSTATUS_UNFORMATTEDCARD = 10,
-        SVSTATUS_FORMATTING = 11,
-        SVSTATUS_FORMATFAILED = 12,
-        SVSTATUS_FORMATSUCCEEDED = 13,
-        SVSTATUS_DELETEQUERY = 14,
-        LVSTATUS_CHECKINGCARDPAUSE = 15,
-        LVSTATUS_CHECKINGCARD = 16,
-        LVSTATUS_INSERTCARD = 17,
-        LVSTATUS_UNFORMATTEDCARD = 18,
-        LVSTATUS_NOFILES = 19,
-        LVSTATUS_SELECTFILE = 20,
-        LVSTATUS_LOADING = 21,
-        LVSTATUS_LOADFAILED = 22,
-        LVSTATUS_LOADCOMPLETED = 23,
-        LVSTATUS_FULLCARDCHECK = 24,
-        LVSTATUS_FULLCARDWARNING = 25,
-        LVSTATUS_HIRESREFRESH1 = 26,
-        LVSTATUS_HIRESREFRESH2 = 27,
-        LVSTATUS_HIRESREFRESH3 = 28,
-        LVSTATUS_BUILDMENU = 29,
-        LCSTATUS_CHECKINGCARDPAUSE = 30,
-        LCSTATUS_CHECKINGCARD = 31,
-        LCSTATUS_INSERTCARD = 32,
-        LCSTATUS_NOFILES = 33,
-        LCSTATUS_SELECTFILE = 34,
-        LCSTATUS_LOADING = 35,
-        LCSTATUS_LOADFAILED = 36,
-        LCSTATUS_LOADCOMPLETED = 37,
-    };
-
-    enum EPausedStatus
-    {
-        STATUS_NORMAL = 0,
-        STATUS_PAUSEDMENU = 1,
-        STATUS_SKIPTORESTART = 2,
-        STATUS_REALLYQUIT = 3,
-        STATUS_PADUNPLUGGED = 4,
-        STATUS_SAVEGAME = 5,
-        STATUS_QUITSAVE = 6,
-        STATUS_MEDALSAVE = 7,
-        STATUS_ENDLEVELFADESCREEN = 8,
-        STATUS_DOSAVEFADESCREEN = 9,
-        STATUS_NOSAVEFADESCREEN = 10,
-        STATUS_GOTTAPE = 11,
-        STATUS_TAPESAVE = 12,
-        STATUS_STATS = 13,
-        STATUS_ENDINGSCREEN = 14,
-        STATUS_VIDEOSCREEN = 15,
-        STATUS_VIDEOSCREEN2 = 16,
-        STATUS_REALLYMAINMENU = 17,
-        STATUS_MEMCARDMENUS = 18,
-        STATUS_ENDHEAT = 19,
-        STATUS_ENDHEATREPLAY = 20,
-        STATUS_ENDHEATJUDGES = 21,
-        STATUS_ENDHEATLADDER = 22,
-        STATUS_ENDHEATWINLOSE = 23,
-        STATUS_ENDHEATMENU = 24,
-        STATUS_ENDHEATVIDEOMENU = 25,
-        STATUS_BEGINHEAT = 26,
-        STATUS_MPC_BEGIN = 27,
-        STATUS_MPC_BEGINHEAT = 28,
-        STATUS_MPC_JUDGES = 29,
-        STATUS_MPC_LADDER = 30,
-        STATUS_MPC_LADDERFINAL = 31,
-        STATUS_MPC_SWITCH = 32,
-        STATUS_MPC_ENDHEAT = 33,
-        STATUS_MPC_WINNER = 34,
-        STATUS_ENDGAME = 35,
-        STATUS_ENDGAMEALLGOLD = 36,
-        STATUS_ENDGAMEPLAYERMOVIE = 37,
-        STATUS_ENDGAMEBAILMOVIE = 38,
-        STATUS_ENDGAMESAVE = 39,
-        STATUS_ENDGAMECREDITS = 40,
-        STATUS_STARTHORSE = 41,
-        STATUS_CHANGEHORSEWORD = 42,
-        STATUS_LOADSUCCESS = 43,
-        STATUS_LOADFAILED = 44,
-        STATUS_HIGHSCORE = 45,
-        STATUS_SETSOUNDLEVELS = 46,
-        STATUS_DUMMY = 47,
-    };
-
-    struct SRECT
-    {
-        short x;
-        short w;
-        short y;
-        short h;
-    };
-
-#include "STARTUPGAMESTATE.h"
 
 struct SFrontBackground {
     char *pLibName;
@@ -169,747 +106,73 @@ struct SFrontBackground {
     int Altitude;
 };
 
-// === Variables (gp-relative in this TU) ===
-#define FRONTFLOWSTATE_OWNER_DECLARATION
-#define FRONTFLOWSTATE_DECLARE_BACKOUT
-#include "FRONTFLOWSTATE.h"
-#define DEMOTIMER_OWNER_DECLARATION
-#include "DEMOTIMER.h"
-#define FRONTFLOWSTATE_OWNER_DECLARATION
-#define FRONTFLOWSTATE_DECLARE_ROLL_CREDITS
-#include "FRONTFLOWSTATE.h"
-#define SOUNDLEVELS_OWNER_DECLARATIONS
-#define SOUNDLEVELS_DECLARE_SFXLEVEL
-#include "SOUNDLEVELS.h"
-#define FRONTSTATUS_OWNER_DECLARATION
-#include "FRONTSTATUS.h"
-#define SOUNDLEVELS_DECLARE_XALEVEL
-#include "SOUNDLEVELS.h"
-#undef SOUNDLEVELS_OWNER_DECLARATIONS
-#define YESNOMENU_OWNER_DECLARATION
-#include "YESNOMENU.h"
+// Globals
 
-// === Variables (absolute in this TU) ===
-#define FRONTCHEATS_ABSOLUTE_DECLARATION
-#include "FRONTCHEATS.h"
-#include "CURRENTGAMELEVEL.h"
-// MAIN owns the shared GBailsList pointer.
-#include "GLEVEL.h"
-#define VIDEOINFO_DECLARE_GVINFO1
-#define VIDEOINFO_DECLARE_GVINFO2
-#include "VIDEOINFO.h"
-#include "GENERATELEVEL.h"
-#include "OTENTRY.h"
-// CREDITS owns the TU-local SKATER_Y_POS word.
-#include "PDOUBLEBUFFER.h"
-#include "PAUSEDSPRITE.h"
+/*
+ * Cheat and HORSE state, used only within this unit.  Uninitialized, and
+ * declared here so that the unit's small data ends with BackOut, StartScreen,
+ * DemoTimer, these words, Paused_SongPos and the front-end timers.
+ */
+int Cheat_AllTapes;
+int GHorseSounded;
+int GHorseScale;
+int GCompoSounded;
+int NextHorseMode;
+int NextHorsePlayer;
+int NextHorseScore;
+int NextHorseRestart;
+int NextHorseLetters[2];
 
-
-#include "globals.h"
-#include "CMENU.h"
-#include "FONTTOOLS.h"
-#include "TEXTEFFECTS.h"
-#include "PAD.h"
-#include "PSXREGION.h"
-#include <LIBGPU.H>
+// Externals
 
 struct SONG_POS;
 struct Texture;
 struct CBruce;
 
-#include "LOCALTXT.h"
-
-/** FRONT-owned replay descriptor slice with the complete array stride. */
-struct SVideoInfo
-{
-    int VideoMode;
-    char reserved_004[0x18];
-    unsigned long NumFrames;
-    char reserved_020[0x2c];
-    int ReplayHighlight;
-    char reserved_050[0x6c];
-    int PlaybackFrozen;
-};
-
-/** FRONT-owned tape view retaining the complete object size. */
-struct CTape
-{
-    /** Reports whether the tape title may be drawn this frame. */
-    static int DisplayTitle();
-    /** Reports whether the continue prompt may be drawn this frame. */
-    static int DisplayContinueButton();
-    /** Advances tape animation and progression messaging. */
-    void AI(int tapeNumber);
-
-    char reserved_000[0x48];
-    void **mVTable;
-    char reserved_04c[0xc8];
-    int mSessionTapeNum;
-    int mTapeNum;
-    char reserved_11c[0x54];
-};
-
-#define SCREENTOOLS_AGGREGATE_LAYOUT
-#define SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
-#include "SCREENTOOLS.h"
-#undef SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
-#undef SCREENTOOLS_AGGREGATE_LAYOUT
-
-/** Body fields read by the front-end menu and save-state paths. */
-struct CBodyFrontView
-{
-    char reserved_000[0x1c];
-    void *mNextItem;
-    char reserved_020[0x9a];
-    short mHealth;
-    char reserved_0bc[0x4c];
-};
-
-struct CSuperFrontView
-{
-    struct CBodyFrontView CBody;
-    char reserved_108[0x88];
-};
-
-/** FRONT-visible leading fields of the skater's panel and run statistics. */
-struct CPanelDataFrontView
-{
-    struct CBruce *mpBruce;
-    unsigned int mTotalScore;
-    unsigned short mPlayerNum;
-    unsigned short mNumTricksLanded;
-    unsigned short mNumBails;
-    unsigned short mNumTricksInCombo;
-    unsigned int mBestComboScore;
-    char mBestComboName[100];
-    char mBestComboName2[100];
-    char mBestComboName3[100];
-    unsigned int mLandedTotal;
-    char reserved_144[0x70];
-    struct Font mTrickFont;
-    struct Font mScoreFont;
-    char reserved_254[0x690];
-};
-
-/** FRONT-owned complete-size skater view. */
-struct CBruce
-{
-    struct CSuperFrontView CSuper;
-    struct CPanelDataFrontView mPanelData;
-    char reserved_a74[0x334];
-    int mSkaterType;
-    int mIndex;
-    int mPlayTime;
-    struct SControl *mPad;
-    int mTags;
-    int mSteals;
-    char reserved_dc0[0xa8];
-    int mJumpInhibit;
-    int mRailInhibit;
-    char reserved_e70[0x2d0];
-    int mSessionTapes;
-    char reserved_1144[0x328];
-};
-
-#include "SANIMFRAME.h"
-
-/**
- * Loading-gauge geometry retained by the loading-screen
- * helpers.  The two fixed rectangles surround a zero-width progress rectangle.
- */
-struct FrontLoadingGaugeState
-{
-    RECT Frame;
-    RECT Interior;
-    unsigned char Color[4];
-    RECT Progress;
-};
-
-typedef char Front_LoadingGaugeState_size_must_be_28[
-    (sizeof(struct FrontLoadingGaugeState) == 28) ? 1 : -1];
-
-typedef char Front_CClass_size_must_be_4[(sizeof(CClass) == 4) ? 1 : -1];
-typedef char Front_SControl_size_must_be_364[(sizeof(SControl) == 0x16c) ? 1 : -1];
-typedef char Front_SPSXRegion_size_must_be_64[(sizeof(SPSXRegion) == 0x40) ? 1 : -1];
-typedef char Front_LocalText_size_must_be_652[(sizeof(LocalText) == 0x28c) ? 1 : -1];
-typedef char Front_SVideoInfo_size_must_be_192[(sizeof(SVideoInfo) == 0xc0) ? 1 : -1];
-typedef char Front_CTape_size_must_be_368[(sizeof(CTape) == 0x170) ? 1 : -1];
-typedef char Front_CBodyView_size_must_be_264[(sizeof(CBodyFrontView) == 0x108) ? 1 : -1];
-typedef char Front_CSuperView_size_must_be_400[(sizeof(CSuperFrontView) == 0x190) ? 1 : -1];
-typedef char Front_CPanelDataView_size_must_be_2276[
-    (sizeof(CPanelDataFrontView) == 0x8e4) ? 1 : -1];
-typedef char Front_CBruce_size_must_be_5228[(sizeof(CBruce) == 0x146c) ? 1 : -1];
-typedef char Front_SEntry_size_must_be_24[(sizeof(SEntry) == 0x18) ? 1 : -1];
-typedef char Front_SDK_VECTOR_size_must_be_16[
-    (sizeof(VECTOR) == 16) ? 1 : -1];
-typedef char Front_SFrontBackground_focus_offset_must_be_12[
-    ((unsigned long)&(((SFrontBackground *)0)->Focus) == 12) ? 1 : -1];
-typedef char Front_SFrontBackground_size_must_be_36[(sizeof(SFrontBackground) == 0x24) ? 1 : -1];
-
-#include "SFX.h"
-#include "LEVELGEN.h"
-#include "MESS.h"
-
-/** Opaque LevelGenerator method surface used while loading a level. */
-struct LevelGenerator
-{
-    /** Constructs a generator for editor or in-game output. */
-    LevelGenerator(bool gameBuild);
-    /** Loads the source models for one level theme. */
-    void LoadModels(char *file);
-    /** Builds a runtime PSX level image and returns its allocated word buffer. */
-    unsigned int *CreatePSX(int *ret_region, bool refresh_models);
-    /** Builds the generated level's trigger data. */
-    void FakeTrig();
-};
-
-#define PANEL_PRIMITIVE_API
-#include "PANEL.h"
-#undef PANEL_PRIMITIVE_API
-#include "TAPES.h"
-#include "TRIG.h"
-#include "SHELL.h"
-#include "CARD.h"
 #include "REDBOOK.h"
-#include "CAREER.h"
-#include "FLASH.h"
-#include "MIPS.h"
-#define CAREER_OWNER_LAYOUT
-#include "CAREER.h"
-#undef CAREER_OWNER_LAYOUT
-#include "UTILS.h"
-#include "PAD.h"
-#include "FONT.h"
-#include "COMPCHECK_H.h"
-
-inline void *operator new(unsigned int, void *p)
-{
-    return p;
-}
-
-// MAIN.SYM places MechList in ordinary data, outside this TU's small-data set.
-#include "MECHLIST.h"
-
-// === Forward type declarations ===
-
-typedef char Front_CMenu_size_must_be_384[
-    (sizeof(CMenu) == 0x180) ? 1 : -1];
 
 /**
- * Original seven-word virtual table emitted beside FRONT's CMenu methods.
+ * Loading-screen main loop, run before a level loads; does nothing.
  *
- * GCC 2.x does not permit taking a C++ destructor's address directly, so the
- * two destructor slots use ABI declarations while ordinary CMenu methods stay
- * expressed as C++ members.
+ * Address:   0x80025F94
+ * LoadingScreen_Main(void)
  */
-struct FrontCMenuVTable
+void LoadingScreen_Main(void)
 {
-    int reserved_00;
-    int reserved_04;
-    void (*destroyMenu)(CMenu *self, int flags);
-    int reserved_0c;
-    int reserved_10;
-    int reserved_14;
-    void (*destroyClass)(CClass *self, int flags);
-};
-
-void Front_CMenuDestructorAbi(CMenu *, int) asm("_._5CMenu");
-extern "C" {
-static void __DOT__6CClass_8002D678(CClass *, int);
-}
-#define FRONT_CMENU_VTABLE_ABI_TYPE FrontCMenuVTable
-#define FRONT_DECLARE_CMENU_VTABLE_ADDRESS_VIEWS
-#include "FRONT.h"
-
-typedef char Front_CMenu_vtable_size_must_be_28[
-    (sizeof(FrontCMenuVTable) == 28) ? 1 : -1];
-
-/** Invoke the deleting-destructor slot shared by front-end menu objects. */
-static inline void Front_DestroyMenu(CMenu *menu)
-{
-    reinterpret_cast<FrontCMenuVTable *>(menu->CClass.vtable)
-        ->destroyMenu(menu, 3);
-}
-
-/** Invoke the same deleting-destructor prefix on a collected tape. */
-static inline void Front_DestroyTape(CTape *tape)
-{
-    reinterpret_cast<FrontCMenuVTable *>(tape->mVTable)
-        ->destroyMenu(reinterpret_cast<CMenu *>(tape), 3);
-}
-
-struct Sprite2;
-
-/** Original Sprite2 virtual-table slots used by the front-end. */
-struct Sprite2VTable {
-    int _vf0;
-    int _vf1;
-    void (*Delete)(Sprite2 *self, int flags);
-    int _vf3;
-    int _vf4;
-    void (*Display)(Sprite2 *self, int x, int y, int flags);
-};
-
-/** Pointer-only Sprite2 view exposing the original virtual-table slots. */
-struct Sprite2 {
-    Sprite2VTable *vtable;
-    void *Transparent;
-    void *Shaded;
-    int TransType;
-    unsigned char R;
-    unsigned char G;
-    unsigned char B;
-    unsigned char JustX;
-    unsigned char JustY;
-    unsigned char reserved_15[3];
-    int Scale;
-    unsigned char reserved_1c[0x20];
-
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    /** Build a sprite from a bitmap file. */
-    Sprite2(char *name, int pack, int sliceWidth, int sliceHeight);
-
-    void Display(int x, int y, int flags)
-    {
-        vtable->Display(this, x, y, flags);
-    }
-
-    void Delete(int flags)
-    {
-        vtable->Delete(this, flags);
-    }
-};
-
-typedef char Front_Sprite2_size_must_be_60[
-    (sizeof(Sprite2) == 0x3c) ? 1 : -1];
-
-#include "SPRITE.h"
-
-typedef char Front_Sprite_size_must_be_24[
-    (sizeof(Sprite) == 0x18) ? 1 : -1];
-
-#include "PROMPTSCREENELEMENT.h"
-
-enum
-{
-    FrontLevelGeneratorStorageSize = 42548,
-    FrontPromptScreenElementStorageSize = 104
-};
-
-/** Common virtual prefix used by temporary level-generator and prompt objects. */
-struct FrontPolymorphicVTable
-{
-    int reserved_00;
-    int reserved_04;
-    void (*Destroy)(void *object, int flags);
-    int reserved_0c;
-    void (*Display)(void *object, int x, int y);
-};
-
-struct FrontPolymorphicView
-{
-    FrontPolymorphicVTable *vtable;
-};
-
-static inline void Front_DestroyPolymorphic(void *object)
-{
-    FrontPolymorphicView *view =
-        reinterpret_cast<FrontPolymorphicView *>(object);
-    view->vtable->Destroy(object, 3);
-}
-
-static inline void Front_DisplayPolymorphic(
-    void *object, int x, int y)
-{
-    FrontPolymorphicView *view =
-        reinterpret_cast<FrontPolymorphicView *>(object);
-    view->vtable->Display(object, x, y);
-}
-
-/** Display-buffer slice needed to append front-end cursor primitives. */
-struct SDoubleBuffer {
-    RECT DrawClip;
-    char reserved_008[0x7c];
-    unsigned int *PanelOT;
-};
-
-typedef char Front_SDoubleBuffer_size_must_be_at_least_136[
-    (sizeof(SDoubleBuffer) == 0x88) ? 1 : -1];
-
-#include "GAMEPREFERENCES.h"
-
-typedef char Front_SFrontBackground_size_must_be_36[
-    (sizeof(SFrontBackground) == 36) ? 1 : -1];
-/*
- * FRONT's initialized small-data prefix.  MAIN.SYM and the executable place
- * this contribution at 0x800D8BF8-0x800D8F18; keeping the declarations in
- * address order also preserves the string targets used by FrontBackgrounds.
- */
-int GHorseContinue __attribute__((section(".sdata"))) = 0;
-int MIDILEVEL __attribute__((section(".sdata"))) = 0x4000;
-int SFXLEVEL __attribute__((section(".sdata"))) = 0x4000;
-int XALEVEL __attribute__((section(".sdata"))) = 0x7f;
-#define FRONTTIMERS_TITLE_TIMEOUT_OWNER_DECLARATION
-#include "FRONTTIMERS.h"
-int TitleTimeout __attribute__((section(".sdata"))) = 0x14;
-int GRollCredits __attribute__((section(".sdata"))) = 0;
-int GHighScoreLineIndex __attribute__((section(".sdata"))) = -1;
-int GHighScoreInitialCursorPos __attribute__((section(".sdata"))) = 0;
-int GSoftResetEnabled __attribute__((section(".sdata"))) = 1;
-EPausedStatus Status __attribute__((section(".sdata"))) = STATUS_NORMAL;
-static int DemoFlashTimer __attribute__((section(".sdata"))) = 0x30;
-static char DemoString[]
-    __attribute__((section(".sdata"), aligned(4))) = "demo mode";
-static char HorseLabel1[]
-    __attribute__((section(".sdata"), aligned(4))) = "PLAYER 1";
-static char HorseLabel2[]
-    __attribute__((section(".sdata"), aligned(4))) = "PLAYER 2";
-int CurrentFrontBackground __attribute__((section(".sdata"))) = 0;
-
-static char FrontRoofLib[] __attribute__((section(".sdata"), aligned(4))) =
-    "roof_lib";
-static char FrontRoofEnv[] __attribute__((section(".sdata"), aligned(4))) =
-    "roof_1";
-static char FrontRoofSizes[] __attribute__((section(".sdata"), aligned(4))) =
-    "roofback";
-static char FrontSewerLib[] __attribute__((section(".sdata"), aligned(4))) =
-    "sewr_lib";
-static char FrontSewerEnv[] __attribute__((section(".sdata"), aligned(4))) =
-    "sewr_4";
-static char FrontSewerSizes[] __attribute__((section(".sdata"), aligned(4))) =
-    "sewrback";
-static char FrontNoBackground[] __attribute__((section(".sdata"), aligned(4))) =
-    "";
-
-const unsigned int *pSizeData __attribute__((section(".sdata"))) = 0;
-int GamePaused __attribute__((section(".sdata"))) = 0;
-
-static int WobbleAmplitude __attribute__((section(".sdata"))) = 0;
-static int WobbleT __attribute__((section(".sdata"))) = 0;
-static int UpDownAutoRepeatTimer __attribute__((section(".sdata"))) = 0;
-
-#define FRONTTIMERS_LEFT_RIGHT_TIMER_OWNER_DECLARATION
-#include "FRONTTIMERS.h"
-int LeftRightAutoRepeatTimer __attribute__((section(".sdata"))) = 0;
-SAnimFrame *ButtonsAnim __attribute__((section(".sdata"))) = 0;
-int VoiceLevelGotFocus __attribute__((section(".sdata"))) = 0;
-
-CMenu *pYesNoMenu __attribute__((section(".sdata"))) = 0;
-CMenu *pESMenu __attribute__((section(".sdata"))) = 0;
-CMenu *pVSMenu __attribute__((section(".sdata"))) = 0;
-CMenu *pVS2Menu __attribute__((section(".sdata"))) = 0;
-CMenu *pVS3Menu __attribute__((section(".sdata"))) = 0;
-CMenu *pEHMenu __attribute__((section(".sdata"))) = 0;
-CMenu *pERMMenu __attribute__((section(".sdata"))) = 0;
-CMenu *pSoundMenu __attribute__((section(".sdata"))) = 0;
-
-/*
- * Target-named owners export the canonical data symbols.  Objects larger
- * than FRONT's -G8 threshold are addressed directly; smaller objects retain
- * incomplete-array views where their target code uses absolute addresses.
- */
-namespace FrontAddressViewOwners
-{
-extern "C"
-{
-static RECT Db_SkyColorBak[]
-    __attribute__((section(".sdata"))) = {
-        {0, 0, 512, 511},
-    };
-}
-}
-
-static int GaugeOn __attribute__((section(".sdata"))) = 0;
-static unsigned int TotalProgress __attribute__((section(".sdata"))) = 0;
-static unsigned int TotalSize __attribute__((section(".sdata"))) = 0;
-static FrontLoadingGaugeState FrontLoadingGauge
-    __attribute__((section(".sdata"))) = {
-        {106, 200, 300, 12},
-        {108, 201, 296, 10},
-        {0, 0, 0, 0},
-        {108, 201, 0, 10},
-    };
-
-extern "C"
-{
-    static CMenu *pPausedMenu __attribute__((section(".sdata"))) = 0;
-    static CMenu *pRestartsMenu __attribute__((section(".sdata"))) = 0;
-
-    namespace FrontAddressViewOwners
-    {
-    static char GrafLabel1[]
-        __attribute__((section(".sdata"), aligned(4))) = "TAGS";
-    static char GrafLabel2[]
-        __attribute__((section(".sdata"), aligned(4))) = "STEALS";
-    static char GrafLabel3[]
-        __attribute__((section(".sdata"), aligned(4))) = "HIGH";
-    static char GrafLabel4[]
-        __attribute__((section(".sdata"), aligned(4))) = "WINS";
-    static char GrafLabel5[]
-        __attribute__((section(".sdata"), aligned(4))) = "LOSSES";
-    static char GrafLabel6[]
-        __attribute__((section(".sdata"), aligned(4))) = "STREAK";
-    }
-
-    /**
-     * FRONT's compiler-coalesced display-string pool.
-     *
-     * Fixed-width fields name the original strings while retaining every
-     * target padding byte and every existing offset-based access.
-     */
-    struct FrontDisplayStringPool
-    {
-        char Score[4];
-        char Player1Match[16];
-        char Player2Match[16];
-        char Separator[4];
-        char StringFormat[4];
-        char TimeUp[12];
-        char GameOver[12];
-        char CountFormat[12];
-        char LongFormat[4];
-        char TrickFont[16];
-        char PasscodeFormat[16];
-        char Tie[4];
-        char Player2Wins[16];
-        char Player1Wins[16];
-        char ScoreSetFormat[16];
-        char GoingForFormat[16];
-        char YouScoredFormat[16];
-        char Push[8];
-        char YouAreAn[12];
-        char YouAreA[12];
-        char Switch[8];
-        char Player1ScoreFormat[16];
-        char Player2ScoreFormat[16];
-        char Draw[8];
-        char GameStateFormat[12];
-    };
-
-    namespace FrontAddressViewOwners
-    {
-    static char GrafFmt[4]
-        __attribute__((section(".sdata"), aligned(4))) = "%d";
-    }
-    static char Front_GrafPlayer1Match[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER 1 MATCH";
-    static char Front_GrafPlayer2Match[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER 2 MATCH";
-    static char Front_GrafSeparator[4]
-        __attribute__((section(".sdata"), aligned(4))) = "_";
-    static char Front_GrafStringFormat[4]
-        __attribute__((section(".sdata"), aligned(4))) = "%s";
-    static char Front_GrafTimeUp[12]
-        __attribute__((section(".sdata"), aligned(4))) = "TIME IS UP!";
-    static char Front_GrafGameOver[12]
-        __attribute__((section(".sdata"), aligned(4))) = "GAME OVER";
-    static char Front_GrafCountFormat[12]
-        __attribute__((section(".sdata"), aligned(4))) = "%ld of %ld";
-    static char Front_GrafLongFormat[4]
-        __attribute__((section(".sdata"), aligned(4))) = "%ld";
-    static char Front_GrafTrickFont[16]
-        __attribute__((section(".sdata"), aligned(4))) = "s2tricks.fnt";
-    static char Front_GrafPasscodeFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PASSCODE : %s";
-    static char Front_GrafTie[4]
-        __attribute__((section(".sdata"), aligned(4))) = "TIE";
-    static char Front_GrafPlayer2Wins[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER TWO WINS";
-    static char Front_GrafPlayer1Wins[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER ONE WINS";
-    static char Front_GrafScoreSetFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "SCORE SET AT %d";
-    static char Front_GrafGoingForFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "GOING FOR %d";
-    static char Front_GrafYouScoredFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "YOU SCORED %d";
-    static char Front_GrafPush[8]
-        __attribute__((section(".sdata"), aligned(4))) = "PUSH";
-    static char Front_GrafYouAreAn[12]
-        __attribute__((section(".sdata"), aligned(4))) = "YOU ARE AN";
-    static char Front_GrafYouAreA[12]
-        __attribute__((section(".sdata"), aligned(4))) = "YOU ARE A";
-    static char Front_GrafSwitch[8]
-        __attribute__((section(".sdata"), aligned(4))) = "SWITCH";
-    static char Front_GrafPlayer1ScoreFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER ONE %d";
-    static char Front_GrafPlayer2ScoreFormat[16]
-        __attribute__((section(".sdata"), aligned(4))) = "PLAYER TWO %d";
-    static char Front_GrafDraw[8]
-        __attribute__((section(".sdata"), aligned(4))) = "DRAW";
-    static char Front_GrafGameStateFormat[12]
-        __attribute__((section(".sdata"), aligned(4))) = "gs = %d\n";
-
-    namespace FrontAddressViewOwners
-    {
-    static char _restart_comp_string[]
-        __attribute__((section(".sdata"), aligned(4))) = "RE_START_FRIG";
-    }
-}
-
-static int StartSelectPressed asm("StartSelectPressed.98")
-    __attribute__((section(".sdata"))) = 0;
-static unsigned int VblanksWhenStartSelectFirstPressed
-    asm("VblanksWhenStartSelectFirstPressed.99")
-    __attribute__((section(".sdata"))) = 0;
-static char FrontEditorPrefix[]
-    __attribute__((section(".sdata"), aligned(4))) = "de_";
-
-extern "C"
-{
-    namespace FrontAddressViewOwners
-    {
-    static char s_s2demo2_bmp_800d8e78[]
-        __attribute__((section(".sdata"), aligned(4))) = "s2demo2.bmp";
-    static char s_skate2_vab_800d8e84[]
-        __attribute__((section(".sdata"), aligned(4))) = "skate2.vab";
-    static char s_scorep_bmp_800d8e90[]
-        __attribute__((section(".sdata"), aligned(4))) = "scorep.bmp";
-    static char s_special_bmp_800d8e9c[]
-        __attribute__((section(".sdata"), aligned(4))) = "special.bmp";
-    static char s_spec_bar_bmp_800d8ea8[]
-        __attribute__((section(".sdata"), aligned(4))) = "spec_bar.bmp";
-    static char s_paused_bmp_800d8eb8[]
-        __attribute__((section(".sdata"), aligned(4))) = "paused.bmp";
-    static char DAT_800d8ec4[]
-        __attribute__((section(".sdata"), aligned(4))) = "bits";
-    static char s_items_800d8ecc[]
-        __attribute__((section(".sdata"), aligned(4))) = "items";
-    static char s_SkMedals_800d8ed4[]
-        __attribute__((section(".sdata"), aligned(4))) = "SkMedals";
-    static char s_sk2anim_800d8ee0[]
-        __attribute__((section(".sdata"), aligned(4))) = "sk2anim";
-    static char s_SkEd_d_800d8ee8[]
-        __attribute__((section(".sdata"), aligned(4))) = "SkEd%d";
-    }
-    /*
-     * The derived DAT_* aliases currently point at unrelated target addresses,
-     * so retain their proven bytes under owner-local names without publishing
-     * misleading native-link definitions.
-     */
-    struct FrontEditorLevelSuffixBytes
-    {
-        char Text[4];
-    };
-    namespace FrontAddressViewOwners
-    {
-    static FrontEditorLevelSuffixBytes DAT_800d8ef0
-        __attribute__((section(".sdata"))) = {{'a', 'c', 'k', '\0'}};
-    }
-    namespace FrontAddressViewOwners
-    {
-    static char s_s2prmpt1_bmp_800d8ef4[]
-        __attribute__((section(".sdata"), aligned(4))) = "s2prmpt1.bmp";
-    static char s_to_continue_800d8f04[]
-        __attribute__((section(".sdata"), aligned(4))) = "to continue";
-    }
-    namespace FrontAddressViewOwners
-    {
-    static int DAT_800d8f10
-        __attribute__((section(".sdata"))) = 0x00cb00a3;
-    static int DAT_800d8f14
-        __attribute__((section(".sdata"))) = 0x002300ba;
-    }
 }
 
 /*
- * FRONT's complete zero-initialized small-data tail.  MAIN.SYM places this
- * contribution immediately after FrontPromptClipBottomRight, at
- * 0x800D8F18-0x800D8F90.  Keeping the vtable and globals together preserves
- * their original owner, offsets, and export surface.
+ * Front-end settings and timers.
  */
-namespace FrontCMenuVTableOwner
-{
-FrontCMenuVTable __vt_5CMenu
-    __attribute__((section(".sdata"))) = {
-        0,
-        0,
-        Front_CMenuDestructorAbi,
-        0,
-        0,
-        0,
-        __DOT__6CClass_8002D678,
-    };
-}
-int BackOut = 0;
-int StartScreen = 0;
-int DemoTimer = 0;
-int Cheat_AllTapes = 0;
-int GHorseSounded = 0;
-int GHorseScale = 0;
-int GCompoSounded = 0;
-int NextHorseMode = 0;
-int NextHorsePlayer = 0;
-int NextHorseScore = 0;
-int NextHorseRestart = 0;
-int NextHorseLetters[2] = {0, 0};
-SONG_POS Paused_SongPos
-    __attribute__((section(".sdata"))) = {0, 0, 0};
-int Front_OnTime = 0;
-int StatsMode = 0;
-int GStart1 = 0;
-int GStart2 = 0;
-unsigned int JudgeTimer = 0;
-unsigned int LadderTimer = 0;
-unsigned int WinLoseTimer = 0;
+int GHorseContinue = 0;
+int MIDILEVEL = 0x4000;
+int SFXLEVEL = 0x4000;
+int XALEVEL = 127;
+int TitleTimeout = 20;
+bool GRollCredits = false;
+int GHighScoreLineIndex = -1;
+int GHighScoreInitialCursorPos = 0;
+int GSoftResetEnabled = 1;
+EPausedStatus Status = STATUS_NORMAL;
 
-typedef char Front_GrafFmt_size_must_be_292[
-    (sizeof(FrontDisplayStringPool) == 292) ? 1 : -1];
+/** Front-end transition flags and timers for demos, pauses and competitions. */
+int BackOut;
+int StartScreen;
+int DemoTimer;
+SONG_POS Paused_SongPos;
+int Front_OnTime;
+int StatsMode;
+int GStart1;
+int GStart2;
+unsigned int JudgeTimer;
+unsigned int LadderTimer;
+unsigned int WinLoseTimer;
 
 /**
- * Messages retained in FRONT's original read-only literal pool.
- *
- * The linked image keeps these strings together after `DefaultGameState` and
- * before FRONT's switch tables.  The six competition messages have no
- * surviving code reference, but are part of the original owner contribution.
+ * Save-game state for a new game: trigger file skul_t from its Re_Start_School
+ * restart, with 100 health, 3 smart bombs, 5 lives and default preferences.
  */
-struct FrontReadOnlyLiteralPool
-{
-    char Player1SetScore[20];
-    char Player2SetScore[20];
-    char DidNotMakeCut[28];
-    char TryAgain[32];
-    char CompetitionName[36];
-    char EnterScore[40];
-    char CompetitionSite[44];
-    char CompetitionPrizes[44];
-    char NoScoreSwitch[20];
-    char LoadingSprites[28];
-};
-
-typedef char Front_ReadOnlyLiteralPool_size_must_be_312[
-    (sizeof(FrontReadOnlyLiteralPool) == 312) ? 1 : -1];
-
-/** Exact-sized owner wrapper for the public default save-game symbol. */
-struct FrontDefaultGameStateOwner
-{
-    SSaveGame State;
-};
-
-typedef char Front_DefaultGameStateOwner_size_must_be_136[
-    (sizeof(FrontDefaultGameStateOwner) == 136) ? 1 : -1];
-
-typedef char Front_ReadOnlyContribution_size_must_be_448[
-    (sizeof(FrontDefaultGameStateOwner) +
-     sizeof(FrontReadOnlyLiteralPool) == 448) ? 1 : -1];
-
-/**
- * Default state followed by FRONT's original source-literal contribution.
- *
- * C linkage preserves the public `DefaultGameState` symbol at offset zero.
- * Its type and size come directly from MAIN.SYM; the source-literal pool is
- * the immediately following owner-local contribution.
- */
-namespace FrontReadOnlyPrefixOwner
-{
-extern "C"
-{
-FrontDefaultGameStateOwner DefaultGameState
-    __attribute__((section(".rdata"))) = {
-  {
+const SSaveGame DefaultGameState = {
     0,
     {
         "skul_t",
@@ -927,8 +190,8 @@ FrontDefaultGameStateOwner DefaultGameState
     {
         1,
         0x2000,
-        0x30,
-        0xb4,
+        48,
+        180,
         1,
         4,
         8,
@@ -938,352 +201,127 @@ FrontDefaultGameStateOwner DefaultGameState
         8,
         2,
     },
-  },
 };
-}
-
-static FrontReadOnlyLiteralPool DefaultGameStateLiterals
-    __attribute__((section(".rdata"))) = {
-    "PLAYER 1 SET SCORE",
-    "PLAYER 2 SET SCORE",
-    "You didn't make the cut...",
-    "Try again to earn a passcode",
-    "for the {Big Score Competition!}",
-    "Congrats! Enter your score and passcode",
-    "online at {activision.com}. You could win",
-    "huge prizes in the {Big Score Competition!}",
-    "NO SCORE   SWITCH",
-    "Loading some sprites\n",
-};
-}
-
-/** Address one FRONT literal through the public state symbol and full addend. */
-static inline char *Front_Player1SetScoreText()
-{
-    return reinterpret_cast<char *>(
-        &FrontReadOnlyPrefixOwner::DefaultGameState) + 136;
-}
-
-/** Address one FRONT literal through the public state symbol and full addend. */
-static inline char *Front_Player2SetScoreText()
-{
-    return reinterpret_cast<char *>(
-        &FrontReadOnlyPrefixOwner::DefaultGameState) + 156;
-}
-
-/** Address one FRONT literal through the public state symbol and full addend. */
-static inline char *Front_NoScoreSwitchText()
-{
-    return reinterpret_cast<char *>(
-        &FrontReadOnlyPrefixOwner::DefaultGameState) + 400;
-}
-
-/** Address one FRONT literal through the public state symbol and full addend. */
-static inline char *Front_LoadingSpritesText()
-{
-    return reinterpret_cast<char *>(
-        &FrontReadOnlyPrefixOwner::DefaultGameState) + 420;
-}
-
-/** Typed state view of the read-only prefix's public leading symbol. */
-#define FRONT_DECLARE_DEFAULT_GAME_STATE_VIEW
-#include "FRONT.h"
-
-/*
- * FRONT's complete 0x340-byte mutable-data contribution.  Every object below
- * has a named, target-proven type and initializer; no anonymous padding object
- * is needed because the natural alignments reproduce the two-byte DemoName
- * tail pad.
- */
-#include "GTAPE.h"
-CTape *GTape[5] __attribute__((section(".data"))) = {};
-unsigned char GHorseFallingText[sizeof(FallingTextEffect)]
-    __attribute__((section(".data"))) = {};
-SFrontBackground FrontBackgrounds[3]
-    __attribute__((section(".data"))) = {
-        {
-            FrontRoofLib,
-            FrontRoofEnv,
-            FrontRoofSizes,
-            {0x1cce, -0x49d, 0x14d4, 0},
-            0x6d0,
-            0x300,
-        },
-        {
-            FrontSewerLib,
-            FrontSewerEnv,
-            FrontSewerSizes,
-            {-0x2c10, 0x2ab2, 0x150fd, 0},
-            0xdd0,
-            0x900,
-        },
-        {
-            FrontNoBackground,
-            FrontNoBackground,
-            FrontNoBackground,
-            {0, 0, 0, 0},
-            0,
-            0,
-        },
-    };
-SSaveGame LastGameState __attribute__((section(".data"))) = {};
-SSaveGame StartupGameState __attribute__((section(".data"))) = {};
-#define DEMONAME_OWNER_DECLARATION
-#include "DEMONAME.h"
-char DemoName[30] __attribute__((section(".data"))) = {};
-int StatsLeft[8] __attribute__((section(".data"))) = {};
-int StatsRight[8] __attribute__((section(".data"))) = {};
-char soundBuf[24] __attribute__((section(".data"))) = {};
-char musicBuf[24] __attribute__((section(".data"))) = {};
 
 /**
- * Recover the target-proven class identity from FRONT's inert global storage.
- *
- * Keeping the storage itself trivial prevents GCC 2.x from inventing
- * `_GLOBAL_.I/D.GHorseContinue`; the target names the two lifecycle wrappers
- * after `LoadingScreen_Main`, so those wrappers remain explicit below.
+ * HORSE and loading-screen messages. The competition prompts are
+ * still in the data, though the demo never displays them.
  */
-static inline FallingTextEffect &Front_HorseFallingText()
+struct FrontMessages
 {
-    return *reinterpret_cast<FallingTextEffect *>(
-        GHorseFallingText);
-}
+    static const char Player1SetScore[];
+    static const char Player2SetScore[];
+    static const char DidNotMakeCut[];
+    static const char TryAgain[];
+    static const char CompetitionName[];
+    static const char EnterScore[];
+    static const char CompetitionSite[];
+    static const char CompetitionPrizes[];
+    static const char NoScoreSwitch[];
+    static const char LoadingSprites[];
+};
 
-// === Free function declarations ===
-void LoadingScreen_Main(void);
+CTape *GTape[5] = {};
+FallingTextEffect GHorseFallingText;
+
+// Prototypes
 unsigned int Front_CalculateGameChecksum(SSaveGame &game);
-void Horse_Reset(void);
-void Horse_DisplayWords(int *pNumLetters);
 static void InitStatsSwisch(void);
-int InCompetition(void);
-extern "C"
-{
 static void PrintPaused(void);
-}
 int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, int Lose, int Streak, int High);
 static void CommonSwitchOnMenuCode(void);
-void RestartCompFrig(void);
 
-// === External function declarations ===
-#include "MAIN.h"
-#include "DB.h"
-int Competition_IsOver(void);
-#include <STDIO.H>
-#include <STRINGS.H>
-#include "GSKATER_STATE.h"
-// === External globals (gp-relative, <=8 bytes for -G8) ===
-// 0x800D8F44 is GHorseSounded, not a standalone HorsePlayerCount object.
-
-// === External globals (absolute addressing via incomplete array) ===
+// Externals
+// Globals
 static int soundVol;
 static int musicVol;
 
-// === External globals (absolute) — additional ===
-// 0x800B73B8 is GameText+0x1C0, not a standalone CommonMenuStr object.
-extern char GrafLabel1[];                                // 0x800D8D08 — graffiti stat label 1
-extern char GrafLabel2[];                                // 0x800D8D10 — graffiti stat label 2
-extern char GrafLabel3[];                                // 0x800D8D18 — graffiti stat label 3
-extern char GrafLabel4[];                                // 0x800D8D20 — graffiti stat label 4
-extern char GrafLabel5[];                                // 0x800D8D28 — graffiti stat label 5
-extern char GrafLabel6[];                                // 0x800D8D30 — graffiti stat label 6
-extern char GrafFmt[];                                  // 0x800D8D38 — graffiti stat format pool
-struct FrontSinCos
-{
-    short Sin;
-    short Cos;
-};
-#define RCOSSIN_DECL_TYPE FrontSinCos
-#define RCOSSIN_SCALAR_VIEW
-#include "RCOSSIN.h"
-extern RECT Db_SkyColorBak[];                            // 0x800D8CD0 — sky color backup
+// Externals
 
-// === External function declarations (for Front_Update) ===
-#define FRONT_MEMCARD_API
-#include "FRONT.h"
-#undef FRONT_MEMCARD_API
-int GetUpDown(void);
-void Competition_Init(void);
-// A scalar source view retains the target's gp-relative address formation;
-// referencing the typed owner object directly changes Front_Update by
-// 1,873 instructions and 47 relocations under GCC 2.91.
-#define PAUSEDSONGPOS_DECLARE_SCALAR_ADDRESS_VIEW
-#include "PAUSEDSONGPOS.h"
-
-static inline SONG_POS *Front_PausedSongPosition()
-{
-    return reinterpret_cast<SONG_POS *>(
-        &FrontPausedSongPositionAddressView::Paused_SongPos);
-}
-void Competition_JudgeLogic(void);
-void Competition_LadderLogic(void);
-int Competition_JudgeFullyDisplayed(void);
-int Competition_LadderFullyDisplayed(void);
-void Competition_FullyDisplayJudge(void);
-void Competition_FullyDisplayLadder(void);
-int Competition_NewHeat(void);
-void Competition_WinLoseLogic(EPausedStatus &, int &);
-void Competition_EndGameLogic(EPausedStatus &, int &);
-
-// === External globals (absolute) for Front_Update ===
-// front.obj owns int[2] NextHorseLetters at 0x800D8F60; no NextHorseLetters_abs alias is needed.
-// main.obj owns int GameFrozen at 0x800D9638; no GameFrozen_abs alias is needed.
-// main.obj owns int TTime at 0x800D9620; no TTime_abs alias is needed.
-// No GBailsList absolute-view alias is needed in FRONT.
-// rfront.obj owns struct SVideoRestart GVideoRestart at 0x800B5138; no GVideoRestart_abs alias is needed.
-// 0x800C8EB0 is FaceCache+0x798, not a standalone MechPlayers object.
-// 0x800B5110 is GPreferences+0x190, not a standalone HighScoreTable object.
-#include "RESTARTNAMETABLES.h"
-
-// === External function declarations (for Front_Display) ===
-void Competition_JudgeDisplay(void);
-void Competition_LadderDisplay(void);
-void Competition_WinLoseDisplay(void);
-void Competition_EndGameDisplay(void);
-
-// === External function declarations (for Front_LoadGame) ===
-#include "FILEIO.h"
-#include "SPOOL.h"
-void Bit_Init(void);
-#include "CREATE.h"
-#include "RAIL.h"
-// === External globals (absolute) for Front_LoadGame ===
-extern int __vt_4Font[];
-
-/** Copy a font value while installing the original Font dispatch table. */
-inline Font::Font(const Font &source)
-{
-    CClass.vtable = __vt_4Font;
-    JustX = source.JustX;
-    JustY = source.JustY;
-    SpaceX = source.SpaceX;
-    SpaceY = source.SpaceY;
-    R = source.R;
-    G = source.G;
-    B = source.B;
-    Aliased = source.Aliased;
-    Shadow = source.Shadow;
-    ShadowDx = source.ShadowDx;
-    ShadowDy = source.ShadowDy;
-    CharMap = source.CharMap;
-    FixedWidth = source.FixedWidth;
-    Scale = source.Scale;
-    CharTab = source.CharTab;
-    NumChars = source.NumChars;
-    Clut = source.Clut;
-    CurrentTextEffect = source.CurrentTextEffect;
-    OldR = source.OldR;
-    OldG = source.OldG;
-    OldB = source.OldB;
-}
-
-extern char DAT_800d8ec4[];
-extern char s_items_800d8ecc[];
-extern char s_sk2anim_800d8ee0[];
-extern char s_SkEd_d_800d8ee8[];
-extern FrontEditorLevelSuffixBytes DAT_800d8ef0[]
-    __attribute__((section(".data")));
-extern RECT DAT_800d8f10[] __attribute__((section(".data")));
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * LoadingScreen_Main__Fv
- *
- * Address:   0x80025F94
- * Mangled:   LoadingScreen_Main__Fv
- * Demangled: LoadingScreen_Main(void)
- *            ASM: jr $ra; nop
- */
-void LoadingScreen_Main(void)
-{
-}
-
-/**
- * ClearSoftReset__Fv
+ * Soft-reset clear, called before the front end launches a level; does nothing.
  *
  * Address:   0x80025F9C
- * Mangled:   ClearSoftReset__Fv
- * Demangled: ClearSoftReset(void)
- *            ASM: jr $ra; nop
+ * ClearSoftReset(void)
  */
 void ClearSoftReset(void)
 {
 }
 
 /**
- * LoadingScreen_SetCurrentLevel__Fiii
+ * Tells the loading screen which level is about to load; does nothing.
  *
  * Address:   0x80025FA4
- * Mangled:   LoadingScreen_SetCurrentLevel__Fiii
- * Demangled: LoadingScreen_SetCurrentLevel(int, int, int)
- *            ASM: jr $ra; nop
+ * LoadingScreen_SetCurrentLevel(int, int, int)
  *
- * @param a unused loading-screen state value
- * @param b unused loading-screen state value
- * @param c unused loading-screen state value
+ * @param a  Level about to load; ignored.
+ * @param b  Loading-screen mode, 1 when launched from the front end; ignored.
+ * @param c  Ignored; the front end passes 0.
  */
 void LoadingScreen_SetCurrentLevel(int a, int b, int c)
 {
 }
 
 /**
- * FlickerSync__Fv
+ * Flicker synchronisation, called before each hi-res frame is drawn; does
+ * nothing.
  *
  * Address:   0x80025FAC
- * Mangled:   FlickerSync__Fv
- * Demangled: FlickerSync(void)
- *            ASM: jr $ra; nop
+ * FlickerSync(void)
  */
 void FlickerSync(void)
 {
 }
 
 /**
- * Front_PrintDemo__Fv
+ * Flashes the "demo mode" caption while a demo is running.
+ *
+ * demo_tick counts down over a 48-frame cycle and the caption is drawn for
+ * all but the last 12 frames of it, once per half of the screen in a
+ * two-player game.
  *
  * Address:   0x80025FB4
- * Mangled:   Front_PrintDemo__Fv
- * Demangled: Front_PrintDemo(void)
+ * Front_PrintDemo(void)
  */
 void Front_PrintDemo(void)
 {
-    int demo_tick = DemoFlashTimer - 1;
-    DemoFlashTimer = demo_tick;
-    if (demo_tick == 0)
+    static int demo_tick = 48;
+    if (--demo_tick == 0)
     {
-        DemoFlashTimer = 0x30;
+        demo_tick = 48;
     }
-    if (DemoFlashTimer >= 0xd)
+    if (demo_tick >= 13)
     {
         if (GNumberOfPlayers == 2)
         {
             Mess_SetTextJustify(0);
             Mess_SetScale(0xff);
-            Mess_SetRGB(0x96, 0x64, 0x19, 0);
-            Mess_DrawText(0x80, 0x23, DemoString, 1, 0, 0x100, 0);
-            Mess_DrawText(0x180, 0x23, DemoString, 1, 0, 0x100, 0);
+            Mess_SetRGB(150, 100, 25, 0);
+            Mess_DrawText(128, 35, "demo mode", 1, 0, 256, 0);
+            Mess_DrawText(384, 35, "demo mode", 1, 0, 256, 0);
         }
         else
         {
             Mess_SetTextJustify(0);
             Mess_SetScale(0xff);
-            Mess_SetRGB(0x96, 0x64, 0x19, 0);
-            Mess_DrawText(0x100, 0x23, DemoString, 1, 0, 0x100, 0);
+            Mess_SetRGB(150, 100, 25, 0);
+            Mess_DrawText(256, 35, "demo mode", 1, 0, 256, 0);
         }
     }
 }
 
 /**
- * Front_DisplayScreen__FPc
+ * Draws a temporary full-screen sprite into both display buffers, then deletes
+ * it.
+ *
+ * The int result is never set, so callers must not use it.
  *
  * Address:   0x800260D0
- * Mangled:   Front_DisplayScreen__FPc
- * Demangled: Front_DisplayScreen(char *)
+ * Front_DisplayScreen(char *)
  *
- * Draws a temporary full-screen sprite into both display buffers, then deletes
- * it. The original `int` function falls through without an explicit return.
- *
- * @param pName  Asset / object name string.
+ * @param pName  Name of the sprite image to display.
  */
 int Front_DisplayScreen(char *pName)
 {
@@ -1292,24 +330,27 @@ int Front_DisplayScreen(char *pName)
     {
         Db_FlipClear();
         CalcPolyBufferEnd();
-        pBackground->Display(0, 0, 0);
+        pBackground->draw(0, 0, 0);
         DrawSync(0);
         Pause(1);
         Db_DisplayDraw();
     }
     if (pBackground != 0)
     {
-        pBackground->Delete(3);
+        delete pBackground;
     }
 }
 
 /**
- * Horse_Reset__Fv
+ * Clears the HORSE game state: the letter-sound-played flag, current player,
+ * mode, score, start flag, restart point, both players' letter counts, the
+ * word-entry cursor and the chosen-word flag.
+ *
+ * Sets GHorseClearInput2 so the game loop keeps clearing the second pad's
+ * input.
  *
  * Address:   0x800261A0
- * Mangled:   Horse_Reset__Fv
- * Demangled: Horse_Reset(void)
- *
+ * Horse_Reset(void)
  */
 void Horse_Reset(void)
 {
@@ -1327,29 +368,28 @@ void Horse_Reset(void)
 }
 
 /**
- * Horse_DisplayWords__FPi
+ * Draws both players' HORSE labels and the HORSE word, showing each earned
+ * letter and a dash for each letter not yet earned.
  *
  * Address:   0x80026200
- * Mangled:   Horse_DisplayWords__FPi
- * Demangled: Horse_DisplayWords(int *)
+ * Horse_DisplayWords(int *)
  *
- * @param pNumLetters  NumLetters to operate on.
+ * @param pNumLetters  Earned-letter counts for players one and two.
  */
 void Horse_DisplayWords(int *pNumLetters)
 {
     char Got[30];
-    Mess_SetScale(0x100);
+    Mess_SetScale(256);
     Mess_SetTextJustify(0);
     int i = 0;
-    // Reusing pNumLetters directly changes ten instructions in this loop;
-    // the original keeps a separate advancing count cursor.
+    // Cursor over the players' letter counts.
     int *pNums = pNumLetters;
     do
     {
-        char *pLetter = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord;
+        char *pLetter = GCareer.Options.HorseWord;
         int Letters = *pNums;
         char *pGot = Got;
-        u8 Letter = *pLetter;
+        Uint8 Letter = *pLetter;
         if (Letter != 0)
         {
             char Dash = '-';
@@ -1371,78 +411,117 @@ void Horse_DisplayWords(int *pNumLetters)
         *pGot = 0;
         if (i == 0)
         {
-            Mess_SetRGB(0x50, 0x50, 0x80, 0);
-            Mess_DrawText(0x56, 0x20, HorseLabel1, 0, 0, 0x100, 0);
+            Mess_SetRGB(80, 80, 128, 0);
+            Mess_DrawText(86, 32, "PLAYER 1", 0, 0, 256, 0);
         }
         else
         {
-            Mess_SetRGB(0x80, 0x50, 0x50, 0);
-            Mess_DrawText(0x1AA, 0x20, HorseLabel2, 0, 0, 0x100, 0);
+            Mess_SetRGB(128, 80, 80, 0);
+            Mess_DrawText(426, 32, "PLAYER 2", 0, 0, 256, 0);
         }
         int off = (1 - i) * 340;
-        int x = 0x1AA - off;
-        Mess_DrawText(x, 0x30, Got, 0, 0, 0x100, 0);
+        int x = 426 - off;
+        Mess_DrawText(x, 48, Got, 0, 0, 256, 0);
         i++;
         pNums++;
     } while (i < 2);
 }
 
+/*
+ * Front-end backgrounds, saved game states, the demo name, stats-line
+ * positions and the sound menu's level text.
+ */
+int CurrentFrontBackground = 0;
+SFrontBackground FrontBackgrounds[3] = {
+        {
+            "roof_lib",
+            "roof_1",
+            "roofback",
+            {7374, -1181, 5332, 0},
+            1744,
+            768,
+        },
+        {
+            "sewr_lib",
+            "sewr_4",
+            "sewrback",
+            {-11280, 10930, 0x150fd, 0},
+            3536,
+            0x900,
+        },
+        {
+            "",
+            "",
+            "",
+            {0, 0, 0, 0},
+            0,
+            0,
+        },
+    };
+SSaveGame LastGameState = {};
+SSaveGame StartupGameState = {};
+char DemoName[30] = {};
+int StatsLeft[8] = {};
+int StatsRight[8] = {};
+char soundBuf[24] = {};
+char musicBuf[24] = {};
+
+/*
+ * Level size data, pause state, menu wobble and auto-repeat timers, the
+ * buttons animation and the menu pointers.
+ */
+const unsigned int *pSizeData = 0;
+int GamePaused = 0;
+
+static int WobbleAmplitude = 0;
+static int WobbleT = 0;
+static int UpDownAutoRepeatTimer = 0;
+
+int LeftRightAutoRepeatTimer = 0;
+SAnimFrame *ButtonsAnim = 0;
+int VoiceLevelGotFocus = 0;
+
+CMenu *pYesNoMenu = 0;
+CMenu *pESMenu = 0;
+CMenu *pVSMenu = 0;
+CMenu *pVS2Menu = 0;
+CMenu *pVS3Menu = 0;
+CMenu *pEHMenu = 0;
+CMenu *pERMMenu = 0;
+CMenu *pSoundMenu = 0;
+
 /**
- * InitStatsSwisch__Fv
+ * Moves the eight lines of the statistics screen off screen ready to slide in.
+ *
+ * StatsLeft starts left of the screen and StatsRight right of it, each line
+ * 30 pixels further out than the one below it, so the lines arrive in turn.
  *
  * Address:   0x80026370
- * Mangled:   InitStatsSwisch__Fv
- * Demangled: InitStatsSwisch(void)
- *
+ * InitStatsSwisch(void)
  */
 static void InitStatsSwisch(void)
 {
-    int i = 0;
-    // Direct StatsRight[i]/StatsLeft[i] stores change four instructions and
-    // two relocations; these advancing cursors preserve the target addressing.
-    int four = 4;
-    int neg100 = -100;
-    int *right = StatsRight;
-    int *left = StatsLeft;
-    do
+    for (int i = 0; i < 8; i++)
     {
-        // The original register allocation keeps this delta in a0; ordinary forms
-        // commute four instructions in this exact 22-instruction loop.
-        register int diff asm("$4");
-        diff = four - i;
-        int val;
-        val = (diff << 4) - diff;
-        val <<= 1;
-        int rightVal = val + 0x264;
-        *right = rightVal;
-        right++;
-        val = neg100 - val;
-        *left = val;
-        // This boundary keeps the left cursor increment in the loop branch's
-        // delay slot; removing it changes four instructions.
-        asm volatile("");
-        i++;
-        left++;
-    } while (i < 8);
+        StatsLeft[i] = -100 - (4 - i) * 30;
+        StatsRight[i] = (4 - i) * 30 + 612;
+    }
 }
 
 /**
- * InCompetition__Fv
+ * Tells whether the current level is a competition being played in the
+ * single-player career game (GGame 1).
  *
  * Address:   0x800263C8
- * Mangled:   InCompetition__Fv
- * Demangled: InCompetition(void)
+ * InCompetition(void)
  *
- * @return one during a single-player competition, otherwise zero
+ * @return true during a single-player competition, otherwise false.
  */
-int InCompetition(void)
+bool InCompetition(void)
 {
-    if (Levels[GLevel].isCompetition == 0)
-        goto zero;
-    if (GGame == 1)
-        return 1;
-zero:
-    return 0;
+    if (Levels[GLevel].isCompetition != 0 && GGame == 1)
+        return true;
+    return false;
 }
 
 /**
@@ -1451,14 +530,14 @@ zero:
  *
  * @param x horizontal text position
  * @param y initial vertical text position
- * @param Justification text-justification mode
+ * @param Justification text justification of the entries: 0 centred (the
+ *                      only mode that draws the cursor arrows), 1 left, 2 right
  * @param HiScale scale used by the selected entry
  * @param LowScale scale used by unselected entries
  * @param LineSep vertical separation between visible entries
  */
 CMenu::CMenu(int x, int y, unsigned char Justification, int HiScale, int LowScale, int LineSep)
 {
-    CClass.vtable = &FrontCMenuVTableAddressView::__vt_5CMenu;
     mX = x;
     mY = y;
     mJustification = Justification;
@@ -1466,61 +545,40 @@ CMenu::CMenu(int x, int y, unsigned char Justification, int HiScale, int LowScal
     int i = 0;
     do
     {
-        mEntry[i].HiR = 0xB6;
-        mEntry[i].HiG = 0x84;
-        mEntry[i].HiB = 0x24;
-        mEntry[i].LowR = 0x7A;
-        mEntry[i].LowG = 0x7A;
-        mEntry[i].LowB = 0x7A;
-        mEntry[i].FadeUpCounter = 0x80;
-        mEntry[i].HiScale = static_cast<short>(HiScale);
-        mEntry[i].LowScale = static_cast<short>(LowScale);
+        mEntry[i].HiR = 182;
+        mEntry[i].HiG = 132;
+        mEntry[i].HiB = 36;
+        mEntry[i].LowR = 122;
+        mEntry[i].LowG = 122;
+        mEntry[i].LowB = 122;
+        mEntry[i].FadeUpCounter = 128;
+        mEntry[i].HiScale = HiScale;
+        mEntry[i].LowScale = LowScale;
         i++;
     } while (i < 15);
     SetLine(0);
 }
 
-/** Restores the deleting-destructor vtable before the compiler-owned cleanup. */
+/** Each menu entry borrows its display text from the caller. */
 CMenu::~CMenu()
 {
-    CClass.vtable = &FrontCMenuVTableAddressView::__vt_5CMenu + 4;
-    // cc1plus generates the trailing `if (__in_chrg & 1) operator delete(this)`
-    // branch automatically for the in-charge dtor variant.
 }
 
 /** Centers the visible menu entries vertically on the 240-line display. */
 void CMenu::CentreY()
 {
-    // These two scalar constraints retain the original accumulator/count
-    // allocation. Ordinary forms change 11 and 29 instructions respectively.
-    register int numactivelines asm("$3") = 0;
-    int i = 0;
     int totalclearance = 0;
-    register int count asm("$2");
-    count = mNumLines;
-    if (count == 0)
-        goto done;
+    int numactivelines = 0;
+    for (int i = 0; i < mNumLines; i++)
     {
-        // Reusing the pinned count as the loop bound changes twenty-eight
-        // instructions and two relocations; preserve the copied limit.
-        int limit = count;
-        do
+        if (mEntry[i].Visible != 0)
         {
-            if (mEntry[i].Visible != 0)
-            {
-                numactivelines++;
-                totalclearance += mEntry[i].Clearance;
-            }
-            i++;
-        } while (i < limit);
+            totalclearance += mEntry[i].Clearance;
+            numactivelines++;
+        }
     }
-done:
-{
-    numactivelines--;
-    int menuheight = numactivelines * mLineSep + totalclearance;
-    int y = (0xF0 - menuheight) / 2;
-    mY = y;
-}
+    int menuheight = (numactivelines - 1) * mLineSep + totalclearance;
+    mY = (240 - menuheight) / 2;
 }
 
 /**
@@ -1534,17 +592,17 @@ void CMenu::SetLine(unsigned char Line)
     int i = 0;
     do
     {
-        u16 val;
+        Uint16 val;
         if (i == mLine)
         {
-            val = static_cast<u16>(mEntry[i].HiScale);
+            val = mEntry[i].HiScale;
         }
         else
         {
-            val = static_cast<u16>(mEntry[i].LowScale);
+            val = mEntry[i].LowScale;
         }
-        mEntry[i].TargetScale = static_cast<short>(val);
-        mEntry[i].CurrentScale = static_cast<short>(val);
+        mEntry[i].TargetScale = val;
+        mEntry[i].CurrentScale = val;
         i++;
     } while (i < 15);
 }
@@ -1563,7 +621,7 @@ int CMenu::FindEntry(const char *pString)
     do
     {
         if (Utils_CompareStrings(pString, mEntry[i].pString,
-                                 static_cast<unsigned int>(-1)) != 0)
+                                 (unsigned int)-1) != 0)
         {
             return i;
         }
@@ -1581,7 +639,7 @@ int CMenu::FindEntry(const char *pString)
  */
 void CMenu::AddEntry(const char *pString)
 {
-    mEntry[mNumLines].pString = const_cast<char *>(pString);
+    mEntry[mNumLines].pString = (char *)pString;
     mEntry[mNumLines].Visible = 1;
     mEntry[mNumLines].Enabled = 1;
     mEntry[mNumLines].Clearance = 0;
@@ -1631,7 +689,7 @@ int CMenu::IsEntryOn(const char *pString)
 int CMenu::ChoiceIs(const char *pString)
 {
     return Utils_CompareStrings(
-        pString, mEntry[mLine].pString, static_cast<unsigned int>(-1));
+        pString, mEntry[mLine].pString, (unsigned int)-1);
 }
 
 /** Renders the visible entries and highlights the current selection. */
@@ -1657,20 +715,20 @@ void CMenu::Display()
                 else
                 {
                     if (mEntry[i].Enabled != 0)
-                        mEntry[i].FadeUpCounter = 0x80;
+                        mEntry[i].FadeUpCounter = 128;
                     else
-                        mEntry[i].FadeUpCounter = 0x40;
+                        mEntry[i].FadeUpCounter = 64;
                     Mess_SetRGB(
-                        static_cast<u8>((mEntry[i].LowR *
-                                         mEntry[i].FadeUpCounter) >> 7),
-                        static_cast<u8>((mEntry[i].LowG *
-                                         mEntry[i].FadeUpCounter) >> 7),
-                        static_cast<u8>((mEntry[i].LowB *
-                                         mEntry[i].FadeUpCounter) >> 7), 0);
+                        (mEntry[i].LowR *
+                                         mEntry[i].FadeUpCounter) >> 7,
+                        (mEntry[i].LowG *
+                                         mEntry[i].FadeUpCounter) >> 7,
+                        (mEntry[i].LowB *
+                                         mEntry[i].FadeUpCounter) >> 7, 0);
 
-                    mEntry[i].FadeUpCounter += 0x3c;
-                    if (mEntry[i].FadeUpCounter > 0x80)
-                        mEntry[i].FadeUpCounter = 0x80;
+                    mEntry[i].FadeUpCounter += 60;
+                    if (mEntry[i].FadeUpCounter > 128)
+                        mEntry[i].FadeUpCounter = 128;
                 }
 
                 if (mEntry[i].CurrentScale > mEntry[i].LowScale)
@@ -1686,26 +744,26 @@ void CMenu::Display()
                         length * mEntry[i].CurrentScale / 512 +
                         mEntry[i].CurrentScale * 14 / 256;
 
-                    POLY_F3 *leftpoly = reinterpret_cast<POLY_F3 *>(pPoly);
+                    POLY_F3 *leftpoly = (POLY_F3 *)pPoly;
                     POLY_F3 *rightpoly = leftpoly + 1;
                     unsigned char *newppoly =
-                        reinterpret_cast<unsigned char *>(rightpoly + 1);
+                        (unsigned char *)(rightpoly + 1);
                     if (newppoly <= PolyBufferEnd)
                     {
-                        pPoly = reinterpret_cast<unsigned int *>(newppoly);
+                        pPoly = (unsigned int *)newppoly;
                         setPolyF3(leftpoly);
                         setPolyF3(rightpoly);
                         setRGB0(leftpoly, 0xff, 0, 0);
-                        leftpoly->x0 = static_cast<unsigned short>(mX) - off;
+                        leftpoly->x0 = mX - off;
                         leftpoly->y0 = y;
-                        leftpoly->x1 = leftpoly->x0 - 0x14;
+                        leftpoly->x1 = leftpoly->x0 - 20;
                         leftpoly->y1 = y - 6;
                         leftpoly->x2 = leftpoly->x1;
                         leftpoly->y2 = y + 6;
                         setRGB0(rightpoly, 0xff, 0, 0);
-                        rightpoly->x0 = static_cast<unsigned short>(mX) + off;
+                        rightpoly->x0 = mX + off;
                         rightpoly->y0 = y;
-                        rightpoly->x1 = rightpoly->x0 + 0x14;
+                        rightpoly->x1 = rightpoly->x0 + 20;
                         rightpoly->y1 = y - 6;
                         rightpoly->x2 = rightpoly->x1;
                         rightpoly->y2 = y + 6;
@@ -1721,13 +779,11 @@ void CMenu::Display()
 }
 
 /**
- * Update__5CMenu
- *
- * Address:   0x80026CBC
- * Mangled:   Update__5CMenu
- * Demangled: CMenu::Update(void)
  * Advances the visible menu selection from controller input and eases every
  * entry toward its selected or unselected display scale.
+ *
+ * Address:   0x80026CBC
+ * CMenu::Update(void)
  */
 void CMenu::Update()
 {
@@ -1744,7 +800,7 @@ void CMenu::Update()
 
     if (Pad[0].Up.Pressed != 0 || Pad[0].Down.Pressed != 0 || Pad[1].Up.Pressed != 0 || Pad[1].Down.Pressed != 0)
     {
-        if (UpDownAutoRepeatTimer == 0 || (UpDownAutoRepeatTimer > 0xf && (UpDownAutoRepeatTimer & 3) == 0))
+        if (UpDownAutoRepeatTimer == 0 || (UpDownAutoRepeatTimer > 15 && (UpDownAutoRepeatTimer & 3) == 0))
         {
             if (Pad[0].Up.Pressed != 0 || Pad[1].Up.Pressed != 0)
             {
@@ -1789,7 +845,7 @@ void CMenu::Update()
     {
         if (mEntry[i].CurrentScale < mEntry[i].TargetScale)
         {
-            mEntry[i].CurrentScale += 0x28;
+            mEntry[i].CurrentScale += 40;
             if (mEntry[i].CurrentScale > mEntry[i].TargetScale)
             {
                 mEntry[i].CurrentScale = mEntry[i].TargetScale;
@@ -1797,7 +853,7 @@ void CMenu::Update()
         }
         if (mEntry[i].CurrentScale > mEntry[i].TargetScale)
         {
-            mEntry[i].CurrentScale -= 0x28;
+            mEntry[i].CurrentScale -= 40;
             if (mEntry[i].CurrentScale < mEntry[i].TargetScale)
             {
                 mEntry[i].CurrentScale = mEntry[i].TargetScale;
@@ -1808,19 +864,18 @@ void CMenu::Update()
 }
 
 /**
+ * Clears video memory to black and resets GameFade.
  *
- * Address: 0x80027044
- * Mangled: Front_ClearScreen__Fv
+ * The 511-line area is cleared first and then the last line, waiting for
+ * each clear to finish.
  *
- */
-/**
- * Clears the front-end draw buffers using the saved sky color, then clears the
- * final scanline used by the display setup.
+ * Address:   0x80027044
+ * Front_ClearScreen(void)
  */
 void Front_ClearScreen(void)
 {
     GameFade = 0;
-    RECT screen = Db_SkyColorBak[0];
+    RECT screen = {0, 0, 512, 511};
     ClearImage(&screen, 0, 0, 0);
     DrawSync(0);
     screen.y = 0x1ff;
@@ -1829,55 +884,71 @@ void Front_ClearScreen(void)
     DrawSync(0);
 }
 
+/*
+ * Loading-gauge state and geometry: the two fixed rectangles surround a
+ * progress rectangle that starts at zero width.
+ */
+static int GaugeOn = 0;
+static unsigned int TotalProgress = 0;
+static unsigned int TotalSize = 0;
+static RECT GaugeFrame = {106, 200, 300, 12};
+static RECT GaugeInterior = {108, 201, 296, 10};
+static CVECTOR GaugeColor = {0, 0, 0, 0};
+static RECT GaugeProgress = {108, 201, 0, 10};
+
+static CMenu *pPausedMenu = 0;
+static CMenu *pRestartsMenu = 0;
+
 /**
- * Front_SavePreferences__FR12SPreferences
+ * Stores the current preferences in a save record; does nothing.
  *
  * Address:   0x800270DC
- * Mangled:   Front_SavePreferences__FR12SPreferences
- * Demangled: Front_SavePreferences(SPreferences &)
- *            ASM: jr $ra; nop
+ * Front_SavePreferences(SPreferences &)
  *
- * @param Pref preferences destination reserved by the prototype build
+ * @param Pref  Preferences of the save record being written; left unchanged.
  */
 void Front_SavePreferences(SPreferences &Pref)
 {
 }
 
 /**
- * Front_SetPreferences__FRC12SPreferences
+ * Applies a save record's preferences to the game; does nothing.
  *
  * Address:   0x800270E4
- * Mangled:   Front_SetPreferences__FRC12SPreferences
- * Demangled: Front_SetPreferences(const SPreferences &)
- *            ASM: jr $ra; nop
+ * Front_SetPreferences(const SPreferences &)
  *
- * @param Pref preferences source reserved by the prototype build
+ * @param Pref  Preferences to apply; ignored.
  */
 void Front_SetPreferences(const SPreferences &Pref)
 {
 }
 
 /**
- * Front_Init__Fv
+ * Sets up the front end for a level: points pSizeData at the sizes file, resets
+ * StartupGameState and LastGameState to DefaultGameState, and builds the
+ * yes/no, end-of-level, three replay, end-of-heat, next-player and sound-level
+ * menus.
+ *
+ * The end-of-level menu offers Retry (Restart in a career competition), Level
+ * Hints in a career non-competition level, Save Career in the career game, and
+ * Quit; its other entries are always hidden.  The sound menu shows the sound
+ * effect and music volumes on a 0-10 scale.
  *
  * Address:   0x800270EC
- * Mangled:   Front_Init__Fv
- * Demangled: Front_Init(void)
- *            Initializes all front-end menus: copies default preferences, creates CMenu objects,
- *            adds entries for paused/restart/yes-no/end-level/video/sound menus
+ * Front_Init(void)
  */
 void Front_Init(void)
 {
-    pSizeData = reinterpret_cast<const unsigned int *>(&SizesFile);
+    pSizeData = (const unsigned int *)&SizesFile;
 
     StartupGameState = DefaultGameState;
     LastGameState = DefaultGameState;
 
-    pYesNoMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pYesNoMenu = new CMenu;
     pYesNoMenu->AddEntry(GameText.pYes);
     pYesNoMenu->AddEntry(GameText.pNo);
 
-    pESMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pESMenu = new CMenu;
     pESMenu->AddEntry(GameText.pUpdateSaveFile);
     pESMenu->AddEntry(
         ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
@@ -1889,8 +960,11 @@ void Front_Init(void)
     pESMenu->AddEntry(GameText.pWatchReplay);
     pESMenu->AddEntry(GameText.pSaveCareer);
     pESMenu->AddEntry(GameText.pQuit);
-    if (((GGame != 1) && (pESMenu->EntryOff(GameText.pSaveCareer), GGame != 1)) ||
-        (Levels[GLevel].isCompetition != 0))
+    if (GGame != 1)
+    {
+        pESMenu->EntryOff(GameText.pSaveCareer);
+    }
+    if (GGame != 1 || Levels[GLevel].isCompetition)
     {
         pESMenu->EntryOff(GameText.pLevelHints);
     }
@@ -1902,6 +976,7 @@ void Front_Init(void)
     {
         pESMenu->EntryOff(GameText.pWatchReplay);
     }
+    // The demo hides Watch Replay here in every game mode.
     pESMenu->EntryOff(GameText.pWatchReplay);
     pESMenu->EntryOff(GameText.pEquipmentSelect);
     pESMenu->EntryOff(GameText.pUpdateSaveFile);
@@ -1912,45 +987,45 @@ void Front_Init(void)
             ? GameText.pRestart
             : GameText.pRetry));
 
-    pVSMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pVSMenu = new CMenu;
     pVSMenu->AddEntry(GameText.pFullReplay);
     pVSMenu->AddEntry(GameText.pHighlights);
     pVSMenu->AddEntry(GameText.pSaveVideo);
     pVSMenu->AddEntry(GameText.pExit);
     pVSMenu->CentreY();
 
-    pVS2Menu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pVS2Menu = new CMenu;
     pVS2Menu->AddEntry(GameText.pFullReplay);
     pVS2Menu->AddEntry(GameText.pHighlights);
     pVS2Menu->AddEntry(GameText.pExit);
     pVS2Menu->CentreY();
 
-    pVS3Menu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pVS3Menu = new CMenu;
     pVS3Menu->AddEntry(GameText.pFullReplay);
     pVS3Menu->AddEntry(GameText.pHighlights);
     pVS3Menu->AddEntry(GameText.pSaveVideo);
     pVS3Menu->AddEntry(GameText.pReturnToCompetition);
     pVS3Menu->CentreY();
 
-    pEHMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pEHMenu = new CMenu;
     pEHMenu->AddEntry(GameText.pNextHeat);
     pEHMenu->AddEntry(GameText.pWatchReplay);
     pEHMenu->AddEntry(GameText.pEndComp);
     pEHMenu->AddEntry(GameText.pQuit);
     pEHMenu->CentreY();
 
-    pERMMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+    pERMMenu = new CMenu;
     pERMMenu->AddEntry(GameText.pNextPlayer);
     pERMMenu->AddEntry(GameText.pWatchReplay);
     pERMMenu->AddEntry(GameText.pEndComp);
     pERMMenu->AddEntry(GameText.pQuit);
     pERMMenu->CentreY();
 
-    pSoundMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
-    soundVol = ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume + 1) * 10) / 12;
+    pSoundMenu = new CMenu;
+    soundVol = ((GCareer.Options.SFXVolume + 1) * 10) / 12;
     sprintf(soundBuf, GameText.pSFXLevel, soundVol);
     pSoundMenu->AddEntry(soundBuf);
-    musicVol = ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume + 1) * 10) / 12;
+    musicVol = ((GCareer.Options.MusicVolume + 1) * 10) / 12;
     sprintf(musicBuf, GameText.pMusicLevel, musicVol);
     pSoundMenu->AddEntry(musicBuf);
     pSoundMenu->AddEntry(GameText.pSkipTrack);
@@ -1963,62 +1038,56 @@ void Front_Init(void)
 void PrintPaused(void)
 {
     OT_entry = 1;
-    reinterpret_cast<Sprite2 *>(pPausedSprite)->Display(
-        0x100, 0x28, 0);
+    ((Sprite2 *)pPausedSprite)->draw(256, 40, 0);
 }
 
 /**
- * Front_PrintGoBack__Fv
+ * Draws the "to go back" prompt at the bottom left of the screen, with the
+ * back-button icon beside it.
  *
  * Address:   0x800278C0
- * Mangled:   Front_PrintGoBack__Fv
- * Demangled: Front_PrintGoBack(void)
- *
+ * Front_PrintGoBack(void)
  */
 void Front_PrintGoBack(void)
 {
     Mess_SetTextJustify(1);
-    Mess_SetScale(0xc0);
-    Mess_SetRGB(0x96, 0x64, 0x19, 0);
-    Mess_DrawText(0x5c, 0xd6, GameText.pToGoBack, 0, 0, 0x100, 0);
+    Mess_SetScale(192);
+    Mess_SetRGB(150, 100, 25, 0);
+    Mess_DrawText(92, 214, GameText.pToGoBack, 0, 0, 256, 0);
     Mess_SetTextJustify(0);
     POLY_FT4 *pAPoly = Panel_DrawTexturedPoly(ButtonsAnim + 1);
     if (pAPoly != 0)
     {
-        Panel_SetStretchedScreenCoords(0x40, 0xd3, pAPoly, ButtonsAnim + 1);
+        Panel_SetStretchedScreenCoords(64, 211, pAPoly, ButtonsAnim + 1);
     }
 }
 
 /**
- * Front_PrintSelect__Fv
+ * Draws the "to select" prompt at the bottom right of the screen, with the
+ * select-button icon beside it.
  *
  * Address:   0x80027954
- * Mangled:   Front_PrintSelect__Fv
- * Demangled: Front_PrintSelect(void)
- *
+ * Front_PrintSelect(void)
  */
 void Front_PrintSelect(void)
 {
     Mess_SetTextJustify(1);
-    Mess_SetScale(0xc0);
-    Mess_SetRGB(0x96, 0x64, 0x19, 0);
-    Mess_DrawText(0x15c, 0xd6, GameText.pToSelect, 0, 0, 0x100, 0);
+    Mess_SetScale(192);
+    Mess_SetRGB(150, 100, 25, 0);
+    Mess_DrawText(348, 214, GameText.pToSelect, 0, 0, 256, 0);
     Mess_SetTextJustify(0);
     POLY_FT4 *pAPoly = Panel_DrawTexturedPoly(ButtonsAnim);
     if (pAPoly != 0)
     {
-        Panel_SetStretchedScreenCoords(0x140, 0xd3, pAPoly, ButtonsAnim);
+        Panel_SetStretchedScreenCoords(320, 211, pAPoly, ButtonsAnim);
     }
 }
 
 /**
- * Front_PrintGoBackSelect__Fv
+ * Draws both the "to go back" and "to select" prompts.
  *
  * Address:   0x800279E4
- * Mangled:   Front_PrintGoBackSelect__Fv
- * Demangled: Front_PrintGoBackSelect(void)
- *            Calls Front_PrintGoBack() then Front_PrintSelect()
- *
+ * Front_PrintGoBackSelect(void)
  */
 void Front_PrintGoBackSelect(void)
 {
@@ -2027,40 +1096,43 @@ void Front_PrintGoBackSelect(void)
 }
 
 /**
- * Front_PrintCentredPrompt__FPCc
+ * Draws a prompt at the bottom centre of the screen with the select-button
+ * icon to its left.
  *
  * Address:   0x80027A0C
- * Mangled:   Front_PrintCentredPrompt__FPCc
- * Demangled: Front_PrintCentredPrompt(const char *)
+ * Front_PrintCentredPrompt(const char *)
  *
  * @param Text prompt text to draw
  */
 void Front_PrintCentredPrompt(const char *Text)
 {
     Mess_SetTextJustify(1);
-    Mess_SetScale(0xc0);
-    Mess_SetRGB(0x96, 0x64, 0x19, 0);
-    Mess_DrawText(0xe3, 0xd6, Text, 0, 0, 0x100, 0);
+    Mess_SetScale(192);
+    Mess_SetRGB(150, 100, 25, 0);
+    Mess_DrawText(227, 214, Text, 0, 0, 256, 0);
     POLY_FT4 *pAPoly = Panel_DrawTexturedPoly(ButtonsAnim);
     if (pAPoly != 0)
     {
-        Panel_SetStretchedScreenCoords(0xc0, 0xd3, pAPoly, ButtonsAnim);
+        Panel_SetStretchedScreenCoords(192, 211, pAPoly, ButtonsAnim);
     }
 }
 
 /**
- * Graffiti_Stats__FP6CBruceiiiiiiiii
+ * Draws one player's graffiti results panel: a column of TAGS, STEALS, HIGH,
+ * WINS, LOSSES and STREAK labels with the values right-aligned beside them.
+ *
+ * Tags and steals are read from the skater; the other values are passed in.
  *
  * Address:   0x80027A98
- * Mangled:   Graffiti_Stats__FP6CBruceiiiiiiiii
- * Demangled: Graffiti_Stats(CBruce *, int, int, int, int, int, int, int, int, int)
+ * Graffiti_Stats(CBruce *, int, int, int, int, int, int, int, int, int)
  *
- * @param pSkater  Active skater being processed.
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param r  Red component (0-255).
- * @param g  Green component (0-255).
- * @param b  Blue component (0-255).
+ * @param pSkater  Skater whose tag and steal counts are shown.
+ * @param x  Screen X of the panel; labels start 20 pixels right of it and
+ *           values end 136 pixels right of it.
+ * @param y  Screen Y of the TAGS line; the other lines are drawn below it.
+ * @param r  Red level of the text colour (0-255).
+ * @param g  Green level of the text colour.
+ * @param b  Blue level of the text colour.
  * @param Win number of graffiti wins
  * @param Lose number of graffiti losses
  * @param Streak current win streak
@@ -2068,26 +1140,26 @@ void Front_PrintCentredPrompt(const char *Text)
  */
 int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, int Lose, int Streak, int High)
 {
-    char N[16];
-    int scale = 0x100;
+    char N[10];
+    int scale = 256;
     Mess_SetRGB(r & 0xff, g, b, 0);
     Mess_SetTextJustify(1);
-    int drawX = x + 0x14;
-    Mess_DrawText(drawX, y, GrafLabel1, 0, 0, scale, 0);
-    int y2 = y + 0x11;
-    Mess_DrawText(drawX, y2, GrafLabel2, 0, 0, scale, 0);
-    int y3 = y + 0x33;
-    Mess_DrawText(drawX, y3, GrafLabel3, 0, 0, scale, 0);
-    int y4 = y + 0x44;
-    Mess_DrawText(drawX, y4, GrafLabel4, 0, 0, scale, 0);
-    int y5 = y + 0x55;
-    Mess_DrawText(drawX, y5, GrafLabel5, 0, 0, scale, 0);
-    int y6 = y + 0x66;
-    Mess_DrawText(drawX, y6, GrafLabel6, 0, 0, scale, 0);
+    int drawX = x + 20;
+    Mess_DrawText(drawX, y, "TAGS", 0, 0, scale, 0);
+    int y2 = y + 17;
+    Mess_DrawText(drawX, y2, "STEALS", 0, 0, scale, 0);
+    int y3 = y + 51;
+    Mess_DrawText(drawX, y3, "HIGH", 0, 0, scale, 0);
+    int y4 = y + 68;
+    Mess_DrawText(drawX, y4, "WINS", 0, 0, scale, 0);
+    int y5 = y + 85;
+    Mess_DrawText(drawX, y5, "LOSSES", 0, 0, scale, 0);
+    int y6 = y + 102;
+    Mess_DrawText(drawX, y6, "STREAK", 0, 0, scale, 0);
     Mess_SetTextJustify(2);
-    const char *fmt = GrafFmt;
+    const char *fmt = "%d";
     sprintf(N, fmt, pSkater->mTags);
-    int drawX2 = x + 0x88;
+    int drawX2 = x + 136;
     Mess_DrawText(drawX2, y, N, 0, 0, scale, 0);
     sprintf(N, fmt, pSkater->mSteals);
     Mess_DrawText(drawX2, y2, N, 0, 0, scale, 0);
@@ -2101,29 +1173,28 @@ int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, 
     Mess_DrawText(drawX2, y6, N, 0, 0, scale, 0);
 }
 
-/** Storage for the debug-backed, compiler-elided Font1 local in Front_Display. */
-typedef unsigned int FrontDisplayFontStorage[sizeof(Font) / sizeof(unsigned int)];
-
-
 /**
- * Front_Display__Fv
+ * Draws the front-end screen selected by Status over the paused game.
+ *
+ * Covers the pause, restart-select, quit and pad-unplugged screens, the
+ * collected-tape, statistics, high-score and HORSE screens, the end-of-level,
+ * replay, save and sound-level menus, and hands the competition screens to
+ * their Competition_ display functions.  A flat black panel is drawn when
+ * Cheat_GameInfo is on, and Shell_PauseScreen runs while the game is paused.
  *
  * Address:   0x80027D4C
- * Mangled:   Front_Display__Fv
- * Demangled: Front_Display(void)
- *            Massive switch on (Status-1) with 46 cases — display logic for pause/menus/competition
- *
+ * Front_Display(void)
  */
 void Front_Display(void)
 {
     CBruce *pMan;
-    static char Score1[20] asm("Score1.380");
-    static char Score2[20] asm("Score2.381");
-    /** `Front_Display`'s target-named function-local small-BSS buffers. */
-    static char Tapes[5] asm("Tapes.382");
-    static char Tricks[8] asm("Tricks.383");
-    static char Bails[8] asm("Bails.384");
-    static char BestCombo[40] asm("BestCombo.385");
+    /** Static text buffers used by Front_Display. */
+    static char Score1[20];
+    static char Score2[20];
+    static char Tapes[5];
+    static char Tricks[8];
+    static char Bails[8];
+    static char BestCombo[40];
     int Line;
 
     if (Cheat_GameInfo != 0)
@@ -2135,7 +1206,7 @@ void Front_Display(void)
         Shell_PauseScreen();
     }
     Mess_SetTextJustify(0);
-    Mess_SetScale(0x100);
+    Mess_SetScale(256);
 
     switch (Status)
     {
@@ -2158,7 +1229,7 @@ void Front_Display(void)
             if (WobbleAmplitude != 0)
             {
                 WobbleAmplitude -= 2;
-                WobbleT += 0x2b2;
+                WobbleT += 690;
                 if (WobbleAmplitude < 0)
                 {
                     WobbleAmplitude = 0;
@@ -2167,9 +1238,9 @@ void Front_Display(void)
             }
             pPausedMenu->mX =
                 WobbleAmplitude *
-                    (&rcossin_tbl)[WobbleT & 0xfff].Cos /
+                    SinCosTable[WobbleT & 0xfff].Cos /
                     0x1000 +
-                0x100;
+                256;
             pPausedMenu->Display();
         }
         break;
@@ -2182,17 +1253,17 @@ void Front_Display(void)
     case STATUS_REALLYQUIT:
         PrintPaused();
         Front_PrintGoBackSelect();
-        Mess_SetRGB(0x96, 0x64, 0x19, 0);
-        Mess_DrawText(0x100, 0x5f, GameText.pReallyQuit, 0, 0, 0x100, 0);
-        pYesNoMenu->mY = 0x87;
+        Mess_SetRGB(150, 100, 25, 0);
+        Mess_DrawText(256, 95, GameText.pReallyQuit, 0, 0, 256, 0);
+        pYesNoMenu->mY = 135;
         pYesNoMenu->Display();
         break;
     case STATUS_PADUNPLUGGED:
         PrintPaused();
-        Mess_SetRGB(0xb4, 0x0a, 0x0a, 0);
+        Mess_SetRGB(180, 10, 10, 0);
         if (((TTime / 10) & 1) != 0)
         {
-            Mess_DrawText(0x100, 0xb8, GameText.pPleaseReinsertController, 0, 0, 0x100, 0);
+            Mess_DrawText(256, 184, GameText.pPleaseReinsertController, 0, 0, 256, 0);
         }
         break;
     case STATUS_ENDLEVELFADESCREEN:
@@ -2204,31 +1275,31 @@ void Front_Display(void)
             int NumTapes = GSkater[0]->mSessionTapes;
             if (GTape[0] == 0)
             {
-                SFX_PlayX(0x13, 0x2000, 0);
+                SFX_PlayX(19, 0x2000, 0);
                 switch (NumTapes)
                 {
                 case 1:
                     GTape[0] = Tape_Create(
-                        0, 0, 0x8c, 0x900,
-                        -0x50, 0, 0x8c, 0x400);
+                        0, 0, 140, 0x900,
+                        -80, 0, 140, 1024);
                     break;
                 case 2:
                     GTape[0] = Tape_Create(
-                        -0x32, 0, 0x8c, 0x880,
+                        -50, 0, 140, 2176,
                         -0x50, -0x19, 0x8c, 0x400);
                     GTape[1] = Tape_Create(
-                        0x32, 0, 0x8c, 0x880,
+                        50, 0, 140, 2176,
                         -0x50, 0x19, 0x8c, 0x400);
                     break;
                 case 3:
                     GTape[0] = Tape_Create(
-                        0, 0, 0x8c, 0x900,
+                        0, 0, 140, 0x900,
                         -0x50, -0x28, 0x8c, 0x400);
                     GTape[1] = Tape_Create(
-                        -0x3c, 0, 0x8c, 0x700,
-                        -0x50, 0, 0x8c, 0x400);
+                        -60, 0, 140, 0x700,
+                        -80, 0, 140, 1024);
                     GTape[2] = Tape_Create(
-                        0x3c, 0, 0x8c, 0x700,
+                        60, 0, 140, 0x700,
                         -0x50, 0x28, 0x8c, 0x400);
                     break;
                 case 4:
@@ -2247,14 +1318,14 @@ void Front_Display(void)
                     break;
                 case 5:
                     GTape[0] = Tape_Create(
-                        0, 0, 0x8c, 0x900,
+                        0, 0, 140, 0x900,
                         -0x50, -0x32, 0x8c, 0x400);
                     GTape[1] = Tape_Create(
                         -0x37, -0x19, 0x8c, 0x600,
                         -0x46, -0x19, 0x8c, 0x400);
                     GTape[2] = Tape_Create(
                         0x37, -0x19, 0x8c, 0x600,
-                        -0x50, 0, 0x8c, 0x400);
+                        -80, 0, 140, 1024);
                     GTape[3] = Tape_Create(
                         -0x37, 0x19, 0x8c, 0x600,
                         -0x46, 0x19, 0x8c, 0x400);
@@ -2269,7 +1340,7 @@ void Front_Display(void)
                 if (GTape[i] != 0)
                 {
                     GTape[i]->mTapeNum =
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->CharacterProgress[
+                        GCareer.CharacterProgress[
                             GSkater[0]->mSkaterType].NumTapes -
                         (NumTapes - i);
                     GTape[i]->mSessionTapeNum = i;
@@ -2280,27 +1351,27 @@ void Front_Display(void)
                 if (GTape[i] != 0)
                 {
                     GTape[i]->AI(
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->CharacterProgress[
+                        GCareer.CharacterProgress[
                             GSkater[0]->mSkaterType].NumTapes -
                             (NumTapes - i));
                 }
             }
-            Mess_SetScale(0x100);
-            Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
+            Mess_SetScale(256);
+            Mess_SetRGB(122, 122, 122, 0);
             if (CTape::DisplayTitle() != 0)
             {
                 if (NumTapes == 1)
                 {
-                    Mess_DrawText(0x100, 0x28,
+                    Mess_DrawText(256, 40,
                                   GameText.pYouGotATape,
-                                  0, 0, 0x100, 0);
+                                  0, 0, 256, 0);
                 }
                 else
                 {
-                    static char GotATape[25] asm("GotATape.386");
+                    static char GotATape[25];
                     sprintf(GotATape, GameText.pYouGotNTapes, NumTapes);
-                    Mess_DrawText(0x100, 0x28, GotATape,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 40, GotATape,
+                                  0, 0, 256, 0);
                 }
             }
             if (CTape::DisplayContinueButton() != 0)
@@ -2312,28 +1383,28 @@ void Front_Display(void)
     case STATUS_QUITSAVE:
     case STATUS_MEDALSAVE:
     case STATUS_TAPESAVE:
-        Mess_SetRGB(0x96, 0x64, 0x19, 0);
-        Mess_DrawText(0x100, 0x50, GameText.pSaveCareerQM, 0, 0, 0x100, 0);
-        pYesNoMenu->mY = 0x82;
+        Mess_SetRGB(150, 100, 25, 0);
+        Mess_DrawText(256, 80, GameText.pSaveCareerQM, 0, 0, 256, 0);
+        pYesNoMenu->mY = 130;
         pYesNoMenu->Display();
         Front_PrintCentredPrompt(GameText.pToSelect);
         break;
     case STATUS_REALLYMAINMENU:
-        Mess_SetRGB(0x96, 0x64, 0x19, 0);
-        Mess_DrawText(0x100, 0x50, GameText.pAreYouSure, 0, 0, 0x100, 0);
-        pYesNoMenu->mY = 0x82;
+        Mess_SetRGB(150, 100, 25, 0);
+        Mess_DrawText(256, 80, GameText.pAreYouSure, 0, 0, 256, 0);
+        pYesNoMenu->mY = 130;
         pYesNoMenu->Display();
         Front_PrintCentredPrompt(GameText.pToSelect);
         break;
     case STATUS_ENDINGSCREEN:
-        if ((GRollCredits == 0) && (Front_OnTime >= 0xb))
+        if ((!GRollCredits) && (Front_OnTime >= 11))
         {
             pESMenu->Display();
             Front_PrintCentredPrompt(GameText.pToSelect);
         }
         break;
     case STATUS_VIDEOSCREEN:
-        if (Front_OnTime >= 0xb)
+        if (Front_OnTime >= 11)
         {
             if (GNumberOfPlayers == 2)
             {
@@ -2349,7 +1420,7 @@ void Front_Display(void)
         }
         break;
     case STATUS_VIDEOSCREEN2:
-        if (Front_OnTime >= 0xb)
+        if (Front_OnTime >= 11)
         {
             if (GNumberOfPlayers == 2)
             {
@@ -2369,8 +1440,8 @@ void Front_Display(void)
             char horseBuf[2];
             int termFound = 0;
             Mess_SetTextJustify(0);
-            Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
-            Mess_DrawText(0x100, 0x50, GameText.pHorsePlayTo, 0, 0, 0x100, 0);
+            Mess_SetRGB(122, 122, 122, 0);
+            Mess_DrawText(256, 80, GameText.pHorsePlayTo, 0, 0, 256, 0);
             horseBuf[1] = 0;
             for (int i = 0; i < 10; i++)
             {
@@ -2378,58 +1449,58 @@ void Front_Display(void)
                 {
                     SizeUp--;
                 }
-                if (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i] == 0)
+                if (GCareer.Options.HorseWord[i] == 0)
                 {
                     termFound = 1;
                 }
-                horseBuf[0] = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i];
+                horseBuf[0] = GCareer.Options.HorseWord[i];
                 if (i == GHorseCursorPos)
                 {
-                    Mess_SetRGB(0xb6, 0x84, 0x24, 0);
-                    Mess_SetScale(SizeUp * 6 + 0x100);
+                    Mess_SetRGB(182, 132, 36, 0);
+                    Mess_SetScale(SizeUp * 6 + 256);
                 }
                 else
                 {
-                    Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
-                    Mess_SetScale(0x100);
+                    Mess_SetRGB(122, 122, 122, 0);
+                    Mess_SetScale(256);
                 }
                 if (termFound == 0)
                 {
-                    Mess_DrawText(i * 0x14 + 0x9c, 0x78, horseBuf,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(i * 20 + 156, 120, horseBuf,
+                                  0, 0, 256, 0);
                 }
                 horseBuf[0] = '_';
-                Mess_SetScale(0x100);
-                Mess_DrawText(i * 0x14 + 0x9c, 0x82, horseBuf,
-                              0, 0, 0x100, 0);
+                Mess_SetScale(256);
+                Mess_DrawText(i * 20 + 156, 130, horseBuf,
+                              0, 0, 256, 0);
             }
             Front_PrintCentredPrompt(GameText.pToAccept);
         }
         break;
     case STATUS_STARTHORSE:
-        Mess_SetScale(0x100);
+        Mess_SetScale(256);
         {
             if (GHorsePlayer == 0)
             {
-                Mess_SetRGB(0x50, 0x50, 0x80, 0);
+                Mess_SetRGB(80, 80, 128, 0);
             }
             else
             {
-                Mess_SetRGB(0x80, 0x50, 0x50, 0);
+                Mess_SetRGB(128, 80, 80, 0);
             }
             if (GHorseMode == 0)
             {
                 if (GHorsePlayer == 0)
                 {
-                    Mess_DrawText(0x100, 0x78,
-                                  Front_Player1SetScoreText(),
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 120,
+                                  FrontMessages::Player1SetScore,
+                                  0, 0, 256, 0);
                 }
                 else
                 {
-                    Mess_DrawText(0x100, 0x78,
-                                  Front_Player2SetScoreText(),
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 120,
+                                  FrontMessages::Player2SetScore,
+                                  0, 0, 256, 0);
                 }
             }
             else
@@ -2437,19 +1508,19 @@ void Front_Display(void)
                 char Score[10];
                 if (GHorsePlayer == 0)
                 {
-                    Mess_DrawText(0x100, 0x78,
-                                  GrafFmt + 4,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 120,
+                                  "PLAYER 1 MATCH",
+                                  0, 0, 256, 0);
                 }
                 else
                 {
-                    Mess_DrawText(0x100, 0x78,
-                                  GrafFmt + 0x14,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 120,
+                                  "PLAYER 2 MATCH",
+                                  0, 0, 256, 0);
                 }
-                sprintf(Score, GrafFmt, GHorseScore);
-                Mess_DrawText(0x100, 0x8c, Score,
-                              0, 0, 0x100, 0);
+                sprintf(Score, "%d", GHorseScore);
+                Mess_DrawText(256, 140, Score,
+                              0, 0, 256, 0);
             }
 
             Horse_DisplayWords(GHorseLetters);
@@ -2461,9 +1532,9 @@ void Front_Display(void)
         break;
     case STATUS_HIGHSCORE:
         {
-            static char highScoreBuf[64] asm("highScoreBuf.387");
+            static char highScoreBuf[64];
             int i;
-            Mess_SetScale(0x100);
+            Mess_SetScale(256);
 
             Level = 8;
             if (GenerateLevel == 0)
@@ -2472,31 +1543,31 @@ void Front_Display(void)
             }
 
             sprintf(highScoreBuf, GameText.pHighScores, Levels[Level].pLevelName);
-            Mess_SetRGB(0xb6, 0x84, 0x24, 0);
-            Mess_DrawText(0x100, 0x28, highScoreBuf, 0, 0, 0x100, 0);
-            Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
+            Mess_SetRGB(182, 132, 36, 0);
+            Mess_DrawText(256, 40, highScoreBuf, 0, 0, 256, 0);
+            Mess_SetRGB(122, 122, 122, 0);
 
             for (i = 0; i < 8; i++)
             {
-                StatsLeft[i] += 0x1e;
-                if (StatsLeft[i] > 0xb4)
+                StatsLeft[i] += 30;
+                if (StatsLeft[i] > 180)
                 {
-                    StatsLeft[i] = 0xb4;
+                    StatsLeft[i] = 180;
                 }
 
-                StatsRight[i] -= 0x1e;
-                if (StatsRight[i] < 0x19c)
+                StatsRight[i] -= 30;
+                if (StatsRight[i] < 412)
                 {
-                    StatsRight[i] = 0x19c;
+                    StatsRight[i] = 412;
                 }
 
                 if (i == GHighScoreLineIndex)
                 {
-                    Mess_SetRGB(0xb6, 0x84, 0x24, 0);
+                    Mess_SetRGB(182, 132, 36, 0);
                 }
                 else
                 {
-                    Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
+                    Mess_SetRGB(122, 122, 122, 0);
                 }
 
                 if (SizeUp > 0)
@@ -2505,74 +1576,73 @@ void Front_Display(void)
                 }
 
                 highScoreBuf[0] =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Name[0];
+                    GCareer.HighScore[Level][i].Name[0];
                 highScoreBuf[1] = 0;
                 Mess_SetTextJustify(0);
                 if ((i == GHighScoreLineIndex) &&
                     (GHighScoreInitialCursorPos == 0))
                 {
-                    Mess_SetScale(SizeUp * 6 + 0x100);
+                    Mess_SetScale(SizeUp * 6 + 256);
                 }
                 else
                 {
-                    Mess_SetScale(0x100);
+                    Mess_SetScale(256);
                 }
-                Mess_DrawText(StatsLeft[i] - 0x50,
-                              (i + 1) * 0x13 + 0x28, highScoreBuf,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsLeft[i] - 80,
+                              (i + 1) * 19 + 40, highScoreBuf,
+                              0, 0, 256, 0);
 
-                Mess_SetScale(0x100);
+                Mess_SetScale(256);
                 highScoreBuf[0] =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Name[1];
+                    GCareer.HighScore[Level][i].Name[1];
                 Mess_SetTextJustify(0);
                 if ((i == GHighScoreLineIndex) &&
                     (GHighScoreInitialCursorPos == 1))
                 {
-                    Mess_SetScale(SizeUp * 6 + 0x100);
+                    Mess_SetScale(SizeUp * 6 + 256);
                 }
                 else
                 {
-                    Mess_SetScale(0x100);
+                    Mess_SetScale(256);
                 }
-                Mess_DrawText(StatsLeft[i] - 0x3c,
-                              (i + 1) * 0x13 + 0x28, highScoreBuf,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsLeft[i] - 60,
+                              (i + 1) * 19 + 40, highScoreBuf,
+                              0, 0, 256, 0);
 
-                Mess_SetScale(0x100);
+                Mess_SetScale(256);
                 highScoreBuf[0] =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Name[2];
+                    GCareer.HighScore[Level][i].Name[2];
                 Mess_SetTextJustify(0);
                 if ((i == GHighScoreLineIndex) &&
                     (GHighScoreInitialCursorPos == 2))
                 {
-                    Mess_SetScale(SizeUp * 6 + 0x100);
+                    Mess_SetScale(SizeUp * 6 + 256);
                 }
                 else
                 {
-                    Mess_SetScale(0x100);
+                    Mess_SetScale(256);
                 }
-                Mess_DrawText(StatsLeft[i] - 0x28,
-                              (i + 1) * 0x13 + 0x28, highScoreBuf,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsLeft[i] - 40,
+                              (i + 1) * 19 + 40, highScoreBuf,
+                              0, 0, 256, 0);
 
-                Mess_SetScale(0x100);
+                Mess_SetScale(256);
                 if ((i == GHighScoreLineIndex) &&
                     (((TTime / 10) & 1) != 0))
                 {
                     sprintf(highScoreBuf,
-                            GrafFmt + 0x24);
+                            "_");
                     Mess_SetTextJustify(0);
                     int cursorOffset =
-                        GHighScoreInitialCursorPos * 0x14 - 0x50;
+                        GHighScoreInitialCursorPos * 20 - 80;
                     Mess_DrawText(StatsLeft[i] + cursorOffset,
-                                  (i + 1) * 0x13 + 0x30,
-                                  highScoreBuf, 0, 0, 0x100, 0);
+                                  (i + 1) * 19 + 48,
+                                  highScoreBuf, 0, 0, 256, 0);
                 }
 
                 sprintf(highScoreBuf,
-                        GrafFmt + 0x28,
-                        Stats[static_cast<unsigned char>(
-                                  reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Skater)]
+                        "%s",
+                        Stats[GCareer.HighScore[Level][i].Skater]
                             .Name);
                 char *p = highScoreBuf;
                 while (*p != 0)
@@ -2587,11 +1657,11 @@ void Front_Display(void)
 
                 Mess_SetTextJustify(1);
                 Mess_DrawText(StatsLeft[i],
-                              (i + 1) * 0x13 + 0x28, highScoreBuf,
-                              0, 0, 0x100, 0);
+                              (i + 1) * 19 + 40, highScoreBuf,
+                              0, 0, 256, 0);
 
-                sprintf(highScoreBuf, GrafFmt,
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Score);
+                sprintf(highScoreBuf, "%d",
+                        GCareer.HighScore[Level][i].Score);
                 for (int j = strlen(highScoreBuf) - 1; j >= 0; j--)
                 {
                     char temp[2];
@@ -2601,9 +1671,9 @@ void Front_Display(void)
                     int scoreLength = strlen(highScoreBuf);
                     int charactersToRight = j + 1;
                     Mess_DrawText(StatsRight[i] -
-                                      (scoreLength - charactersToRight) * 0x12,
-                                  (i + 1) * 0x13 + 0x28, temp,
-                                  0, 0, 0x100, 0);
+                                      (scoreLength - charactersToRight) * 18,
+                                  (i + 1) * 19 + 40, temp,
+                                  0, 0, 256, 0);
                 }
             }
 
@@ -2612,32 +1682,32 @@ void Front_Display(void)
         break;
     case STATUS_STATS:
         {
-            Mess_SetScale(0x100);
+            Mess_SetScale(256);
             if (GNumberOfPlayers == 1)
             {
-                Mess_SetRGB(0xb6, 0x84, 0x24, 0);
-                Mess_DrawText(0x100, 0x28, GameText.pStatistics,
-                              0, 0, 0x100, 0);
+                Mess_SetRGB(182, 132, 36, 0);
+                Mess_DrawText(256, 40, GameText.pStatistics,
+                              0, 0, 256, 0);
             }
             else
             {
-                Mess_SetRGB(0xb6, 0x84, 0x24, 0);
+                Mess_SetRGB(182, 132, 36, 0);
                 if (GGame == 7)
                 {
-                    Mess_DrawText(0x100, 0x28,
-                                  GrafFmt + 0x2c,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 40,
+                                  "TIME IS UP!",
+                                  0, 0, 256, 0);
                 }
                 else
                 {
-                    Mess_DrawText(0x100, 0x28,
-                                  GrafFmt + 0x38,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 40,
+                                  "GAME OVER",
+                                  0, 0, 256, 0);
                 }
             }
 
-            Mess_SetRGB(0x7a, 0x7a, 0x7a, 0);
-            Mess_SetScale(0x100);
+            Mess_SetRGB(122, 122, 122, 0);
+            Mess_SetScale(256);
 
             if (GNumberOfPlayers == 1)
             {
@@ -2646,10 +1716,10 @@ void Front_Display(void)
                 Mess_SetTextJustify(1);
                 for (int i = 0; i < 5; i++)
                 {
-                    StatsLeft[i] += 0x1e;
-                    if (StatsLeft[i] > 0x5a)
+                    StatsLeft[i] += 30;
+                    if (StatsLeft[i] > 90)
                     {
-                        StatsLeft[i] = 0x5a;
+                        StatsLeft[i] = 90;
                     }
                 }
 
@@ -2659,85 +1729,83 @@ void Front_Display(void)
                     Level = GLevel;
                 }
 
-                Mess_DrawText(StatsLeft[0], 0x3c, GameText.pTotalScore,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsLeft[0], 60, GameText.pTotalScore,
+                              0, 0, 256, 0);
                 Line = 2;
-                Mess_DrawText(StatsLeft[1], 0x4e, GameText.pHighScore,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsLeft[1], 78, GameText.pHighScore,
+                              0, 0, 256, 0);
                 if (GGame == 1)
                 {
                     Line = 3;
-                    Mess_DrawText(StatsLeft[2], 0x60,
+                    Mess_DrawText(StatsLeft[2], 96,
                                   GameText.pTapesCollected,
-                                  0, 0, 0x100, 0);
+                                  0, 0, 256, 0);
                 }
-                Mess_DrawText(StatsLeft[3], Line++ * 0x12 + 0x3c,
+                Mess_DrawText(StatsLeft[3], Line++ * 18 + 60,
                               GameText.pTricksLanded,
-                              0, 0, 0x100, 0);
-                Mess_DrawText(StatsLeft[4], Line * 0x12 + 0x3c,
-                              GameText.pBails, 0, 0, 0x100, 0);
+                              0, 0, 256, 0);
+                Mess_DrawText(StatsLeft[4], Line * 18 + 60,
+                              GameText.pBails, 0, 0, 256, 0);
 
                 Mess_SetTextJustify(0);
-                pMan = reinterpret_cast<CBruce *>(MechList);
+                pMan = (CBruce *)MechList;
                 Mess_SetTextJustify(2);
                 for (int i = 0; i < 5; i++)
                 {
-                    StatsRight[i] -= 0x1e;
-                    if (StatsRight[i] < 0x19a)
+                    StatsRight[i] -= 30;
+                    if (StatsRight[i] < 410)
                     {
-                        StatsRight[i] = 0x19a;
+                        StatsRight[i] = 410;
                     }
                 }
 
-                sprintf(Score1, GrafFmt,
+                sprintf(Score1, "%d",
                         pMan->mPanelData.mTotalScore);
                 Line = 2;
-                Mess_DrawText(StatsRight[0], 0x3c, Score1,
-                              0, 0, 0x100, 0);
+                Mess_DrawText(StatsRight[0], 60, Score1,
+                              0, 0, 256, 0);
 
-                sprintf(Score2, GrafFmt,
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][0].Score);
-                Mess_DrawText(StatsRight[1], 0x4e, Score2,
-                              0, 0, 0x100, 0);
+                sprintf(Score2, "%d",
+                        GCareer.HighScore[Level][0].Score);
+                Mess_DrawText(StatsRight[1], 78, Score2,
+                              0, 0, 256, 0);
 
                 if (GGame == 1)
                 {
                     Line = 3;
                     int NumTapes = Career_LevelTapes(GLevel);
                     sprintf(Tapes,
-                            Front_GrafCountFormat,
+                            "%ld of %ld",
                             NumTapes, 5);
-                    Mess_DrawText(StatsRight[2], 0x60, Tapes,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(StatsRight[2], 96, Tapes,
+                                  0, 0, 256, 0);
                 }
 
                 sprintf(Tricks,
-                        Front_GrafCountFormat + 0xc,
-                        static_cast<unsigned int>(
-                            pMan->mPanelData.mNumTricksLanded));
-                Mess_DrawText(StatsRight[3], Line++ * 0x12 + 0x3c,
+                        "%ld",
+                        pMan->mPanelData.mNumTricksLanded);
+                Mess_DrawText(StatsRight[3], Line++ * 18 + 60,
                               Tricks,
-                              0, 0, 0x100, 0);
+                              0, 0, 256, 0);
 
                 sprintf(Bails,
-                        Front_GrafCountFormat + 0xc,
-                        static_cast<unsigned int>(
-                            pMan->mPanelData.mNumBails));
+                        "%ld",
+                        pMan->mPanelData.mNumBails);
                 Mess_DrawText(StatsRight[4],
-                              Line * 0x12 + 0x3c, Bails,
-                              0, 0, 0x100, 0);
+                              Line * 18 + 60, Bails,
+                              0, 0, 256, 0);
 
-                if (StatsLeft[0] == 0x5a)
+                if (StatsLeft[0] == 90)
                 {
                     Mess_SetTextJustify(0);
                     if (pMan->mPanelData.mBestComboScore == 0)
                     {
-                        Mess_SetScale(0xdc);
-                        Mess_DrawText(0x100, 0x97, GameText.pBestCombo,
-                                      0, 0, 0x100, 0);
-                        Mess_SetScale(0x100);
-                        Mess_DrawText(0x100, 0xa8, GameText.pNone,
-                                      0, 0, 0x100, 0);
+                        Mess_SetScale(220);
+                        Mess_DrawText(256, 151, GameText.pBestCombo,
+                                      0, 0, 256, 0);
+                        Mess_SetScale(256);
+                        Mess_DrawText(256, 168, GameText.pNone,
+                                      0, 0, 256, 0);
                     }
                     else
                     {
@@ -2757,27 +1825,29 @@ void Front_Display(void)
                                 pMan->mPanelData.mNumTricksInCombo,
                                 pMan->mPanelData.mBestComboScore);
                         }
-                        FrontDisplayFontStorage Font1;
+                        // The demo retains the passcode text and font for the results screen.
+                        static const char *const PasscodeFont = "s2tricks.fnt";
+                        static const char *const PasscodeFormat = "PASSCODE : %s";
 
-                        Mess_SetScale(0xdc);
-                        Mess_DrawText(0x100, 0x97, BestCombo,
-                                      0, 0, 0x100, 0);
-                        Mess_SetScale(0xbc);
-                        Mess_DrawText(0x100, 0xa6,
+                        Mess_SetScale(220);
+                        Mess_DrawText(256, 151, BestCombo,
+                                      0, 0, 256, 0);
+                        Mess_SetScale(188);
+                        Mess_DrawText(256, 166,
                                       pMan->mPanelData.mBestComboName,
-                                      0, 0, 0x100, 0);
-                        Mess_DrawText(0x100, 0xb4,
+                                      0, 0, 256, 0);
+                        Mess_DrawText(256, 180,
                                       pMan->mPanelData.mBestComboName2,
-                                      0, 0, 0x100, 0);
-                        Mess_DrawText(0x100, 0xc2,
+                                      0, 0, 256, 0);
+                        Mess_DrawText(256, 194,
                                       pMan->mPanelData.mBestComboName3,
-                                      0, 0, 0x100, 0);
+                                      0, 0, 256, 0);
                     }
                 }
             }
             else
             {
-                Mess_SetScale(0x100);
+                Mess_SetScale(256);
                 int s1 = GSkater[0]->mPanelData.mTotalScore;
                 int s2 = 0;
                 if (GSkater[1] != 0)
@@ -2792,29 +1862,29 @@ void Front_Display(void)
                 case 8:
                     if (GSkater[1]->mTags == GSkater[0]->mTags)
                     {
-                        Mess_DrawText(0x100, 0x40,
-                                      GrafFmt + 0x74,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 64,
+                                      "TIE",
+                                      0, 0, 256, 0);
                     }
                     else if (GSkater[0]->mTags < GSkater[1]->mTags)
                     {
-                        Mess_DrawText(0x100, 0x40,
-                                      Front_GrafPlayer2Wins,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 64,
+                                      "PLAYER TWO WINS",
+                                      0, 0, 256, 0);
                     }
                     else
                     {
-                        Mess_DrawText(0x100, 0x40,
-                                      Front_GrafPlayer1Wins,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 64,
+                                      "PLAYER ONE WINS",
+                                      0, 0, 256, 0);
                     }
-                    Mess_SetScale(0xe0);
-                    Graffiti_Stats(GSkater[0], 0x1e, 0x56,
-                                   0x20, 0x20, 0x80,
+                    Mess_SetScale(224);
+                    Graffiti_Stats(GSkater[0], 30, 86,
+                                   32, 32, 128,
                                    GWins1, GLosses1,
                                    GStreak1, GHighTags1);
-                    Graffiti_Stats(GSkater[1], 0x11e, 0x56,
-                                   0x80, 0x20, 0x20,
+                    Graffiti_Stats(GSkater[1], 286, 86,
+                                   128, 32, 32,
                                    GWins2, GLosses2,
                                    GStreak2, GHighTags2);
                     break;
@@ -2826,13 +1896,14 @@ void Front_Display(void)
                     NextHorseLetters[0] = GHorseLetters[0];
                     NextHorseLetters[1] = GHorseLetters[1];
 
+                    Line = 0;
                     if (GHorsePlayer == 0)
                     {
-                        Mess_SetRGB(0x50, 0x50, 0x80, 0);
+                        Mess_SetRGB(80, 80, 128, 0);
                     }
                     else
                     {
-                        Mess_SetRGB(0x80, 0x50, 0x50, 0);
+                        Mess_SetRGB(128, 80, 80, 0);
                     }
 
                     if (GHorseMode == 0)
@@ -2841,51 +1912,52 @@ void Front_Display(void)
                         if (GHorseScore)
                         {
                             sprintf(Score,
-                                    Front_GrafScoreSetFormat,
+                                    "SCORE SET AT %d",
                                     GHorseScore);
-                            Mess_DrawText(0x100, 0x50, Score,
-                                          0, 0, 0x100, 0);
+                            Mess_DrawText(256, Line * 24 + 80, Score,
+                                          0, 0, 256, 0);
                             NextHorseMode ^= 1;
+                            NextHorsePlayer ^= 1;
                         }
                         else
                         {
                             Mess_DrawText(
-                                0x100, 0x50,
-                                Front_NoScoreSwitchText(),
-                                0, 0, 0x100, 0);
+                                256, Line * 24 + 80,
+                                FrontMessages::NoScoreSwitch,
+                                0, 0, 256, 0);
+                            NextHorsePlayer ^= 1;
                         }
-                        NextHorsePlayer ^= 1;
                     }
                     else
                     {
-                        sprintf(Score, Front_GrafGoingForFormat,
+                        sprintf(Score, "GOING FOR %d",
                                 GHorseScore);
-                        Mess_DrawText(0x100, 0x50, Score,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, Line++ * 24 + 80, Score,
+                                      0, 0, 256, 0);
 
-                        sprintf(Score, Front_GrafYouScoredFormat,
+                        sprintf(Score, "YOU SCORED %d",
                                 GSkater[0]->mPanelData.mLandedTotal);
-                        Mess_DrawText(0x100, 0x68, Score,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, Line++ * 24 + 80, Score,
+                                      0, 0, 256, 0);
 
                         if (GSkater[0]->mPanelData.mLandedTotal ==
-                            static_cast<unsigned int>(GHorseScore))
+                            GHorseScore)
                         {
-                            Mess_DrawText(0x100, 0x80,
-                                          GrafFmt + 0xc8,
-                                          0, 0, 0x100, 0);
+                            Mess_DrawText(256, Line * 24 + 80,
+                                          "PUSH",
+                                          0, 0, 256, 0);
                             NextHorsePlayer ^= 1;
                         }
                         else if (GSkater[0]->mPanelData.mLandedTotal <
-                                 static_cast<unsigned int>(GHorseScore))
+                                 GHorseScore)
                         {
                             NextHorseLetters[GHorsePlayer]++;
                             if (NextHorseLetters[GHorsePlayer] ==
-                                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen)
+                                GCareer.Options.HorseLen)
                             {
                                 char YouAre[40];
                                 char firstLetter =
-                                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[0];
+                                    GCareer.Options.HorseWord[0];
                                 if ((firstLetter == 'A') ||
                                     (firstLetter == 'E') ||
                                     (firstLetter == 'I') ||
@@ -2893,36 +1965,36 @@ void Front_Display(void)
                                     (firstLetter == 'U'))
                                 {
                                     sprintf(YouAre,
-                                            Front_GrafYouAreAn);
+                                            "YOU ARE AN");
                                 }
                                 else
                                 {
                                     sprintf(YouAre,
-                                            Front_GrafYouAreA);
+                                            "YOU ARE A");
                                 }
 
                                 if (GHorseContinue == 0)
                                 {
-                                    GHorseScale += 0x20;
-                                    if (GHorseScale > 0x200)
+                                    GHorseScale += 32;
+                                    if (GHorseScale > 512)
                                     {
-                                        Mess_SetRGB(0xff, 0x30, 0x30, 0);
-                                        GHorseScale = 0x200;
+                                        Mess_SetRGB(0xff, 48, 48, 0);
+                                        GHorseScale = 512;
                                     }
 
                                     Mess_SetScale(GHorseScale);
-                                    Mess_DrawText(0x100, 0x98, YouAre,
-                                                  0, 0, 0x100, 0);
+                                    Mess_DrawText(256, 152, YouAre,
+                                                  0, 0, 256, 0);
 
                                     Mess_SetScale(
-                                        GHorseScale < 0x201
+                                        GHorseScale < 513
                                             ? GHorseScale
-                                            : 0x200);
+                                            : 512);
                                     Mess_DrawText(
-                                        0x100, 0xbc,
-                                        reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord,
-                                        0, 0, 0x100, 0);
-                                    GHorseWaitTime = 0x2d;
+                                        256, 188,
+                                        GCareer.Options.HorseWord,
+                                        0, 0, 256, 0);
+                                    GHorseWaitTime = 45;
                                     Front_PrintCentredPrompt(
                                         GameText.pContinue);
                                 }
@@ -2930,31 +2002,31 @@ void Front_Display(void)
                                 {
                                     if (GHorseSounded == 0)
                                     {
-                                        SFX_PlayX(0x2a, 0x2000, 0);
+                                        SFX_PlayX(42, 0x2000, 0);
                                         GHorseSounded = 1;
                                     }
 
-                                    Front_HorseFallingText().update();
-                                    Front_HorseFallingText().bind(
+                                    GHorseFallingText.update();
+                                    GHorseFallingText.bind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                     GSkater[0]->mPanelData.mTrickFont.Scale = 0x2000;
                                     GSkater[0]->mPanelData.mTrickFont.draw(
-                                            0x100, 0x98, YouAre, 0);
-                                    if (Front_HorseFallingText()
+                                            256, 152, YouAre, 0);
+                                    if (GHorseFallingText
                                             .handleComplete() == 0)
                                     {
-                                        GHorseWaitTime = 0x2d;
+                                        GHorseWaitTime = 45;
                                     }
-                                    Front_HorseFallingText().TextEffect.unbind(
+                                    GHorseFallingText.unbind(
                                         &GSkater[0]->mPanelData.mTrickFont);
 
-                                    Front_HorseFallingText().bind(
+                                    GHorseFallingText.bind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                     GSkater[0]->mPanelData.mTrickFont.draw(
-                                            0x100, 0xbc,
-                                            reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord,
+                                            256, 188,
+                                            GCareer.Options.HorseWord,
                                             0);
-                                    Front_HorseFallingText().TextEffect.unbind(
+                                    GHorseFallingText.unbind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                 }
                                 NextHorseMode = 2;
@@ -2963,65 +2035,65 @@ void Front_Display(void)
                             {
                                 char buf[32];
                                 buf[0] =
-                                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[
+                                    GCareer.Options.HorseWord[
                                         NextHorseLetters[GHorsePlayer] - 1];
                                 buf[1] = 0;
 
-                                if (GHorseScale < 0x200)
+                                if (GHorseScale < 512)
                                 {
-                                    GHorseScale += 0x20;
-                                    if (GHorseScale > 0x200)
+                                    GHorseScale += 32;
+                                    if (GHorseScale > 512)
                                     {
-                                        GHorseScale = 0x200;
+                                        GHorseScale = 512;
                                     }
 
                                     Mess_SetScale(
-                                        GHorseScale < 0x181
+                                        GHorseScale < 385
                                             ? GHorseScale
-                                            : 0x180);
+                                            : 384);
                                     Mess_DrawText(
-                                        0x100, 0x98,
+                                        256, 152,
                                         GameText.pYouGetTheLetter,
-                                        0, 0, 0x100, 0);
+                                        0, 0, 256, 0);
 
                                     Mess_SetScale(
-                                        GHorseScale < 0x201
+                                        GHorseScale < 513
                                             ? GHorseScale
-                                            : 0x200);
-                                    Mess_DrawText(0x100, 0xbc, buf,
-                                                  0, 0, 0x100, 0);
-                                    GHorseWaitTime = 0x2d;
+                                            : 512);
+                                    Mess_DrawText(256, 188, buf,
+                                                  0, 0, 256, 0);
+                                    GHorseWaitTime = 45;
                                 }
                                 else
                                 {
                                     if (GHorseSounded == 0)
                                     {
-                                        SFX_PlayX(0x2a, 0x2000, 0);
+                                        SFX_PlayX(42, 0x2000, 0);
                                         GHorseSounded = 1;
                                     }
 
-                                    Front_HorseFallingText().update();
+                                    GHorseFallingText.update();
                                     GSkater[0]->mPanelData.mTrickFont.Scale = 0x1800;
-                                    Front_HorseFallingText().bind(
+                                    GHorseFallingText.bind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                     GSkater[0]->mPanelData.mTrickFont.draw(
-                                            0x100, 0x98,
+                                            256, 152,
                                             GameText.pYouGetTheLetter,
                                             0);
-                                    if (Front_HorseFallingText()
+                                    if (GHorseFallingText
                                             .handleComplete() == 0)
                                     {
-                                        GHorseWaitTime = 0x2d;
+                                        GHorseWaitTime = 45;
                                     }
-                                    Front_HorseFallingText().TextEffect.unbind(
+                                    GHorseFallingText.unbind(
                                         &GSkater[0]->mPanelData.mTrickFont);
 
                                     GSkater[0]->mPanelData.mTrickFont.Scale = 0x2000;
-                                    Front_HorseFallingText().bind(
+                                    GHorseFallingText.bind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                     GSkater[0]->mPanelData.mTrickFont.draw(
-                                            0x100, 0xbc, buf, 0);
-                                    Front_HorseFallingText().TextEffect.unbind(
+                                            256, 188, buf, 0);
+                                    GHorseFallingText.unbind(
                                         &GSkater[0]->mPanelData.mTrickFont);
                                 }
 
@@ -3037,9 +2109,9 @@ void Front_Display(void)
                         }
                         else
                         {
-                            Mess_DrawText(0x100, 0x80,
-                                      GrafFmt + 0xe8,
-                                          0, 0, 0x100, 0);
+                            Mess_DrawText(256, Line * 24 + 80,
+                                          "SWITCH",
+                                          0, 0, 256, 0);
                             NextHorseScore =
                                 GSkater[0]->mPanelData.mLandedTotal;
                             NextHorsePlayer ^= 1;
@@ -3056,59 +2128,59 @@ void Front_Display(void)
                 case 5:
                 case 6:
                 default:
-                    sprintf(Score1, Front_GrafPlayer1ScoreFormat,
+                    sprintf(Score1, "PLAYER ONE %d",
                             s1);
-                    sprintf(Score2, Front_GrafPlayer2ScoreFormat,
+                    sprintf(Score2, "PLAYER TWO %d",
                             s2);
-                    Mess_DrawText(0x100, 0x4b, Score1,
-                                  0, 0, 0x100, 0);
-                    Mess_DrawText(0x100, 0x63, Score2,
-                                  0, 0, 0x100, 0);
+                    Mess_DrawText(256, 75, Score1,
+                                  0, 0, 256, 0);
+                    Mess_DrawText(256, 99, Score2,
+                                  0, 0, 256, 0);
 
                     if (s1 > s2)
                     {
-                        Mess_DrawText(0x100, 0x7b,
-                                      Front_GrafPlayer1Wins,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 123,
+                                      "PLAYER ONE WINS",
+                                      0, 0, 256, 0);
                     }
                     else if (s2 > s1)
                     {
-                        Mess_DrawText(0x100, 0x7b,
-                                      Front_GrafPlayer2Wins,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 123,
+                                      "PLAYER TWO WINS",
+                                      0, 0, 256, 0);
                     }
                     else
                     {
-                        Mess_DrawText(0x100, 0x7b,
-                                      GrafFmt + 0x110,
-                                      0, 0, 0x100, 0);
+                        Mess_DrawText(256, 123,
+                                      "DRAW",
+                                      0, 0, 256, 0);
                     }
                     break;
                 }
             }
 
-            if ((GGame != 7) && (Front_OnTime >= 0xb))
+            if ((GGame != 7) && (Front_OnTime >= 11))
             {
                 Front_PrintCentredPrompt(GameText.pContinue);
             }
         }
         break;
     case STATUS_SAVEGAME:
-        Mess_SetRGB(0x96, 0x64, 0x19, 0);
-        Mess_DrawText(0x100, 0x67, GameText.pSave, 0, 0, 0x100, 0);
-        pYesNoMenu->mY = 0x8f;
+        Mess_SetRGB(150, 100, 25, 0);
+        Mess_DrawText(256, 103, GameText.pSave, 0, 0, 256, 0);
+        pYesNoMenu->mY = 143;
         pYesNoMenu->Display();
         Front_PrintCentredPrompt(GameText.pToSelect);
         break;
     case STATUS_ENDHEATMENU:
-        if (Front_OnTime >= 0xb)
+        if (Front_OnTime >= 11)
         {
             pEHMenu->Display();
             Front_PrintCentredPrompt(GameText.pToSelect);
         }
         break;
     case STATUS_ENDHEATVIDEOMENU:
-        if (Front_OnTime >= 0xb)
+        if (Front_OnTime >= 11)
         {
             if (GNumberOfPlayers == 2)
             {
@@ -3164,11 +2236,15 @@ void Front_Display(void)
 }
 
 /**
- * Front_GetButtons__FRiN30
+ * Reads the menu buttons from both pads, clearing each trigger so a press is
+ * acted on once, and records in GStart1/GStart2 which pad pressed Start.
+ *
+ * X or Start activates (overriding go-back), Triangle goes back, and any
+ * face, shoulder or Select button counts as a press; Start is ignored while
+ * the screenshot cheat has the game frozen.
  *
  * Address:   0x80029EAC
- * Mangled:   Front_GetButtons__FRiN30
- * Demangled: Front_GetButtons(int &, int &, int &, int &)
+ * Front_GetButtons(int &, int &, int &, int &)
  *
  * @param Activated receives whether confirm or start was pressed
  * @param GoBack receives whether cancel was pressed
@@ -3184,16 +2260,15 @@ void Front_GetButtons(int &Activated, int &GoBack, int &AnyButton, int &Start)
 
 check_back:
 {
-    // Folding this result into Start changes sixteen instructions and one
-    // relocation, so retain the target's separately live boolean value.
+    // Set when either pad's Start was triggered.
     int back = 0;
     if (Pad[0].Start.Triggered != 0 || Pad[1].Start.Triggered != 0)
     {
         back = 1;
     }
     Start = back;
-    // Directly spelling the two trigger loads at their stores changes 142
-    // instructions and three relocations across this heavily scheduled block.
+    // Record the Start triggers; player two's is recorded only when player
+    // one's is clear.
     int s1 = Pad[0].Start.Triggered;
     GStart1 = s1;
     if (s1 == 0)
@@ -3304,12 +2379,16 @@ check_up:
 }
 
 /**
- * CommonSwitchOnMenuCode__Fv
+ * Pauses gameplay for a newly opened front-end screen, after the caller has
+ * set Status.
+ *
+ * Clears both pads' triggers, puts the yes/no menu cursor on "No", removes
+ * on-screen messages, stops pad vibration, pauses sound effects, plays sound 2,
+ * and restarts Front_OnTime, which holds off the new menu's display and input
+ * for its first frames.
  *
  * Address:   0x8002A140
- * Mangled:   CommonSwitchOnMenuCode__Fv
- * Demangled: CommonSwitchOnMenuCode(void)
- *
+ * CommonSwitchOnMenuCode(void)
  */
 static void CommonSwitchOnMenuCode(void)
 {
@@ -3317,7 +2396,7 @@ static void CommonSwitchOnMenuCode(void)
     Pad_ClearTriggers(&Pad[1]);
     GamePaused = 1;
     int idx = pYesNoMenu->FindEntry(
-        reinterpret_cast<const char *>(GameText.pNo));
+        GameText.pNo);
     pYesNoMenu->SetLine(idx & 0xff);
     Mess_DeleteAll();
     Pad_ActuatorOff(0, 0);
@@ -3328,21 +2407,23 @@ static void CommonSwitchOnMenuCode(void)
 }
 
 /**
- * Front_SwitchOnEndHeat__Fv
+ * Starts the end-of-heat sequence.
+ *
+ * Resets the judge, ladder and win/lose timers, stops any replay recording or
+ * playback on both skaters, sets Status to STATUS_ENDHEAT and pauses the game
+ * as CommonSwitchOnMenuCode does, but leaves Front_OnTime unchanged.
  *
  * Address:   0x8002A1D8
- * Mangled:   Front_SwitchOnEndHeat__Fv
- * Demangled: Front_SwitchOnEndHeat(void)
- *
+ * Front_SwitchOnEndHeat(void)
  */
 void Front_SwitchOnEndHeat(void)
 {
-    CBruce *pSkater = reinterpret_cast<CBruce *>(MechList);
+    CBruce *pSkater = (CBruce *)MechList;
     JudgeTimer = 0;
     LadderTimer = 0;
     WinLoseTimer = 0;
     CBruce *pSkater2 =
-        reinterpret_cast<CBruce *>(pSkater->CSuper.CBody.mNextItem);
+        (CBruce *)pSkater->mNextItem;
     if (GVInfo1.VideoMode != 0)
     {
         Video_Stop(pSkater);
@@ -3359,7 +2440,7 @@ void Front_SwitchOnEndHeat(void)
     Pad_ClearTriggers(&Pad[1]);
     GamePaused = 1;
     int idx = pYesNoMenu->FindEntry(
-        reinterpret_cast<const char *>(GameText.pNo));
+        GameText.pNo);
     pYesNoMenu->SetLine(idx & 0xff);
     Mess_DeleteAll();
     Pad_ActuatorOff(0, 0);
@@ -3369,37 +2450,36 @@ void Front_SwitchOnEndHeat(void)
 }
 
 /**
- * Front_SwitchOnEndLevelMenu__Fv
+ * Opens the end-of-level screens when a run finishes.
+ *
+ * Always clears GState and encodes the run's score check code.  Unless the
+ * collected-tape or statistics screen is already up, it then stops any replay
+ * recording or playback, picks the first screen (collected tapes for a single
+ * player who found tapes, the ending menu in game mode 2, otherwise
+ * statistics), enters the score in the level's eight-place high-score table in
+ * the career (outside competitions) and in game mode 3, prepares the HORSE
+ * falling text in game mode 7, and pauses the game with the statistics lines
+ * ready to slide in.
  *
  * Address:   0x8002A2C4
- * Mangled:   Front_SwitchOnEndLevelMenu__Fv
- * Demangled: Front_SwitchOnEndLevelMenu(void)
- *            Sets up end-of-level menu: checks PAL region, stops video, shifts high score table, calls CommonSwitch
- *
+ * Front_SwitchOnEndLevelMenu(void)
  */
 void Front_SwitchOnEndLevelMenu(void)
 {
     // Check the PAL-region byte exposed by the development hardware.
-    struct HardwareRegion
-    {
-        u8 reserved[3];
-        u8 Region;
-    };
-    unsigned int palFlag =
-        reinterpret_cast<HardwareRegion *>(0x1F000000)->Region ==
-        0x1F;
+    unsigned int palFlag = *(Uint8 *)0x1F000003 == 0x1F;
 
     GState = 0;
 
-    printf(FrontAddressViewOwners::_restart_comp_string - 0xC, palFlag);
+    printf("gs = %d\n", palFlag);
     CheckSum_Encode(GSkater[0]->mPanelData.mTotalScore,
-                    static_cast<u8>(Rnd(0xff) + 1), palFlag);
+                    Rnd(0xff) + 1, palFlag);
 
     if (Status != STATUS_GOTTAPE && Status != STATUS_STATS)
     {
-        CBruce *pSkater = reinterpret_cast<CBruce *>(MechList);
+        CBruce *pSkater = (CBruce *)MechList;
         CBruce *pSkater2 =
-            reinterpret_cast<CBruce *>(pSkater->CSuper.CBody.mNextItem);
+            (CBruce *)pSkater->mNextItem;
 
         if (GVInfo1.VideoMode != 0)
         {
@@ -3412,7 +2492,7 @@ void Front_SwitchOnEndLevelMenu(void)
 
         if (GSkater[0]->mSessionTapes != 0 && GNumberOfPlayers == 1)
         {
-            SFX_PlayX(0x13, 0x2000, 0);
+            SFX_PlayX(19, 0x2000, 0);
             Status = STATUS_GOTTAPE;
         }
         else
@@ -3441,17 +2521,17 @@ void Front_SwitchOnEndLevelMenu(void)
                     Level = GLevel;
                 }
 
-                if ((u32)reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Score <= (u32)score)
+                if ((Uint32)GCareer.HighScore[Level][i].Score <= score)
                 {
                     if (i < 7)
                     {
                         for (int j = 7; i < j; j--)
                         {
-                            reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j].Score = reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j - 1].Score;
-                            reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j].Skater = reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j - 1].Skater;
-                            char *dst = reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j].Name;
+                            GCareer.HighScore[Level][j].Score = GCareer.HighScore[Level][j - 1].Score;
+                            GCareer.HighScore[Level][j].Skater = GCareer.HighScore[Level][j - 1].Skater;
+                            char *dst = GCareer.HighScore[Level][j].Name;
                             int k = 3;
-                            char *src = reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][j - 1].Name;
+                            char *src = GCareer.HighScore[Level][j - 1].Name;
                             for (; k != -1; k--)
                             {
                                 *dst = *src;
@@ -3460,12 +2540,11 @@ void Front_SwitchOnEndLevelMenu(void)
                             }
                         }
                     }
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Score =
+                    GCareer.HighScore[Level][i].Score =
                         pSkater->mPanelData.mTotalScore;
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Skater =
-                        *reinterpret_cast<unsigned char *>(
-                            &GSkater[0]->mSkaterType);
-                    sprintf(reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][i].Name, reinterpret_cast<SCareerOwner *>(&GCareer)->Options.LastHighScoreInitials);
+                    GCareer.HighScore[Level][i].Skater =
+                        GSkater[0]->mSkaterType;
+                    sprintf(GCareer.HighScore[Level][i].Name, GCareer.Options.LastHighScoreInitials);
                     GHighScoreLineIndex = i;
                     i = 8;
                 }
@@ -3474,10 +2553,10 @@ void Front_SwitchOnEndLevelMenu(void)
 
         if (GGame == 7)
         {
-            Front_HorseFallingText().init();
-            Front_HorseFallingText().SetBloodiness(0);
+            GHorseFallingText.init();
+            GHorseFallingText.SetBloodiness(0);
             GHorseScale = 0;
-            GHorseWaitTime = 0x2d;
+            GHorseWaitTime = 45;
             GHorseContinue = 0;
         }
 
@@ -3488,13 +2567,11 @@ void Front_SwitchOnEndLevelMenu(void)
 }
 
 /**
- * Front_SwitchOnStartLevelMenu__Fv
+ * Opens the HORSE turn screen (STATUS_STARTHORSE) at the start of a go,
+ * pausing the game as CommonSwitchOnMenuCode does.
  *
  * Address:   0x8002A630
- * Mangled:   Front_SwitchOnStartLevelMenu__Fv
- * Demangled: Front_SwitchOnStartLevelMenu(void)
- *            Sets Status = 0x29, calls CommonSwitchOnMenuCode
- *
+ * Front_SwitchOnStartLevelMenu(void)
  */
 void Front_SwitchOnStartLevelMenu(void)
 {
@@ -3503,13 +2580,11 @@ void Front_SwitchOnStartLevelMenu(void)
 }
 
 /**
- * Front_PrintHorseLetters__Fv
+ * Opens the HORSE word-entry screen (STATUS_CHANGEHORSEWORD), pausing the game
+ * as CommonSwitchOnMenuCode does.
  *
  * Address:   0x8002A658
- * Mangled:   Front_PrintHorseLetters__Fv
- * Demangled: Front_PrintHorseLetters(void)
- *            Sets Status = 0x2a, calls CommonSwitchOnMenuCode
- *
+ * Front_PrintHorseLetters(void)
  */
 void Front_PrintHorseLetters(void)
 {
@@ -3518,78 +2593,69 @@ void Front_PrintHorseLetters(void)
 }
 
 /**
- * Front_SwitchOnVideoScreen__Fv
+ * Opens the menu shown when a replay finishes.
+ *
+ * The screen is STATUS_VIDEOSCREEN2 when GVideoRestart names skaters to
+ * restart with; otherwise it is STATUS_ENDHEATVIDEOMENU during a career
+ * competition that is not yet over, or STATUS_VIDEOSCREEN.
  *
  * Address:   0x8002A680
- * Mangled:   Front_SwitchOnVideoScreen__Fv
- * Demangled: Front_SwitchOnVideoScreen(void)
- *
+ * Front_SwitchOnVideoScreen(void)
  */
 void Front_SwitchOnVideoScreen(void)
 {
     EPausedStatus VideoScreenMode;
-    if (GVideoRestart.NumSkaters != 0)
-        goto set_status;
+    if (GVideoRestart.NumSkaters == 0 &&
+        Levels[GLevel].isCompetition != 0 &&
+        GGame == 1 &&
+        Competition_IsOver() == 0)
     {
-        SLevel *pBase = Levels;
-        int level = GLevel;
-        int ofs = level * sizeof(SLevel);
-        // Clean typed pointer addition differs only in the commutative addu's
-        // operand order. This generic operandized instruction preserves it.
-        asm volatile("addu\t%0,%0,%1" : "+r"(pBase) : "r"(ofs));
-        int video = reinterpret_cast<int>(pBase->isCompetition);
-        int one = 1;
-        if (video == 0)
-            goto set_status;
+        VideoScreenMode = STATUS_ENDHEATVIDEOMENU;
+    }
+    else
+    {
+        VideoScreenMode = STATUS_VIDEOSCREEN2;
+        if (GVideoRestart.NumSkaters == 0)
         {
-            // An ordinary local changes four instructions around this branch.
-            register int game asm("$3") = GGame;
-            if (game != one)
-                goto set_status;
-        }
-        if (Competition_IsOver() == 0)
-        {
-            VideoScreenMode = STATUS_ENDHEATVIDEOMENU;
-            goto store;
+            VideoScreenMode = STATUS_VIDEOSCREEN;
         }
     }
-set_status:
-    VideoScreenMode = STATUS_VIDEOSCREEN2;
-    if (GVideoRestart.NumSkaters == 0)
-    {
-        VideoScreenMode = STATUS_VIDEOSCREEN;
-    }
-store:
     Status = VideoScreenMode;
     CommonSwitchOnMenuCode();
 }
 
 /**
- * RestartCompFrig__Fv
+ * On level 8, executes the RE_START_FRIG restart while leaving RestartNode
+ * unchanged; called before an end-of-heat replay is played.
  *
  * Address:   0x8002A728
- * Mangled:   RestartCompFrig__Fv
- * Demangled: RestartCompFrig(void)
- *            If GLevel == 8, saves RestartNode, calls Trig_SetRestart + Trig_ExecuteRestart, restores
+ * RestartCompFrig(void)
  */
 void RestartCompFrig(void)
 {
     if (GLevel == 8)
     {
         int t = RestartNode;
-        Trig_SetRestart(FrontAddressViewOwners::_restart_comp_string);
+        Trig_SetRestart("RE_START_FRIG");
         Trig_ExecuteRestart();
         RestartNode = t;
     }
 }
 
 /**
- * Front_Update__Fv
+ * Runs one frame of the front-end screen selected by Status.
+ *
+ * Reads the menu buttons, quits the level when Select and Start are held for
+ * 121 vblanks, and then handles the current screen: during play, opening the
+ * pause menu on Start or when a pad is unplugged and the replay menu when a
+ * playing replay is stopped; the pause, restart-select, quit, save,
+ * end-of-level, replay, collected-tape, statistics, high-score, HORSE,
+ * end-of-heat and sound-level screens; and the fades that end a level.  When a
+ * screen returns to play, the game is unpaused, the pause menu is destroyed and
+ * sound effects resume unless the level is being quit or ended.
  *
  * Address:   0x8002A778
- * Mangled:   Front_Update__Fv
- * Demangled: Front_Update(void)
- *            Massive switch on Status (47 cases) — game pause/menu/competition/horse/video update logic
+ * Front_Update(void)
  */
 void Front_Update(void)
 {
@@ -3599,7 +2665,8 @@ void Front_Update(void)
     int GoBack;
     int AnyButton;
     int Start;
-    // Poll menu buttons unless pause/start-select handling owns the pad state.
+    // Menu buttons are not read while L1 is held on the pause menu (cheat
+    // entry) or while the memory-card menus are running.
     if (((Pad[0].LeftOne.Pressed == 0) || (Status != STATUS_PAUSEDMENU)) &&
         (Status != STATUS_MEMCARDMENUS))
     {
@@ -3610,7 +2677,11 @@ void Front_Update(void)
         Card_CheckStatus(0, 0);
     }
 
-    // Both pads participate in the start/select soft-reset chord.
+    static int StartSelectPressed = 0;
+    static unsigned int VblanksWhenStartSelectFirstPressed = 0;
+
+    // Holding Select and Start on either pad quits the level; GSoftResetEnabled
+    // gates only the first pad's chord.
     if (((GSoftResetEnabled != 0) && (Pad[0].Select.Pressed != 0) &&
          (Pad[0].Start.Pressed != 0)) ||
         ((Pad[1].Select.Pressed != 0) && (Pad[1].Start.Pressed != 0)))
@@ -3622,7 +2693,7 @@ void Front_Update(void)
                 Vblanks;
         }
         if ((Vblanks -
-             VblanksWhenStartSelectFirstPressed) >= 0x79u)
+             VblanksWhenStartSelectFirstPressed) >= 121u)
         {
             StartSelectPressed = 0;
             EndCode = ENDCODE_PLAYERQUIT;
@@ -3647,9 +2718,9 @@ void Front_Update(void)
     case STATUS_NORMAL:
     {
         {
-            CBruce *pSkater = reinterpret_cast<CBruce *>(MechList);
+            CBruce *pSkater = (CBruce *)MechList;
             CBruce *pSkater2 =
-                reinterpret_cast<CBruce *>(pSkater->CSuper.CBody.mNextItem);
+                (CBruce *)pSkater->mNextItem;
             SVideoInfo *VInfo = &GVInfo1;
             if (VInfo->VideoMode == 2 && Activated != 0)
             {
@@ -3696,7 +2767,7 @@ void Front_Update(void)
             Pad_ActuatorOff(0, 0);
             Pad_ActuatorOff(0, 1);
 
-            pPausedMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
+            pPausedMenu = new CMenu;
 
             pPausedMenu->AddEntry(GameText.pContinue);
             pPausedMenu->AddEntry(
@@ -3718,7 +2789,7 @@ void Front_Update(void)
                 pPausedMenu->AddEntry(GameText.pEndRun);
             }
             pPausedMenu->CentreY();
-            pPausedMenu->mY += 0xd;
+            pPausedMenu->mY += 13;
 
             if ((Pad[0].Type != 0) &&
                 ((GNumberOfPlayers == 1) || (Pad[1].Type != 0)))
@@ -3757,7 +2828,7 @@ void Front_Update(void)
         {
             if (Shell_DoCheatProcessing() != 0)
             {
-                WobbleAmplitude = 0x20;
+                WobbleAmplitude = 32;
                 WobbleT = 0;
             }
             Pad_ClearTriggers(Pad);
@@ -3819,7 +2890,7 @@ void Front_Update(void)
             {
                 Status = STATUS_SETSOUNDLEVELS;
                 SoundEffect = 5;
-                Redbook_XARemember(Front_PausedSongPosition());
+                Redbook_XARemember(&Paused_SongPos);
             }
             if (pPausedMenu->ChoiceIs(menuText->pEndGame) != 0)
             {
@@ -3842,8 +2913,8 @@ void Front_Update(void)
     {
         if (pRestartsMenu == 0)
         {
-            pRestartsMenu = new CMenu(0x100, 0, 0, 0x14f, 0x100, 0x16);
-            pRestartsMenu->mLineSep = 0x12;
+            pRestartsMenu = new CMenu;
+            pRestartsMenu->mLineSep = 18;
 
             int i = 0;
             if (i < NumCheatRestarts)
@@ -3857,7 +2928,7 @@ void Front_Update(void)
                     head[3] = 0;
                     if (Utils_CompareStrings(
                             head,
-                            FrontAddressViewOwners::_restart_comp_string + 0x18,
+                            "de_",
                             0xffffffff) == 0)
                     {
                         pRestartsMenu->AddEntry(CheatRestarts[i]);
@@ -3873,10 +2944,7 @@ void Front_Update(void)
         {
             Trig_SetRestart(
                 pRestartsMenu->mEntry[pRestartsMenu->mLine].pString);
-            if (pRestartsMenu != 0)
-            {
-                Front_DestroyMenu(pRestartsMenu);
-            }
+            delete pRestartsMenu;
             SwitchOffPauseMode = 1;
             pRestartsMenu = 0;
             EndCode = ENDCODE_TWEAKJUMP;
@@ -3884,10 +2952,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            if (pRestartsMenu != 0)
-            {
-                Front_DestroyMenu(pRestartsMenu);
-            }
+            delete pRestartsMenu;
             pRestartsMenu = 0;
             Status = STATUS_PAUSEDMENU;
             SFX_PlayX(2, 0x2000, 0);
@@ -3941,7 +3006,7 @@ void Front_Update(void)
                 SFX_PlayX(5, 0x2000, 0);
                 Front_SetSaveAction(SAVE_GAME);
                 Front_InitMemCardMenus(
-                    0x200, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
+                    512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
                 Status = STATUS_MEMCARDMENUS;
             }
             else
@@ -3971,7 +3036,8 @@ void Front_Update(void)
             else
             {
                 SFX_PlayX(2, 0x2000, 0);
-                if ((InCompetition() & (Competition_IsOver() ^ 1)) != 0)
+                // Both exit paths check the heat even outside competition levels.
+                if (InCompetition() & !Competition_IsOver())
                 {
                     Status = STATUS_ENDHEATMENU;
                     pEHMenu->SetLine(pEHMenu->FindEntry(GameText.pNextHeat));
@@ -3985,7 +3051,7 @@ void Front_Update(void)
         if (GoBack != 0)
         {
             SFX_PlayX(2, 0x2000, 0);
-            if ((InCompetition() & (Competition_IsOver() ^ 1)) != 0)
+            if (InCompetition() & !Competition_IsOver())
             {
                 Status = STATUS_ENDHEATMENU;
                 pEHMenu->SetLine(pEHMenu->FindEntry(GameText.pNextHeat));
@@ -4000,12 +3066,12 @@ void Front_Update(void)
 
     case STATUS_ENDINGSCREEN:
     {
-        if (GRollCredits != 0)
+        if (GRollCredits)
         {
             Status = STATUS_ENDLEVELFADESCREEN;
             break;
         }
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4016,7 +3082,7 @@ void Front_Update(void)
             break;
         }
         SFX_PlayX(5, 0x2000, 0);
-        Flash_Fade(0x10, 1);
+        Flash_Fade(16, 1);
         if (pESMenu->ChoiceIs(GameText.pQuit) != 0)
         {
             if ((Levels[GLevel].isCompetition != 0) ||
@@ -4084,7 +3150,7 @@ void Front_Update(void)
 
     case STATUS_VIDEOSCREEN:
     {
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4095,7 +3161,7 @@ void Front_Update(void)
         {
             GVideoReplay = 0;
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pVSMenu->ChoiceIs(GameText.pExit) != 0)
             {
                 Video_Cleanup();
@@ -4120,7 +3186,7 @@ void Front_Update(void)
                 else if (pVSMenu->ChoiceIs(GameText.pSaveVideo) != 0)
                 {
                     Front_InitMemCardMenus(
-                        0x200, SVSTATUS_CHECKINGCARDPAUSE, STATUS_VIDEOSCREEN);
+                        512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_VIDEOSCREEN);
                     Status = STATUS_MEMCARDMENUS;
                 }
             }
@@ -4140,7 +3206,7 @@ void Front_Update(void)
             Video_Cleanup();
             Status = STATUS_ENDLEVELFADESCREEN;
         }
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4151,7 +3217,7 @@ void Front_Update(void)
         {
             GVideoReplay = 0;
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pVS2Menu->ChoiceIs(GameText.pExit) != 0)
             {
                 Video_Cleanup();
@@ -4186,7 +3252,7 @@ void Front_Update(void)
 
     case STATUS_ENDHEATVIDEOMENU:
     {
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4197,7 +3263,7 @@ void Front_Update(void)
         {
             GVideoReplay = 0;
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pVS3Menu->ChoiceIs(GameText.pReturnToCompetition) != 0)
             {
                 Video_Cleanup();
@@ -4223,7 +3289,7 @@ void Front_Update(void)
                 else if (pVS3Menu->ChoiceIs(GameText.pSaveVideo) != 0)
                 {
                     Front_InitMemCardMenus(
-                        0x200, SVSTATUS_CHECKINGCARDPAUSE,
+                        512, SVSTATUS_CHECKINGCARDPAUSE,
                         STATUS_ENDHEATVIDEOMENU);
                     Status = STATUS_MEMCARDMENUS;
                 }
@@ -4240,7 +3306,7 @@ void Front_Update(void)
 
     case STATUS_GOTTAPE:
     {
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4255,7 +3321,7 @@ void Front_Update(void)
         {
             if (GTape[i] != 0)
             {
-                Front_DestroyTape(GTape[i]);
+                delete GTape[i];
             }
             GTape[i] = 0;
             i++;
@@ -4271,72 +3337,70 @@ void Front_Update(void)
         int UpDown = GetUpDown();
         char lastAlpha = 'Z';
         char firstAlpha = 'A';
-        if ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen - 1 <= GHorseCursorPos) &&
-            (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen > 3))
+        if ((GCareer.Options.HorseLen - 1 <= GHorseCursorPos) &&
+            (GCareer.Options.HorseLen > 3))
         {
             lastAlpha = ' ';
             firstAlpha = ' ';
         }
         if (UpDown == -1)
         {
-            SizeUp = 0x10;
-            SFX_PlayX(0x11, 0x2000, 0);
-            if ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] == ' ') ||
-                (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] == 0))
+            SizeUp = 16;
+            SFX_PlayX(17, 0x2000, 0);
+            if ((GCareer.Options.HorseWord[GHorseCursorPos] == ' ') ||
+                (GCareer.Options.HorseWord[GHorseCursorPos] == 0))
             {
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] = 'A';
+                GCareer.Options.HorseWord[GHorseCursorPos] = 'A';
             }
             else
             {
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos]++;
-                if (static_cast<unsigned char>(
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos]) > 'Z')
+                GCareer.Options.HorseWord[GHorseCursorPos]++;
+                if (GCareer.Options.HorseWord[GHorseCursorPos] > 'Z')
                 {
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] = firstAlpha;
+                    GCareer.Options.HorseWord[GHorseCursorPos] = firstAlpha;
                 }
             }
         }
         if (UpDown == 1)
         {
-            SizeUp = 0x10;
-            SFX_PlayX(0x11, 0x2000, 0);
-            if ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] == ' ') ||
-                (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] == 0))
+            SizeUp = 16;
+            SFX_PlayX(17, 0x2000, 0);
+            if ((GCareer.Options.HorseWord[GHorseCursorPos] == ' ') ||
+                (GCareer.Options.HorseWord[GHorseCursorPos] == 0))
             {
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] = 'Z';
+                GCareer.Options.HorseWord[GHorseCursorPos] = 'Z';
             }
             else
             {
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos]--;
-                if (static_cast<unsigned char>(
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos]) < 'A')
+                GCareer.Options.HorseWord[GHorseCursorPos]--;
+                if (GCareer.Options.HorseWord[GHorseCursorPos] < 'A')
                 {
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[GHorseCursorPos] = lastAlpha;
+                    GCareer.Options.HorseWord[GHorseCursorPos] = lastAlpha;
                 }
             }
         }
 
-        reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen = 10;
+        GCareer.Options.HorseLen = 10;
         for (int i = 0; i < 10; i++)
         {
-            if ((reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i] == ' ') ||
-                (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i] == 0))
+            if ((GCareer.Options.HorseWord[i] == ' ') ||
+                (GCareer.Options.HorseWord[i] == 0))
             {
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen = i;
+                GCareer.Options.HorseLen = i;
                 break;
             }
         }
 
         if ((Pad[0].Left.Triggered != 0) || (Pad[1].Left.Triggered != 0))
         {
-            SizeUp = 0x10;
+            SizeUp = 16;
             SFX_PlayX(5, 0x2000, 0);
             Pad[0].Left.Triggered = 0;
             Pad[1].Left.Triggered = 0;
             GHorseCursorPos--;
             if (GHorseCursorPos < 0)
             {
-                GHorseCursorPos = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen;
+                GHorseCursorPos = GCareer.Options.HorseLen;
             }
             if (GHorseCursorPos > 9)
             {
@@ -4345,12 +3409,12 @@ void Front_Update(void)
         }
         if ((Pad[0].Right.Triggered != 0) || (Pad[1].Right.Triggered != 0))
         {
-            SizeUp = 0x10;
+            SizeUp = 16;
             SFX_PlayX(5, 0x2000, 0);
             Pad[0].Right.Triggered = 0;
             Pad[1].Right.Triggered = 0;
             GHorseCursorPos++;
-            if (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen < GHorseCursorPos)
+            if (GCareer.Options.HorseLen < GHorseCursorPos)
             {
                 GHorseCursorPos = 0;
             }
@@ -4364,17 +3428,17 @@ void Front_Update(void)
             int i = 0;
             while (i < 10)
             {
-                if (reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i] == ' ')
+                if (GCareer.Options.HorseWord[i] == ' ')
                 {
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord[i] = 0;
+                    GCareer.Options.HorseWord[i] = 0;
                     break;
                 }
                 i++;
             }
-            sprintf(GPreferences.Options.HorseWord, reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseWord);
+            sprintf(GPreferences.Options.HorseWord, GCareer.Options.HorseWord);
             GHorseWordChosen = 1;
             GHorseDoneStart = 0;
-            GPreferences.Options.HorseLen = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.HorseLen;
+            GPreferences.Options.HorseLen = GCareer.Options.HorseLen;
             SFX_PlayX(5, 0x2000, 0);
         }
         break;
@@ -4398,12 +3462,12 @@ void Front_Update(void)
         if (Activated != 0)
         {
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
                 Front_SetSaveAction(SAVE_GAME);
                 Front_InitMemCardMenus(
-                    0x200, SVSTATUS_CHECKINGCARDPAUSE, STATUS_STATS);
+                    512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_STATS);
                 Status = STATUS_MEMCARDMENUS;
             }
             else
@@ -4433,43 +3497,43 @@ void Front_Update(void)
                 int UpDown = GetUpDown();
                 if (UpDown == -1)
                 {
-                    SizeUp = 0x10;
-                    SFX_PlayX(0x11, 0x2000, 0);
-                    if ((reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
-                        (reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
+                    SizeUp = 16;
+                    SFX_PlayX(17, 0x2000, 0);
+                    if ((GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
+                        (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
                     {
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = 'A';
+                        GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = 'A';
                     }
                     else
                     {
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]++;
-                        if (static_cast<unsigned char>(reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]) > 'Z')
+                        GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]++;
+                        if (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] > 'Z')
                         {
-                            reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = ' ';
+                            GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = ' ';
                         }
                     }
                 }
                 if (UpDown == 1)
                 {
-                    SizeUp = 0x10;
-                    SFX_PlayX(0x11, 0x2000, 0);
-                    if ((reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
-                        (reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
+                    SizeUp = 16;
+                    SFX_PlayX(17, 0x2000, 0);
+                    if ((GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
+                        (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
                     {
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = 'Z';
+                        GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = 'Z';
                     }
                     else
                     {
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]--;
-                        if (static_cast<unsigned char>(reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]) < 'A')
+                        GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos]--;
+                        if (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] < 'A')
                         {
-                            reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = ' ';
+                            GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] = ' ';
                         }
                     }
                 }
                 if ((Pad[0].Left.Triggered != 0) || (Pad[1].Left.Triggered != 0))
                 {
-                    SizeUp = 0x10;
+                    SizeUp = 16;
                     SFX_PlayX(5, 0x2000, 0);
                     Pad[0].Left.Triggered = 0;
                     Pad[1].Left.Triggered = 0;
@@ -4481,7 +3545,7 @@ void Front_Update(void)
                 }
                 if ((Pad[0].Right.Triggered != 0) || (Pad[1].Right.Triggered != 0))
                 {
-                    SizeUp = 0x10;
+                    SizeUp = 16;
                     SFX_PlayX(5, 0x2000, 0);
                     Pad[0].Right.Triggered = 0;
                     Pad[1].Right.Triggered = 0;
@@ -4494,14 +3558,14 @@ void Front_Update(void)
             }
             if (Activated != 0)
             {
-                SFX_PlayX(0x12, 0x2000, 0);
+                SFX_PlayX(18, 0x2000, 0);
                 int Level = 8;
                 if (GenerateLevel == 0)
                 {
                     Level = GLevel;
                 }
-                sprintf(reinterpret_cast<SCareerOwner *>(&GCareer)->Options.LastHighScoreInitials,
-                        reinterpret_cast<SCareerOwner *>(&GCareer)->HighScore[Level][GHighScoreLineIndex].Name);
+                sprintf(GCareer.Options.LastHighScoreInitials,
+                        GCareer.HighScore[Level][GHighScoreLineIndex].Name);
                 GHighScoreLineIndex = -1;
                 Status = STATUS_ENDINGSCREEN;
             }
@@ -4511,7 +3575,7 @@ void Front_Update(void)
 
     case STATUS_STATS:
     {
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4525,7 +3589,7 @@ void Front_Update(void)
                 Activated = 1;
             }
             if ((NextHorseMode == 2) && (GHorseContinue != 0) &&
-                (Front_HorseFallingText().handleComplete() != 0))
+                (GHorseFallingText.handleComplete() != 0))
             {
                 Front_OnTime = 0;
                 Status = STATUS_ENDINGSCREEN;
@@ -4558,7 +3622,7 @@ void Front_Update(void)
                 GHorseLetters[1] = NextHorseLetters[1];
                 Trig_SetRestart(HorseRestarts[NextHorseRestart]);
                 SwitchOffPauseMode = 1;
-                EndCode = static_cast<EEndCode>(game);
+                EndCode = (EEndCode)game;
             }
             break;
         }
@@ -4574,7 +3638,7 @@ void Front_Update(void)
 
     case STATUS_ENDHEATMENU:
     {
-        if (Front_OnTime < 0xb)
+        if (Front_OnTime < 11)
         {
             Front_OnTime++;
             break;
@@ -4585,7 +3649,7 @@ void Front_Update(void)
             break;
         }
         SFX_PlayX(5, 0x2000, 0);
-        Flash_Fade(0x20, 1);
+        Flash_Fade(32, 1);
         if (pEHMenu->ChoiceIs(GameText.pQuit) != 0)
         {
             Status = STATUS_REALLYMAINMENU;
@@ -4624,12 +3688,12 @@ void Front_Update(void)
         if (Activated != 0)
         {
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
                 Front_SetSaveAction(SAVE_GAME);
                 Front_InitMemCardMenus(
-                    0x200, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
+                    512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
                 Status = STATUS_MEMCARDMENUS;
                 break;
             }
@@ -4647,7 +3711,7 @@ void Front_Update(void)
         }
         if (Competition_LadderFullyDisplayed() != 0)
         {
-            Video_Stop(reinterpret_cast<CBruce *>(MechList));
+            Video_Stop((CBruce *)MechList);
             GamePaused = 1;
             SFX_StopAll();
             if (Competition_NewHeat() != 0)
@@ -4662,14 +3726,14 @@ void Front_Update(void)
             break;
         }
         Competition_FullyDisplayLadder();
-        SFX_PlayX(0x34, 0x2000, 0);
+        SFX_PlayX(52, 0x2000, 0);
         break;
     }
 
     case STATUS_ENDHEATREPLAY:
     {
         Competition_JudgeLogic();
-        if (Front_OnTime >= 0xb)
+        if (Front_OnTime >= 11)
         {
             if (Activated != 0)
             {
@@ -4679,10 +3743,7 @@ void Front_Update(void)
                     Status = STATUS_ENDHEATLADDER;
                     GVideoReplay = -1;
                     RestartCompFrig();
-                    if (pPausedMenu != 0)
-                    {
-                        Front_DestroyMenu(pPausedMenu);
-                    }
+                    delete pPausedMenu;
                     pPausedMenu = 0;
                     if ((EndCode != ENDCODE_PLAYERQUIT) &&
                         (EndCode != ENDCODE_ENDLEVELDOSAVE) &&
@@ -4691,36 +3752,34 @@ void Front_Update(void)
                         SFX_Unpause();
                     }
                     Video_SortAndMerge();
-                    if (GVInfo1.NumFrames > 0x5a)
+                    if (GVInfo1.NumFrames > 90)
                     {
                         CBruce *pSkater =
-                            reinterpret_cast<CBruce *>(MechList);
+                            (CBruce *)MechList;
                         CBruce *pSkater2 =
-                            reinterpret_cast<CBruce *>(
-                                pSkater->CSuper.CBody.mNextItem);
+                            (CBruce *)pSkater->mNextItem;
                         GamePaused = 0;
                         GVideoReplay = 0;
                         GVInfo1.ReplayHighlight = 0;
                         GVInfo2.ReplayHighlight = 0;
                         Video_Start(
-                            pSkater, VIDEO_PLAYBACK, 1, 0x7fffffff);
+                            pSkater, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
                         if (pSkater2 != 0)
                         {
                             Video_Start(
-                                pSkater2, VIDEO_PLAYBACK, 1, 0x7fffffff);
+                                pSkater2, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
                     }
                     GState = 0;
                     Flash_Reset();
                     {
                         CBruce *pSkater =
-                            reinterpret_cast<CBruce *>(MechList);
+                            (CBruce *)MechList;
                         CBruce *pSkater2 =
-                            reinterpret_cast<CBruce *>(
-                                pSkater->CSuper.CBody.mNextItem);
-                        pSkater->mPlayTime = Xblanks + 0x34bde;
+                            (CBruce *)pSkater->mNextItem;
+                        pSkater->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
                         if (pSkater2 != 0)
                         {
-                            pSkater2->mPlayTime = Xblanks + 0x34bde;
+                            pSkater2->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
                         }
                     }
                 }
@@ -4728,7 +3787,7 @@ void Front_Update(void)
                 else
                 {
                     Competition_FullyDisplayJudge();
-                    SFX_PlayX(0x34, 0x2000, 0);
+                    SFX_PlayX(52, 0x2000, 0);
                 }
             }
         }
@@ -4752,12 +3811,12 @@ void Front_Update(void)
         if (Activated != 0)
         {
             SFX_PlayX(5, 0x2000, 0);
-            Flash_Fade(0x20, 1);
+            Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
                 Front_SetSaveAction(SAVE_GAME);
                 Front_InitMemCardMenus(
-                    0x200, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
+                    512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
                 Status = STATUS_MEMCARDMENUS;
             }
             else
@@ -4810,7 +3869,7 @@ void Front_Update(void)
         XALEVEL =
             ((pSoundMenu->ChoiceIs(musicBuf) != 0) ||
              (pSoundMenu->ChoiceIs(GameText.pSkipTrack) != 0))
-                ? GPreferences.Options.MusicVolume * 0x15
+                ? GPreferences.Options.MusicVolume * 21
                 : 0;
         Redbook_XAUpdateVolume();
 
@@ -4834,11 +3893,11 @@ void Front_Update(void)
                 {
                     soundVol--;
                 }
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume = (soundVol * 6) / 5;
+                GCareer.Options.SFXVolume = (soundVol * 6) / 5;
                 GPreferences.Options.SFXVolume =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume;
+                    GCareer.Options.SFXVolume;
                 sprintf(soundBuf, GameText.pSFXLevel, soundVol);
-                SFXLEVEL = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume * 0x555;
+                SFXLEVEL = GCareer.Options.SFXVolume * 1365;
                 SFX_PlayX(5, 0x2000, 0);
             }
             else if (pSoundMenu->ChoiceIs(musicBuf) != 0)
@@ -4847,9 +3906,9 @@ void Front_Update(void)
                 {
                     musicVol--;
                 }
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume = (musicVol * 6) / 5;
+                GCareer.Options.MusicVolume = (musicVol * 6) / 5;
                 GPreferences.Options.MusicVolume =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume;
+                    GCareer.Options.MusicVolume;
                 sprintf(musicBuf, GameText.pMusicLevel, musicVol);
             }
         }
@@ -4863,11 +3922,11 @@ void Front_Update(void)
                 {
                     soundVol++;
                 }
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume = (soundVol * 6) / 5;
+                GCareer.Options.SFXVolume = (soundVol * 6) / 5;
                 GPreferences.Options.SFXVolume =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume;
+                    GCareer.Options.SFXVolume;
                 sprintf(soundBuf, GameText.pSFXLevel, soundVol);
-                SFXLEVEL = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.SFXVolume * 0x555;
+                SFXLEVEL = GCareer.Options.SFXVolume * 1365;
                 SFX_PlayX(5, 0x2000, 0);
             }
             else if (pSoundMenu->ChoiceIs(musicBuf) != 0)
@@ -4876,9 +3935,9 @@ void Front_Update(void)
                 {
                     musicVol++;
                 }
-                reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume = (musicVol * 6) / 5;
+                GCareer.Options.MusicVolume = (musicVol * 6) / 5;
                 GPreferences.Options.MusicVolume =
-                    reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume;
+                    GCareer.Options.MusicVolume;
                 sprintf(musicBuf, GameText.pMusicLevel, musicVol);
             }
         }
@@ -4897,9 +3956,9 @@ void Front_Update(void)
         {
             SFX_PlayX(2, 0x2000, 0);
             Status = STATUS_PAUSEDMENU;
-            XALEVEL = reinterpret_cast<SCareerOwner *>(&GCareer)->Options.MusicVolume * 0x15;
+            XALEVEL = GCareer.Options.MusicVolume * 21;
             Redbook_XAUpdateVolume();
-            Redbook_XARestore(Front_PausedSongPosition());
+            Redbook_XARestore(&Paused_SongPos);
         }
         break;
     }
@@ -4931,73 +3990,61 @@ void Front_Update(void)
 
     case STATUS_MPC_LADDER:
     {
-        // Case 30: MPC ladder
         break;
     }
 
     case STATUS_MPC_LADDERFINAL:
     {
-        // Case 31: MPC ladder final
         break;
     }
 
     case STATUS_MPC_SWITCH:
     {
-        // Case 32: MPC switch
         break;
     }
 
     case STATUS_MPC_ENDHEAT:
     {
-        // Case 33: MPC end heat
         break;
     }
 
     case STATUS_MPC_WINNER:
     {
-        // Case 34: MPC winner
         break;
     }
 
     case STATUS_ENDGAMEALLGOLD:
     {
-        // Case 36: End game all gold
         break;
     }
 
     case STATUS_ENDGAMEPLAYERMOVIE:
     {
-        // Case 37: End game player movie
         break;
     }
 
     case STATUS_ENDGAMEBAILMOVIE:
     {
-        // Case 38: End game bail movie
         break;
     }
 
     case STATUS_ENDGAMESAVE:
     {
-        // Case 39: End game save
         break;
     }
 
     case STATUS_ENDGAMECREDITS:
     {
-        // Case 40: End game credits
         break;
     }
 
     case STATUS_LOADSUCCESS:
     {
-        // Case 43: Load success
         break;
     }
 
     case STATUS_LOADFAILED:
     {
-        // Case 44: Load failed
         break;
     }
 
@@ -5013,28 +4060,25 @@ switch_end:
         GClear1 = 0;
         GClear2 = 0;
         Status = STATUS_NORMAL;
-        if (pPausedMenu != 0)
+        delete pPausedMenu;
+        pPausedMenu = 0;
+        if (EndCode != ENDCODE_PLAYERQUIT &&
+            EndCode != ENDCODE_ENDLEVELDOSAVE &&
+            EndCode != ENDCODE_ENDLEVELNOSAVE)
         {
-            Front_DestroyMenu(pPausedMenu);
-        }
-        {
-            pPausedMenu = 0;
-            if (EndCode != ENDCODE_PLAYERQUIT &&
-                EndCode != ENDCODE_ENDLEVELDOSAVE &&
-                EndCode != ENDCODE_ENDLEVELNOSAVE)
-            {
-                SFX_Unpause();
-            }
+            SFX_Unpause();
         }
     }
 }
 
 /**
- * Front_FindLevel__FPc
+ * Looks up a level by its trigger filename, comparing without regard to case.
+ *
+ * The search stops at the first entry with an empty name or after 41 entries;
+ * on a match CurrentGameLevel is set to that entry's index.
  *
  * Address:   0x8002CC00
- * Mangled:   Front_FindLevel__FPc
- * Demangled: Front_FindLevel(char *)
+ * Front_FindLevel(char *)
  *
  * @param pTRGName Trigger filename to search for in the level table.
  * @return Matching level record, or null when the name is absent.
@@ -5046,25 +4090,25 @@ SLevel *Front_FindLevel(char *pTRGName)
     while (*Levels[k].pTRGName != 0)
     {
         if (Utils_CompareStrings(Levels[k].pTRGName, pTRGName,
-                                 static_cast<unsigned int>(-1)) != 0)
+                                 (unsigned int)-1) != 0)
         {
             CurrentGameLevel = k;
             pLevel = &Levels[k];
             break;
         }
-        if (++k >= 0x29)
+        if (++k >= 41)
             break;
     }
     return pLevel;
 }
 
 /**
- * Front_SaveGameState__Fv
+ * Records the game in progress in LastGameState: the trigger filename, the
+ * name of the current restart node, the first skater's health (clearing
+ * WeaponsGot) and the current preferences, then stores a fresh checksum.
  *
  * Address:   0x8002CCC0
- * Mangled:   Front_SaveGameState__Fv
- * Demangled: Front_SaveGameState(void)
- *
+ * Front_SaveGameState(void)
  */
 void Front_SaveGameState(void)
 {
@@ -5078,8 +4122,8 @@ void Front_SaveGameState(void)
 
     CVector Dummy;
     CSVector *pAngles =
-        reinterpret_cast<CSVector *>(Trig_GetPosition(Dummy, RestartNode));
-    pSource = reinterpret_cast<char *>(pAngles + 1);
+        (CSVector *)Trig_GetPosition(Dummy, RestartNode);
+    pSource = (char *)(pAngles + 1);
     pDest = LastGameState.State.RestartName;
     while (*pSource != '\0')
     {
@@ -5087,14 +4131,12 @@ void Front_SaveGameState(void)
     }
     *pDest = '\0';
 
-    CBruce *pBruce = reinterpret_cast<CBruce *>(MechList);
+    CBruce *pBruce = (CBruce *)MechList;
     if (pBruce != 0)
     {
-        // Directly storing the member changes fifteen instructions and one
-        // relocation; the original keeps the loaded health value live first.
-        int health = pBruce->CSuper.CBody.mHealth;
+        // Save the first skater's health and clear WeaponsGot.
+        LastGameState.State.Health = pBruce->mHealth;
         LastGameState.State.WeaponsGot = 0;
-        LastGameState.State.Health = health;
     }
 
     Front_SavePreferences(LastGameState.Preferences);
@@ -5102,12 +4144,10 @@ void Front_SaveGameState(void)
 }
 
 /**
- * Front_CalculateGameChecksum__FR9SSaveGame
+ * XORs the saved state and preferences, excluding the checksum.
  *
  * Address:   0x8002CD9C
- * Mangled:   Front_CalculateGameChecksum__FR9SSaveGame
- * Demangled: Front_CalculateGameChecksum(SSaveGame &)
- *            XORs the saved state and preferences, excluding the checksum.
+ * Front_CalculateGameChecksum(SSaveGame &)
  *
  * @param Game save record to checksum
  * @return nonzero XOR checksum
@@ -5115,102 +4155,76 @@ void Front_SaveGameState(void)
 unsigned int Front_CalculateGameChecksum(SSaveGame &Game)
 {
     unsigned int chksum = 0;
-    // MAIN.SYM renders this debug local as signed, but the target's `sltiu`
-    // loop bound proves the source expression was compiled as unsigned.
-    unsigned int i = 1;
+    int i;
+    unsigned int word;
+    const unsigned int *source;
 
-    do
+    // Skip the checksum and read each aligned word of the complete save.
+    for (i = 1; (size_t)i < sizeof(Game) / sizeof(word); i++)
     {
-        chksum ^= reinterpret_cast<int *>(&Game.State)[i - 1];
-        i++;
-    } while (i < 0x22);
+        source = (const unsigned int *)((const char *)&Game + i * sizeof(word));
+        memcpy(&word, source, sizeof(word));
+        chksum ^= word;
+    }
     return chksum | 1;
 }
 
+#include "FRONTSPLASH.h"
+
 /**
- * Front_LoadGame__FP9SSaveGame
+ * Loads the level described by a save record and holds on a "to continue"
+ * prompt until the first pad's X is pressed.
+ *
+ * Shows the s2demo2 loading picture, seeds the random numbers, loads the sound
+ * banks, panel sprites, bits and items (and medals in a career competition),
+ * loads each on-screen skater, then generates the park or loads and parses the
+ * level's trigger file and builds the rails.  Unless the game is backing out
+ * to the front end, it creates the skaters and cameras, starts them at the
+ * save's restart, records LastGameState and shows the flashing prompt.
  *
  * Address:   0x8002CDC8
- * Mangled:   Front_LoadGame__FP9SSaveGame
- * Demangled: Front_LoadGame(SSaveGame *)
- *            Linear initialization: display screen, init rand, SFX, level setup, spool, skater load
+ * Front_LoadGame(SSaveGame *)
  *
- * @param pGame  Game to operate on.
+ * @param pGame  Save record naming the trigger file and restart to start at;
+ *               for a generated park its restart name is replaced.
  */
 void Front_LoadGame(SSaveGame *pGame)
 {
-    // The original's prologue completes every callee-saved store before it
-    // builds the first call's %hi/%lo argument pair.  cc1plus' post-reload
-    // scheduler otherwise ranks the lui/addiu chain above the leaf stores and
-    // hoists it to insn 4, which also robs the jal of its %lo delay-slot
-    // filler.  An empty volatile asm anchors the entry block so the saves are
-    // emitted first and the addiu lands in the delay slot, as in the original.
-    __asm__ __volatile__("");
-    Front_DisplayScreen(
-        FrontAddressViewOwners::s_s2demo2_bmp_800d8e78);
+    int r;
+    int NumberOfOnscreenSkaters;
+
+    enum { LoadingSectorsPerFrame = 2000, NormalSectorsPerFrame = 4 };
+
+    FRONT_SHOW_SPLASH("s2demo2.bmp", 0);
 
     TrigFileName = pGame->State.TrigFileName;
 
     Utils_InitialRand(0x12a6cc58);
-    FileIO_SetSectorsPerFrame(0x7d0);
-    SFX_Init(FrontAddressViewOwners::s_skate2_vab_800d8e84);
+    FileIO_SetSectorsPerFrame(LoadingSectorsPerFrame);
+    SFX_Init("skate2.vab");
 
-    // Level setup from Levels table
+    // Spool in the level's sound effects.
     SFX_SpoolInLevelSFX(Levels[GLevel].pVab);
 
     SFX_SetReverbType(0);
-    printf(Front_LoadingSpritesText());
+    printf(FrontMessages::LoadingSprites);
 
     // Create sprites (score, special, bar, paused)
-    {
-        Sprite *spr = static_cast<Sprite *>(
-            ::CClass::operator new(sizeof(Sprite)));
-        if (spr != 0)
-        {
-            spr = ::new (spr) Sprite(
-                FrontAddressViewOwners::s_scorep_bmp_800d8e90,
-                1, 0x100, 0x100);
-        }
-        pScoreSprite = spr;
-    }
-    {
-        Sprite *spr = static_cast<Sprite *>(
-            ::CClass::operator new(sizeof(Sprite)));
-        if (spr != 0)
-        {
-            spr = ::new (spr) Sprite(
-                FrontAddressViewOwners::s_special_bmp_800d8e9c,
-                1, 0x100, 0x100);
-        }
-        pSpecialSprite = spr;
-    }
-    {
-        Sprite *spr = static_cast<Sprite *>(
-            ::CClass::operator new(sizeof(Sprite)));
-        if (spr != 0)
-        {
-            spr = ::new (spr) Sprite(
-                FrontAddressViewOwners::s_spec_bar_bmp_800d8ea8,
-                1, 0x100, 0x100);
-        }
-        pBarSprite = spr;
-    }
-    {
-        Sprite2 *spr = new Sprite2(
-            FrontAddressViewOwners::s_paused_bmp_800d8eb8,
-            1, 0x40, 0x100);
-        pPausedSprite = reinterpret_cast<Sprite *>(spr);
-        spr->JustX = 1;
-    }
+    pScoreSprite = new Sprite("scorep.bmp", 1, 256, 256);
+    pSpecialSprite = new Sprite("special.bmp", 1, 256, 256);
+    pBarSprite = new Sprite("spec_bar.bmp", 1, 256, 256);
+    Sprite2 *const paused = new Sprite2("paused.bmp", 1, 64, 256);
+    pPausedSprite = (Sprite *)paused;
+    paused->JustX = 1;
 
-    int region = Spool_PSX(DAT_800d8ec4, 0, 0, 1);
-    PSXRegion[region].Protected = 1;
-    region = Spool_PSX(s_items_800d8ecc, 0, 0, 1);
-    PSXRegion[region].Protected = 1;
-    CurrentItemsFileRegion = static_cast<u8>(region);
+    r = Spool_PSX("bits", 0, 0, 1);
+    PSXRegion[r].Protected = 1;
+    r = Spool_PSX("items", 0, 0, 1);
+    PSXRegion[r].Protected = 1;
+    CurrentItemsFileRegion = r;
     Spool_Sync();
 
-    FileIO_SetSectorsPerFrame(4);
+    FileIO_SetSectorsPerFrame(NormalSectorsPerFrame);
     Panel_Init();
     Font_Init();
     Bit_Init();
@@ -5218,60 +4232,52 @@ void Front_LoadGame(SSaveGame *pGame)
 
     if (Levels[GLevel].isCompetition != 0 && GGame == 1)
     {
-        region = Spool_PSX(
-            FrontAddressViewOwners::s_SkMedals_800d8ed4, 0, 0, 1);
+        r = Spool_PSX("SkMedals", 0, 0, 1);
     }
-    CurrentMedalsFileRegion = static_cast<u8>(region);
+    CurrentMedalsFileRegion = r;
 
-    int NumberOfOnscreenSkaters = 1;
+    NumberOfOnscreenSkaters = 1;
     if (GNumberOfPlayers == 2 && GGame != 7)
     {
         NumberOfOnscreenSkaters = 2;
     }
 
-    int i = 0;
-    if (NumberOfOnscreenSkaters != 0)
+    for (int i = 0; i < NumberOfOnscreenSkaters; i++)
     {
-        do
+        int selectedSkater;
+        if (i == 0)
         {
-            int selectedSkater;
-            if (i == 0)
-            {
-                selectedSkater = SelectedSkater;
-            }
-            else
-            {
-                selectedSkater = SelectedSkater2;
-            }
+            selectedSkater = SelectedSkater;
+        }
+        else
+        {
+            selectedSkater = SelectedSkater2;
+        }
 
-            if (Cheat_BigHead != 0)
-            {
-                unsigned char head = Stats[selectedSkater].Head;
-                signed char neck = Stats[selectedSkater].Neck;
-                GHeadPart = head;
-                GHeadUp = neck;
-            }
+        if (Cheat_BigHead != 0)
+        {
+            GHeadPart = Stats[selectedSkater].Head;
+            GHeadUp = Stats[selectedSkater].Neck;
+        }
 
-            if (Create_UseSkater(selectedSkater) != 0)
-            {
-                Create_InitSkater(1);
-            }
-            else if (NumberOfOnscreenSkaters >= 2)
-            {
-                GSkaterRegion[i] = Spool_GetReducedSkater(
-                        Stats[selectedSkater].PSXName2,
-                        s_sk2anim_800d8ee0);
-            }
-            else
-            {
-                GSkaterRegion[i] = Spool_GetReducedSkater(
-                        Stats[selectedSkater].PSXName,
-                        s_sk2anim_800d8ee0);
-            }
+        if (Create_UseSkater(selectedSkater) != 0)
+        {
+            Create_InitSkater(1);
+        }
+        else if (NumberOfOnscreenSkaters >= 2)
+        {
+            GSkaterRegion[i] = Spool_GetReducedSkater(
+                    Stats[selectedSkater].PSXName2,
+                    "sk2anim");
+        }
+        else
+        {
+            GSkaterRegion[i] = Spool_GetReducedSkater(
+                    Stats[selectedSkater].PSXName,
+                    "sk2anim");
+        }
 
-            GHeadPart = -1;
-            i++;
-        } while (i < NumberOfOnscreenSkaters);
+        GHeadPart = -1;
     }
 
     if (Front_FindLevel(TrigFileName) != 0)
@@ -5280,29 +4286,22 @@ void Front_LoadGame(SSaveGame *pGame)
         SFX_SpoolOutMIDI();
     }
 
-    FileIO_SetSectorsPerFrame(0x7d0);
+    FileIO_SetSectorsPerFrame(LoadingSectorsPerFrame);
     if (GenerateLevel != 0)
     {
-        LevelGenerator *ed = static_cast<LevelGenerator *>(
-            ::CClass::operator new(FrontLevelGeneratorStorageSize));
-        if (ed != 0)
-        {
-            ed = ::new (ed) LevelGenerator(true);
-        }
+        LevelGenerator *ed = new LevelGenerator(true);
 
         char theme_name[10];
-        int r;
-        sprintf(theme_name, s_SkEd_d_800d8ee8, GenerateThemeNumber + 1);
+        int region;
+        sprintf(theme_name, "SkEd%d", GenerateThemeNumber + 1);
         ed->LoadModels(theme_name);
-        ed->CreatePSX(&r, true);
+        ed->CreatePSX(&region, true);
         ed->FakeTrig();
         if (ed != 0)
         {
-            Front_DestroyPolymorphic(ed);
+            delete ed;
         }
-        *reinterpret_cast<FrontEditorLevelSuffixBytes *>(
-            pGame->State.RestartName) =
-            DAT_800d8ef0[0];
+        memcpy(pGame->State.RestartName, "ack", sizeof("ack"));
     }
     else
     {
@@ -5312,124 +4311,81 @@ void Front_LoadGame(SSaveGame *pGame)
     }
 
     Rail_CreateRails();
-    FileIO_SetSectorsPerFrame(4);
+    FileIO_SetSectorsPerFrame(NormalSectorsPerFrame);
 
-    if (BackOut == 0)
+    if (BackOut != 0)
     {
-        CreateSkatersAndCameras();
-        if (pGame->State.RestartName[0] != 0)
-        {
-            Trig_SetRestart(pGame->State.RestartName);
-        }
-        Trig_ExecuteRestart();
-        Front_SaveGameState();
+        return;
+    }
 
+    CreateSkatersAndCameras();
+
+    if (pGame->State.RestartName[0] != 0)
+    {
+        Trig_SetRestart(pGame->State.RestartName);
+    }
+    Trig_ExecuteRestart();
+    Front_SaveGameState();
+
+    Font promptFont(*FontManager::GetFont("s2tricks.fnt"));
+    promptFont.Scale = 0x800;
+    promptFont.JustX = 0;
+    promptFont.JustY = 3;
+
+    PromptScreenElement *pElement = new PromptScreenElement(
+        "s2prmpt1.bmp", "to continue", &promptFont, 189, 218,
+        -1, -1);
+
+    unsigned int oldDb_SkyColor = Db_SkyColor;
+    Db_SkyColor = 0;
+    Db_UpdateSky();
+
+    int flash = 0;
+    while (Pad[0].X.Triggered == 0)
+    {
         RECT oldClipRect;
-        Font *sourceFont = FontManager::GetFont(Front_GrafTrickFont);
-        Font promptFont = *sourceFont;
-        // Passing &promptFont directly changes two instructions at the
-        // polymorphic construction boundary; retain the original pointer local.
-        Font *promptFontPointer = &promptFont;
-        promptFont.Scale = 0x800;
-        promptFont.JustX = 0;
-        promptFont.JustY = 3;
+        RECT newClipRect = {0xa3, 0xcb, 0xba, 0x23};
+        Db_FlipClear();
 
-        PromptScreenElement *pElement = new PromptScreenElement(
-            FrontAddressViewOwners::s_s2prmpt1_bmp_800d8ef4,
-            FrontAddressViewOwners::s_to_continue_800d8f04,
-            promptFontPointer, 0xbd, 0xda, -1, -1);
+        oldClipRect = pDoubleBuffer->Draw.clip;
+        newClipRect.y += pDoubleBuffer->Draw.clip.y;
+        pDoubleBuffer->Draw.clip = newClipRect;
 
-        unsigned int oldDb_SkyColor = Db_SkyColor;
-        Db_SkyColor = 0;
-        Db_UpdateSky();
-
-        int flash = 0;
-        while (Pad[0].X.Triggered == 0)
+        if (flash > 40)
         {
-            RECT newClipRect = DAT_800d8f10[0];
-            Db_FlipClear();
-
-            oldClipRect = pDoubleBuffer->DrawClip;
-            newClipRect.y += pDoubleBuffer->DrawClip.y;
-            pDoubleBuffer->DrawClip = newClipRect;
-
-            if (flash > 0x28)
-            {
-                Front_DisplayPolymorphic(pElement, 0, 0);
-            }
-
-            flash++;
-            if (flash > 0x50)
-            {
-                flash = 0;
-            }
-
-            DrawSync(0);
-            Pause(1);
-            Db_DisplayDraw();
-            Pad_Update();
-
-            pDoubleBuffer->DrawClip = oldClipRect;
+            pElement->draw(0, 0);
         }
 
-        if (pElement != 0)
+        flash++;
+        if (flash > 80)
         {
-            Front_DestroyPolymorphic(pElement);
+            flash = 0;
         }
-        Db_SkyColor = oldDb_SkyColor;
-        Db_UpdateSky();
-        Pad[0].X.Triggered = 0;
+
+        DrawSync(0);
+        Pause(1);
+        Db_DisplayDraw();
+        Pad_Update();
+
+        pDoubleBuffer->Draw.clip = oldClipRect;
     }
-}
 
-
-/**
- * Destroy the global HORSE effect with the target's complete-object flag.
- *
- * A normal destructor expression emits the same flag, but making the global
- * itself non-trivial causes GCC 2.x to name this wrapper after
- * `GHorseContinue` instead of the target's `LoadingScreen_Main` identity.
- */
-void Front_GlobalDestroy_LoadingScreen_Main(void)
-    asm("_GLOBAL_.D.LoadingScreen_Main__Fv");
-void Front_GlobalDestroy_LoadingScreen_Main(void)
-{
-    Front_HorseFallingText().~FallingTextEffect();
-}
-
-/** Invoke the global HORSE effect constructor. */
-void Front_GlobalInit_LoadingScreen_Main(void)
-    asm("_GLOBAL_.I.LoadingScreen_Main__Fv");
-void Front_GlobalInit_LoadingScreen_Main(void)
-{
-    FallingTextEffect_ConstructAbi(&Front_HorseFallingText());
-}
-
-/** Target-ordered constructor-table entry for the explicit global wrapper. */
-static void (*volatile Front_GlobalCtorSlot)(void)
-    __attribute__((section(".ctors"))) = Front_GlobalInit_LoadingScreen_Main;
-
-/** Target-ordered destructor-table entry for the explicit global wrapper. */
-static void (*volatile Front_GlobalDtorSlot)(void)
-    __attribute__((section(".dtors"))) = Front_GlobalDestroy_LoadingScreen_Main;
-
-/**
- * Destroy FRONT's private CClass base and optionally release its storage.
- *
- * GCC 2.x emits one file-local CClass destructor copy for each owner whose
- * derived vtable embeds the private base-table suffix.  MAIN.SYM places this
- * copy last in FRONT's text at 0x8002D678.
- *
- * @param self   Implicit CClass `this` pointer.
- * @param flags  GCC 2.x in-charge flags; bit zero requests operator delete.
- */
-extern "C" {
-static void __DOT__6CClass_8002D678(CClass *self, int flags)
-{
-    self->vtable = &FrontCMenuVTableAddressView::__vt_5CMenu + 4;
-    if (flags & 1)
+    if (pElement != 0)
     {
-        ::CClass::operator delete(self);
+        delete pElement;
     }
+    Db_SkyColor = oldDb_SkyColor;
+    Db_UpdateSky();
+    Pad[0].X.Triggered = 0;
 }
-}
+
+const char FrontMessages::Player1SetScore[] = "PLAYER 1 SET SCORE";
+const char FrontMessages::Player2SetScore[] = "PLAYER 2 SET SCORE";
+const char FrontMessages::DidNotMakeCut[] = "You didn't make the cut...";
+const char FrontMessages::TryAgain[] = "Try again to earn a passcode";
+const char FrontMessages::CompetitionName[] = "for the {Big Score Competition!}";
+const char FrontMessages::EnterScore[] = "Congrats! Enter your score and passcode";
+const char FrontMessages::CompetitionSite[] = "online at {activision.com}. You could win";
+const char FrontMessages::CompetitionPrizes[] = "huge prizes in the {Big Score Competition!}";
+const char FrontMessages::NoScoreSwitch[] = "NO SCORE   SWITCH";
+const char FrontMessages::LoadingSprites[] = "Loading some sprites\n";

@@ -1,0 +1,27 @@
+// Per-skater blood-particle manager, defined in BLOOD.cpp.
+#ifndef BLOOD_INC_H
+#define BLOOD_INC_H
+
+#include "globals.h"
+#include "CBIT.h"
+
+struct CBruce;
+
+/** Blood particle stack and lifetime state. */
+struct Blood : CClass {
+    enum { Capacity = 20, InitialAge = 128 };
+
+    /** Initialize an empty blood-particle manager. */
+    Blood();
+    /** Destroy the manager, deleting its live blood particles. */
+    ~Blood();
+    /** Delete all live blood particles and clear the count and age. */
+    void Reset();
+    /** Per-frame blood update for a skater; does nothing. */
+    void Update(CBruce *bruce);
+    struct CBit *mBloodStack[Capacity];
+    int mBloodCount;
+    int mAge;
+};
+
+#endif // BLOOD_INC_H

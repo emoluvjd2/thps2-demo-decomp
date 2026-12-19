@@ -1,20 +1,13 @@
-/*
- * CAMERA physically owns the three base-camera tuning words in small data.
- * This header is intentionally re-entrant so CAMPT and MAIN can retain their
- * absolute-address declaration views at the original compiler encounter sites.
- */
-#ifdef CAMERA_TUNING_ABSOLUTE_DECLARATIONS
-#define CAMERA_TUNING_DECL_ATTR __attribute__((section(".data")))
-#else
-#define CAMERA_TUNING_DECL_ATTR
-#endif
+#ifndef CAMERATUNING_INC_H
+#define CAMERATUNING_INC_H
+
+/* Base camera tuning words, defined by CAMERA.cpp. */
 
 /** Base camera distance selected by the current display layout. */
-extern int camDist CAMERA_TUNING_DECL_ATTR;
+extern int camDist;
 /** Base camera pitch selected by the current display layout. */
-extern int camPitch CAMERA_TUNING_DECL_ATTR;
+extern int camPitch;
 /** Base camera vertical offset selected by the current display layout. */
-extern int camYOffset CAMERA_TUNING_DECL_ATTR;
+extern int camYOffset;
 
-#undef CAMERA_TUNING_DECL_ATTR
-#undef CAMERA_TUNING_ABSOLUTE_DECLARATIONS
+#endif // CAMERATUNING_INC_H

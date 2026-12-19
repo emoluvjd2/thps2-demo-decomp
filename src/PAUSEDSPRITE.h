@@ -3,8 +3,7 @@
 
 struct Sprite;
 
-/* MAIN owns this small-data pointer; FRONT addresses it absolutely. */
-/** Sprite displayed behind the pause-menu text. */
-extern Sprite *pPausedSprite __attribute__((section(".data")));
+/** Sprite displayed behind the pause-menu text, defined by MAIN.cpp. */
+extern Sprite *pPausedSprite;
 
 #endif // PAUSEDSPRITE_INC_H

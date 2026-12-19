@@ -2,6 +2,8 @@
 #ifndef CGLINE_INC_H
 #define CGLINE_INC_H
 
+#include "CBIT.h"
+
 /** Two-colour world-space line state. */
 struct CGLine : CBit {
     unsigned int mCodeBGR0;
@@ -12,9 +14,7 @@ struct CGLine : CBit {
     /** Construct and attach a generated line. */
     CGLine();
     /** Detach and destroy a generated line. */
-    ~CGLine();
-    /** Release generated-line storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
+    virtual ~CGLine();
 };
 
 #endif // CGLINE_INC_H

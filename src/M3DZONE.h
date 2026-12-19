@@ -1,6 +1,13 @@
 #ifndef M3DZONE_INC_H
 #define M3DZONE_INC_H
 
+/** Layout shared by the editor's zone writer and the collision grid reader. */
+enum M3dZoneLayout
+{
+    M3dZoneGridDimension = 20,
+    M3dZoneReservedWords = 2
+};
+
 struct SLineInfo;
 
 /** Clears one environment collision zone and its spatial grid. */
@@ -9,10 +16,10 @@ void M3dZone_FreePSX(int EnvIndex);
 /** Initializes the environment collision-zone system. */
 void M3dZone_Init(void);
 
-/** Runs a collision query with the collision scratch workspace enabled. */
+/** Runs M3dZone_LineToItemNotSCached with the stack in scratchpad RAM. */
 int M3dZone_LineToItem(SLineInfo *pInfo, int CheckEnviroObs);
 
-/** Runs a collision query without changing the scratchpad stack pointer. */
+/** Tests a line against the environment zones on the current stack. */
 int M3dZone_LineToItemNotSCached(SLineInfo *pInfo, int CheckEnviroObs);
 
 /** Installs a packed spatial collision grid for one environment. */

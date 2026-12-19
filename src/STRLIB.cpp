@@ -24,20 +24,16 @@ scan:
     return 0;
 found:
     {
-        // MAIN.SYM places pH in $a3. Measured ordinary-local variants make
-        // GCC swap it with the character temporary (six real mismatches).
-        register char *pH asm("$7") = pHay;
+        char *pH = pHay;
         char *pN = pNeedle;
-inner:
-        {
-            char needleCharacter = *pN;
-            pN++;
+        char needleCharacter;
+        char hayCharacter;
+        do {
+            needleCharacter = *pN++;
             if (needleCharacter == '\0') return pHay - 1;
-            char hayCharacter = *pH;
-            pH++;
-            if (needleCharacter == hayCharacter) goto inner;
-            goto scan;
-        }
+            hayCharacter = *pH++;
+        } while (needleCharacter == hayCharacter);
+        goto scan;
     }
 }
 
@@ -50,7 +46,7 @@ void LowerCase(char *p) {
     if (*p == '\0') return;
     do {
         char letter = *p;
-        if (static_cast<unsigned int>(letter - 'A') < 26) {
+        if ((unsigned int)(letter - 'A') < 26) {
             letter += 'a' - 'A';
         }
         *p = letter;

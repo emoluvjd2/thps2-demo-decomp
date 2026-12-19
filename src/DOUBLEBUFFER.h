@@ -3,21 +3,7 @@
 
 struct SDoubleBuffer;
 
-/**
- * The two display buffers physically owned and initialized by DB.cpp.
- *
- * The shared declaration intentionally leaves the array bound incomplete so
- * consumers that need only its address do not inherit the PSYQ GPU layouts.
- * DB's complete definition retains the target-proven two-element bound.
- */
-#ifdef DOUBLEBUFFER_DECLARE_KNOWN_BOUND
-#define DOUBLEBUFFER_DECL_BOUND 2
-#else
-#define DOUBLEBUFFER_DECL_BOUND
-#endif
-
-extern SDoubleBuffer DoubleBuffer[DOUBLEBUFFER_DECL_BOUND];
-
-#undef DOUBLEBUFFER_DECL_BOUND
+/** The two display buffers, defined and initialized by DB.cpp. */
+extern SDoubleBuffer DoubleBuffer[2];
 
 #endif // DOUBLEBUFFER_INC_H

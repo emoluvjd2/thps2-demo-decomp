@@ -1,8 +1,7 @@
 #ifndef STCDINTRFLAG_INC_H
 #define STCDINTRFLAG_INC_H
 
-/** CD interrupt completion flag owned by the streaming decoder runtime. */
-extern int StCdIntrFlag
-    __attribute__((section(".data")));
+/** CD interrupt flag from the Psy-Q movie streaming library. */
+extern int StCdIntrFlag;
 
 #endif // STCDINTRFLAG_INC_H

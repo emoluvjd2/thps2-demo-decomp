@@ -1,35 +1,9 @@
-/*
- * Shared spool-request queue physically owned by SPOOL.cpp.
- *
- * This declaration header is intentionally re-entrant so the owner and its
- * sole consumer retain their original declaration points and fixed extent.
- */
-#ifndef SPOOL_QUEUE_LAYOUT_EMITTED
-#error "SPOOLQUEUE.h requires the SPOOL_QUEUE_LAYOUT view from SPOOL.h"
-#endif
+#ifndef SPOOLQUEUE_INC_H
+#define SPOOLQUEUE_INC_H
 
-#if defined(SPOOLQUEUE_OWNER_DECLARATION) && \
-    defined(SPOOLQUEUE_CONSUMER_DECLARATION)
-#error "Select only one SpoolQ declaration view"
-#elif defined(SPOOLQUEUE_OWNER_DECLARATION)
-#define SPOOLQUEUE_DECL_EXTENT 20
-#elif defined(SPOOLQUEUE_CONSUMER_DECLARATION)
-#define SPOOLQUEUE_DECL_EXTENT 20
-#else
-#error "Select the SpoolQ owner or consumer declaration view"
-#endif
+#include "SPOOL.h"
 
-#ifdef SPOOLQUEUE_WITHIN_C_LINKAGE
-#define SPOOLQUEUE_DECL_LINKAGE extern
-#else
-#define SPOOLQUEUE_DECL_LINKAGE extern "C"
-#endif
+/** Twenty-entry packed queue of pending spool requests, defined by SPOOL.cpp. */
+extern SQueue SpoolQ[20];
 
-/** Twenty-entry packed queue of pending spool requests. */
-SPOOLQUEUE_DECL_LINKAGE SQueue SpoolQ[SPOOLQUEUE_DECL_EXTENT];
-
-#undef SPOOLQUEUE_DECL_EXTENT
-#undef SPOOLQUEUE_DECL_LINKAGE
-#undef SPOOLQUEUE_CONSUMER_DECLARATION
-#undef SPOOLQUEUE_OWNER_DECLARATION
-#undef SPOOLQUEUE_WITHIN_C_LINKAGE
+#endif // SPOOLQUEUE_INC_H

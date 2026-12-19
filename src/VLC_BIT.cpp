@@ -1,9 +1,8 @@
-// VLC_BIT.cpp -- semantic C++ reference for the movie player's VLC decoder.
-// Original: SCEE's hand-written version 1.4 bit decoder, linked locally as
-// vlc_bit.obj. This is an independent clean-C++ recovery; the canonical link
-// object uses assembly reconstructed from this target's own instruction words.
-// The historical external source is provenance evidence only and is not copied.
-// Address range: 0x8007E87C - 0x8007EDD0
+// VLC_BIT.cpp -- Movie player VLC decoder: builds the run/level lookup table
+// and decodes version 2 and 3 frame bitstreams into MDEC words.
+// Object: vlc_bit.obj (SCEE bit decoder version 1.4), text 0x8007E87C-0x8007EDD0
+// The executable links SCEE's assembly version; this C++ version is written
+// independently of that source.
 
 #include "VLC_BIT.h"
 
@@ -35,11 +34,11 @@ struct VlcContinuationState {
 };
 
 /**
- * Data contributed by vlc_bit.obj.
+ * Decoder data: the run/level pairs, the output chunk limit and the
+ * continuation state.
  *
- * The original Build3 loop expands 109 pairs. Its final pair deliberately
- * aliases the low halfword of maxOutputHalfwords, so the initialized bytes are
- * shared without duplicating storage.
+ * DecDCTvlcBuild3 expands 109 pairs; the last one is the low halfword of
+ * maxOutputHalfwords.
  */
 struct VlcOwnedDataFields {
     VlcRunLevelPair runLevelPairs[108];
@@ -52,8 +51,6 @@ union VlcOwnedData {
     VlcOwnedDataFields fields;
     VlcRunLevelPair buildPairs[109];
 };
-
-typedef char VlcPairSizeCheck[(sizeof(VlcRunLevelPair) == 2) ? 1 : -1];
 
 /*
  * The pair order is the order expected by the decoder's scratchpad offsets.
@@ -113,7 +110,7 @@ extern "C" void DecDCTvlcBuild3(void) {
     VlcRunLevelPair *input = s_vlcData.buildPairs;
     int pairsRemaining = 109;
     do {
-        VlcWord runBits = (VlcWord)input->run << 10;
+        VlcWord runBits = input->run << 10;
         VlcWord level = input->level;
         output[0] = (VlcHalfword)(runBits | level);
         output[1] = (VlcHalfword)(runBits | ((-level) & 0x03ff));
@@ -124,9 +121,6 @@ extern "C" void DecDCTvlcBuild3(void) {
 
 /**
  * Decodes version 2 and version 3 data with one shared AC loop.
- *
- * This expresses the target's shared internal AC coroutine as an ordinary
- * block-state loop, keeping all decoder ownership inside the public routine.
  *
  * @param bitstream Compressed frame header/data, or null to resume.
  * @param destination Output buffer for a new decode; ignored when resuming.
@@ -259,12 +253,12 @@ extern "C" int DecDCTvlc3(
                 VlcWord amplitude =
                     (window << prefixLength) >> (32 - size);
                 if ((amplitude & (1 << (size - 1))) == 0)
-                    delta = (int)amplitude - (int)((1 << size) - 1);
+                    delta = amplitude - (int)((1 << size) - 1);
                 else
-                    delta = (int)amplitude;
+                    delta = amplitude;
             }
             *predictor += delta;
-            codeValue = quantScale | (((VlcWord)*predictor * 4) & 0x03ff);
+            codeValue = quantScale | ((*predictor * 4) & 0x03ff);
             codeLength = prefixLength + size;
         } else {
             codeValue = quantScale | (window >> 22);
@@ -273,7 +267,7 @@ extern "C" int DecDCTvlc3(
 
         /* Emit that DC value, then every AC value through the block marker. */
         for (;;) {
-            *output++ = (VlcHalfword)codeValue;
+            *output++ = codeValue;
             window = (window << codeLength) |
                      (nextWindow >> (32 - codeLength));
             nextWindow <<= codeLength;
@@ -291,7 +285,7 @@ extern "C" int DecDCTvlc3(
 
             VlcWord value = window;
             endOfBlock = 0;
-            /* Signed tests consume the next high-order bit on 32-bit MIPS. */
+            /* Each signed test examines the next high-order bit of the window. */
             if ((int)value < 0) {
                 if ((int)(value << 1) >= 0) {
                     codeValue = 0xfe00;
@@ -371,7 +365,7 @@ extern "C" int DecDCTvlc3(
         }
     }
 
-    /* Preserve the exact private layout consumed by a null-input resume call. */
+    /* Save the continuation state read back by a null-input resume call. */
     {
         VlcContinuationState &state = s_vlcData.fields.continuation;
         state.window = window;
@@ -388,7 +382,7 @@ extern "C" int DecDCTvlc3(
         state.lastCr = lastCr;
         state.lastCb = lastCb;
         state.lastY = lastY;
-        state.resumeToken = (VlcWord)version2;
+        state.resumeToken = version2;
     }
     return 1;
 

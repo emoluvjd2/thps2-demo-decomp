@@ -1,13 +1,14 @@
 #ifndef CITEM_INC_H
 #define CITEM_INC_H
 
+#include "CVECTOR.h"
+#include "CSVECTOR.h"
+
 struct SLight;
 
 /**
- * Common renderable gameplay-item base.
- *
- * The complete 76-byte layout and natural method surface are owned by OB.cpp.
- * Include this header after the shared CVector and CSVector definitions.
+ * Base class of every renderable gameplay item; the methods are implemented
+ * in OB.cpp.
  */
 class CItem
 {
@@ -17,14 +18,13 @@ public:
     CVector mPos;
     CSVector mAngles;
     unsigned short mModel;
-    char mDummyFrame;
+    signed char mDummyFrame;
     unsigned char mTintIndex;
     unsigned char mDummyAnim;
     unsigned char mRegion;
     CItem *mNextItem;
     unsigned int mRGB;
     CSVector mScale;
-    unsigned short _padScale;
     unsigned int mTRN;
     CItem *mPreviousItem;
     unsigned int mStoredRGB;
@@ -36,12 +36,11 @@ public:
     short mFlash_dR;
     short mFlash_dG;
     short mFlash_dB;
-    void **_vf;
 
     /** Initialize an empty gameplay item. */
     CItem();
-    /** Restore the base item dispatch table before destruction. */
-    ~CItem();
+    /** Destroy an item through its dynamic type. */
+    virtual ~CItem();
     /** Start an RGB flash for the requested duration. */
     void Flash(int frames, unsigned char r, unsigned char g,
                unsigned char b);
@@ -49,17 +48,10 @@ public:
     void FlashUpdate();
     /** Resolve and store the model region for an item asset. */
     void InitItem(char *name);
-    /** Allocate and zero-fill gameplay-item storage. */
-    static void *operator new(unsigned int size);
+    /** Allocate and zero-fill gameplay-item storage; null when exhausted. */
+    static void *operator new(unsigned int size) throw();
     /** Release gameplay-item storage. */
     static void operator delete(void *storage);
 };
-
-typedef char CItem_size_must_be_76[(sizeof(CItem) == 76) ? 1 : -1];
-typedef char CItem_vtable_offset_must_be_72[
-    ((unsigned long)&(((CItem *)0)->_vf) == 72) ? 1 : -1];
-
-/** First-word address view of CItem's linker-visible dispatch table. */
-extern "C" int __vt_5CItem;
 
 #endif // CITEM_INC_H

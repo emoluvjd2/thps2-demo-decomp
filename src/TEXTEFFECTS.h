@@ -1,4 +1,4 @@
-// Shared text-effect layout and callable C++ interface.
+// Falling and trick text effects applied while a font draws text.
 #ifndef TEXTEFFECTS_INC_H
 #define TEXTEFFECTS_INC_H
 
@@ -9,7 +9,7 @@ struct Sprite2;
 
 #include "TEXTEFFECT.h"
 
-/** Per-character timing and blood-sprite motion recovered from MAIN.SYM. */
+/** Per-character timing and blood-sprite motion. */
 struct myTextEffectInfo {
     short waitTime;
     short bloodOffsetX;
@@ -18,14 +18,13 @@ struct myTextEffectInfo {
 };
 
 /** Falling-character text animation and its shared blood sprite. */
-struct FallingTextEffect {
+struct FallingTextEffect : TextEffect {
     enum {
         CharacterCount = 32,
         CharacterMask = CharacterCount - 1,
         FixedPointShift = 12
     };
 
-    TextEffect TextEffect;
     myTextEffectInfo mTextEffectInfo[CharacterCount];
     int mOffscreenY;
     int mCharCount;
@@ -56,7 +55,7 @@ struct FallingTextEffect {
 };
 
 /** Scale and color animation used for trick and bail text. */
-struct TrickTextEffect {
+struct TrickTextEffect : TextEffect {
     enum State {
         Idle = 0,
         Growing,
@@ -68,7 +67,6 @@ struct TrickTextEffect {
         Complete
     };
 
-    struct TextEffect TextEffect;
     int mTrickState;
     int mTrickTime;
     int mScale;
@@ -84,36 +82,4 @@ struct TrickTextEffect {
     void update();
 };
 
-/**
- * Typed entry points for owners that must spell GCC 2.x lifecycle flags.
- * Ordinary objects should use normal construction and destructor syntax.
- */
-extern "C" FallingTextEffect *FallingTextEffect_ConstructAbi(
-    FallingTextEffect *effect) asm("__17FallingTextEffect");
-extern "C" TrickTextEffect *TrickTextEffect_ConstructAbi(
-    TrickTextEffect *effect) asm("__15TrickTextEffect");
-
-typedef char TextEffect_size_must_be_8[
-    (sizeof(TextEffect) == 8) ? 1 : -1];
-typedef char myTextEffectInfo_size_must_be_8[
-    (sizeof(myTextEffectInfo) == 8) ? 1 : -1];
-typedef char FallingTextEffect_size_must_be_288[
-    (sizeof(FallingTextEffect) == 288) ? 1 : -1];
-
 #endif // TEXTEFFECTS_INC_H
-
-#ifdef TEXTEFFECTS_DECLARE_BASE_DESTRUCTOR_ABI
-#if !defined(TEXTEFFECTS_BASE_LIFECYCLE_TYPE) || \
-    !defined(TEXTEFFECTS_BASE_DESTRUCTOR_NAME)
-#error "Select the TextEffect base destructor receiver and source name"
-#endif
-
-/** Destroy the embedded TextEffect base with an explicit in-charge flag. */
-void TEXTEFFECTS_BASE_DESTRUCTOR_NAME(
-    TEXTEFFECTS_BASE_LIFECYCLE_TYPE *effect, int inCharge)
-    asm("_._10TextEffect");
-
-#undef TEXTEFFECTS_BASE_DESTRUCTOR_NAME
-#undef TEXTEFFECTS_BASE_LIFECYCLE_TYPE
-#undef TEXTEFFECTS_DECLARE_BASE_DESTRUCTOR_ABI
-#endif

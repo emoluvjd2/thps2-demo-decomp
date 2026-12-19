@@ -1,489 +1,113 @@
-// LEVELGEN.cpp
-// Original: LEVELGEN.CPP
-// Address range: 0x80056020 - 0x80059FF4
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// LEVELGEN.cpp -- The level generator: turns the editor's piece grid into the
+// models, floor, rails, zones and trigger data of a playable level.
+// Object: LEVELGEN.CPP, text 0x80056020-0x80059FF4
 
 #include "FACEREMOVAL.h"
 #include "M3DZONE.h"
+#include "PLACEMENT.h"
 #include "M3DINIT.h"
 #include "PACK.h"
 #include "RAIL.h"
-#define LEVELGEN_OWNER_DECLARATIONS
+#include "SMODEL.h"
 #include "LEVELGEN.h"
-#undef LEVELGEN_OWNER_DECLARATIONS
-#include "RAILINFO.h"
-// Owner-local level-editor model and generator layouts used by LEVELGEN.cpp.
-//
-// Field order and sizes are recovered from original/MAIN_STRUCTS.h. Keeping
-// these records local avoids importing the monolithic aggregate header while
-// preserving the original PSX ABI exactly.
+#include "PSXFILE.h"
 #include "TRIG.h"
 #include <STDDEF.H>
+#include <MEMORY.H>
 #include <LIBGTE.H>
-#include "SMODEL.h"
 
-struct ModelFace;
-struct ModelFace2;
+#include "PAL.h"
+#include "TEXTURE.h"
 
-/** Return caller-provided storage for an owner constructor. */
-inline void *operator new(unsigned int, void *address)
-{
-    return address;
-}
-
-/** Word/halfword view used by the serialized shell-model bounds. */
-struct LevelGenModelBounds
-{
-    short half[6];
-};
-
-/** Header node emitted before the generated rail trigger nodes. */
-struct LevelGen_FakeTriggerNode
-{
-    int x;
-    int y;
-    int z;
-    unsigned short angleX;
-    unsigned short angleY;
-    unsigned short angleZ;
-    char name[4];
-    short nextNode;
-};
-
-/** Texture header slice through the usage counter serialized by CreatePSX. */
-struct LevelGenTextureUsageView
-{
-    unsigned char u0;
-    unsigned char v0;
-    unsigned short clut;
-    unsigned char u1;
-    unsigned char v1;
-    unsigned short tpage;
-    unsigned char u2;
-    unsigned char v2;
-    unsigned char u3;
-    unsigned char v3;
-    unsigned int TexWin;
-    unsigned short Usage;
-};
-
-/** Fixed 28-byte header emitted before the 20 by 20 zone-cell payload. */
-struct LevelGenZonePacketHeader
-{
-    int Type;
-    int PayloadBytes;
-    int MinX;
-    int MinZ;
-    int MaxX;
-    int MaxZ;
-    short Width;
-    short Height;
-};
-
-/** Fixed trigger-file prefix followed by its node-offset pointer table. */
-struct LevelGenTriggerFileHeader
-{
-    unsigned int Magic;
-    unsigned int Version;
-    unsigned short NumNodes;
-    unsigned short Reserved;
-};
-
-/** One source model available to the level editor (68 bytes). */
-struct EditorInModel
-{
-    /** Recovers source-model dimensions, faces, and rail metadata. */
-    void SetData(SModel *pModel, int model_index);
-    /** Releases this source model's faces and generated rail metadata. */
-    void KillModelInfo();
-
-    struct CClass CClass;
-    struct ModelFace *Faces;
-    struct SModel *mModel;
-    unsigned char mIndex;
-    unsigned char mIndexPadding[3];
-    int w;
-    int h;
-    int l;
-    int xleft;
-    int xright;
-    int ztop;
-    int zbottom;
-    int yoff;
-    int railXOff;
-    int railYOff;
-    int railZOff;
-    struct RailInfo *railInfo;
-    unsigned char flags;
-    unsigned char flagsPadding[3];
-};
-
-/** One point in a generated rail string (28 bytes). */
-struct RailPoint : public CClass
-{
-    struct SVector Pos;
-    struct RailPoint *Next;
-    int ModelIndex;
-    int Material;
-    void *IsDoubleLink;
-
-    /** Constructs an unlinked rail point with default flags. */
-    RailPoint();
-};
-
-/** Linked string of rail points (32 bytes). */
-struct RailString
-{
-    struct CClass CClass;
-    struct SVector BoundsMin;
-    struct SVector BoundsMax;
-    struct RailPoint *PointList;
-    struct RailString *Next;
-    void *IsLoop;
-    int NumPoints;
-
-    /** Appends one point and records whether it closes the string. */
-    void AddPoint(RailPoint *point, bool is_loop);
-    /** Ensures a closed rail string has counter-clockwise winding. */
-    void MakeCCW(void);
-    /** Copies and transforms every point from another rail string. */
-    void CopyString(RailString *from, int xoff, int yoff, int zoff, int rot);
-    /** Constructs an empty rail string. */
-    RailString();
-};
-
-/** Generated model placed in the level-editor occupancy maps (128 bytes). */
-struct EditorOutModel
-{
-    /** Constructs one generated model from its source model and editor id. */
-    EditorOutModel(EditorInModel *source, int id);
-    /** Initializes shared lighting tables and the output-face pool. */
-    static void Init();
-    /** Releases the shared output-model lookup tables and face pool. */
-    static void Cleanup();
-    /** Restores every generated face to its live state. */
-    void RestoreFaces();
-    /** Removes hidden faces shared with neighboring generated models. */
-    void RemoveAllHiddenFaces();
-    /** Restores or hides shared faces against one neighboring side. */
-    void UnhideSharedFaces(
-        bool unhide, EditorOutModel *wire_model, unsigned char against);
-
-    struct CClass CClass;
-    void *DeleteModelRequest;
-    unsigned char FaceRemovalRequest;
-    unsigned char FaceRemovalPadding[3];
-    void *RestoreFacesRequest;
-    unsigned char RestoreFacesSide;
-    unsigned char RestoreFacesPadding;
-    unsigned short Size;
-    unsigned short NumVertices;
-    unsigned short NumNormals;
-    unsigned short NumFaces;
-    unsigned char NumNeighbors;
-    unsigned char mFirstEasternNeighbor;
-    struct EditorOutModel *Neighbors[16];
-    struct ModelFace2 *Faces;
-    unsigned char XCell;
-    unsigned char YCell;
-    unsigned char ZCell;
-    unsigned char WCell;
-    unsigned char HCell;
-    unsigned char LCell;
-    short X;
-    short Y;
-    short Z;
-    unsigned char Rot;
-    unsigned char RotPadding[3];
-    struct EditorInModel *SourceModel;
-    struct SModel *TargetModel;
-    struct Item *TargetItem;
-    struct EditorOutModel *Next;
-};
-
-/** Complete level generator object (42548 bytes / 0xA634). */
-class LevelGenerator
-{
-public:
-    /** Region slot holding the generated editor-level output. */
-    static int OutRegion;
-
-    struct CClass CClass;
-    unsigned int NumSourceModels;
-    char SourceFileName[16];
-    int SourceRegion;
-    struct EditorInModel SourceModelTab[150];
-    char ShellFileName[16];
-    int ShellRegion;
-    struct EditorOutModel *OutModelList;
-    struct MapCell OutModelMap[24][24];
-    int GameBuild;
-    int ZoneCellWidth;
-    int ZoneBytes;
-    struct ZoneCell **ZoneTab;
-    struct RailInfo OutRails;
-    struct GridCell FloorTab[24][24];
-    struct EditorOutModel *FloorModelList;
-    struct MapCell FloorModelMap[24][24];
-    int FirstShellModel;
-    int NumShellModels;
-
-    LevelGenerator(bool game_build);
-    static void Init(void);
-    void LoadModels(char *file);
-    void UnloadModels(void);
-    void ProcessGrid(void);
-    void ClearOutModels(void);
-    void GenerateOutModels(void);
-    void RemoveDeletedModels(void);
-    void FigureOutNeighbors(void);
-    void ClearFloorModels(void);
-    void GenerateFloorModels(void);
-    void HideFloorPieces(void);
-    void LoadRails(char *file);
-    static void UnloadOutPSX(bool killBuffers);
-    static void LoadMap(char *load_name);
-    static void SetMapTheme(int theme);
-    int RemoveModelFromMap(int xmap, int zmap, int *no_lower_than,
-                           EditorInModel **ret_model);
-    u32 *CreatePSX(int *ret_region, bool refresh_models);
-    int CreateZonePacket(int *at);
-    void CreateRails(void);
-    void FakeTrig(void);
-    void UnhideFaces(EditorOutModel *das_model, bool on);
-    void UnhideFloor(EditorOutModel *das_model, bool unhide);
-    void HideWalls(bool hide);
-    void AddModel(int x, int z, int slot, int rot, int index);
-    void KillModel(int x, int z, int slot);
-};
-
-/** Typed owner-local lifecycle and method ABI entry points. */
-#define LEVELGEN_DECLARE_DESTRUCTOR_ABI
-#define LEVELGEN_DESTRUCTOR_NAME LevelGenerator_destruct
-#define LEVELGEN_DESTRUCTOR_RECEIVER LevelGenerator
-#include "LEVELGEN.h"
-namespace LevelGenConstructorABI
-{
-#define GENOBJS_ABI_SELECTORS_ONLY
-#define GENOBJS_DECLARE_EDITOR_IN_MODEL_CONSTRUCTOR_ABI
-#define GENOBJS_EDITOR_IN_MODEL_CONSTRUCTOR_TYPE EditorInModel
-#define GENOBJS_DECLARE_LEVELGEN_EDITOR_METHOD_ABI
-#define GENOBJS_LEVELGEN_EDITOR_OUT_MODEL_TYPE EditorOutModel
-#include "GENOBJS.h"
-}
-#define RAILINFO_DECLARE_DESTRUCTOR
-#define RAILINFO_DESTRUCTOR_NAME LevelGen_RailInfoDestructor
-#define RAILINFO_DESTRUCTOR_RECEIVER RailInfo
+#include "EDITORINMODEL.h"
+#include "RAILSTRING.h"
 #include "RAILINFO.h"
-#define LevelGen_InitEditorPolyBuffer \
-    LevelGenConstructorABI::InitPolyBuf__13EditorInModelb
-#define LevelGen_SetEditorModelDataSize \
-    LevelGenConstructorABI::SetModelDataSize__14EditorOutModelb
-#define LevelGen_CreateEditorModelData \
-    LevelGenConstructorABI::CreateModelData__14EditorOutModelPcb
+#include "EDITOROUTMODEL.h"
+#include "LEVELGENERATOR.h"
 
-// Natural C++ spellings for free-function imports used only by this owner.
+// Spooler, memory and file I/O declarations.
 #include "SPOOL.h"
 #include "MEM.h"
-#include "PAL.h"
 #include "FILEIO.h"
 
-typedef char LevelGen_FakeTriggerNode_size_must_be_24[
-    (sizeof(LevelGen_FakeTriggerNode) == 24) ? 1 : -1];
-typedef char LevelGen_ModelBounds_size_must_be_12[
-    (sizeof(LevelGenModelBounds) == 12) ? 1 : -1];
-typedef char LevelGen_TextureUsage_view_size_must_be_20[
-    (sizeof(LevelGenTextureUsageView) == 20) ? 1 : -1];
-typedef char LevelGen_ZonePacketHeader_size_must_be_28[
-    (sizeof(LevelGenZonePacketHeader) == 28) ? 1 : -1];
-typedef char LevelGen_TriggerFileHeader_size_must_be_12[
-    (sizeof(LevelGenTriggerFileHeader) == 12) ? 1 : -1];
-typedef char LevelGen_RailInfo_size_must_be_12[(sizeof(RailInfo) == 12) ? 1 : -1];
-typedef char LevelGen_EditorInModel_size_must_be_68[(sizeof(EditorInModel) == 68) ? 1 : -1];
-typedef char LevelGen_RailPoint_size_must_be_28[(sizeof(RailPoint) == 28) ? 1 : -1];
-typedef char LevelGen_RailString_size_must_be_32[(sizeof(RailString) == 32) ? 1 : -1];
-typedef char LevelGen_GridCell_size_must_be_16[(sizeof(GridCell) == 16) ? 1 : -1];
-typedef char LevelGen_ZoneCell_size_must_be_98[(sizeof(ZoneCell) == 98) ? 1 : -1];
-typedef char LevelGen_MapCell_size_must_be_20[(sizeof(MapCell) == 20) ? 1 : -1];
-typedef char LevelGen_EditorOutModel_size_must_be_128[(sizeof(EditorOutModel) == 128) ? 1 : -1];
-typedef char LevelGen_LevelGenerator_size_must_be_42548[(sizeof(LevelGenerator) == 42548) ? 1 : -1];
-#define EDITORPIECES_SIZED_FLOOR_DECLARATIONS
 #include "EDITORPIECES.h"
-#undef EDITORPIECES_SIZED_FLOOR_DECLARATIONS
 
-// === External declarations and owner-local definitions ===
-#define SPOOLENV_ABSOLUTE_DECLARATIONS
-#define SPOOLENV_DECLARE_ENV_MODEL_CHECKSUMS
+// Externals and globals
 #include "SPOOLENV.h"
-#undef SPOOLENV_ABSOLUTE_DECLARATIONS
 
-/** Editor grid dimensions and generated-region defaults. */
-int GridSize __attribute__((section(".sdata"))) = 24;
-namespace LevelGenAddressViewOwners
-{
-extern "C"
-{
-static char DAT_800da664[8]
-    __attribute__((section(".sdata"))) = "edit";
-}
-}
-int LevelGenerator::OutRegion
-    __attribute__((section(".sdata"))) = 0;
-int _14LevelGenerator_GridCellHeight
-    __attribute__((section(".sdata"))) = 0;
-int _14LevelGenerator_GridCellWidth
-    __attribute__((section(".sdata"))) = 0;
+int GridSize = EditorSide;
 
-// The original compilation addresses this fixed name as an ordinary object,
-// rather than through the small-data base used for the surrounding globals.
-#define LEVELGEN_DECLARE_OUTPUT_NAME_ADDRESS_VIEW
-#include "LEVELGEN.h"
+// Functions
 
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-// The legal per-address identifier keeps the private target copy distinct.
-extern "C"
-{
-static void __DOT__6CClass_8005A060(CClass *self, int __in_chrg);
-}
-
-// C++ forbids taking a destructor's address, so the owner source provides an
-// addressable ABI alias for the symbol this TU defines below.
-
-// Consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_14LevelGenerator
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int LevelGen_VTableIndex __attribute__((section(".sdata"))) = 0;
-static int LevelGen_VTableDtor __attribute__((section(".sdata"))) =
-    (int)&LevelGenerator_destruct;
-
-static int LevelGen_BaseVTable
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int LevelGen_BaseVTableIndex __attribute__((section(".sdata"))) = 0;
-static int LevelGen_BaseVTableDtor __attribute__((section(".sdata"))) =
-    (int)&__DOT__6CClass_8005A060;
-
-/** Model-placement grid cleared by LevelGenerator::Init. */
-GridCell _14LevelGenerator_GridTab[24][24]
-    __attribute__((section(".data"))) = {{{0}}};
-
-// === Function implementations (address order) ===
-
-// ====== 0x80056020 __14LevelGeneratorb =========================================
-// __14LevelGeneratorb
-// Address: 0x80056020
-// Demangled: LevelGenerator::(bool)
+/**
+ * Constructs the source-model table and output rail list, stores the build
+ * mode, clears the output and floor model lists, initialises the shared
+ * output-model tables, and sets the fade colour and fogging parameters.
+ *
+ * Address:   0x80056020
+ * LevelGenerator::(bool)
+ *
+ * @param game_build  Whether the level is being built for play rather than
+ *                    for the editor.
+ */
 LevelGenerator::LevelGenerator(bool game_build)
 {
-    CClass.vtable = &__vt_14LevelGenerator;
-    EditorInModel *ptr = SourceModelTab;
-    int i = 0x95;
-    do
-    {
-        LevelGenConstructorABI::__13EditorInModel(ptr);
-        i--;
-        ptr++;
-    } while (i != -1);
-    RailInfo_ctor(&OutRails);
     GameBuild = game_build;
     SourceRegion = -1;
     ShellRegion = -1;
-    ZoneCellWidth = 0x320;
+    ZoneCellWidth = 800;
     OutModelList = 0;
     ClearOutModels();
     FloorModelList = 0;
     ClearFloorModels();
     EditorOutModel::Init();
     M3d_FadeColour = 0x80000000;
-    M3dInit_SetFoggingParams(10, 0x1770, 0x800);
-}
-
-// ====== 0x800560EC _._14LevelGenerator =========================================
-// _._14LevelGenerator
-// Address: 0x800560EC
-// Demangled: LevelGenerator::~LevelGenerator()
-void LevelGenerator_destruct(LevelGenerator *self, int __in_chrg)
-{
-    self->CClass.vtable = &__vt_14LevelGenerator;
-    self->UnloadModels();
-    self->ClearOutModels();
-    self->ClearFloorModels();
-
-    EditorInModel *start = self->SourceModelTab;
-    EditorOutModel::Cleanup();
-    LevelGen_RailInfoDestructor(&self->OutRails, 2);
-
-    EditorInModel *ptr = &self->SourceModelTab[150];
-    if (start != 0 && start != ptr)
-    {
-        do
-        {
-            ptr--;
-            typedef void (*EditorInModelDestructor)(EditorInModel *, int);
-            EditorInModelDestructor dtor =
-                (EditorInModelDestructor)ptr->CClass.vtable[2];
-            dtor(ptr, 2);
-        } while (start != ptr);
-    }
-
-    self->CClass.vtable = &__vt_14LevelGenerator + 4;
-    if (__in_chrg & 1)
-    {
-        ::CClass::operator delete(self);
-    }
+    M3dInit_SetFoggingParams(10, 6000, 2048);
 }
 
 /**
+ * Unloads the models, clears the output and floor models, releases the shared
+ * output-model tables, then destroys the rail list and every source model.
+ *
+ * Address:   0x800560EC
+ * LevelGenerator::~LevelGenerator()
+ */
+LevelGenerator::~LevelGenerator()
+{
+    UnloadModels();
+    ClearOutModels();
+    ClearFloorModels();
+    EditorOutModel::Cleanup();
+}
+
+/**
+ * Set the grid cell dimensions, empty every GridTab cell (model indices -1,
+ * rotations 0, used-slot count 1), and reset the output region index to -1.
  *
  * Address:   0x800561A0
- * Mangled:   Init__14LevelGenerator
- * Demangled: LevelGenerator::Init(void)
+ * LevelGenerator::Init(void)
  */
 void LevelGenerator::Init(void)
 {
-    int x, y;
-    int z = 0;
-    int layerOff = 0;
-    short cellInit = -1;
-    u8 flagInit = 1;
+    int i, j, s;
 
-    int base = (int)_14LevelGenerator_GridTab;
-    int rotBase = base + sizeof(_14LevelGenerator_GridTab[0][0].modelIndex);
+    GridCellWidth = 340;
+    GridCellHeight = 170;
 
-    _14LevelGenerator_GridCellWidth = 0x154;
-    _14LevelGenerator_GridCellHeight = 0xAA;
-
-    do
+    for (i = 0; i < EditorSide; i++)
     {
-        x = 0;
-        u8 *flagPtr = (u8 *)(layerOff + base + sizeof(GridCell) - 1);
-        int cellOff = layerOff;
-        do
+        for (j = 0; j < EditorSide; j++)
         {
-            y = 0;
-            u8 *rotPtr = (u8 *)(cellOff + rotBase);
-            short *gridPtr = (short *)(cellOff + base);
-            do
+            for (s = 0; s < EditorSlots; s++)
             {
-                *gridPtr = cellInit;
-                *flagPtr = flagInit;
-                *rotPtr = 0;
-                rotPtr++;
-                y++;
-                gridPtr++;
-            } while (y < 5);
-            flagPtr += sizeof(GridCell);
-            x++;
-            cellOff += sizeof(GridCell);
-        } while (x < 24);
-        layerOff += sizeof(_14LevelGenerator_GridTab[0]);
-        z++;
-    } while (z < 24);
+                GridTab[i][j].modelIndex[s] = -1;
+                GridTab[i][j].numUsedSlots = 1;
+                GridTab[i][j].rot[s] = 0;
+            }
+        }
+    }
 
-    LevelGenerator::OutRegion = -1;
+    OutRegion = -1;
 }
 
 /**
@@ -495,29 +119,27 @@ void LevelGenerator::Init(void)
  * models. Rail trigger data is then loaded from `<name>_T`.
  *
  * Address:   0x8005623C
- * Mangled:   LoadModels__14LevelGeneratorPc
- * Demangled: LevelGenerator::LoadModels(char *)
+ * LevelGenerator::LoadModels(char *)
  *
  * @param file Base filename for the level data files.
  */
-
 void LevelGenerator::LoadModels(char *file)
 {
     unsigned int *pPSX;
     int num_items;
     SModel **ppModels;
     char trig_file[32];
-    int game_build = GameBuild;
+    const bool game_build = GameBuild;
 
-    if (game_build != 0)
+    if (game_build)
     {
-        TransparentPalForEditor = 1;
+        TransparentPalForEditor = true;
     }
-    LevelGen_InitEditorPolyBuffer(game_build);
+    EditorInModel::InitPolyBuf(game_build);
     UnloadModels();
 
     int piece = 0;
-    while (PieceMap[piece].map[0] != 0xff)
+    while (PieceMap[piece].map[0] != EditorPieceUnavailable)
     {
         piece++;
     }
@@ -541,19 +163,18 @@ void LevelGenerator::LoadModels(char *file)
     Spool_Sync();
 
     pPSX = PSXRegion[SourceRegion].pPSX;
-    num_items = pPSX[2];
-    ppModels = (SModel **)(num_items * sizeof(Item) +
-                           (unsigned int)pPSX + 16);
-    NumSourceModels = *((unsigned int *)ppModels - 1);
+    num_items = PSXFile_ItemCount(pPSX);
+    ppModels = PSXFile_Models(pPSX, num_items);
+    NumSourceModels = PSXFile_ModelCount(ppModels);
 
     {
         int i;
-        int *item_data = (int *)pPSX;
+        const Item *items = PSXFile_Items(pPSX);
         for (i = 0; i < num_items; i++)
         {
-            SourceModelTab[i].railXOff = item_data[i * 9 + 4] >> 12;
-            SourceModelTab[i].railYOff = item_data[i * 9 + 5] >> 12;
-            SourceModelTab[i].railZOff = item_data[i * 9 + 6] >> 12;
+            SourceModelTab[i].railXOff = items[i].Position.vx >> 12;
+            SourceModelTab[i].railYOff = items[i].Position.vy >> 12;
+            SourceModelTab[i].railZOff = items[i].Position.vz >> 12;
         }
     }
 
@@ -587,18 +208,20 @@ void LevelGenerator::LoadModels(char *file)
     }
 
     LoadRails(trig_file);
-    TransparentPalForEditor = 0;
+    TransparentPalForEditor = false;
 }
 
 /**
+ * Clear the output and floor models, release each source model's face and
+ * rail data, unload the source and shell PSX files, remove unused textures
+ * and palettes, and defragment pack memory.
  *
  * Address:   0x800564E0
- * Mangled:   UnloadModels__14LevelGenerator
- * Demangled: LevelGenerator::UnloadModels(void)
+ * LevelGenerator::UnloadModels(void)
  */
 void LevelGenerator::UnloadModels(void)
 {
-    unsigned int i = 0;
+    int i = 0;
 
     ClearOutModels();
     ClearFloorModels();
@@ -631,11 +254,10 @@ void LevelGenerator::UnloadModels(void)
 }
 
 /**
- * ProcessGrid__14LevelGenerator - Build and compact the generated floor grid.
+ * Build and compact the generated floor grid.
  *
  * Address:   0x80056594
- * Mangled:   ProcessGrid__14LevelGenerator
- * Demangled: LevelGenerator::ProcessGrid(void)
+ * LevelGenerator::ProcessGrid(void)
  */
 void LevelGenerator::ProcessGrid(void)
 {
@@ -643,21 +265,20 @@ void LevelGenerator::ProcessGrid(void)
 
     /*
      * Pass 1: seed every floor-grid slot.  A slot below the cell's used count
-     * takes the flat 1x1 floor piece; everything else is emptied.  Cells are
-     * sixteen bytes (five short model indices, five rotation bytes, a count).
+     * takes the flat 1x1 floor piece; everything else is emptied.
      */
-    for (int slot = 0; slot < 5; slot++)
+    for (int slot = 0; slot < EditorSlots; slot++)
     {
-        for (int j = 0; j < 24; j++)
+        for (int j = 0; j < EditorSide; j++)
         {
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < EditorSide; i++)
             {
                 FloorTab[j][i].modelIndex[slot] = -1;
                 FloorTab[j][i].rot[slot] = 0;
-                if (slot < _14LevelGenerator_GridTab[j][i].numUsedSlots)
+                if (slot < LevelGenerator::GridTab[j][i].numUsedSlots)
                 {
                     FloorTab[j][i].modelIndex[slot] =
-                        (short)Floor1X1Piece[slot];
+                        Floor1X1Piece[slot];
                 }
             }
         }
@@ -670,17 +291,17 @@ void LevelGenerator::ProcessGrid(void)
      * piece up to its height, 0x02 clears the piece's own layer, and 0x04
      * clears it only for game builds above the ground layer.
      */
-    for (int slot = 0; slot < 5; slot++)
+    for (int slot = 0; slot < EditorSlots; slot++)
     {
-        for (int j = 0; j < 24; j++)
+        for (int j = 0; j < EditorSide; j++)
         {
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < EditorSide; i++)
             {
                 if (slot <
-                    _14LevelGenerator_GridTab[j][i].numUsedSlots)
+                    LevelGenerator::GridTab[j][i].numUsedSlots)
                 {
                     int piece_num =
-                        _14LevelGenerator_GridTab[j][i].modelIndex[slot];
+                        LevelGenerator::GridTab[j][i].modelIndex[slot];
                     if (piece_num != -1)
                     {
                         int w;
@@ -688,7 +309,7 @@ void LevelGenerator::ProcessGrid(void)
                         int h;
                         int start_level;
 
-                        switch (_14LevelGenerator_GridTab[j][i].rot[slot])
+                        switch (LevelGenerator::GridTab[j][i].rot[slot])
                         {
                         case 0:
                         case 2:
@@ -703,7 +324,7 @@ void LevelGenerator::ProcessGrid(void)
                         }
 
                         h = SourceModelTab[piece_num].h;
-                        if ((SourceModelTab[piece_num].flags & 0x10) != 0)
+                        if ((SourceModelTab[piece_num].flags & PieceUseModelHeight) != 0)
                         {
                             start_level = slot < 1;
                             for (int z = j; z < j + l; z++)
@@ -718,7 +339,7 @@ void LevelGenerator::ProcessGrid(void)
                                 }
                             }
                         }
-                        if ((SourceModelTab[piece_num].flags & 0x02) != 0)
+                        if ((SourceModelTab[piece_num].flags & PieceClearFloor) != 0)
                         {
                             for (int z = j; z < j + l; z++)
                             {
@@ -729,7 +350,7 @@ void LevelGenerator::ProcessGrid(void)
                             }
                         }
                         if (GameBuild != 0 &&
-                            (SourceModelTab[piece_num].flags & 0x04) != 0 &&
+                            (SourceModelTab[piece_num].flags & PieceHideRaisedFloor) != 0 &&
                             slot > 0)
                         {
                             for (int z = j; z < j + l; z++)
@@ -751,16 +372,16 @@ void LevelGenerator::ProcessGrid(void)
      * Only the ground layer is generated for an editor build; game builds
      * generate all five vertical layers.
      */
-    replacement_top = 5;
+    replacement_top = EditorSlots;
     if (!GameBuild)
     {
         replacement_top = 1;
     }
     for (int slot = 0; slot < replacement_top; slot++)
     {
-        for (int j = 0; j < 24; j += 2)
+        for (int j = 0; j < EditorSide; j += 2)
         {
-            for (int i = 0; i < 24; i += 2)
+            for (int i = 0; i < EditorSide; i += 2)
             {
                 short piece = FloorTab[j][i].modelIndex[slot];
                 if (piece == Floor1X1Piece[slot] &&
@@ -769,7 +390,7 @@ void LevelGenerator::ProcessGrid(void)
                     FloorTab[j + 1][i + 1].modelIndex[slot] == piece)
                 {
                     FloorTab[j][i].modelIndex[slot] =
-                        (short)Floor2X2Piece[slot];
+                        Floor2X2Piece[slot];
                     FloorTab[j][i + 1].modelIndex[slot] = -1;
                     FloorTab[j + 1][i].modelIndex[slot] = -1;
                     FloorTab[j + 1][i + 1].modelIndex[slot] = -1;
@@ -784,29 +405,29 @@ void LevelGenerator::ProcessGrid(void)
      */
     for (int slot = 0; slot < replacement_top; slot++)
     {
-        for (int j = 0; j < 24; j++)
+        for (int j = 0; j < EditorSide; j++)
         {
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < EditorSide; i++)
             {
-                if (i < 23 &&
+                if (i < EditorSide - 1 &&
                     FloorTab[j][i].modelIndex[slot] ==
                         Floor1X1Piece[slot] &&
                     FloorTab[j][i + 1].modelIndex[slot] ==
                         FloorTab[j][i].modelIndex[slot])
                 {
                     FloorTab[j][i].modelIndex[slot] =
-                        (short)Floor1X2Piece[slot];
+                        Floor1X2Piece[slot];
                     FloorTab[j][i + 1].modelIndex[slot] = -1;
                     FloorTab[j][i].rot[slot] = 0;
                 }
-                else if (j < 23 &&
+                else if (j < EditorSide - 1 &&
                          FloorTab[j][i].modelIndex[slot] ==
                              Floor1X1Piece[slot] &&
                          FloorTab[j + 1][i].modelIndex[slot] ==
                              FloorTab[j][i].modelIndex[slot])
                 {
                     FloorTab[j][i].modelIndex[slot] =
-                        (short)Floor1X2Piece[slot];
+                        Floor1X2Piece[slot];
                     FloorTab[j + 1][i].modelIndex[slot] = -1;
                     FloorTab[j][i].rot[slot] = 3;
                 }
@@ -816,11 +437,10 @@ void LevelGenerator::ProcessGrid(void)
 }
 
 /**
- * ClearOutModels__14LevelGenerator - Delete generated output models and clear grid slots.
+ * Delete generated output models and clear grid slots.
  *
  * Address:   0x80056CD4
- * Mangled:   ClearOutModels__14LevelGenerator
- * Demangled: LevelGenerator::ClearOutModels(void)
+ * LevelGenerator::ClearOutModels(void)
  */
 void LevelGenerator::ClearOutModels(void)
 {
@@ -831,21 +451,18 @@ void LevelGenerator::ClearOutModels(void)
         EditorOutModel *next_model = model->Next;
         if (model != 0)
         {
-            typedef void (*EditorOutModelDestructor)(EditorOutModel *, int);
-            EditorOutModelDestructor destroy =
-                (EditorOutModelDestructor)model->CClass.vtable[2];
-            destroy(model, 3);
+            delete model;
         }
         model = next_model;
     }
 
     OutModelList = 0;
 
-    for (int i = 0; i < 24; i++)
+    for (int i = 0; i < EditorSide; i++)
     {
-        for (int j = 0; j < 24; j++)
+        for (int j = 0; j < EditorSide; j++)
         {
-            for (int slot = 0; slot < 5; slot++)
+            for (int slot = 0; slot < EditorSlots; slot++)
             {
                 OutModelMap[i][j].modelInSlot[slot] = 0;
             }
@@ -854,12 +471,10 @@ void LevelGenerator::ClearOutModels(void)
 }
 
 /**
- * GenerateOutModels__14LevelGenerator
+ * Rebuilds the output-model list and three-dimensional occupancy map.
  *
  * Address:   0x80056D94
- * Mangled:   GenerateOutModels__14LevelGenerator
- * Demangled: LevelGenerator::GenerateOutModels(void)
- *            Rebuilds the output-model list and three-dimensional occupancy map.
+ * LevelGenerator::GenerateOutModels(void)
  */
 void LevelGenerator::GenerateOutModels(void)
 {
@@ -869,99 +484,89 @@ void LevelGenerator::GenerateOutModels(void)
     ClearOutModels();
     last_model = 0;
 
-    z = (_14LevelGenerator_GridCellWidth * 24) >> 1;
+    z = (LevelGenerator::GridCellWidth * EditorSide) >> 1;
     {
         int j;
-        for (j = 0; j < 24; j++)
+        for (j = 0; j < EditorSide; j++)
         {
-            int x = (_14LevelGenerator_GridCellWidth * -24) >> 1;
+            int x = (LevelGenerator::GridCellWidth * -EditorSide) >> 1;
             {
                 int i;
-                for (i = 0; i < 24; i++)
+                for (i = 0; i < EditorSide; i++)
                 {
                     int y = 0;
                     {
                         int slot;
-                        for (slot = 0; slot < 5; slot++)
+                        for (slot = 0; slot < EditorSlots; slot++)
                         {
                             EditorInModel *in_model;
                             EditorOutModel *out_model;
                             int xoff;
                             int zoff;
 
-                            if (_14LevelGenerator_GridTab[j][i]
+                            if (LevelGenerator::GridTab[j][i]
                                         .modelIndex[slot] == -1 ||
-                                slot >= _14LevelGenerator_GridTab[j][i]
+                                slot >= LevelGenerator::GridTab[j][i]
                                             .numUsedSlots)
                             {
-                                y -= _14LevelGenerator_GridCellHeight;
+                                y -= LevelGenerator::GridCellHeight;
                             }
                             else
                             {
                                 in_model =
                                     &SourceModelTab[
-                                        _14LevelGenerator_GridTab[j][i]
+                                        LevelGenerator::GridTab[j][i]
                                             .modelIndex[slot]];
-                                out_model = static_cast<EditorOutModel *>(
-                                    ::CClass::operator new(
-                                        sizeof(EditorOutModel)));
-                                if (out_model != 0)
-                                {
-                                    out_model = ::new (out_model)
-                                        EditorOutModel(
-                                            in_model, j * 100 + i);
-                                }
+                                out_model = new EditorOutModel(in_model, j * 100 + i);
 
-                                switch (_14LevelGenerator_GridTab[j][i]
+                                switch (LevelGenerator::GridTab[j][i]
                                             .rot[slot])
                                 {
                                 case 0:
                                     xoff = in_model->xleft;
                                     zoff = in_model->ztop;
                                     out_model->WCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     out_model->LCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     break;
                                 case 1:
                                     xoff = in_model->ztop;
                                     zoff = in_model->xright;
                                     out_model->WCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     out_model->LCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     break;
                                 case 2:
                                     xoff = in_model->xright;
                                     zoff = in_model->zbottom;
                                     out_model->WCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     out_model->LCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     break;
                                 case 3:
                                     xoff = in_model->zbottom;
                                     zoff = in_model->xleft;
                                     out_model->WCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     out_model->LCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     break;
                                 }
 
-                                int positioned_x = x;
-                                positioned_x += xoff;
-                                unsigned char height =
-                                    (unsigned char)in_model->h;
-                                out_model->Z = (short)(z - zoff);
-                                out_model->X = (short)positioned_x;
-                                out_model->Y = (short)y;
-                                out_model->XCell = (unsigned char)i;
-                                out_model->YCell = (unsigned char)slot;
-                                out_model->ZCell = (unsigned char)j;
+                                const int positioned_x = x + xoff;
+                                const unsigned char height = in_model->h;
+                                out_model->Z = z - zoff;
+                                out_model->X = positioned_x;
+                                out_model->Y = y;
+                                out_model->XCell = i;
+                                out_model->YCell = slot;
+                                out_model->ZCell = j;
                                 out_model->HCell = height;
                                 out_model->Rot =
-                                    _14LevelGenerator_GridTab[j][i]
+                                    LevelGenerator::GridTab[j][i]
                                         .rot[slot];
 
                                 {
@@ -997,27 +602,26 @@ void LevelGenerator::GenerateOutModels(void)
                                     last_model->Next = out_model;
                                 }
                                 last_model = out_model;
-                                y -= _14LevelGenerator_GridCellHeight;
+                                y -= LevelGenerator::GridCellHeight;
                             }
                         }
                     }
-                    x += _14LevelGenerator_GridCellWidth;
+                    x += LevelGenerator::GridCellWidth;
                 }
             }
-            z -= _14LevelGenerator_GridCellWidth;
+            z -= LevelGenerator::GridCellWidth;
         }
     }
 }
 
 /**
- * RemoveDeletedModels__14LevelGenerator
+ * Walk the generated model list, deleting and unlinking every model with a
+ * pending delete request.  Surviving models with a restore-faces request
+ * get their faces restored, and the request is cleared.
  *
  * Address:   0x8005714C
- * Mangled:   RemoveDeletedModels__14LevelGenerator
- * Demangled: LevelGenerator::RemoveDeletedModels(void)
- *
+ * LevelGenerator::RemoveDeletedModels(void)
  */
-
 void LevelGenerator::RemoveDeletedModels(void)
 {
     EditorOutModel *model = OutModelList;
@@ -1031,11 +635,7 @@ void LevelGenerator::RemoveDeletedModels(void)
         {
             if (model)
             {
-                typedef void (*EditorOutModelDestructor)(
-                    EditorOutModel *, int);
-                EditorOutModelDestructor dtor =
-                    (EditorOutModelDestructor)model->CClass.vtable[2];
-                dtor(model, 3);
+                delete model;
             }
             if (prev)
             {
@@ -1052,7 +652,7 @@ void LevelGenerator::RemoveDeletedModels(void)
             {
                 model->RestoreFaces();
             }
-            model->RestoreFacesRequest = 0;
+            model->RestoreFacesRequest = false;
             prev = model;
         }
         model = next;
@@ -1067,8 +667,7 @@ void LevelGenerator::RemoveDeletedModels(void)
  * neighbor array.
  *
  * Address:   0x80057208
- * Mangled:   FigureOutNeighbors__14LevelGenerator
- * Demangled: LevelGenerator::FigureOutNeighbors(void)
+ * LevelGenerator::FigureOutNeighbors(void)
  */
 void LevelGenerator::FigureOutNeighbors(void)
 {
@@ -1083,17 +682,18 @@ void LevelGenerator::FigureOutNeighbors(void)
         x = model->XCell;
         z = model->ZCell + model->LCell;
 
-        if (z < 24)
+        if (z < EditorSide)
         {
             for (; x < model->XCell + model->WCell; x++)
             {
-                if (x >= 24)
+                if (x >= EditorSide)
                 {
                     break;
                 }
 
                 int neighbor_slot;
-                for (neighbor_slot = 0; neighbor_slot < 5; neighbor_slot++)
+                for (neighbor_slot = 0; neighbor_slot < EditorSlots;
+                     neighbor_slot++)
                 {
                     EditorOutModel *possible_add;
                     int i;
@@ -1113,8 +713,8 @@ void LevelGenerator::FigureOutNeighbors(void)
 
                         if (i == model->NumNeighbors)
                         {
-                            model->NumNeighbors = i + 1;
-                            model->Neighbors[(unsigned char)i] = possible_add;
+                            model->Neighbors[model->NumNeighbors++] =
+                                possible_add;
                             model->mFirstEasternNeighbor = model->NumNeighbors;
                         }
                     }
@@ -1124,17 +724,18 @@ void LevelGenerator::FigureOutNeighbors(void)
 
         z = model->ZCell;
         x = model->XCell + model->WCell;
-        if (x < 24)
+        if (x < EditorSide)
         {
             for (; z < model->ZCell + model->LCell; z++)
             {
-                if (z >= 24)
+                if (z >= EditorSide)
                 {
                     break;
                 }
 
                 int neighbor_slot;
-                for (neighbor_slot = 0; neighbor_slot < 5; neighbor_slot++)
+                for (neighbor_slot = 0; neighbor_slot < EditorSlots;
+                     neighbor_slot++)
                 {
                     EditorOutModel *possible_add;
                     int i;
@@ -1154,8 +755,8 @@ void LevelGenerator::FigureOutNeighbors(void)
 
                         if (i == model->NumNeighbors)
                         {
-                            model->NumNeighbors = i + 1;
-                            model->Neighbors[(unsigned char)i] = possible_add;
+                            model->Neighbors[model->NumNeighbors++] =
+                                possible_add;
                         }
                     }
                 }
@@ -1167,12 +768,10 @@ void LevelGenerator::FigureOutNeighbors(void)
 }
 
 /**
- * ClearFloorModels__14LevelGenerator
+ * Deletes every floor model and clears the floor-model list.
  *
  * Address:   0x80057428
- * Mangled:   ClearFloorModels__14LevelGenerator
- * Demangled: LevelGenerator::ClearFloorModels(void)
- *            Iterates the floor-model list and calls each virtual destructor.
+ * LevelGenerator::ClearFloorModels(void)
  */
 void LevelGenerator::ClearFloorModels(void)
 {
@@ -1184,10 +783,7 @@ void LevelGenerator::ClearFloorModels(void)
             EditorOutModel *next_model = model->Next;
             if (model != 0)
             {
-                typedef void (*DestroyFunc)(EditorOutModel *, int);
-                DestroyFunc func =
-                    (DestroyFunc)model->CClass.vtable[2];
-                func(model, 3);
+                delete model;
             }
             model = next_model;
         } while (model != 0);
@@ -1196,12 +792,10 @@ void LevelGenerator::ClearFloorModels(void)
 }
 
 /**
- * GenerateFloorModels__14LevelGenerator
+ * Rebuilds the floor-model list and grid occupancy map.
  *
  * Address:   0x80057494
- * Mangled:   GenerateFloorModels__14LevelGenerator
- * Demangled: LevelGenerator::GenerateFloorModels(void)
- *            Rebuilds the floor-model list and grid occupancy map.
+ * LevelGenerator::GenerateFloorModels(void)
  */
 void LevelGenerator::GenerateFloorModels(void)
 {
@@ -1213,13 +807,13 @@ void LevelGenerator::GenerateFloorModels(void)
 
     {
         int j;
-        for (j = 0; j < 24; j++)
+        for (j = 0; j < EditorSide; j++)
         {
             int i;
-            for (i = 0; i < 24; i++)
+            for (i = 0; i < EditorSide; i++)
             {
                 int slot;
-                for (slot = 0; slot < 5; slot++)
+                for (slot = 0; slot < EditorSlots; slot++)
                 {
                     FloorModelMap[j][i].modelInSlot[slot] = 0;
                 }
@@ -1227,20 +821,20 @@ void LevelGenerator::GenerateFloorModels(void)
         }
     }
 
-    z = (_14LevelGenerator_GridCellWidth * 24) >> 1;
+    z = (LevelGenerator::GridCellWidth * EditorSide) >> 1;
     {
         int j;
-        for (j = 0; j < 24; j++)
+        for (j = 0; j < EditorSide; j++)
         {
-            int x = (_14LevelGenerator_GridCellWidth * -24) >> 1;
+            int x = (LevelGenerator::GridCellWidth * -EditorSide) >> 1;
             {
                 int i;
-                for (i = 0; i < 24; i++)
+                for (i = 0; i < EditorSide; i++)
                 {
                     int y = 0;
                     {
                         int slot;
-                        for (slot = 0; slot < 5; slot++)
+                        for (slot = 0; slot < EditorSlots; slot++)
                         {
                             EditorInModel *in_model;
                             EditorOutModel *out_model;
@@ -1249,21 +843,13 @@ void LevelGenerator::GenerateFloorModels(void)
 
                             if (FloorTab[j][i].modelIndex[slot] == -1)
                             {
-                                y -= _14LevelGenerator_GridCellHeight;
+                                y -= LevelGenerator::GridCellHeight;
                             }
                             else
                             {
                                 in_model = &SourceModelTab[
                                     FloorTab[j][i].modelIndex[slot]];
-                                out_model = static_cast<EditorOutModel *>(
-                                    ::CClass::operator new(
-                                        sizeof(EditorOutModel)));
-                                if (out_model != 0)
-                                {
-                                    out_model = ::new (out_model)
-                                        EditorOutModel(
-                                            in_model, j * 100 + i);
-                                }
+                                out_model = new EditorOutModel(in_model, j * 100 + i);
 
                                 switch (FloorTab[j][i].rot[slot])
                                 {
@@ -1271,46 +857,44 @@ void LevelGenerator::GenerateFloorModels(void)
                                     xoff = in_model->xleft;
                                     zoff = in_model->ztop;
                                     out_model->WCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     out_model->LCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     break;
                                 case 1:
                                     xoff = in_model->ztop;
                                     zoff = in_model->xright;
                                     out_model->WCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     out_model->LCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     break;
                                 case 2:
                                     xoff = in_model->xright;
                                     zoff = in_model->zbottom;
                                     out_model->WCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     out_model->LCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     break;
                                 case 3:
                                     xoff = in_model->zbottom;
                                     zoff = in_model->xleft;
                                     out_model->WCell =
-                                        (unsigned char)in_model->l;
+                                        in_model->l;
                                     out_model->LCell =
-                                        (unsigned char)in_model->w;
+                                        in_model->w;
                                     break;
                                 }
 
-                                int positioned_x = x;
-                                positioned_x += xoff;
-                                unsigned char height =
-                                    (unsigned char)in_model->h;
-                                out_model->Z = (short)(z - zoff);
-                                out_model->X = (short)positioned_x;
-                                out_model->Y = (short)y;
-                                out_model->XCell = (unsigned char)i;
-                                out_model->YCell = (unsigned char)slot;
-                                out_model->ZCell = (unsigned char)j;
+                                const int positioned_x = x + xoff;
+                                const unsigned char height = in_model->h;
+                                out_model->Z = z - zoff;
+                                out_model->X = positioned_x;
+                                out_model->Y = y;
+                                out_model->XCell = i;
+                                out_model->YCell = slot;
+                                out_model->ZCell = j;
                                 out_model->HCell = height;
                                 out_model->Rot =
                                     FloorTab[j][i].rot[slot];
@@ -1342,25 +926,25 @@ void LevelGenerator::GenerateFloorModels(void)
                                     last_model->Next = out_model;
                                 }
                                 last_model = out_model;
-                                y -= _14LevelGenerator_GridCellHeight;
+                                y -= LevelGenerator::GridCellHeight;
                             }
                         }
                     }
-                    x += _14LevelGenerator_GridCellWidth;
+                    x += LevelGenerator::GridCellWidth;
                 }
             }
-            z -= _14LevelGenerator_GridCellWidth;
+            z -= LevelGenerator::GridCellWidth;
         }
     }
 }
 
 /**
- * HideFloorPieces__14LevelGenerator
+ * Hide the floor pieces beneath every placed model that UnhideFloor affects:
+ * models above the ground slot whose piece has flag 4.  Only done when the
+ * level is not being built for play (GameBuild clear).
  *
  * Address:   0x8005784C
- * Mangled:   HideFloorPieces__14LevelGenerator
- * Demangled: LevelGenerator::HideFloorPieces(void)
- *
+ * LevelGenerator::HideFloorPieces(void)
  */
 void LevelGenerator::HideFloorPieces(void)
 {
@@ -1375,12 +959,27 @@ void LevelGenerator::HideFloorPieces(void)
     }
 }
 
+/** Shared layout of the editor's restart node and generated rail points. */
+enum
+{
+    RestartNodeType = 8,
+    RailNodeType = 10,
+    TrickObjectNodeType = 12,
+    EndNodeType = 0xFF,
+    NodeHeaderWords = 2,
+    PositionWords = sizeof(Vector) / sizeof(short),
+    AngleWords = 3,
+    LinkEndWords = 1
+};
+
 /**
- * Imports the rail strings associated with the source models used by a level.
+ * Loads a level's rail trigger file and, for each rail linked to a
+ * trick-object node (type 12), adds the rail as a string to the source model
+ * whose checksum that node names, with its points relative to the model's
+ * rail offset.
  *
  * Address:   0x800578B0
- * Mangled:   LoadRails__14LevelGeneratorPc
- * Demangled: LevelGenerator::LoadRails(char *)
+ * LevelGenerator::LoadRails(char *)
  *
  * @param file  Rail data filename.
  */
@@ -1392,7 +991,8 @@ void LevelGenerator::LoadRails(char *file)
     pModelChecksums = Spool_SkipPackets(PSXRegion[SourceRegion].pPSX);
     Trig_LoadTRG(file);
 
-    for (node = 0; node < NumNodes;)
+    node = 0;
+    while (node < NumNodes)
     {
         short num_links;
         int trickob;
@@ -1402,96 +1002,87 @@ void LevelGenerator::LoadRails(char *file)
         RailString *string;
         unsigned short linked_node;
 
-        if (Rail_IsRailNode(node))
+        if (!Rail_IsRailNode(node))
+        {
+            node++;
+            continue;
+        }
+
         {
             short i;
 
-            num_links = (short)Rail_NumLinks(node);
+            num_links = Rail_NumLinks(node);
             trickob = -1;
             for (i = 0; i < num_links; i++)
             {
                 unsigned short link = Rail_GetLink(node, i);
-                if (*OffsetList[link] == 12)
+                if (*OffsetList[link] == TrickObjectNodeType)
                 {
                     trickob = link;
                 }
             }
-
-            if (trickob != -1)
-            {
-                pTrick = (unsigned short *)OffsetList[trickob];
-                pTrick += pTrick[1] + 2;
-                if (((unsigned int)pTrick & 3) != 0)
-                {
-                    pTrick++;
-                }
-                checksum = *(unsigned int *)pTrick;
-
-                for (model = 0; model < NumSourceModels; model++)
-                {
-                    if (pModelChecksums[model] == checksum)
-                    {
-                        break;
-                    }
-                }
-
-                string = SourceModelTab[model].railInfo->NewString();
-                linked_node = node;
-                {
-                    CVector loc;
-                    unsigned short *pMaterial;
-                    RailPoint *point;
-                    bool is_loop;
-
-                    while (true)
-                    {
-                        pMaterial = Trig_GetPosition(loc, linked_node);
-                        asm volatile("" : "+r"(pMaterial));
-                        point = static_cast<RailPoint *>(
-                            ::CClass::operator new(sizeof(RailPoint)));
-                        if (point != 0)
-                        {
-                            point = ::new (point) RailPoint();
-                        }
-
-                        point->Pos.vx = (loc.vx >> 12) -
-                                        (short)SourceModelTab[model].railXOff;
-                        point->Pos.vy = (loc.vy >> 12) -
-                                        (short)SourceModelTab[model].railYOff;
-                        point->Pos.vz = (loc.vz >> 12) -
-                                        (short)SourceModelTab[model].railZOff;
-                        point->Material = pMaterial[3];
-
-                        linked_node = Rail_NextNode(linked_node);
-                        is_loop = linked_node == node;
-                        string->AddPoint(point, is_loop);
-                        if (linked_node == 0 || is_loop)
-                        {
-                            break;
-                        }
-                    }
-                }
-
-                string->MakeCCW();
-            }
         }
+
+        if (trickob != -1)
         {
-            register int next asm("$2") = node + 1;
-            node = (unsigned short)next;
+            pTrick = (unsigned short *)OffsetList[trickob];
+            pTrick += pTrick[1] + NodeHeaderWords;
+            if (((unsigned int)pTrick & (sizeof(int) - 1)) != 0)
+            {
+                pTrick++;
+            }
+            checksum = *(unsigned int *)pTrick;
+
+            for (model = 0; model < NumSourceModels; model++)
+            {
+                if (pModelChecksums[model] == checksum)
+                {
+                    break;
+                }
+            }
+
+            string = SourceModelTab[model].railInfo->NewString();
+            linked_node = node;
+
+            while (true)
+            {
+                CVector loc;
+                unsigned short *pMaterial = Trig_GetPosition(loc, linked_node);
+                RailPoint *point = new RailPoint;
+
+                point->Pos.vx = (loc.vx >> 12) -
+                                SourceModelTab[model].railXOff;
+                point->Pos.vy = (loc.vy >> 12) -
+                                SourceModelTab[model].railYOff;
+                point->Pos.vz = (loc.vz >> 12) -
+                                SourceModelTab[model].railZOff;
+                // Three rotation angles precede the surface material.
+                pMaterial += AngleWords;
+                point->Material = *pMaterial;
+
+                linked_node = Rail_NextNode(linked_node);
+                bool is_loop = linked_node == node;
+                string->AddPoint(point, is_loop);
+                if (linked_node == 0 || is_loop)
+                {
+                    break;
+                }
+            }
+
+            string->MakeCCW();
         }
-        asm volatile("" : "+r"(node));
+
+        node++;
     }
 
     Trig_DeleteTrigFile();
 }
 
 /**
- * UnloadOutPSX__14LevelGeneratorb
+ * Release the generated PSX output region and reset the active region index.
  *
  * Address:   0x80057B68
- * Mangled:   UnloadOutPSX__14LevelGeneratorb
- * Demangled: LevelGenerator::UnloadOutPSX(bool)
- *            Release the generated PSX output region and reset the active region index.
+ * LevelGenerator::UnloadOutPSX(bool)
  *
  * @param killBuffers Release the generated region's colour table first.
  */
@@ -1511,24 +1102,25 @@ void LevelGenerator::UnloadOutPSX(bool killBuffers)
 }
 
 /**
- * LoadMap__14LevelGeneratorPc
+ * Load a saved park map into GridTab.  Every used piece index in the file
+ * is translated into the current theme's piece numbering; each cell's first
+ * four model slots, all five rotations and the used-slot count are copied,
+ * and the fifth model slot is cleared.
  *
  * Address:   0x80057BE8
- * Mangled:   LoadMap__14LevelGeneratorPc
- * Demangled: LevelGenerator::LoadMap(char *)
+ * LevelGenerator::LoadMap(char *)
  *
  * @param load_name  Saved level-map filename.
  */
 void LevelGenerator::LoadMap(char *load_name)
 {
     unsigned int size = FileIO_Open(load_name);
-    char *buf = (char *)Mem_New(size, 1, 1);
-    FileIO_Load(buf);
+    GridCell *loaded_grid = (GridCell *)Mem_New(size, 1, 1);
+    FileIO_Load(loaded_grid);
     FileIO_Sync();
 
-    GridCell *loaded_grid = (GridCell *)buf;
-    GridCell *out_grid = &_14LevelGenerator_GridTab[0][0];
-    for (int i = 0; i < 24 * 24; i++)
+    GridCell *out_grid = &LevelGenerator::GridTab[0][0];
+    for (int i = 0; i < EditorSide * EditorSide; i++)
     {
         int slot = 0;
         if (loaded_grid[i].numUsedSlots != 0)
@@ -1539,7 +1131,7 @@ void LevelGenerator::LoadMap(char *load_name)
                 if (loaded_grid[i].modelIndex[slot] != empty)
                 {
                     loaded_grid[i].modelIndex[slot] =
-                        (short)EditorPieces_TranslatePieceIn(
+                        EditorPieces_TranslatePieceIn(
                             loaded_grid[i].modelIndex[slot]);
                 }
                 slot++;
@@ -1559,23 +1151,22 @@ void LevelGenerator::LoadMap(char *load_name)
         out_grid[i].numUsedSlots = loaded_grid[i].numUsedSlots;
     }
 
-    if (buf != 0)
-        Mem_Delete(buf);
+    if (loaded_grid != 0)
+        Mem_Delete(loaded_grid);
 }
 
 /**
  * Translates placed-piece identifiers around a level-theme change.
  *
  * Address:   0x80057E88
- * Mangled:   SetMapTheme__14LevelGeneratori
- * Demangled: LevelGenerator::SetMapTheme(int)
+ * LevelGenerator::SetMapTheme(int)
  *
  * @param theme  Theme identifier.
  */
 void LevelGenerator::SetMapTheme(int theme)
 {
-    GridCell *grid = &_14LevelGenerator_GridTab[0][0];
-    for (int i = 0; i < 24 * 24; i++)
+    GridCell *grid = &LevelGenerator::GridTab[0][0];
+    for (int i = 0; i < EditorSide * EditorSide; i++)
     {
         int slot = 0;
         if (grid[i].numUsedSlots != 0)
@@ -1586,7 +1177,7 @@ void LevelGenerator::SetMapTheme(int theme)
                 if (grid[i].modelIndex[slot] != empty)
                 {
                     grid[i].modelIndex[slot] =
-                        (short)EditorPieces_TranslatePieceOut(grid[i].modelIndex[slot]);
+                        EditorPieces_TranslatePieceOut(grid[i].modelIndex[slot]);
                 }
                 slot++;
             } while (slot < grid[i].numUsedSlots);
@@ -1595,8 +1186,8 @@ void LevelGenerator::SetMapTheme(int theme)
 
     EditorPieces_SetTheme(theme);
 
-    grid = &_14LevelGenerator_GridTab[0][0];
-    for (int i = 0; i < 24 * 24; i++)
+    grid = &LevelGenerator::GridTab[0][0];
+    for (int i = 0; i < EditorSide * EditorSide; i++)
     {
         int slot = 0;
         if (grid[i].numUsedSlots != 0)
@@ -1607,7 +1198,7 @@ void LevelGenerator::SetMapTheme(int theme)
                 if (grid[i].modelIndex[slot] != empty)
                 {
                     grid[i].modelIndex[slot] =
-                        (short)EditorPieces_TranslatePieceIn(grid[i].modelIndex[slot]);
+                        EditorPieces_TranslatePieceIn(grid[i].modelIndex[slot]);
                 }
                 slot++;
             } while (slot < grid[i].numUsedSlots);
@@ -1623,8 +1214,7 @@ void LevelGenerator::SetMapTheme(int theme)
  * data will be rebuilt.
  *
  * Address:   0x80057FD0
- * Mangled:   RemoveModelFromMap__14LevelGeneratoriiPiPP13EditorInModel
- * Demangled: LevelGenerator::RemoveModelFromMap(int, int, int *, EditorInModel **)
+ * LevelGenerator::RemoveModelFromMap(int, int, int *, EditorInModel **)
  *
  * @param xmap Grid X coordinate to inspect.
  * @param zmap Grid Z coordinate to inspect.
@@ -1632,7 +1222,7 @@ void LevelGenerator::SetMapTheme(int theme)
  * @param ret_model Receives the source model for the removed placement.
  * @return One when a model was removed; otherwise zero.
  */
-int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, EditorInModel **ret_model)
+bool LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, EditorInModel **ret_model)
 {
     int slot;
     EditorOutModel *model;
@@ -1641,7 +1231,7 @@ int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, E
     int x1;
     int z1;
 
-    slot = 4;
+    slot = EditorSlots - 1;
     while (true)
     {
         model = OutModelMap[zmap][xmap].modelInSlot[slot];
@@ -1673,7 +1263,7 @@ int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, E
     x1 = x0 + model->WCell;
     z1 = z0 + model->LCell;
 
-    if ((model->SourceModel->flags & 0x10) != 0)
+    if ((model->SourceModel->flags & PieceUseModelHeight) != 0)
     {
         int upper_slot = slot + model->HCell;
         for (int z = z0; z < z1; z++)
@@ -1701,8 +1291,7 @@ int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, E
                 if (mod != 0)
                 {
                     KillModel(x, z, slot + s);
-                    _14LevelGenerator_GridTab[z][x].numUsedSlots =
-                        (unsigned char)(slot + 1);
+                    LevelGenerator::GridTab[z][x].numUsedSlots = slot + 1;
                 }
             }
         }
@@ -1712,14 +1301,14 @@ int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, E
     {
         for (int x = x0 - 1; x < x1 + 1; x++)
         {
-            for (int s = 0; s < 5; s++)
+            for (int s = 0; s < EditorSlots; s++)
             {
                 EditorOutModel *mod = OutModelMap[z][x].modelInSlot[s];
-                if (mod != 0 && x >= 0 && x < 24 &&
-                    z >= 0 && z < 24)
+                if (mod != 0 && x >= 0 && x < EditorSide &&
+                    z >= 0 && z < EditorSide)
                 {
                     mod->FaceRemovalRequest = 2;
-                    mod->RestoreFacesRequest = (void *)1;
+                    mod->RestoreFacesRequest = true;
                 }
             }
         }
@@ -1728,42 +1317,43 @@ int LevelGenerator::RemoveModelFromMap(int xmap, int zmap, int *no_lower_than, E
     return 1;
 }
 
+/** Generated item IDs cover placed pieces first and floor pieces second. */
+enum GeneratedModelList { PlacedModels, FloorModels };
+
+/** View a shell record as bytes to measure its span in the loaded file. */
+static inline const char *ShellBytes(const void *record)
+{
+    return static_cast<const char *>(record);
+}
+
+/** Retain a texture reference from either the editor or the shell file. */
+static inline void CopyTextureReference(Uint32 &dest, Uint32 address)
+{
+    Texture *texture = reinterpret_cast<Texture *>(address);
+    dest = address;
+    texture->Usage++;
+}
+
 /**
- * Construct a PSX binary file from level-editor data.
- * This is the "save level" function for the PS1 level editor. It constructs
- * a complete PSX binary file from the LevelGenerator's in-memory representation:
- *   models, items, textures, face data, zone data, and lighting.
- * The output PSX file contains:
- *   +0x00: Header (version 0x20004, total size, item count)
- *   +0x0C: Item entry array (0x24 bytes per item) — positions as 20.12 fixed-point
- *   After items: Mesh name hash array, model data pointers
- *   Model data: Per-model face/vertex binary (written by CreateModelData)
- *   Wall face data: Copied from the loaded wall region
- *   Zone packet: Spatial subdivision data
- *   Texture refs: Texture entry pointer lists from both regions
- * Two model lists are processed: OutModelList for editor-placed models and
- * FloorModelList for generated floor pieces. Each is traversed through Next.
- * Wall geometry is copied from a previously-loaded "_W.PSX" file, including
- * its item entries and face data.
- * Parameters:
- *   self           — LevelGenerator *
- *   ret_region     — output: receives the allocated PSXRegion slot index
- *   refresh_models — if nonzero, call GenerateOutModels before processing
- * Returns: pointer to the allocated PSX binary buffer
+ * Build a PSX file from placed models, floor pieces and the loaded shell.
+ * The header gives the version, byte offset of the packets and item count.
+ * The items precede the model count, model pointers and model data. After
+ * the zone packet and end marker, reserve one checksum word per model and
+ * append the texture count and references from both regions.
+ *
  * @param ret_region Receives the allocated PSXRegion slot index.
  * @param refresh_models Regenerate editor output models before serialization.
  * @return The allocated PSX binary buffer.
  */
-
-u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
+Uint32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
 {
-    u32 *pSourcePSX;
+    Uint32 *pSourcePSX;
     EditorOutModel *out_model;
     int num_ed_models;
     int model_data_size;
-    u32 *pShellPSX;
+    Uint32 *pShellPSX;
     SModel **ppShellModels;
-    u32 *pShellPacket;
+    Uint32 *pShellPacket;
     int shell_model_data_size;
     int num_models;
     int model_table_size;
@@ -1774,7 +1364,8 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
     if (LevelGenerator::OutRegion == -1)
     {
         int i;
-        for (i = 0; i < 40; i++)
+        const int regionCount = sizeof(PSXRegion) / sizeof(PSXRegion[0]);
+        for (i = 0; i < regionCount; i++)
         {
             if (PSXRegion[i].Filename[0] == '\0')
             {
@@ -1786,8 +1377,8 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
     }
 
     ClearRegion(LevelGenerator::OutRegion, 0, 0);
-    __builtin_memcpy(PSXRegion[LevelGenerator::OutRegion].Filename,
-                     DAT_800da664, 5);
+    memcpy(PSXRegion[LevelGenerator::OutRegion].Filename,
+           "edit", sizeof("edit"));
     *ret_region = LevelGenerator::OutRegion;
 
     pSourcePSX = PSXRegion[SourceRegion].pPSX;
@@ -1817,77 +1408,62 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
 
     num_ed_models = 0;
     model_data_size = 0;
-    for (int which_list = 0; which_list < 2; which_list++)
+    for (int which_list = PlacedModels; which_list <= FloorModels; ++which_list)
     {
-        if (which_list == 0)
-        {
-            out_model = OutModelList;
-        }
-        else
-        {
-            out_model = FloorModelList;
-        }
-
+        out_model = which_list == PlacedModels ? OutModelList : FloorModelList;
         while (out_model != 0)
         {
             num_ed_models++;
-            model_data_size += LevelGen_SetEditorModelDataSize(
-                out_model, (void *)GameBuild);
+            model_data_size += out_model->SetModelDataSize(GameBuild);
             out_model = out_model->Next;
         }
     }
 
     FirstShellModel = num_ed_models;
     pShellPSX = PSXRegion[ShellRegion].pPSX;
-    NumShellModels = pShellPSX[2];
-    ppShellModels =
-        (SModel **)((Item *)(pShellPSX + 3) + NumShellModels) + 1;
-    pShellPacket = (u32 *)((char *)pShellPSX + pShellPSX[1]);
-    shell_model_data_size = (char *)pShellPacket - (char *)ppShellModels[0];
+    // Each shell item contributes one model to the generated level.
+    NumShellModels = PSXFile_ItemCount(pShellPSX);
+    ppShellModels = PSXFile_Models(pShellPSX, NumShellModels);
+    pShellPacket = PSXFile_Packets(pShellPSX);
+    shell_model_data_size =
+        ShellBytes(pShellPacket) - ShellBytes(ppShellModels[0]);
     num_models = num_ed_models + NumShellModels;
     model_data_size += shell_model_data_size;
     item_table_size = num_models * sizeof(Item);
-    model_table_size = num_models * 4 + 4;
+    model_table_size = num_models * sizeof(Uint32) + sizeof(Uint32);
 
-    int packet_data_size = CreateZonePacket(0) + 4;
+    int packet_data_size = CreateZonePacket(0) + sizeof(Uint32);
 
-    u32 *pSourceTextures =
+    Uint32 *pSourceTextures =
         Spool_SkipPackets(pSourcePSX) + NumSourceModels + 1;
-    u32 num_ed_textures = pSourceTextures[-1];
-    u32 *pShellTextures =
+    Uint32 num_ed_textures = pSourceTextures[-1];
+    Uint32 *pShellTextures =
         Spool_SkipPackets(pShellPSX) + NumShellModels + 1;
-    u32 num_shell_textures = pShellTextures[-1];
-    u32 num_textures = num_ed_textures + num_shell_textures;
+    Uint32 num_shell_textures = pShellTextures[-1];
+    Uint32 num_textures = num_ed_textures + num_shell_textures;
 
-    int texture_checksum_size = num_textures * 4 + 4;
-    item_table_size += 12;
+    int texture_checksum_size = num_textures * sizeof(Uint32) + sizeof(Uint32);
+    item_table_size += PSXFile_HeaderWords * sizeof(Uint32);
 
-    u32 *pHeader = (u32 *)Mem_New(
+    Uint32 *pHeader = static_cast<Uint32 *>(Mem_New(
         item_table_size + model_table_size + model_data_size +
-            packet_data_size + num_models * 4 +
+            packet_data_size + num_models * sizeof(Uint32) +
             texture_checksum_size,
-        1, 1);
+        1, 1));
 
-    pHeader[0] = 0x20004;
-    pHeader[1] = item_table_size + model_table_size + model_data_size;
-    pHeader[2] = num_models;
+    pHeader[PSXFile_Version] = 0x20004;
+    pHeader[PSXFile_PacketOffset] =
+        item_table_size + model_table_size + model_data_size;
+    pHeader[PSXFile_NumItems] = num_models;
 
-    Item *pSourceItem = (Item *)(pSourcePSX + 3);
-    Item *pItem = (Item *)(pHeader + 3);
+    Item *pSourceItem = PSXFile_Items(pSourcePSX);
+    Item *pItem = PSXFile_Items(pHeader);
     int i;
 
     i = 0;
-    for (int which_list = 0; which_list < 2; which_list++)
+    for (int which_list = PlacedModels; which_list <= FloorModels; ++which_list)
     {
-        if (which_list == 0)
-        {
-            out_model = OutModelList;
-        }
-        else
-        {
-            out_model = FloorModelList;
-        }
-
+        out_model = which_list == PlacedModels ? OutModelList : FloorModelList;
         while (out_model != 0)
         {
             int source_index;
@@ -1900,11 +1476,11 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
             pItem[i].Angles.vy = 0;
             pItem[i].Angles.vz = 0;
             pItem[i].Model = i;
-            pItem[i].Region = (u8)LevelGenerator::OutRegion;
+            pItem[i].Region = LevelGenerator::OutRegion;
             pItem[i].NextItem = &pItem[i + 1];
-            pItem[i].Position.vx = out_model->X << 12;
-            pItem[i].Position.vz = out_model->Z << 12;
-            pItem[i].Position.vy = out_model->Y << 12;
+            pItem[i].Position.vx = out_model->X * ONE;
+            pItem[i].Position.vz = out_model->Z * ONE;
+            pItem[i].Position.vy = out_model->Y * ONE;
 
             source_index = out_model->SourceModel->mIndex;
             pItem[i].Frame = pSourceItem[source_index].Frame;
@@ -1916,7 +1492,7 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
         }
     }
 
-    Item *pShellItems = (Item *)(pShellPSX + 3);
+    Item *pShellItems = PSXFile_Items(pShellPSX);
     {
         int i;
         for (i = 0; i < NumShellModels; i++)
@@ -1924,33 +1500,24 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
             int item_num = num_ed_models + i;
             pItem[item_num] = pShellItems[i];
             pItem[item_num].Model = item_num;
-            pItem[item_num].Region = (u8)LevelGenerator::OutRegion;
+            pItem[item_num].Region = LevelGenerator::OutRegion;
             pItem[item_num].NextItem = &pItem[item_num + 1];
         }
     }
 
     pItem[num_ed_models + NumShellModels - 1].NextItem = 0;
-    u32 *pModelTable = (u32 *)(pItem + num_models) + 1;
+    Uint32 *pModelTable = PSXFile_GeneratedModels(pItem, num_models);
     pModelTable[-1] = num_models;
-    char *pModelData = (char *)(pModelTable + num_models);
+    char *pModelData = reinterpret_cast<char *>(pModelTable + num_models);
 
     i = 0;
-    for (int which_list = 0; which_list < 2; which_list++)
+    for (int which_list = PlacedModels; which_list <= FloorModels; ++which_list)
     {
-        if (which_list == 0)
-        {
-            out_model = OutModelList;
-        }
-        else
-        {
-            out_model = FloorModelList;
-        }
-
+        out_model = which_list == PlacedModels ? OutModelList : FloorModelList;
         while (out_model != 0)
         {
-            pModelTable[i] = (u32)pModelData;
-            LevelGen_CreateEditorModelData(
-                out_model, pModelData, (void *)GameBuild);
+            pModelTable[i] = reinterpret_cast<Uint32>(pModelData);
+            out_model->CreateModelData(pModelData, GameBuild);
             pModelData += out_model->Size;
             out_model = out_model->Next;
             i++;
@@ -1964,53 +1531,51 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
             int model_num = num_ed_models + i;
             int model_size;
 
-            pModelTable[model_num] = (u32)pModelData;
+            pModelTable[model_num] = reinterpret_cast<Uint32>(pModelData);
             if (i == NumShellModels - 1)
             {
-                model_size = (char *)pShellPacket - (char *)ppShellModels[i];
+                model_size =
+                    ShellBytes(pShellPacket) - ShellBytes(ppShellModels[i]);
             }
             else
             {
-                model_size = (char *)ppShellModels[i + 1] -
-                             (char *)ppShellModels[i];
+                model_size = ShellBytes(ppShellModels[i + 1]) -
+                             ShellBytes(ppShellModels[i]);
             }
             Mem_Copy(pModelData, ppShellModels[i], model_size);
             pModelData += model_size;
         }
     }
 
-    CreateZonePacket((int *)pModelData);
-    u32 *pModelChecksums =
-        (u32 *)(((packet_data_size >> 2) << 2) + (u32)pModelData);
-    pModelChecksums[-1] = 0xffffffff;
+    Uint32 *const packet = reinterpret_cast<Uint32 *>(pModelData);
+    CreateZonePacket(reinterpret_cast<int *>(packet));
 
-    u32 *pTexture = pModelChecksums + num_models + 1;
+    // The last packet word is the end marker. Model checksums follow it.
+    const int packetWords = packet_data_size >> 2;
+    packet[packetWords - 1] = PSXPacket_End;
+    Uint32 *pModelChecksums = packet + packetWords;
+
+    Uint32 *pTexture = pModelChecksums + num_models + 1;
     pTexture[-1] = num_textures;
     {
         int i;
-        for (i = 0; (u32)i < num_ed_textures; i++)
+        for (i = 0; i < num_ed_textures; i++)
         {
-            LevelGenTextureUsageView *texture =
-                (LevelGenTextureUsageView *)pSourceTextures[i];
-            pTexture[i] = (u32)texture;
-            texture->Usage++;
+            CopyTextureReference(pTexture[i], pSourceTextures[i]);
         }
     }
     {
         int i;
-        for (i = 0; (u32)i < num_shell_textures; i++)
+        for (i = 0; i < num_shell_textures; i++)
         {
             int num = num_ed_textures + i;
-            LevelGenTextureUsageView *texture =
-                (LevelGenTextureUsageView *)pShellTextures[i];
-            pTexture[num] = (u32)texture;
-            texture->Usage++;
+            CopyTextureReference(pTexture[num], pShellTextures[i]);
         }
     }
 
     PSXRegion[LevelGenerator::OutRegion].pPSX = pHeader;
     PSXRegion[LevelGenerator::OutRegion].ppModels =
-        (SModel **)pModelTable;
+        reinterpret_cast<SModel **>(pModelTable);
     PSXRegion[LevelGenerator::OutRegion].pModelChecksums =
         pModelChecksums;
     PSXRegion[LevelGenerator::OutRegion].TexturesInRAM = 1;
@@ -2027,23 +1592,25 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
     {
         int i;
 
-        u32 *const new_colour_table =
-            (u32 *)Mem_New(0x400, 1, 1);
+        // All 256 brightness levels use the same value for red, green and blue.
+        enum { ColourCount = 256, GreyStep = 0x010101 };
+        Uint32 *const new_colour_table =
+            static_cast<Uint32 *>(Mem_New(ColourCount * sizeof(Uint32), 1, 1));
         const int out_region_index = LevelGenerator::OutRegion;
         PSXRegion[out_region_index].pColourTable = new_colour_table;
-        for (i = 0; i < 0x100; i++)
+        for (i = 0; i < ColourCount; i++)
         {
             PSXRegion[out_region_index].pColourTable[i] =
-                i * 0x10101;
+                i * GreyStep;
         }
     }
 
     pColourTable = PSXRegion[LevelGenerator::OutRegion].pColourTable;
     EnvRegions[0] = LevelGenerator::OutRegion;
     EnvRegions[1] = -1;
-    EnviroList = (Item *)(PSXRegion[LevelGenerator::OutRegion].pPSX + 3);
+    EnviroList = PSXFile_Items(PSXRegion[LevelGenerator::OutRegion].pPSX);
     EnvModelChecksums[0] = pModelChecksums;
-    M3dZone_SetZone(0, (u32 *)(pModelData + 8));
+    M3dZone_SetZone(0, packet + PSXPacket_HeaderWords);
 
     if (GameBuild != 0)
     {
@@ -2054,44 +1621,81 @@ u32 *LevelGenerator::CreatePSX(int *ret_region, bool refresh_models)
     return pHeader;
 }
 
+/** Header of a generated PSX collision grid, followed by the cell lists. */
+struct ZonePacketHeader
+{
+    Sint32 type;
+    Sint32 numBytes;
+    Sint32 xMin;
+    Sint32 zMin;
+    Sint32 xMax;
+    Sint32 zMax;
+    Uint16 width;
+    Uint16 height;
+};
+
+/** The editor always writes a square grid. */
+static inline void WriteZoneDimensions(Uint16 &width, Uint16 &height)
+{
+    width = M3dZoneGridDimension;
+    height = M3dZoneGridDimension;
+}
+
+/** Append an item ID to the cell's list of generated models. */
+static inline void AddZoneItem(ZoneCell &cell, int itemIndex)
+{
+    cell.item[cell.num++] = itemIndex;
+}
+
 /**
- * CreateZonePacket__14LevelGeneratorPi
+ * Build the zone packet installed for M3dZone lookups on the generated
+ * level. Each cell of the 20 by 20 grid lists the indices
+ * of the items that overlap it.  Placed models and floor pieces are binned
+ * by their grid footprints and shell models by their bounding boxes.
+ * Called once with a null buffer to size the packet, then again to write it.
  *
  * Address:   0x80058E3C
- * Mangled:   CreateZonePacket__14LevelGeneratorPi
- * Demangled: LevelGenerator::CreateZonePacket(int *)
+ * LevelGenerator::CreateZonePacket(int *)
  *
- * @param at Optional output buffer; null performs the sizing pass only.
+ * @param at Optional output buffer. A null pointer selects the sizing pass.
  * @return Number of bytes required by the zone packet.
  */
 int LevelGenerator::CreateZonePacket(int *at)
 {
-    /*
-     * Two passes in one body: called with `at == 0` it only counts the entries
-     * so the caller can size the buffer, and called with a real pointer it
-     * allocates the 20x20 bucket table, fills it, and emits the packet.
-    */
-    bool actual_create = at != 0;
-    int i;
+    enum
+    {
+        HalfEditorSide = EditorSide / 2,
+        ZoneSide = M3dZoneGridDimension,
+        ExtraZoneRows = 2,
+        PositionFractionBits = 12,
+        MinExtentShift = 16,
+        HeaderWords = sizeof(ZonePacketHeader) / sizeof(int),
+        // Each list has a count and a null terminator in addition to the IDs.
+        FixedCellWords = M3dZoneReservedWords + 2,
+        FixedPacketWords = HeaderWords + ZoneSide * ZoneSide * FixedCellWords
+    };
+    bool actual_create = false;
+    if (at)
+        actual_create = true;
 
     if (actual_create)
     {
-        ZoneTab = (ZoneCell **)Mem_New(
-            20 * sizeof(ZoneCell *), 1, 1);
-        for (i = 0; i < 20; i++)
+        ZoneTab = static_cast<ZoneCell **>(
+            Mem_New(ZoneSide * sizeof(*ZoneTab), 1, 1));
+        for (int i = 0; i < ZoneSide; i++)
         {
-            ZoneTab[i] = (ZoneCell *)Mem_New(
-                20 * sizeof(ZoneCell), 1, 1);
+            ZoneTab[i] = static_cast<ZoneCell *>(
+                Mem_New(ZoneSide * sizeof(*ZoneTab[i]), 1, 1));
         }
     }
 
-    int zone_length = (_14LevelGenerator_GridCellWidth * 24) / 20;
+    const int zone_length = (GridCellWidth * EditorSide) / ZoneSide;
 
     if (actual_create)
     {
-        for (int j = 0; j < 20; j++)
+        for (int j = 0; j < ZoneSide; j++)
         {
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < ZoneSide; i++)
             {
                 ZoneTab[j][i].num = 0;
             }
@@ -2101,30 +1705,40 @@ int LevelGenerator::CreateZonePacket(int *at)
     int zone_item_count = 0;
     int ed_item_index = 0;
 
-    /* Pass one over the placed models, then over the floor pieces. */
-    for (i = 0; i < 2; i++)
+    // Bin placed models and floor pieces by their editor footprints.
+    for (int which_list = PlacedModels; which_list <= FloorModels; ++which_list)
     {
-        EditorOutModel *model =
-            (i == 0) ? OutModelList : FloorModelList;
+        const EditorOutModel *model;
+        if (which_list == PlacedModels)
+            model = OutModelList;
+        else
+            model = FloorModelList;
+
         for (; model != 0; model = model->Next)
         {
-            int zz1 = 20 - (model->ZCell * _14LevelGenerator_GridCellWidth) / zone_length;
-            int ix0 = (model->XCell * _14LevelGenerator_GridCellWidth) / zone_length;
-            int ix1 = ((model->XCell + model->WCell) * _14LevelGenerator_GridCellWidth +
-                       zone_length - 1) / zone_length;
-            int zz0 = 18 - ((model->ZCell + model->LCell) * _14LevelGenerator_GridCellWidth +
-                            zone_length - 1) / zone_length;
+            int ix0 = model->XCell;
+            int ix1 = ix0 + model->WCell;
+            int iz0 = model->ZCell;
+            int iz1 = iz0 + model->LCell;
+
+            // Project the half-open footprint onto the zone grid. Z decreases
+            // as editor rows increase. Only the low Z edge gains two rows.
+            ix0 = ix0 * GridCellWidth / zone_length;
+            const int zz1 = ZoneSide - iz0 * GridCellWidth / zone_length;
+
+            ix1 = (ix1 * GridCellWidth + zone_length - 1) / zone_length;
+            const int zz0 = ZoneSide - ExtraZoneRows -
+                            (iz1 * GridCellWidth + zone_length - 1) / zone_length;
 
             for (int zx = ix0; zx < ix1; zx++)
             {
                 for (int zz = zz0; zz < zz1; zz++)
                 {
-                    if (zx >= 0 && zz >= 0 && zx < 20 && zz < 20)
+                    if (zx >= 0 && zz >= 0 && zx < ZoneSide && zz < ZoneSide)
                     {
                         if (actual_create)
                         {
-                            ZoneTab[zz][zx].item[ZoneTab[zz][zx].num++] =
-                                (unsigned short)ed_item_index;
+                            AddZoneItem(ZoneTab[zz][zx], ed_item_index);
                         }
                         zone_item_count++;
                     }
@@ -2134,44 +1748,43 @@ int LevelGenerator::CreateZonePacket(int *at)
         }
     }
 
-    /* Pass two over the shell models, which carry their own bounding boxes. */
-    u32 *pShellPSX = PSXRegion[ShellRegion].pPSX;
-    int start_x = -(_14LevelGenerator_GridCellWidth * 12);
-    SModel **ppShellModels =
-        (SModel **)((Item *)(pShellPSX + 3) + NumShellModels) + 1;
-    for (i = 0; i < NumShellModels; i++)
+    // Each shell item has a corresponding model. Both X and Z start at
+    // the negative half-width of the square editor grid.
+    Uint32 *pShellPSX = PSXRegion[ShellRegion].pPSX;
+    const SModel *const *ppShellModels =
+        PSXFile_Models(pShellPSX, NumShellModels);
+    const int start_x = -(GridCellWidth * HalfEditorSide);
+    for (int i = 0; i < NumShellModels; i++)
     {
-        int *entry = (int *)(pShellPSX + i * 9 + 4);
+        const Vector &position = PSXFile_Items(pShellPSX)[i].Position;
 
-        int x0 = (entry[0] >> 12) +
-                 ((LevelGenModelBounds *)&ppShellModels[i]->Box)->half[1] - start_x;
-        int x1 = (entry[0] >> 12) +
-                 ((LevelGenModelBounds *)&ppShellModels[i]->Box)->half[0] - start_x;
-        int z0 = (entry[2] >> 12) +
-                 ((LevelGenModelBounds *)&ppShellModels[i]->Box)->half[5] - start_x;
-        int z1 = (entry[2] >> 12) +
-                 ((LevelGenModelBounds *)&ppShellModels[i]->Box)->half[4] - start_x;
+        // Each packed axis holds the minimum in its high half. The maximum
+        // is the signed low half, in model coordinates before translation.
+        int x0 = (position.vx >> PositionFractionBits) +
+                 (ppShellModels[i]->Box.vx >> MinExtentShift) - start_x;
+        const Sint16 xmax = ppShellModels[i]->Box.vx;
+        int x1 = (position.vx >> PositionFractionBits) + xmax - start_x;
+        int z0 = (position.vz >> PositionFractionBits) +
+                 (ppShellModels[i]->Box.vz >> MinExtentShift) - start_x;
+        const Sint16 zmax = ppShellModels[i]->Box.vz;
+        int z1 = (position.vz >> PositionFractionBits) + zmax - start_x;
 
+        // Shell coverage includes both endpoints, even on a cell boundary.
         int zx0 = x0 / zone_length;
-        if (zx0 < 0)
-            zx0 = 0;
-        if (zx0 > 19)
-            zx0 = 19;
+        if (zx0 < 0) zx0 = 0;
+        if (zx0 >= ZoneSide) zx0 = ZoneSide - 1;
+
         int zx1 = x1 / zone_length;
-        if (zx1 < 0)
-            zx1 = 0;
-        if (zx1 > 19)
-            zx1 = 19;
+        if (zx1 < 0) zx1 = 0;
+        if (zx1 >= ZoneSide) zx1 = ZoneSide - 1;
+
         int zz0 = z0 / zone_length;
-        if (zz0 < 0)
-            zz0 = 0;
-        if (zz0 > 19)
-            zz0 = 19;
+        if (zz0 < 0) zz0 = 0;
+        if (zz0 >= ZoneSide) zz0 = ZoneSide - 1;
+
         int zz1 = z1 / zone_length;
-        if (zz1 < 0)
-            zz1 = 0;
-        if (zz1 > 19)
-            zz1 = 19;
+        if (zz1 < 0) zz1 = 0;
+        if (zz1 >= ZoneSide) zz1 = ZoneSide - 1;
 
         for (int zx = zx0; zx <= zx1; zx++)
         {
@@ -2179,100 +1792,101 @@ int LevelGenerator::CreateZonePacket(int *at)
             {
                 if (actual_create)
                 {
-                    ZoneTab[zz][zx].item[ZoneTab[zz][zx].num++] =
-                        (unsigned short)(i + ed_item_index);
+                    AddZoneItem(ZoneTab[zz][zx], i + ed_item_index);
                 }
                 zone_item_count++;
             }
         }
     }
 
-    ZoneBytes = zone_item_count * sizeof(int) +
-                20 * 20 * 4 * sizeof(int) +
-                sizeof(LevelGenZonePacketHeader);
+    ZoneBytes = zone_item_count * sizeof(*at) + FixedPacketWords * sizeof(*at);
 
     if (!actual_create)
     {
         return ZoneBytes;
     }
 
-    at[0] = 10;
-    at[1] = ZoneBytes - 8;
-    at[2] = -(_14LevelGenerator_GridCellWidth * 0xC000);
-    at[3] = at[2];
-    at[4] = _14LevelGenerator_GridCellWidth * 0xC000;
-    at[5] = at[4];
-    ((short *)at)[12] = 20;
-    ((short *)at)[13] = 20;
+    ZonePacketHeader *header = new (at) ZonePacketHeader;
+    header->type = PSXPacket_Zone;
+    header->numBytes = ZoneBytes - PSXPacket_HeaderWords * sizeof(*at);
+    // The editor grid is centered on the origin in 20.12 coordinates.
+    header->xMin = -(GridCellWidth * HalfEditorSide) * ONE;
+    header->zMin = header->xMin;
+    header->xMax = GridCellWidth * HalfEditorSide * ONE;
+    header->zMax = header->xMax;
+    WriteZoneDimensions(header->width, header->height);
 
-    /* Each cell reserves two words before its count; the count and trailing
-     * zero make the four fixed words included in ZoneBytes. */
-    int index = sizeof(LevelGenZonePacketHeader) / sizeof(int);
-    for (i = 0; i < 20; i++)
+    // M3dZone_SetZone reads rows in Z order and installs each list at Ptr[X][Z].
+    // It skips the two reserved words and converts exactly the counted IDs.
+    // Item zero is valid. Only the pointer after the list is a terminator.
+    int index = HeaderWords;
+    for (int zz = 0; zz < ZoneSide; zz++)
     {
-        for (int zx = 0; zx < 20; zx++)
+        for (int zx = 0; zx < ZoneSide; zx++)
         {
-            index += 2;
-            at[index++] = ZoneTab[i][zx].num;
-            for (int n = 0; n < ZoneTab[i][zx].num; n++)
+            index += M3dZoneReservedWords;
+            at[index++] = ZoneTab[zz][zx].num;
+            for (int i = 0; i < ZoneTab[zz][zx].num; i++)
             {
-                at[index++] = ZoneTab[i][zx].item[n];
+                at[index++] = ZoneTab[zz][zx].item[i];
             }
-            at[index++] = 0;
+            new (at + index) Item *(0);
+            ++index;
         }
     }
 
-    for (i = 0; i < 20; i++)
+    for (int zz = 0; zz < ZoneSide; zz++)
     {
-        Mem_Delete(ZoneTab[i]);
+        Mem_Delete(ZoneTab[zz]);
     }
     Mem_Delete(ZoneTab);
 
     return ZoneBytes;
 }
 
-// ====== 0x8005946C CreateRails__14LevelGenerator ===============================
-// CreateRails__14LevelGenerator
-// Address: 0x8005946C
-// Demangled: LevelGenerator::CreateRails(void)
+/**
+ * Rebuild generated rails from each placed model's source strings.
+ *
+ * Address:   0x8005946C
+ */
 void LevelGenerator::CreateRails(void)
 {
+    EditorOutModel *model;
+
     OutRails.Clear();
-    register EditorOutModel *model asm("$17") = OutModelList;
-    while (model != 0)
+    model = OutModelList;
+    while (model)
     {
         EditorInModel *in_model = model->SourceModel;
         RailString *in_string = in_model->railInfo->StringList;
-        goto inner_test;
-    inner_loop:
-    {
-        RailString *out_string =
-            static_cast<RailString *>(
-                ::CClass::operator new(sizeof(RailString)));
-        if (out_string != 0)
+
+        if (!in_string)
         {
-            out_string = ::new (out_string) RailString();
+            model = model->Next;
+            continue;
         }
-        out_string->CopyString(
-            in_string, model->X, model->Y, model->Z, model->Rot);
-        OutRails.MergeAdd(out_string, false);
-        in_string = in_string->Next;
-    }
-    inner_test:
-        if (in_string != 0)
-            goto inner_loop;
+
+        do
+        {
+            RailString *out_string = new RailString;
+            out_string->CopyString(
+                in_string, model->X, model->Y, model->Z, model->Rot);
+            OutRails.MergeAdd(out_string, false);
+            in_string = in_string->Next;
+        } while (in_string);
+
         model = model->Next;
     }
 }
 
 /**
- * GenerateRailNode__FPsP9RailPointT1i
+ * Writes one rail trigger node for a rail point: its type and link count, the
+ * optional link, alignment padding, position and material.
  *
  * Address:   0x80059550
- * Mangled:   GenerateRailNode__FPsP9RailPointT1i
- * Demangled: GenerateRailNode(short *, RailPoint *, RailPoint *, int)
+ * GenerateRailNode(short *, RailPoint *, RailPoint *, int)
  *
- * @param pData  Data to operate on.
+ * @param pData  Destination for the node, or null to only compute its size.
  * @param point Rail point whose coordinates and material are serialized.
  * @param next_point Optional linked point; controls whether a link is emitted.
  * @param next_node Trigger-node index written for that link.
@@ -2280,40 +1894,37 @@ void LevelGenerator::CreateRails(void)
  */
 int GenerateRailNode(short *pData, RailPoint *point, RailPoint *next_point, int next_node)
 {
-    register int pad asm("$3") = ((int)pData & 3) != 0;
+    enum { MaterialWords = 1 };
     int num_links = next_point != 0;
-    pad = (pad + num_links) & 1;
-    asm volatile("" : "+r"(pad));
-    register int v0 asm("$2") = pad;
-    v0 += 2;
-    v0 = num_links + v0;
-    int size = v0 + 11;
+    // An optional halfword aligns the position after the last link.
+    int pad = ((unsigned int)pData & (sizeof(int) - 1)) != 0;
+    pad += num_links;
+    pad &= 1;
+    int size = NodeHeaderWords + num_links + pad + PositionWords +
+               AngleWords + MaterialWords + LinkEndWords;
 
     if (!pData)
         return size;
 
-    int n = 2;
-    pData[0] = 10;
+    int n = NodeHeaderWords;
+    pData[0] = RailNodeType;
     pData[1] = num_links;
 
     if (num_links)
     {
-        pData[2] = next_node;
-        n = 3;
+        pData[n++] = next_node;
     }
 
-    register int posOff asm("$5") = n << 1;
     if (pad)
     {
         n++;
-        posOff = n << 1;
     }
-    n += 6;
-    int *pos = (int *)(posOff + (int)pData);
 
-    pos[0] = point->Pos.vx;
-    pos[1] = point->Pos.vy;
-    pos[2] = point->Pos.vz;
+    Vector *position = new (pData + n) Vector;
+    position->vx = point->Pos.vx;
+    position->vy = point->Pos.vy;
+    position->vz = point->Pos.vz;
+    n += PositionWords;
 
     pData[n] = 0;
     n++;
@@ -2321,7 +1932,7 @@ int GenerateRailNode(short *pData, RailPoint *point, RailPoint *next_point, int 
     n++;
     pData[n] = 0;
     n++;
-    pData[n] = (unsigned short)point->Material;
+    pData[n] = point->Material;
     n++;
     pData[n] = -1;
 
@@ -2333,8 +1944,7 @@ int GenerateRailNode(short *pData, RailPoint *point, RailPoint *next_point, int 
  * system.
  *
  * Address:   0x8005962C
- * Mangled:   FakeTrig__14LevelGenerator
- * Demangled: LevelGenerator::FakeTrig(void)
+ * LevelGenerator::FakeTrig(void)
  */
 void LevelGenerator::FakeTrig(void)
 {
@@ -2361,46 +1971,58 @@ void LevelGenerator::FakeTrig(void)
 
     rail_nodes_size *= sizeof(short);
     NumNodes = num_rail_points + 2;
+    enum
+    {
+        NodeCountWord = 2,
+        FileHeaderWords = NodeCountWord + 1,
+        TriggerSignature = '_' | ('T' << 8) | ('R' << 16) | ('G' << 24),
+        RestartNameWords = sizeof("ack") / sizeof(short),
+        RestartBodyWords =
+            PositionWords + AngleWords + RestartNameWords + LinkEndWords,
+        PadWords = 1,
+        FileEndWords = 1
+    };
+    // The file header uses 32-bit words. Node sizes below count halfwords.
     TrigFile = (unsigned short *)Mem_New(
         rail_nodes_size + NumNodes * sizeof(short *) +
-            sizeof(LevelGenTriggerFileHeader) +
-            sizeof(LevelGen_FakeTriggerNode) + 4 * sizeof(short),
+            FileHeaderWords * sizeof(int) +
+            (NodeHeaderWords + PadWords + RestartBodyWords + FileEndWords) *
+                sizeof(short),
         1, 1);
-    unsigned short *trigFile = TrigFile;
-    LevelGenTriggerFileHeader *trig_header =
-        (LevelGenTriggerFileHeader *)trigFile;
+    int *pTRG = (int *)TrigFile;
 
-    *(unsigned int *)trigFile = 0x4752545f;
-    unsigned short nodeCount = (unsigned short)NumNodes;
-    trig_header->Version = 2;
-    trig_header->NumNodes = nodeCount;
+    // The file starts with "_TRG", the version and a 16-bit node count.
+    pTRG[0] = TriggerSignature;
+    pTRG[1] = 2;
+    new (pTRG + NodeCountWord) Uint16(NumNodes);
 
-    OffsetList = (short **)(trigFile + 6);
+    OffsetList = (short **)(pTRG + FileHeaderWords);
     short *pNode = (short *)(OffsetList + NumNodes);
     OffsetList[0] = pNode;
-    pNode[0] = 8;
+    pNode[0] = RestartNodeType;
     pNode[1] = 0;
-    pNode += 2;
-    int coordinate = 0xaa;
-    if (((unsigned int)pNode & 3) != 0)
+    pNode += NodeHeaderWords;
+    int coordinate = 170;
+    if (((unsigned int)pNode & (sizeof(int) - 1)) != 0)
     {
         pNode++;
     }
 
-    LevelGen_FakeTriggerNode *header = (LevelGen_FakeTriggerNode *)pNode;
-    header->y = -2000;
-    header->x = coordinate;
-    header->z = coordinate;
-    header->angleY = 0x800;
-    char *pNodeName = header->name;
+    // Position, three angles, the null-terminated name and the link terminator.
+    Vector *position = new (pNode) Vector;
+    position->vy = -2000;
+    position->vx = coordinate;
+    position->vz = coordinate;
+    pNode[PositionWords] = 0;
+    pNode[PositionWords + 1] = 2048; // Half a turn about the Y axis.
+    pNode[PositionWords + 2] = 0;
+    char *pNodeName = (char *)&pNode[PositionWords + AngleWords];
     pNodeName[0] = 'a';
-    header->angleX = 0;
-    header->angleZ = 0;
     pNodeName[1] = 'c';
     pNodeName[2] = 'k';
     pNodeName[3] = 0;
-    header->nextNode = -1;
-    pNode += sizeof(LevelGen_FakeTriggerNode) / sizeof(short);
+    pNode[RestartBodyWords - 1] = -1;
+    pNode += RestartBodyWords;
 
     string = OutRails.StringList;
     int node_count = 1;
@@ -2437,7 +2059,7 @@ void LevelGenerator::FakeTrig(void)
     }
 
     OffsetList[NumNodes - 1] = pNode;
-    *pNode = 0xff;
+    *pNode = EndNodeType;
     NumCheatRestarts = 0;
     NumHorseRestarts = 0;
     RestartNode = 0;
@@ -2447,15 +2069,14 @@ void LevelGenerator::FakeTrig(void)
  * Updates shared faces on every occupied cell around a model's perimeter.
  *
  * Address:   0x800598B8
- * Mangled:   UnhideFaces__14LevelGeneratorP14EditorOutModelb
- * Demangled: LevelGenerator::UnhideFaces(EditorOutModel *, bool)
+ * LevelGenerator::UnhideFaces(EditorOutModel *, bool)
  *
  * @param das_model  Placed model whose perimeter neighbors are updated.
  * @param on  Whether the shared faces should be exposed.
  */
 void LevelGenerator::UnhideFaces(EditorOutModel *das_model, bool on)
 {
-    if ((das_model->SourceModel->flags & 1) != 0)
+    if ((das_model->SourceModel->flags & PieceKeepFaces) != 0)
     {
         return;
     }
@@ -2465,7 +2086,7 @@ void LevelGenerator::UnhideFaces(EditorOutModel *das_model, bool on)
     int n0 = das_model->ZCell;
     int n1 = n0 + das_model->LCell;
 
-    for (int s = das_model->YCell; s < 5; s++)
+    for (int s = das_model->YCell; s < EditorSlots; s++)
     {
         int m;
         int n;
@@ -2484,7 +2105,7 @@ void LevelGenerator::UnhideFaces(EditorOutModel *das_model, bool on)
         }
 
         m = m1;
-        if (m < 24)
+        if (m < EditorSide)
         {
             for (n = n0; n < n1; n++)
             {
@@ -2510,7 +2131,7 @@ void LevelGenerator::UnhideFaces(EditorOutModel *das_model, bool on)
         }
 
         n = n1;
-        if (n < 24)
+        if (n < EditorSide)
         {
             for (m = m0; m < m1; m++)
             {
@@ -2525,11 +2146,11 @@ void LevelGenerator::UnhideFaces(EditorOutModel *das_model, bool on)
 }
 
 /**
- * Toggles visibility flags on the floor pieces beneath a placed model.
+ * Toggles visibility flags on the floor pieces beneath a placed model; only a
+ * model above the ground slot whose piece has flag 4 affects the floor.
  *
  * Address:   0x80059B2C
- * Mangled:   UnhideFloor__14LevelGeneratorP14EditorOutModelb
- * Demangled: LevelGenerator::UnhideFloor(EditorOutModel *, bool)
+ * LevelGenerator::UnhideFloor(EditorOutModel *, bool)
  *
  * @param das_model  Placed model defining the covered floor cells.
  * @param unhide  Whether to expose instead of hide the floor pieces.
@@ -2542,7 +2163,7 @@ void LevelGenerator::UnhideFloor(EditorOutModel *das_model, bool unhide)
     int x0 = das_model->XCell;
     int x1 = x0 + das_model->WCell;
 
-    if (((das_model->SourceModel->flags & 4) != 0) && (slot != 0))
+    if (((das_model->SourceModel->flags & PieceHideRaisedFloor) != 0) && (slot != 0))
     {
         for (int z = z0; z < z1; z++)
         {
@@ -2553,13 +2174,13 @@ void LevelGenerator::UnhideFloor(EditorOutModel *das_model, bool unhide)
                 {
                     if (!unhide)
                     {
-                        floor->TargetModel->Flags |= 0x20;
-                        floor->TargetModel->Flags |= 2;
+                        floor->TargetModel->Flags |= SModel_Hidden;
+                        floor->TargetModel->Flags |= SModel_KeepFloorHidden;
                     }
                     else
                     {
-                        floor->TargetModel->Flags &= 0xffdf;
-                        floor->TargetModel->Flags &= 0xfffd;
+                        floor->TargetModel->Flags &= ~SModel_Hidden;
+                        floor->TargetModel->Flags &= ~SModel_KeepFloorHidden;
                     }
                 }
             }
@@ -2568,47 +2189,34 @@ void LevelGenerator::UnhideFloor(EditorOutModel *das_model, bool unhide)
 }
 
 /**
+ * Toggle wall visibility bits in the loaded PSX wall list.
  *
  * Address:   0x80059C40
- * Mangled:   HideWalls__14LevelGeneratorb
- * Demangled: LevelGenerator::HideWalls(bool)
- *            Toggle wall visibility bits in the loaded PSX wall list.
+ * LevelGenerator::HideWalls(bool)
  *
  * @param hide Set wall-model hidden flags when true; clear them otherwise.
  */
 void LevelGenerator::HideWalls(bool hide)
 {
     int num_models = FirstShellModel + NumShellModels;
-    u32 *pHeader = PSXRegion[LevelGenerator::OutRegion].pPSX;
-    u32 *model_table_base = pHeader + num_models * 9 + 4;
-    int i = FirstShellModel;
+    Uint32 *pHeader = PSXRegion[LevelGenerator::OutRegion].pPSX;
+    SModel **pModelTable =
+        (SModel **)PSXFile_GeneratedModels(PSXFile_Items(pHeader), num_models);
 
-    if (i < num_models)
+    for (int i = FirstShellModel; i < num_models; i++)
     {
-		register int offset asm("$2") = i * 4;
-        register u32 *pModelTable asm("$4") =
-            (u32 *)(offset + (int)model_table_base);
-        SModel *wall;
-        do
+        if (hide)
         {
-            if (hide)
-            {
-                wall = (SModel *)*pModelTable;
-                wall->Flags |= 0x20;
-            }
-            else
-            {
-                wall = (SModel *)*pModelTable;
-                wall->Flags &= 0xffdf;
-            }
-            i++;
-            pModelTable++;
-        } while (i < num_models);
+            pModelTable[i]->Flags |= SModel_Hidden;
+        }
+        else
+        {
+            pModelTable[i]->Flags &= ~SModel_Hidden;
+        }
     }
 }
 
 /**
- * AddModel__14LevelGeneratoriiiii — Place a model into the level grid
  * Places a mesh piece into the spatial grid at the given cell coordinates,
  * with one of 4 rotation variants (90° increments). Creates an EditorOutModel
  * from the corresponding EditorInModel and links it to the model list.
@@ -2622,9 +2230,8 @@ void LevelGenerator::HideWalls(bool hide)
  * Rotation selects the corresponding EditorInModel width/length and bound
  * offsets before the output model is linked through Next.
  *
- * Address:   0x80059CE0, Size: 788 bytes (197 instructions)
- * Mangled:   AddModel__14LevelGeneratoriiiii
- * Demangled: void LevelGenerator::AddModel(int, int, int, int, int)
+ * Address:   0x80059CE0
+ * void LevelGenerator::AddModel(int, int, int, int, int)
  *
  * @param x  Grid X coordinate.
  * @param z  Grid Z coordinate.
@@ -2642,16 +2249,11 @@ void LevelGenerator::AddModel(int x, int z, int slot, int rot, int index)
     int xworld;
     int zworld;
     int yworld;
-    _14LevelGenerator_GridTab[z][x].modelIndex[slot] = (short)index;
+    LevelGenerator::GridTab[z][x].modelIndex[slot] = index;
     in_model = &SourceModelTab[index];
-    _14LevelGenerator_GridTab[z][x].rot[slot] = (unsigned char)rot;
+    LevelGenerator::GridTab[z][x].rot[slot] = rot;
 
-    out_model = static_cast<EditorOutModel *>(
-        ::CClass::operator new(sizeof(EditorOutModel)));
-    if (out_model != 0)
-    {
-        out_model = ::new (out_model) EditorOutModel(in_model, 0);
-    }
+    out_model = new EditorOutModel(in_model, 0);
 
     if (OutModelList == 0)
     {
@@ -2696,16 +2298,16 @@ void LevelGenerator::AddModel(int x, int z, int slot, int rot, int index)
     }
 
     out_model->HCell = in_model->h;
-    xworld = (x - 12) * _14LevelGenerator_GridCellWidth + xoff;
-    yworld = -slot * _14LevelGenerator_GridCellHeight;
-    zworld = (12 - z) * _14LevelGenerator_GridCellWidth - zoff;
+    xworld = (x - 12) * LevelGenerator::GridCellWidth + xoff;
+    yworld = -slot * LevelGenerator::GridCellHeight;
+    zworld = (12 - z) * LevelGenerator::GridCellWidth - zoff;
     out_model->XCell = x;
     out_model->YCell = slot;
     out_model->ZCell = z;
-    out_model->X = (short)xworld;
-    out_model->Y = (short)yworld;
-    out_model->Z = (short)zworld;
-    out_model->Rot = _14LevelGenerator_GridTab[z][x].rot[slot];
+    out_model->X = xworld;
+    out_model->Y = yworld;
+    out_model->Z = zworld;
+    out_model->Rot = LevelGenerator::GridTab[z][x].rot[slot];
 
     for (int n = z; n < z + out_model->LCell; n++)
     {
@@ -2720,52 +2322,27 @@ void LevelGenerator::AddModel(int x, int z, int slot, int rot, int index)
 }
 
 /**
- * KillModel__14LevelGeneratoriii
+ * Flag the output model in a map slot for deletion, and clear the slot and its
+ * grid entry.
  *
  * Address:   0x80059FF4
- * Mangled:   KillModel__14LevelGeneratoriii
- * Demangled: LevelGenerator::KillModel(int, int, int)
- *            Clear a model slot and invalidate the matching grid entry.
+ * LevelGenerator::KillModel(int, int, int)
  *
- * @param x  X coordinate.
- * @param z  Z coordinate.
+ * @param x  Grid X coordinate.
+ * @param z  Grid Z coordinate.
  * @param slot Vertical occupancy slot to clear.
  */
 void LevelGenerator::KillModel(int x, int z, int slot)
 {
-    int xSlotOffset = x * 5 + slot;
-    xSlotOffset <<= 2;
-    int zOffset = z * 15;
-    zOffset <<= 5;
-    xSlotOffset += zOffset;
-    EditorOutModel **slotPtr = (EditorOutModel **)&OutModelMap[0][0];
-    slotPtr = (EditorOutModel **)((char *)slotPtr + xSlotOffset);
-    asm volatile("" : "+r"(slotPtr));
-    register int one asm("$2") = 1;
-    register char *grid asm("$9") =
-        (char *)_14LevelGenerator_GridTab;
-    asm volatile("" : "+r"(grid));
-    int gridOffset = slot << 1;
-    int xGridOffset = x << 4;
-    gridOffset += xGridOffset;
-    register EditorOutModel *model asm("$8") = *slotPtr;
-    register int negOne asm("$3") = -1;
-    model->DeleteModelRequest = (void *)one;
-    register int zGridOffset asm("$2") = z * 3;
-    zGridOffset <<= 7;
-    gridOffset += zGridOffset;
-    gridOffset += (int)grid;
-    *slotPtr = 0;
-    *(short *)gridOffset = negOne;
+    OutModelMap[z][x].modelInSlot[slot]->DeleteModelRequest = true;
+    OutModelMap[z][x].modelInSlot[slot] = 0;
+    LevelGenerator::GridTab[z][x].modelIndex[slot] = -1;
 }
 
-// GCC emitted this private `CClass::~CClass` copy last in the owner's text, so
-// it stays at the end of the translation unit.
-static void __DOT__6CClass_8005A060(CClass *self, int __in_chrg)
-{
-    self->vtable = &LevelGen_BaseVTable;
-    if (__in_chrg & 1)
-    {
-        ::CClass::operator delete(self);
-    }
-}
+// Generated-region defaults and cell dimensions.
+int LevelGenerator::OutRegion = 0;
+int LevelGenerator::GridCellHeight = 0;
+int LevelGenerator::GridCellWidth = 0;
+
+/** Model-placement grid cleared by LevelGenerator::Init. */
+GridCell LevelGenerator::GridTab[EditorSide][EditorSide] = {{{0}}};

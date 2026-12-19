@@ -6,16 +6,8 @@ struct SLevel;
 struct SPreferences;
 struct SSaveGame;
 
-#ifdef FRONT_OWNER_DECLARATIONS
-#define FRONT_SHARED_STATE_DECL_ATTR
-#else
-#define FRONT_SHARED_STATE_DECL_ATTR __attribute__((section(".data")))
-#endif
-
 /** Whether gameplay is currently paused by the front end. */
-extern "C" int GamePaused FRONT_SHARED_STATE_DECL_ATTR; // 0x800D8C94
-
-#undef FRONT_SHARED_STATE_DECL_ATTR
+extern int GamePaused; // 0x800D8C94
 
 /** Memory-card payload selected by the front end. */
 enum ELoadAction
@@ -25,12 +17,6 @@ enum ELoadAction
     LOAD_GAME = 2,
 };
 
-/** Memory-card payload currently selected by the front end. */
-extern "C" ELoadAction GLoadAction;
-
-/** Whether the active replay is being streamed to disk. */
-extern "C" int VideoToDisk;
-
 /** Memory-card operation selected by the front end. */
 enum ESaveAction
 {
@@ -38,22 +24,118 @@ enum ESaveAction
     SAVE_GAME = 1,
 };
 
-/** Draw the demo-build label over the current front-end screen. */
+/** Which menu, save step or end-of-level sequence the front end is running. */
+enum EPausedStatus
+{
+    STATUS_NORMAL = 0,
+    STATUS_PAUSEDMENU = 1,
+    STATUS_SKIPTORESTART = 2,
+    STATUS_REALLYQUIT = 3,
+    STATUS_PADUNPLUGGED = 4,
+    STATUS_SAVEGAME = 5,
+    STATUS_QUITSAVE = 6,
+    STATUS_MEDALSAVE = 7,
+    STATUS_ENDLEVELFADESCREEN = 8,
+    STATUS_DOSAVEFADESCREEN = 9,
+    STATUS_NOSAVEFADESCREEN = 10,
+    STATUS_GOTTAPE = 11,
+    STATUS_TAPESAVE = 12,
+    STATUS_STATS = 13,
+    STATUS_ENDINGSCREEN = 14,
+    STATUS_VIDEOSCREEN = 15,
+    STATUS_VIDEOSCREEN2 = 16,
+    STATUS_REALLYMAINMENU = 17,
+    STATUS_MEMCARDMENUS = 18,
+    STATUS_ENDHEAT = 19,
+    STATUS_ENDHEATREPLAY = 20,
+    STATUS_ENDHEATJUDGES = 21,
+    STATUS_ENDHEATLADDER = 22,
+    STATUS_ENDHEATWINLOSE = 23,
+    STATUS_ENDHEATMENU = 24,
+    STATUS_ENDHEATVIDEOMENU = 25,
+    STATUS_BEGINHEAT = 26,
+    STATUS_MPC_BEGIN = 27,
+    STATUS_MPC_BEGINHEAT = 28,
+    STATUS_MPC_JUDGES = 29,
+    STATUS_MPC_LADDER = 30,
+    STATUS_MPC_LADDERFINAL = 31,
+    STATUS_MPC_SWITCH = 32,
+    STATUS_MPC_ENDHEAT = 33,
+    STATUS_MPC_WINNER = 34,
+    STATUS_ENDGAME = 35,
+    STATUS_ENDGAMEALLGOLD = 36,
+    STATUS_ENDGAMEPLAYERMOVIE = 37,
+    STATUS_ENDGAMEBAILMOVIE = 38,
+    STATUS_ENDGAMESAVE = 39,
+    STATUS_ENDGAMECREDITS = 40,
+    STATUS_STARTHORSE = 41,
+    STATUS_CHANGEHORSEWORD = 42,
+    STATUS_LOADSUCCESS = 43,
+    STATUS_LOADFAILED = 44,
+    STATUS_HIGHSCORE = 45,
+    STATUS_SETSOUNDLEVELS = 46,
+    STATUS_DUMMY = 47,
+};
+
+/** Memory-card menu state machine: saving, loading and file selection. */
+enum EMemCardState
+{
+    SVSTATUS_CHECKINGCARDPAUSE = 0,
+    SVSTATUS_CHECKINGCARD = 1,
+    SVSTATUS_ENTERNAME = 2,
+    SVSTATUS_OKTOOVERWRITE = 3,
+    SVSTATUS_SAVING = 4,
+    SVSTATUS_SAVING2 = 5,
+    SVSTATUS_SAVEFAILED = 6,
+    SVSTATUS_SAVECOMPLETED = 7,
+    SVSTATUS_CARDFULL = 8,
+    SVSTATUS_INSERTCARD = 9,
+    SVSTATUS_UNFORMATTEDCARD = 10,
+    SVSTATUS_FORMATTING = 11,
+    SVSTATUS_FORMATFAILED = 12,
+    SVSTATUS_FORMATSUCCEEDED = 13,
+    SVSTATUS_DELETEQUERY = 14,
+    LVSTATUS_CHECKINGCARDPAUSE = 15,
+    LVSTATUS_CHECKINGCARD = 16,
+    LVSTATUS_INSERTCARD = 17,
+    LVSTATUS_UNFORMATTEDCARD = 18,
+    LVSTATUS_NOFILES = 19,
+    LVSTATUS_SELECTFILE = 20,
+    LVSTATUS_LOADING = 21,
+    LVSTATUS_LOADFAILED = 22,
+    LVSTATUS_LOADCOMPLETED = 23,
+    LVSTATUS_FULLCARDCHECK = 24,
+    LVSTATUS_FULLCARDWARNING = 25,
+    LVSTATUS_HIRESREFRESH1 = 26,
+    LVSTATUS_HIRESREFRESH2 = 27,
+    LVSTATUS_HIRESREFRESH3 = 28,
+    LVSTATUS_BUILDMENU = 29,
+    LCSTATUS_CHECKINGCARDPAUSE = 30,
+    LCSTATUS_CHECKINGCARD = 31,
+    LCSTATUS_INSERTCARD = 32,
+    LCSTATUS_NOFILES = 33,
+    LCSTATUS_SELECTFILE = 34,
+    LCSTATUS_LOADING = 35,
+    LCSTATUS_LOADFAILED = 36,
+    LCSTATUS_LOADCOMPLETED = 37,
+};
+
+/** Flash the "demo mode" caption while a demo is running. */
 void Front_PrintDemo(void);
 
-/** Replace the current front-end background and return its load status. */
+/** Show a full-screen image briefly; the int result is never set. */
 int Front_DisplayScreen(char *name);
 
-/** Clear both display buffers and their ordering tables. */
+/** Clear video memory to black. */
 void Front_ClearScreen(void);
 
-/** Wait for the front-end display buffers to reach a synchronized state. */
+/** Flicker synchronisation before a hi-res frame is drawn; does nothing. */
 void FlickerSync(void);
 
-/** Apply one saved preference record to the active front end. */
+/** Apply a save record's preferences to the game; does nothing. */
 void Front_SetPreferences(const SPreferences &preferences);
 
-/** Initialize the front-end menu and display state. */
+/** Reset the saved game states and build the front-end menus for a level. */
 void Front_Init(void);
 
 /** Draw the standard go-back and select prompts. */
@@ -71,10 +153,10 @@ void Front_SwitchOnEndHeat(void);
 /** Enter the normal end-level menu. */
 void Front_SwitchOnEndLevelMenu(void);
 
-/** Enter the start-level menu. */
+/** Open the HORSE turn screen at the start of a go. */
 void Front_SwitchOnStartLevelMenu(void);
 
-/** Draw the current HORSE word state. */
+/** Open the HORSE word-entry screen. */
 void Front_PrintHorseLetters(void);
 
 /** Enter the saved-video playback screen. */
@@ -86,7 +168,7 @@ void Front_Update(void);
 /** Snapshot the current gameplay and preference state. */
 void Front_SaveGameState(void);
 
-/** Restore gameplay and preference state from one saved game. */
+/** Load the level described by a save record and wait for the player. */
 void Front_LoadGame(SSaveGame *game);
 
 /** Decode the shared front-end button actions for one frame. */
@@ -94,65 +176,46 @@ void Front_GetButtons(int &activated, int &goBack, int &anyButton,
                       int &start);
 
 /** Select which payload the memory-card loader should read. */
-void Front_SetLoadAction(ELoadAction action);
+void Front_SetLoadAction(ELoadAction LoadAction);
 
 /** Select which payload the memory-card writer should save. */
-void Front_SetSaveAction(ESaveAction action);
+void Front_SetSaveAction(ESaveAction SaveAction);
 
-/** Replace the active save-name buffer with one SJIS title. */
-void Front_SetSJISName(char *name);
-
-/** Clear the saved-video restart state. */
-void Front_ClearGVideoRestartData(void);
-
-/** Clear the front end's pending soft-reset state. */
-void ClearSoftReset(void);
-
-/** Select the level presented by the loading screen. */
-void LoadingScreen_SetCurrentLevel(int level, int mode, int unused);
-
-#endif // FRONT_INC_H
-
-// Memory-card owners opt in after defining their shared state enums.
-#if defined(FRONT_MEMCARD_API) && !defined(FRONT_MEMCARD_API_EMITTED)
-#define FRONT_MEMCARD_API_EMITTED
+/** Normalize the active save name and write it into a Shift-JIS card title. */
+void Front_SetSJISName(char *SJISName);
 
 /** Advance the memory-card state machine and return its front-end status. */
 EPausedStatus Front_MemCardUpdate(void);
 
 /** Initialize the memory-card menus for one save or load operation. */
-void Front_InitMemCardMenus(int resolution, EMemCardState startState,
-                            EPausedStatus returnToState);
+void Front_InitMemCardMenus(int Resolution, EMemCardState StartState,
+                            EPausedStatus ReturnToState);
 
 /** Draw the active low-resolution memory-card menu. */
 void Front_MemCardDisplay(void);
 
-#endif // FRONT_MEMCARD_API && !FRONT_MEMCARD_API_EMITTED
+/** Clear the saved-video restart state. */
+void Front_ClearGVideoRestartData(void);
 
-#ifdef FRONT_DECLARE_DEFAULT_GAME_STATE_VIEW
-/** Read-only owner view of FRONT's target-proven default save payload. */
-extern SSaveGame DefaultGameState;
+/** Clear a pending soft reset; does nothing. */
+void ClearSoftReset(void);
 
-#undef FRONT_DECLARE_DEFAULT_GAME_STATE_VIEW
-#endif
+/** Tell the loading screen which level is about to load; does nothing. */
+void LoadingScreen_SetCurrentLevel(int level, int mode, int unused);
 
-#ifdef FRONT_DECLARE_CMENU_VTABLE_ADDRESS_VIEWS
-#ifndef FRONT_CMENU_VTABLE_ABI_TYPE
-#error FRONT_DECLARE_CMENU_VTABLE_ADDRESS_VIEWS requires a vtable type
-#endif
+/** Run the loading screen; does nothing. */
+void LoadingScreen_Main(void);
 
-/** Typed owner view of FRONT's CMenu virtual table. */
-namespace FrontCMenuVTableOwner
-{
-extern "C" FRONT_CMENU_VTABLE_ABI_TYPE __vt_5CMenu;
-}
+/** Clear the HORSE game's player, letter, score and word state. */
+void Horse_Reset(void);
 
-/** Integer owner view preserving FRONT's constructor/destructor arithmetic. */
-namespace FrontCMenuVTableAddressView
-{
-extern "C" int __vt_5CMenu;
-}
+/** Draw both players' HORSE words with the letter counts in pNumLetters. */
+void Horse_DisplayWords(int *pNumLetters);
 
-#undef FRONT_CMENU_VTABLE_ABI_TYPE
-#undef FRONT_DECLARE_CMENU_VTABLE_ADDRESS_VIEWS
-#endif
+/** Return true during a single-player competition. */
+bool InCompetition(void);
+
+/** On level 8, execute the RE_START_FRIG restart without moving RestartNode. */
+void RestartCompFrig(void);
+
+#endif // FRONT_INC_H

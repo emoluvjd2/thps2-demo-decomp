@@ -1,9 +1,6 @@
-// FILEIO.cpp -- Reconstructed translation unit
-// Original: FILEIO.CPP
-// Functions: 11 reconstructed entries
-// Address range: 0x8004DC70 - 0x8004E4D4
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// FILEIO.cpp -- File loading: WAD directory lookup, asynchronous CD sector
+// reads and files taken from the loaded PRE archive.
+// Object: FILEIO.CPP, text 0x8004DC70-0x8004E4D4
 
 #include "DEBUG.h"
 #include "GAMEFMV.h"
@@ -16,138 +13,63 @@
 #include <LIBETC.H>
 #include <LIBGPU.H>
 
-// === SDK declarations and owner-local address views ===
-/** First-byte view that preserves the original GP-relative buffer accesses. */
-extern char FileSubDirName;
-
 // Called external functions
 #include <STDIO.H>
 #include <STRINGS.H>
-
-// Source-owned WAD directory and absolute-addressed views
-/** In-memory copy of the WAD directory, populated during FileIO_Init. */
-char Directory[22528]
-    __attribute__((section(".data"))) = {0};
 #include "PREMGR.h"
-#define REDBOOKSTATE_DECLARE_VSYNC_SECTOR_CHECK
-#define REDBOOKSTATE_DECLARE_XA_MODE_SET
 #include "REDBOOKSTATE.h"
 
-// These two eight-byte objects need incomplete absolute-addressed use views:
-// exposing their owner sizes before the functions would make GCC select GP
-// addressing under `-G8`.
-extern RECT FileIO_CdModeRect[];
-extern int FileIO_OpenDbgStr[];
+// Public interface and file-state declarations.
+#include "FILEIO.h"
 
-// MEM diagnostic globals.  MAIN.SYM names the containing arrays HeapDefs and
-// Used; these scalar aliases preserve the original interleaved heap stride
-// while exposing the individual fields used by this diagnostic hot path.
-#define MEM_HEAP_SCALARS_ABSOLUTE_DECLARATION
-#include "MEM.h"
+// WAD directory, PRE archive manager and XA flags
+/** In-memory copy of the WAD directory, populated during FileIO_Init. */
+char Directory[22528] = {0};
 
-/** Original host-path template retained by the debug file loader. */
-static char FilePathPattern[28] __attribute__((section(".rdata"))) =
-    "c:\\psx\\sk2demo\\????????.???";
-
-/** Heap diagnostic format used while starting an asynchronous load. */
-static char FileIO_LoadDbgStr[36]
-    __attribute__((section(".rdata"))) =
-    " Heaps: Small(0) %d, Large(1) %d";
-
-/** Complete initialized FILEIO small-data contribution in target order. */
+/** Initialized file-loader state. */
 char *Where = 0;
 int CurrentPos = 0;
 int Loading = 0;
-static char *FilePath = FilePathPattern;
+/** Host-path template used by the debug file loader. */
+static char *FilePath = "c:\\psx\\sk2demo\\????????.???";
 static int FileOpen = 0;
 static int SectorsPerFrame = 4;
 static int ReadSyncFailures = 0;
-int SpoolerBlocksFileIO = 0;
+bool SpoolerBlocksFileIO = false;
 int LoadFromPRE = 0;
 char *ThePREFile = 0;
 int ThePREFileSize = 0;
 
-static char FileIO_InitErrStr[16]
-    __attribute__((section(".sdata"))) = "Retry CdInit\n";
-static char FileIO_WadName[12]
-    __attribute__((section(".sdata"))) = "\\CD.HED;1";
-static char FileIO_WadName2[12]
-    __attribute__((section(".sdata"))) = "\\CD.WAD;1";
-static char FileIO_DebugFmt[12]
-    __attribute__((section(".sdata"))) = "fileio.cpp";
-namespace FileIOAddressViewOwners
-{
-extern "C"
-{
-static RECT FileIO_CdModeRect[1]
-    __attribute__((section(".sdata"))) = {
-        {485, 18, 10, 10},
-    };
-static char FileIO_OpenDbgStr[8]
-    __attribute__((section(".sdata"))) = "(%d) ";
-}
-}
-
-int FileIO_Size = 0;
-char *Opening = 0;
-int LastLoading = 0;
-
 /**
- * Zero-initialized FILEIO request state in its complete target `.sbss` order.
- *
- * MAIN.SYM records every entry as owner-local.  FileSubDirName keeps its
- * storage view separate from the scalar declaration above because GCC's
- * `-G8` decision depends on the declared object size.
+ * File-local request state.
  */
-namespace FileIOAddressViewOwners
-{
-extern "C"
-{
-static char FileSubDirName[16]
-    __attribute__((section(".sbss")));
-}
-}
-static int FirstChar
-    __attribute__((section(".sbss")));
-static unsigned int FileID
-    __attribute__((section(".sbss")));
-static int FileSize
-    __attribute__((section(".sbss")));
-static int Remainder
-    __attribute__((section(".sbss")));
-static int NewLoad
-    __attribute__((section(".sbss")));
-static int WadStart
-    __attribute__((section(".sbss")));
-static CdlLOC FileStart
-    __attribute__((section(".sbss")));
-static unsigned long *Dest
-    __attribute__((section(".sbss")));
-static int NumSectors
-    __attribute__((section(".sbss")));
-static int Start
-    __attribute__((section(".sbss")));
+static char FileSubDirName[16];
+static int FirstChar;
+static short FileID;
+static int FileSize;
+static int Remainder;
+static int NewLoad;
+static int WadStart;
+static CdlLOC FileStart;
+static unsigned long *Dest;
+static int NumSectors;
+static int Start;
 
-// Public owner interface. Keep this encounter point aligned with the
-// original forward-declaration block.
-#define FILEIO_OWNER_DECLARATIONS
-#include "FILEIO.h"
-#undef FILEIO_OWNER_DECLARATIONS
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
+ * Opens a file and loads all of it into a new heap buffer, waiting for the
+ * read to finish.  The buffer is then shrunk to the file's size rounded up to
+ * a four-byte boundary.
  *
  * Address: 0x8004DC70
- * Mangled: FileIO_OpenLoad__FPc
  *
- * @param pName  Asset / object name string.
+ * @param pName  Name of the file to load.
  * @return Newly allocated buffer containing the complete file.
  */
 char *FileIO_OpenLoad(char *pName) {
     int size = FileIO_Open(pName);
-    char *pMemory = reinterpret_cast<char *>(
-        Mem_New((unsigned int)size, 1, 1));
+    char *pMemory = (char *)Mem_New(size, 1, 1);
     FileIO_Load(pMemory);
     FileIO_Sync();
     unsigned int mask = 0x00FFFFFC;
@@ -158,93 +80,69 @@ char *FileIO_OpenLoad(char *pName) {
     return pMemory;
 }
 
-
 /**
- * Case-insensitive WAD directory search. Returns 1 if found, 0 if end-of-table.
+ * Case-insensitive WAD directory search.
  *
  * Address: 0x8004DCD4
- * Mangled: CD_There__FPc
  *
- * @param filename  Filename string.
+ * @param filename  Name of the file to look for.
  * @return 1 if the file is present, 0 at the directory sentinel.
  */
 int CD_There(char *filename) {
-    register unsigned char *name asm("$7") = (unsigned char *)filename;
-    asm volatile("" : "+r"(name));
-    unsigned char *table = (unsigned char *)Directory;
-    unsigned char c1, c2;
-    int aligned;
-    int align_mask;
-    int sentinel;
+    char *header = Directory;
+    char *scan = filename;
 
-    if (*name == 0) goto done;
+    if (*scan != 0) {
+    next_character:
+        do {
+            char letter = *scan++;
+            char checkletter = *header++;
 
-outer:
-    align_mask = -4;
-    sentinel = 0xFF;
+            if (letter >= 'A' && letter <= 'Z') letter += 'a' - 'A';
+            if (checkletter >= 'A' && checkletter <= 'Z') checkletter += 'a' - 'A';
 
-compare:
-    c1 = *name++;
-    c2 = *table++;
-    if ((unsigned int)(c1 - 0x41) < 0x1a) {
-        c1 = (c1 + 0x20) & 0xFF;
+            if (checkletter != letter) {
+                scan = filename;
+                while (*header++) {
+                }
+                header = (char *)(((int)header + 3) & 0xfffffffc) + 8;
+
+                if (*header == 255) return 0;
+            } else {
+                if (*scan != 0) goto next_character;
+                if (*header != 0) {
+                    scan = filename;
+                    while (*header++) {
+                    }
+                    header = (char *)(((int)header + 3) & 0xfffffffc) + 8;
+
+                    if (*header == 255) return 0;
+                }
+            }
+        } while (*scan);
     }
-    if ((unsigned int)(c2 - 0x41) < 0x1a) {
-        c2 = (c2 + 0x20) & 0xFF;
-    }
 
-    if (c2 != c1) {
-        name = (unsigned char *)filename;
-    skip_str:
-        aligned = *table++;
-        if (aligned != 0) goto skip_str;
-        goto align_entry;
-    }
-
-    if (*name != 0) goto outer;
-
-    // Filename exhausted - check if table string also ended
-    if (*table == 0) goto next_entry;
-
-    // Table has more chars - skip rest
-    name = (unsigned char *)filename;
-    table++;
-skip_rest:
-    aligned = *table++;
-    if (aligned != 0) goto skip_rest;
-
-align_entry:
-    aligned = ((int)table + 3) & align_mask;
-    table = (unsigned char *)(aligned + 8);
-    if (*table == sentinel) return 0;
-
-next_entry:
-    if (*name != 0) goto compare;
-
-done:
     return 1;
 }
 
-
 /**
- *
+ * Set SectorsPerFrame, the number of CD n to handle per frame, which
+ * starts at 4. The front end raises it to 2000 while a level loads and sets
+ * it back to 4 afterwards.
  *
  * Address: 0x8004DDC0
- * Mangled: FileIO_SetSectorsPerFrame__Fi
  *
- * @param n  Count.
+ * @param n  New n-per-frame count.
  */
-void FileIO_SetSectorsPerFrame(int sectors) {
-    SectorsPerFrame = sectors;
+void FileIO_SetSectorsPerFrame(int n) {
+    SectorsPerFrame = n;
 }
-
 
 /**
  * Initialize the CD subsystem, load the WAD directory, and locate the main WAD.
  * Failed initialization and file searches are retried after short VSync waits.
  *
  * Address: 0x8004DDCC
- * Mangled: FileIO_Init__Fv
  */
 void FileIO_Init(void) {
     CdlFILE fp;
@@ -255,7 +153,7 @@ void FileIO_Init(void) {
     CdSetDebug(0);
 
     while (CdInit() == 0) {
-        printf(FileIO_InitErrStr);
+        printf("Retry CdInit\n");
         i = 0;
         do {
             VSync(0);
@@ -263,7 +161,7 @@ void FileIO_Init(void) {
         } while (i < 100);
     }
 
-    while (CdSearchFile(&fp, FileIO_WadName) == 0) {
+    while (CdSearchFile(&fp, "\\CD.HED;1") == 0) {
         while (CdInit() == 0) {
             i = 0;
             do {
@@ -279,14 +177,14 @@ void FileIO_Init(void) {
     }
 
     nsector = (unsigned int)(fp.size + 0x7FF) >> 11;
-    CdControl(2, reinterpret_cast<u_char *>(&fp.pos), 0);
-    CdRead(nsector, reinterpret_cast<u_long *>(Directory), 0x80);
+    CdControl(2, (u_char *)&fp.pos, 0);
+    CdRead(nsector, (u_long *)Directory, 128);
 
     while (CdReadSync(1, 0) > 0) {
         VSync(0);
     }
 
-    while (CdSearchFile(&fp, FileIO_WadName2) == 0) {
+    while (CdSearchFile(&fp, "\\CD.WAD;1") == 0) {
         i = 0;
         do {
             VSync(0);
@@ -298,14 +196,14 @@ void FileIO_Init(void) {
     ReadSyncFailures = 0;
 }
 
-
 /**
  * Open an asset from the loaded PRE archive or locate it in the WAD table.
+ * Sets FileIO_Size to the file's exact size.  Reaching the end of the WAD
+ * directory without a match fills a small box in each display buffer blue.
  *
  * Address: 0x8004DF24
- * Mangled: FileIO_Open__FPCc
  *
- * @param filename  Filename string.
+ * @param filename  Name of the file to open.
  * @return Exact PRE size, or the sector-rounded CD transfer size.
  */
 int FileIO_Open(const char *filename) {
@@ -314,8 +212,8 @@ int FileIO_Open(const char *filename) {
     int len;
 
     CurrentPos = 0;
-    // Debug_String's target ABI predates this function's const-qualified path.
-    Debug_String(const_cast<char *>(filename), 0x159, FileIO_DebugFmt);
+    // Debug_String takes a non-const string.
+    Debug_String((char *)filename, 345, "fileio.cpp");
 
     // Check PRE file first
     LoadFromPRE = 0;
@@ -330,12 +228,12 @@ int FileIO_Open(const char *filename) {
     }
 
     // WAD directory search
-    Debug_String(const_cast<char *>(filename), 0x174, FileIO_DebugFmt);
+    Debug_String((char *)filename, 372, "fileio.cpp");
     {
         unsigned int first;
         header = Directory;
         Opening = (char *)filename;
-        first = *(unsigned char *)filename;
+        first = *filename;
         scan = (char *)filename;
         if (first != 0) {
         next_character:
@@ -352,8 +250,8 @@ int FileIO_Open(const char *filename) {
                 }
                 header = (char *)(((int)header + 3) & 0xfffffffc) + 8;
 
-                if ((unsigned char)*header == 255) {
-                    RECT rect = FileIO_CdModeRect[0];
+                if (*header == 255) {
+                    RECT rect = {485, 18, 10, 10};
                     ClearImage(&rect, 0, 0, 255);
                     rect.y += 256;
                     ClearImage(&rect, 0, 0, 255);
@@ -368,8 +266,8 @@ int FileIO_Open(const char *filename) {
                     }
                     header = (char *)(((int)header + 3) & 0xfffffffc) + 8;
 
-                    if ((unsigned char)*header == 255) {
-                        RECT rect = FileIO_CdModeRect[0];
+                    if (*header == 255) {
+                        RECT rect = {485, 18, 10, 10};
                         ClearImage(&rect, 0, 0, 255);
                         rect.y += 256;
                         ClearImage(&rect, 0, 0, 255);
@@ -386,23 +284,16 @@ int FileIO_Open(const char *filename) {
     len = *(int *)header;
     FileIO_Size = len;
     NumSectors = (len + 2048 - 1) / 2048;
-    {
-        // $5 pin: the sector-rounded size must live in $a1 (not reuse len's
-        // $v0) so the Pad lbu can schedule ahead of the sll/store sequence.
-        register int rounded asm("$5") = NumSectors * 2048;
+    FileSize = NumSectors * 2048;
+    FileOpen = 1;
 
-        FileSize = rounded;
-        FileOpen = 1;
-
-        if (Pad[0].LeftTwo.Pressed != 0) {
-            printf((const char *)FileIO_OpenDbgStr);
-        }
+    if (Pad[0].LeftTwo.Pressed != 0) {
+        printf("(%d) ", FileSize);
     }
 
-    Debug_String(const_cast<char *>(filename), 0x20F, FileIO_DebugFmt);
+    Debug_String((char *)filename, 527, "fileio.cpp");
     return FileSize;
 }
-
 
 /**
  * Start loading the open file into the requested destination.
@@ -410,7 +301,6 @@ int FileIO_Open(const char *filename) {
  * state machine advanced by FileIO_Continue.
  *
  * Address: 0x8004E19C
- * Mangled: FileIO_Load__FPv
  *
  * @param where  Destination buffer for the open file.
  */
@@ -425,11 +315,11 @@ void FileIO_Load(void *where) {
 
     {
         // Debug memory usage
-        int Free0 = MemTop - MemBottom - MemUsed;
-        int Free1 = (&MemTop)[2] - (&MemBottom)[2] - (&MemUsed)[1];
+        int Free0 = HeapDefs[0][1] - HeapDefs[0][0] - Used[0];
+        int Free1 = HeapDefs[1][1] - HeapDefs[1][0] - Used[1];
 
         if (Pad[0].LeftTwo.Pressed != 0) {
-            printf((const char *)FileIO_LoadDbgStr, Free0, Free1);
+            printf(" Heaps: Small(0) %d, Large(1) %d", Free0, Free1);
         }
     }
 
@@ -451,32 +341,29 @@ void FileIO_Load(void *where) {
     FileIO_Continue();
 }
 
-
 /**
+ * Reports whether a file is listed in the WAD directory, ignoring case.  The
+ * loaded PRE archive is not searched.
  *
  * Address: 0x8004E2A8
- * Mangled: FileIO_Exists__FPc
  *
- * @param filename  Filename string.
- * @return Nonzero when the file exists on the active medium.
+ * @param filename  Name of the file to look for.
+ * @return 1 when the name is in the WAD directory, 0 otherwise.
  */
 int FileIO_Exists(char *filename) {
     return CD_There(filename);
 }
-
 
 /**
  * Advance the asynchronous CD-read state machine by one step.
  * Read failures are retried and signaled by flashing the screen red.
  *
  * Address: 0x8004E2C8
- * Mangled: FileIO_Continue__Fv
  */
 void FileIO_Continue(void) {
     int ReadError;
     unsigned char result[100];
     int status;
-    RECT rect;
 
     if (LoadFromPRE) {
         Loading = 0;
@@ -493,13 +380,13 @@ void FileIO_Continue(void) {
 
 case1:
     CurrentPos = 0;
-    if (CdControl(2, reinterpret_cast<u_char *>(&FileStart), 0) == 0) {
+    if (CdControl(2, (u_char *)&FileStart, 0) == 0) {
         ReadError = 1;
         goto do_retry;
     }
     Loading = 2;
 case2:
-    if (CdRead(NumSectors, Dest, 0x180) == 0) {
+    if (CdRead(NumSectors, Dest, 384) == 0) {
         ReadError = 1;
         Loading = 1;
         goto do_retry;
@@ -520,14 +407,11 @@ case3:
             } else {
                 if (status < 0) {
                     ReadSyncFailures++;
-                    ReadError = 1;
-                    if (ReadSyncFailures < 5) goto do_retry;
-                    {
-                        int busyOne = 1;
-                        asm volatile("" : "+r"(busyOne));
+                    if (ReadSyncFailures >= 5) {
                         ReadSyncFailures = 0;
-                        Loading = busyOne;
+                        Loading = 1;
                     }
+                    ReadError = 1;
                 } else {
                     // result == 0: read complete
                     CurrentPos = FileSize;
@@ -538,20 +422,20 @@ case3:
 
 do_retry:
     if (ReadError) {
-        rect = FileIO_CdModeRect[0];
+        RECT rect = {485, 18, 10, 10};
         ClearImage(&rect, 0xFF, 0, 0);
-        rect.y += 0x100;
+        rect.y += 256;
         ClearImage(&rect, 0xFF, 0, 0);
     }
     return;
 }
 
-
 /**
+ * Waits for the load started by FileIO_Load to finish.  A PRE-backed load has
+ * already been copied, so only the loading flags are cleared; a CD load is
+ * stepped with FileIO_Continue until Loading drops to zero, then once more.
  *
  * Address: 0x8004E478
- * Mangled: FileIO_Sync__Fv
- *
  */
 void FileIO_Sync(void) {
     if (LoadFromPRE) {
@@ -567,26 +451,31 @@ void FileIO_Sync(void) {
     }
 }
 
-
 /**
- *
+ * Returns the subdirectory name last stored by FileIO_SetSubDir.
  *
  * Address: 0x8004E4C8
- * Mangled: FileIO_GetSubDir__Fv
  *
+ * @return Pointer to the 16-byte subdirectory name buffer.
  */
 char *FileIO_GetSubDir(void) {
-    return &FileSubDirName;
+    return FileSubDirName;
 }
-
 
 /**
+ * Stores a subdirectory name for later retrieval with FileIO_GetSubDir.
+ * Callers save the previous name first and restore it when they are done.
  *
  * Address: 0x8004E4D4
- * Mangled: FileIO_SetSubDir__FPc
  *
- * @param subDir  Subdirectory prefix used for subsequent file operations.
+ * @param subDir  Subdirectory name; copied without a length check into a
+ *                16-byte buffer.
  */
 void FileIO_SetSubDir(char *subDir) {
-    strcpy(&FileSubDirName, subDir);
+    strcpy(FileSubDirName, subDir);
 }
+
+/** Exact size and name of the file being opened, and the previous Loading state. */
+int FileIO_Size = 0;
+char *Opening = 0;
+int LastLoading = 0;

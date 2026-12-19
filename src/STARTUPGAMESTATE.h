@@ -1,15 +1,16 @@
-// Shared startup save-game state owned by the front end.
+// Save-game state the front end hands to game startup.
 #ifndef STARTUPGAMESTATE_INC_H
 #define STARTUPGAMESTATE_INC_H
 
 #include "SAVEGAME.h"
 
+/** Initial state and preferences copied into a new game. */
+extern const SSaveGame DefaultGameState;
+
 /**
  * Save-game state transferred between front-end and gameplay startup.
  *
- * FRONT.cpp fixes the owning definition in `.data`.  Keeping the complete
- * 136-byte type here preserves the consumers' absolute-address imports and
- * their original external-symbol size metadata.
+ * Defined by FRONT.cpp.
  */
 extern SSaveGame StartupGameState;
 

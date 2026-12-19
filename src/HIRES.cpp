@@ -1,9 +1,6 @@
-// HIRES.cpp -- Reconstructed translation unit
-// Original: HIRES.CPP
-// Functions: 5 reconstructed entries
-// Address range: 0x800632BC - 0x800633B8
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// HIRES.cpp -- 640x480 front-end shell: ordering-table clear and draw, the
+// title-screen entry point, and launching a level from the front end.
+// Object: HIRES.CPP, text 0x800632BC-0x800633B8
 
 #include "HIRES.h"
 #include <STDDEF.H>
@@ -13,74 +10,76 @@
 
 #include "SVIEWPORT.h"
 
-#define DB_BUFFER_LAYOUT
 #include "DB.h"
-#undef DB_BUFFER_LAYOUT
-#define STATS_LEVELS_READ_ONLY
+#include "ORDERINGTABLE.h"
 #include "STATS.h"
-#undef STATS_LEVELS_READ_ONLY
-
 #include "STARTUPGAMESTATE.h"
-/** The complete element layout proves stride; this TU does not need the bound. */
 #include "DOUBLEBUFFER.h"
 #include "PDOUBLEBUFFER.h"
-#define GLEVEL_OWNER_DECLARATION
 #include "GLEVEL.h"
-
-/** Cross-owner front-end services used by the high-resolution shell. */
 #include "FRONT.h"
 #include "SFX.h"
 #include "FRONTEND2.h"
-
 #include "MAIN.h"
 #include "RFRONT.h"
+#define STATS_LEVELS_READ_ONLY
+#undef STATS_LEVELS_READ_ONLY
 
 enum {
     HiresOrderingTableDrawOffset = 4096,
-    HiresCachedAddressMask = 0x7FFFFFFF,
 };
 
 /** Projection used while rendering the high-resolution front end. */
-SViewport HiResViewport __attribute__((section(".data"))) = {
-    640, 480, 0, 0, 10, 30000, 0x0D55, 0, 0, 0,
+SViewport HiResViewport = {
+    640, 480, 0, 0, 10, 30000, 3413, 0, 0, 0,
 };
 
-/** Skater-region table retained by the high-resolution shell. */
-int SkaterRegion[HiresSkaterRegionCount]
-    __attribute__((section(".data"))) = {};
+/** Region value for each of the 14 skaters, all initially zero. */
+int SkaterRegion[HiresSkaterRegionCount] = {};
 
-/** Default VAB loaded while the high-resolution title screen is active. */
-static char SFXDataPath[] __attribute__((section(".sdata"))) = "shell.vab";
+int GLevel;
 
 /**
- * Reserved initialization hook for high-resolution rendering.
+ * High-resolution rendering initialization hook, called before the title
+ * screen starts; does nothing.
  *
- * @param clear_screen Whether the caller requested an initial screen clear.
+ * Address:   0x800632BC
+ * HiRes_Init(bool)
+ *
+ * @param clear_screen  Whether the caller wants the screen cleared first
+ *                      (unused).
  */
 void HiRes_Init(bool clear_screen)
 {
 }
 
 /**
- * Clears the current high-resolution ordering table.
+ * Clears the current double buffer's panel ordering table.
+ *
+ * Address:   0x800632C4
+ * HiRes_ClearOTag(void)
  */
 void HiRes_ClearOTag(void)
 {
-    ClearOTagR(reinterpret_cast<unsigned long *>(pDoubleBuffer->PanelOT),
-              Db_OTSize());
+    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT, Db_OTSize());
 }
 
 /**
- * Presents the current high-resolution ordering table, selects the next double
- * buffer, refreshes pPoly, and polls the host after the draw submission.
+ * Draws the current double buffer's ordering table, then swaps to the other
+ * double buffer, points pPoly at its primitive area, and polls the host.
+ *
+ * The draw follows a flicker sync and a GPU reset.
+ *
+ * Address:   0x800632FC
+ * HiRes_DrawOTag(void)
  */
 void HiRes_DrawOTag(void)
 {
     FlickerSync();
     ResetGraph(1);
     SDoubleBuffer *currentBuffer = pDoubleBuffer;
-    DrawOTag(reinterpret_cast<unsigned long *>(
-        currentBuffer->OrderingTable + HiresOrderingTableDrawOffset));
+    DrawOTag((unsigned long *)(currentBuffer->OrderingTable +
+                               HiresOrderingTableDrawOffset));
 
     SDoubleBuffer *newBuffer = DoubleBuffer;
     currentBuffer = pDoubleBuffer;
@@ -88,24 +87,25 @@ void HiRes_DrawOTag(void)
     {
         newBuffer++;
     }
-    pPoly = reinterpret_cast<unsigned int *>(
-        reinterpret_cast<unsigned int>(newBuffer->Polys) &
-        HiresCachedAddressMask);
+    pPoly = Db_GetDmaPolyAddress(newBuffer);
     pDoubleBuffer = newBuffer;
     PollHost();
 }
 
 /**
- * Initializes the front end, resets its demo timer, loads sound data, and
- * enters the title-screen loop.
+ * Initializes the front end, resets the demo timer, loads the shell
+ * sound bank, and runs the front-end main loop.
+ *
+ * Address:   0x8006337C
+ * HiRes_TitleScreen(void)
  */
 void HiRes_TitleScreen(void)
 {
-    RECT r; // Original scratch rectangle retained in the frame layout.
+    RECT r; // Unused.
 
     Front_Init();
     ResetMainDemoTimer();
-    SFX_Init(SFXDataPath);
+    SFX_Init("shell.vab");
     FrontEnd2_Main();
 }
 
@@ -113,8 +113,11 @@ void HiRes_TitleScreen(void)
  * Selects the startup level and skater, copies the level trigger filename,
  * clears the restart name, and launches gameplay.
  *
- * @param Selected Index of the level to launch.
- * @param guy Index of the selected skater.
+ * Address:   0x800633B8
+ * kickIt(int, int)
+ *
+ * @param Selected  Index into Levels of the level to launch.
+ * @param guy       Index of the selected skater.
  */
 void kickIt(int Selected, int guy)
 {

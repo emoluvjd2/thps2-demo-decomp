@@ -1,15 +1,13 @@
-// LOCALTXT.cpp -- Localized frontend text data owned by localtxt.obj.
-// Original: localtxt.obj
+// LOCALTXT.cpp -- Localized front-end and in-game message strings and the GameText table.
+// Object: localtxt.obj
 
 #include "LOCALTXT.h"
 
-// Each private name below gives one target literal stable storage. The table
-// deliberately reuses three of those names, preserving the target's shared
-// relocations. GCC 2.91.66 selects .sdata for strings of at most 16 bytes with
-// this TU's recovered -G16 setting.
+// Defines a named, file-local string for one GameText entry. Entries that
+// show the same text share a single string.
 #define DEFINE_LOCAL_TEXT(name, value) \
     static const char name##Storage[] = value; \
-    static char *const name = const_cast<char *>(name##Storage)
+    static char *const name = (char *)name##Storage
 
 DEFINE_LOCAL_TEXT(kLevelHintsText, "Tape Challenges");
 DEFINE_LOCAL_TEXT(kEndGameText, "End Game");
@@ -175,10 +173,10 @@ DEFINE_LOCAL_TEXT(kAPickupText, "A");
 #undef DEFINE_LOCAL_TEXT
 
 /**
- * Target-proven localized text table exported by localtxt.obj.
+ * Localized message text, one string pointer per LocalText field.
  *
- * Repeated entries deliberately reuse the same named string so their pointer
- * relocations resolve to the same address, as they do in the original binary.
+ * Some fields share a string: kToAcceptText, kSaveFailedText, and
+ * kPleaseInsert4Text each appear twice.
  */
 LocalText GameText = {
     kLevelHintsText,

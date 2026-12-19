@@ -1,80 +1,38 @@
-// REDBOOK.cpp -- Reconstructed translation unit
-// Original: REDBOOK.CPP
-// Functions: 16 reconstructed entries
-// Address range: 0x80032890 - 0x800330EC
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// REDBOOK.cpp -- CD-XA music playback.
+// Object: REDBOOK.CPP, text 0x80032890-0x800330EC
 
 #include "REDBOOK.h"
 #include "FILEIO.h"
-#define SPOOL_QUEUE_LAYOUT
 #include "SPOOL.h"
-#undef SPOOL_QUEUE_LAYOUT
 #include <STDDEF.H>
 #include <LIBCD.H>
 #include <STDIO.H>
 
-/** Status bytes followed by the disc position returned by CD control calls. */
-struct Redbook_CdResponse {
-    unsigned char status[5];
-    CdlLOC position;
-};
-
-typedef char Redbook_CdResponse_size_must_be_9[
-    sizeof(Redbook_CdResponse) == 9 ? 1 : -1];
-
-#define SPOOLQUEUE_CONSUMER_DECLARATION
 #include "SPOOLQUEUE.h"
 
-/** Locate the CdlLOC payload embedded in a CD command response. */
-static inline CdlLOC *Redbook_ResponsePosition(unsigned char *result)
-{
-    Redbook_CdResponse *response =
-        reinterpret_cast<Redbook_CdResponse *>(result);
-    return &response->position;
-}
-
-// === External declarations (C linkage) ===
-// $gp-relative globals (≤8 bytes, accessible via $gp+offset with -G8)
-int XAGroupSectorLengths[1][8] __attribute__((section(".data"))) = {{
+// XA track tables and playback state
+/** Length of each channel's track in each XA group, in units of 8 sectors; -1 marks an unused channel. */
+int XAGroupSectorLengths[1][8] = {{
     2251, 2250, -1, -1, -1, -1, -1, -1,
 }};
 
-/*
- * Original REDBOOK.CPP small-data contribution, in target address order.  These
- * were previously undefined `extern` declarations, which `prepare_for_aspsx`
- * turns into `.comm` records that PSYLINK allocates in `.sbss` and exports --
- * fabricating both bytes and XDEFs the original never had.  Defining them here
- * with their recovered initializers is codegen-neutral for every referencing
- * TU, which still sees only the header's `extern`.
- */
-// Not `const`: GCC 2.x discards an unreferenced const array outright, and this
-// word is the first of the owner's small-data contribution.
-int XAGroupStartingSector[1] __attribute__((section(".sdata"))) = {0};
-int Redbook_XACurrentPriority __attribute__((section(".sdata"))) = -1;
-int Redbook_XAStartSector __attribute__((section(".sdata"))) = 0;
-int Redbook_XACompleteTimer __attribute__((section(".sdata"))) = 0;
-bool Redbook_XACheckSectorOnVSync __attribute__((section(".sdata"))) = false;
-bool Redbook_XAModeSet __attribute__((section(".sdata"))) = false;
-int Redbook_XAPaused __attribute__((section(".sdata"))) = 0;
-bool Redbook_XAValid __attribute__((section(".sdata"))) = false;
-int Redbook_XACurrentGroup __attribute__((section(".sdata"))) = 0;
-int Redbook_XACurrentChannel __attribute__((section(".sdata"))) = 0;
-int Redbook_XATryAgain __attribute__((section(".sdata"))) = 0;
-int Redbook_XASeeking __attribute__((section(".sdata"))) = 0;
-int Redbook_XAFadeScale __attribute__((section(".sdata"))) = 255;
-int Redbook_XAFading __attribute__((section(".sdata"))) = 0;
+// Starting offset of each XA group within COMPILED.XA, in units of 8 sectors.
+int XAGroupStartingSector[1] = {0};
 
-/** XA disc path and the CD error diagnostic in original small-data order. */
-static char XA_FileName[16]
-    __attribute__((section(".sdata"))) = "\\COMPILED.XA;1";
-static char XA_ErrorMsg[16]
-    __attribute__((section(".sdata"))) = "CdlDiskError!\n";
-
-/* Small-data words that follow the two strings in the original contribution. */
-int Redbook_XAEndSector __attribute__((section(".sdata"))) = 0;
-int Redbook_XACurrentSector __attribute__((section(".sdata"))) = 0;
-u8 CdControlComeback[8] __attribute__((section(".sdata"))) = {0};
+/* XA playback state. */
+int Redbook_XACurrentPriority = -1;
+int Redbook_XAStartSector = 0;
+int Redbook_XACompleteTimer = 0;
+bool Redbook_XACheckSectorOnVSync = false;
+bool Redbook_XAModeSet = false;
+int Redbook_XAPaused = 0;
+bool Redbook_XAValid = false;
+int Redbook_XACurrentGroup = 0;
+int Redbook_XACurrentChannel = 0;
+int Redbook_XATryAgain = 0;
+int Redbook_XASeeking = 0;
+int Redbook_XAFadeScale = 255;
+int Redbook_XAFading = 0;
 
 static void Redbook_InitialRand(int a);
 static int Redbook_Rnd(int n);
@@ -84,8 +42,7 @@ static int RandSeed;
 static int RandA;
 static int RandB;
 
-// === Function implementations (address order) ===
-
+// Functions
 
 /**
  * Seed the private XA track-selection generator.
@@ -100,14 +57,13 @@ static void Redbook_InitialRand(int a) {
     RandB = 0x0AA2FB3F;
 }
 
-
 /**
  * Advance the private generator and scale its low word to a range.
  *
  * Address: 0x800328B4
  *
  * @param n  Exclusive upper bound.
- * @return A pseudo-random value scaled by n.
+ * @return A pseudo-random value from 0 to n - 1.
  */
 static int Redbook_Rnd(int n) {
     RandSeed = RandSeed * RandA +
@@ -119,35 +75,34 @@ static int Redbook_Rnd(int n) {
     return ((RandSeed & 0xFFFF) * n) >> 16;
 }
 
-
 /**
  * Select the CD-ROM mode used for XA playback.
  *
  * Address: 0x80032910
  */
 void Redbook_SetXAMode(void) {
-    u8 mode;
-    mode = 0xC8;
-    CdControl(0x0E, &mode, CdControlComeback);
+    Uint8 mode;
+    mode = 200;
+    CdControl(14, &mode, CdControlComeback);
     if (CdControlComeback[0]) {
         Redbook_XAModeSet = 1;
     }
 }
 
-
 /**
- * Retained compatibility hook for callers that gate XA playback.
+ * Hook for allowing or forbidding XA playback; the body is empty.
  *
  * Address: 0x80032954
  *
- * @param allow  Requested playback permission; unused by this build.
+ * @param allow  Whether XA playback is allowed; unused.
  */
 void Redbook_XAAllow(bool allow) {
 }
 
-
 /**
- * Update the XA attenuation and apply it to the CD mixer.
+ * Update the XA attenuation and apply it to the CD mixer.  Both channels get
+ * XALEVEL scaled by the fade scale and then to 60 percent; while a fade is
+ * active the fade scale drops straight to zero.
  *
  * Address: 0x8003295C
  */
@@ -183,7 +138,6 @@ void Redbook_XAUpdateVolume(void) {
     CdMix(&atv);
 }
 
-
 /**
  * Locate the XA archive and reset playback state.
  *
@@ -193,7 +147,7 @@ void Redbook_XAInit(void) {
     CdlFILE p_xa_file;
 
     Redbook_InitialRand(0x75DE7);
-    CdlFILE *found = CdSearchFile(&p_xa_file, XA_FileName);
+    CdlFILE *found = CdSearchFile(&p_xa_file, "\\COMPILED.XA;1");
     if (found) {
         Redbook_XAStartSector = CdPosToInt(&p_xa_file.pos);
         Redbook_XAValid = 1;
@@ -212,63 +166,54 @@ void Redbook_XAInit(void) {
     Redbook_XAEndSector = Redbook_XAStartSector;
 }
 
-
 /**
  * Pick a random valid XA song-table entry, then start that group/track.
  *
  * Address: 0x80032AE4
+ *
+ * @return Whether playback started seeking (see Redbook_XAPlay).
  */
 bool Redbook_XAPlayRandom(void) {
-    int selectedGroup;
-    int selectedChannel;
+    int group;
+    int channel;
     int track;
     do {
         track = Redbook_Rnd(8);
-        /*
-         * GCC 2.91 otherwise coalesces the quotient with group/channel and
-         * changes most of this small function.  Keep the measured register
-         * lifetimes, while expressing the table lookup with its real type.
-         */
-        register int quotient asm("$5") = track / 8;
-        asm volatile("" : "+r"(quotient));
-        register int group asm("$6") = quotient;
-        selectedGroup = group;
-        register int channel asm("$5") = track - (group << 3);
-        selectedChannel = channel;
-    } while (XAGroupSectorLengths[selectedGroup][selectedChannel] == -1);
-    return Redbook_XAPlay(selectedGroup, selectedChannel);
+        group = track;
+        channel = track % 8;
+        group /= 8;
+    } while (XAGroupSectorLengths[group][channel] == -1);
+    return Redbook_XAPlay(group, channel);
 }
-
 
 /**
  * Check whether the CD head has reached the requested XA sector.
  *
  * Address: 0x80032B60
  *
- * @return 1 after read-ahead begins, otherwise 0 while seeking continues.
+ * @return True after read-ahead begins, false while seeking continues.
  */
-int Redbook_XASeek(void) {
+bool Redbook_XASeek(void) {
     CdlLOC pos;
     CdIntToPos(Redbook_XACurrentSector, &pos);
-    CdControl(0x11, 0, CdControlComeback);
-    int diff = CdPosToInt(Redbook_ResponsePosition(CdControlComeback)) -
+    CdControl(17, 0, CdControlComeback);
+    int diff = CdPosToInt((CdlLOC *)&CdControlComeback[5]) -
         Redbook_XACurrentSector;
     if (diff < 0) {
         diff = -diff;
     }
     if (diff >= 17) {
-        return 0;
+        return false;
     }
-    CdControl(0x1B, reinterpret_cast<u_char *>(&pos), CdControlComeback);
+    CdControl(27, (u_char *)&pos, CdControlComeback);
     if (!CdControlComeback[0]) {
-        return 0;
+        return false;
     }
-    CdControlF(0x0C, 0);
+    CdControlF(12, 0);
     Redbook_XACheckSectorOnVSync = 1;
     Redbook_XASeeking = 0;
-    return 1;
+    return true;
 }
-
 
 /**
  * Configure and begin an XA group/channel selection.
@@ -286,40 +231,17 @@ bool Redbook_XAPlay(int group, int channel) {
     if (!Redbook_XAValid) {
         return false;
     }
-    Redbook_XAFadeScale = 255;
-    /*
-     * These scheduling anchors keep the target's early table loads ahead of
-     * the state stores.  Natural indexed variants were measured and change
-     * the legacy compiler's allocation/order, so the residual byte-offset
-     * form uses sizeof-derived offsets rather than numeric layout constants.
-     */
-    register unsigned int w asm("$4");
-    asm volatile("" : "=r"(w));
-    register int groupByteOffset asm("$2") = group * sizeof(int);
-    register const char *groupStartsBase asm("$6") =
-        reinterpret_cast<const char *>(XAGroupStartingSector);
-    int grpStart = *reinterpret_cast<const int *>(
-        groupStartsBase + groupByteOffset);
-    int startSec = Redbook_XAStartSector;
-    asm volatile("" : : "r"(w));
-    SONG_POS *songPos = &Paused_SongPos;
-    asm volatile("" : "+r"(songPos));
     Redbook_XAPaused = 0;
     Redbook_XAFading = 0;
+    Redbook_XAFadeScale = 255;
     Redbook_XACurrentGroup = group;
     Redbook_XACurrentChannel = channel;
-    Redbook_XACurrentSector = startSec + grpStart * 8;
-    Redbook_XARemember(songPos);
+    Redbook_XACurrentSector = Redbook_XAStartSector +
+                              XAGroupStartingSector[group] * 8;
+    Redbook_XARemember(&Paused_SongPos);
 
-    {
-        register char *sectorLengthsBase asm("$6") =
-            reinterpret_cast<char *>(XAGroupSectorLengths);
-        int channelByteOffset = channel * sizeof(int);
-        int groupByteOffset = group * sizeof(XAGroupSectorLengths[0]);
-        Redbook_XAEndSector = Redbook_XACurrentSector +
-            *reinterpret_cast<int *>(sectorLengthsBase +
-                (channelByteOffset + groupByteOffset)) * 8 - 131;
-    }
+    Redbook_XAEndSector = Redbook_XACurrentSector +
+                          XAGroupSectorLengths[group][channel] * 8 - 131;
 
     if (Loading != 0) {
         goto try_again;
@@ -329,7 +251,7 @@ bool Redbook_XAPlay(int group, int channel) {
         goto try_again;
     }
 
-    if (SpoolerBlocksFileIO != 0) {
+    if (SpoolerBlocksFileIO) {
         goto try_again;
     }
     if (GameFMV_Active != 0) {
@@ -345,21 +267,17 @@ bool Redbook_XAPlay(int group, int channel) {
 
     {
         /*
-         * The sole residue is target #75/#76: the original materializes 1
-         * before the `CdControlComeback` address, while GCC schedules those
-         * independent instructions in the opposite order.  The complete
-         * experiment ledger proves the earlier $a2 table-base bindings are
-         * load-bearing; unwinding them fixes this pair but damages the exact
-         * prologue.  Keep this plain SDK call shape.
+         * Filter the XA stream to file 1 and the requested channel, then seek
+         * to the track's start sector and set the XA volume.
          */
         filter.file = 1;
         filter.chan = channel;
-        CdControl(0x0d, reinterpret_cast<u8 *>(&filter), CdControlComeback);
+        CdControl(13, (Uint8 *)&filter, CdControlComeback);
         if (!CdControlComeback[0]) {
             goto try_again;
         }
         CdIntToPos(Redbook_XACurrentSector, &pos);
-        CdControlF(0x16, reinterpret_cast<u_char *>(&pos));
+        CdControlF(22, (u_char *)&pos);
         if (!CdControlComeback[0]) {
             goto try_again;
         }
@@ -375,7 +293,6 @@ try_again:
     return false;
 }
 
-
 /**
  * Stop XA playback and reset its mode/priority state.
  *
@@ -386,7 +303,7 @@ void Redbook_XAStop(void) {
     Redbook_XACompleteTimer = 30;
     Redbook_XACurrentPriority = -1;
     Redbook_XAModeSet = 0;
-    CdControlF(0x0B, 0);
+    CdControlF(11, 0);
 }
 
 /**
@@ -411,7 +328,6 @@ void Redbook_XANextTrack(void) {
     Redbook_XAPlay(group, channel);
 }
 
-
 /**
  * Pause or resume XA playback at the remembered disc sector.
  *
@@ -424,22 +340,21 @@ void Redbook_XAPause(bool pauseIt) {
         return;
     }
     if (pauseIt) {
-        CdControlF(0x0B, 0);
-        CdControlB(0x09, 0, 0);
-        CdControl(0x11, 0, CdControlComeback);
+        CdControlF(11, 0);
+        CdControlB(9, 0, 0);
+        CdControl(17, 0, CdControlComeback);
         Redbook_XACurrentSector =
-            CdPosToInt(Redbook_ResponsePosition(CdControlComeback));
+            CdPosToInt((CdlLOC *)&CdControlComeback[5]);
     } else {
         CdlLOC pos;
         CdIntToPos(Redbook_XACurrentSector, &pos);
         do {
-        } while (CdControl(0x02, reinterpret_cast<u_char *>(&pos), 0) == 0);
-        CdControl(0x1B, reinterpret_cast<u_char *>(&pos), CdControlComeback);
-        CdControlF(0x0C, 0);
+        } while (CdControl(2, (u_char *)&pos, 0) == 0);
+        CdControl(27, (u_char *)&pos, CdControlComeback);
+        CdControlF(12, 0);
     }
     Redbook_XAPaused = pauseIt;
 }
-
 
 /**
  * Advance the XA playback state machine once per update.
@@ -474,7 +389,7 @@ void Redbook_XAUpdate(void) {
     int ret = CdSync(1, CdControlComeback);
     if (ret == 5) {
         Redbook_XACheckSectorOnVSync = 0;
-        printf(XA_ErrorMsg);
+        printf("CdlDiskError!\n");
         Redbook_XANextTrack();
         return;
     }
@@ -486,29 +401,28 @@ void Redbook_XAUpdate(void) {
     }
 
     int lastCmd = CdLastCom();
-    if (lastCmd != 0x11) {
-        CdControlF(0x11, 0);
+    if (lastCmd != 17) {
+        CdControlF(17, 0);
         return;
     }
 
-    ret = CdPosToInt(Redbook_ResponsePosition(CdControlComeback));
+    ret = CdPosToInt((CdlLOC *)&CdControlComeback[5]);
     if (ret <= 0) {
-        CdControlF(0x11, 0);
+        CdControlF(17, 0);
         return;
     }
 
-    CdControl(0x01, 0, CdControlComeback);
+    CdControl(1, 0, CdControlComeback);
     if ((CdControlComeback[0] & 0x40) == 0) {
         Redbook_XACurrentSector = ret;
     }
     Redbook_XACompleteTimer = 4;
 
-    CdControlF(0x11, 0);
+    CdControlF(17, 0);
 }
 
-
 /**
- * Begin reducing the XA playback volume.
+ * Begin fading out the XA music; the next volume update silences it.
  *
  * Address: 0x800330B8
  */
@@ -517,16 +431,21 @@ void Redbook_XABeginFade(void) {
     Redbook_XAFading = 1;
 }
 
+/** End and current sector of the playing XA track. */
+int Redbook_XAEndSector = 0;
+int Redbook_XACurrentSector = 0;
+
+/** CD command result: status bytes, then a CdlLOC position from byte 5. */
+Uint8 CdControlComeback[8] = {0};
 
 /**
  * Copy the active XA selection into a song-position record.
  *
  * Address: 0x800330D0
  *
- * @param pSongPos  SongPos to operate on.
+ * @param pSongPos  Record receiving the current group, channel, and sector.
  */
 void Redbook_XARemember(SONG_POS *pSongPos) {
-    // Keep all three source loads ahead of the destination stores.
     int group = Redbook_XACurrentGroup;
     int channel = Redbook_XACurrentChannel;
     int sector = Redbook_XACurrentSector;
@@ -535,13 +454,12 @@ void Redbook_XARemember(SONG_POS *pSongPos) {
     pSongPos->sector = sector;
 }
 
-
 /**
  * Restore a remembered XA selection or restart its group/channel.
  *
  * Address: 0x800330EC
  *
- * @param pSongPos  SongPos to operate on.
+ * @param pSongPos  Previously remembered group, channel, and sector.
  */
 void Redbook_XARestore(SONG_POS *pSongPos) {
     if (pSongPos->group == Redbook_XACurrentGroup &&

@@ -1,57 +1,40 @@
-// FLASH.cpp -- Reconstructed translation unit
-// Original: FLASH.CPP
-// Functions: 6
-// Address range: 0x8002F4EC - 0x8002F6A0
+// FLASH.cpp -- Full-screen colour flashes and fades.
+// Object: FLASH.CPP, text 0x8002F4EC-0x8002F6A0
 
 #include "FLASH.h"
-#define DB_BUFFER_LAYOUT
 #include "DB.h"
-#undef DB_BUFFER_LAYOUT
+#include "FADEPAGE.h"
 #include "MAIN.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-/**
- * Render-buffer imports whose target accesses use absolute addressing.
- *
- * DB.h supplies the truthful SDoubleBuffer layout. The explicit sections are
- * addressing-mode evidence retained from the target object.
- */
+// Display buffer being built.
 #include "PDOUBLEBUFFER.h"
 
-/** Fixed-point color scale and target display dimensions. */
+/** Fixed-point color scale and flash priority. */
 enum FlashConstants {
     FlashFractionBits = 16,
     FlashMaximumImportance = 255,
-    FlashFullIntensity = FlashMaximumImportance << FlashFractionBits,
-    FlashScreenWidth = 512,
-    FlashScreenHeight = 240
+    FlashFullIntensity = FlashMaximumImportance << FlashFractionBits
 };
 
-// === Owner-local globals ===
-// MAIN.SYM records these as FLASH-local definitions rather than XDEFs.
+// Globals
 static unsigned char CurrentImportance = 0;
 static int FlashSort = 0;
 static int FlashCountdown = 0;
 static int Fading = 0;
 static int FadeCountdown = 0;
 
-/**
- * Zero-initialized flash colors and per-frame deltas in target `.sbss` order.
- *
- * MAIN.SYM records all six as owner-local definitions.  Keeping them in an
- * explicit small-data section preserves the original GP-relative accesses
- * without turning the names into link-visible common symbols.
- */
-static unsigned int CurrentR __attribute__((section(".sbss")));
-static unsigned int CurrentG __attribute__((section(".sbss")));
-static unsigned int CurrentB __attribute__((section(".sbss")));
-static unsigned int dR __attribute__((section(".sbss")));
-static unsigned int dG __attribute__((section(".sbss")));
-static unsigned int dB __attribute__((section(".sbss")));
+/** Current flash colour and its per-frame colour steps, in 16.16 fixed point. */
+static unsigned int CurrentR;
+static unsigned int CurrentG;
+static unsigned int CurrentB;
+static unsigned int dR;
+static unsigned int dG;
+static unsigned int dB;
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Clears all active screen-flash and fade state.
@@ -90,11 +73,11 @@ void Flash_Screen(
 {
     if (Importance >= CurrentImportance && Frames != 0)
     {
-        dR = (static_cast<unsigned int>(StartR) << FlashFractionBits)
+        dR = ((unsigned int)StartR << FlashFractionBits)
             / Frames;
-        dG = (static_cast<unsigned int>(StartG) << FlashFractionBits)
+        dG = ((unsigned int)StartG << FlashFractionBits)
             / Frames;
-        dB = (static_cast<unsigned int>(StartB) << FlashFractionBits)
+        dB = ((unsigned int)StartB << FlashFractionBits)
             / Frames;
         CurrentB = StartB << FlashFractionBits;
         CurrentR = StartR << FlashFractionBits;
@@ -171,7 +154,8 @@ void Flash_Update(void)
  * Draws the current full-screen flash or fade into the panel ordering table.
  *
  * The primitive buffer stores a semi-transparent flat quad immediately
- * followed by the draw-mode command that selects the blend mode.
+ * followed by the draw-mode command that selects the blend mode: subtractive
+ * for a fade, additive for a flash.
  */
 void Flash_Display(void)
 {
@@ -182,15 +166,15 @@ void Flash_Display(void)
 
     if (FlashCountdown != 0 || Fading != 0)
     {
-        aPoly = reinterpret_cast<POLY_F4 *>(pPoly);
+        aPoly = (POLY_F4 *)pPoly;
         OTPos = &pDoubleBuffer->PanelOT[FlashSort];
-        newppoly = reinterpret_cast<unsigned char *>(aPoly + 1)
+        newppoly = (unsigned char *)(aPoly + 1)
             + sizeof(DR_TPAGE);
-        ptpage = reinterpret_cast<DR_TPAGE *>(aPoly + 1);
+        ptpage = (DR_TPAGE *)(aPoly + 1);
 
         if (newppoly <= PolyBufferEnd)
         {
-            pPoly = reinterpret_cast<unsigned int *>(newppoly);
+            pPoly = (unsigned int *)newppoly;
 
             setPolyF4(aPoly);
             setSemiTrans(aPoly, 1);
@@ -198,18 +182,18 @@ void Flash_Display(void)
                     CurrentR >> FlashFractionBits,
                     CurrentG >> FlashFractionBits,
                     CurrentB >> FlashFractionBits);
-            aPoly->x0 = 0;   aPoly->x1 = FlashScreenWidth;
+            aPoly->x0 = 0;   aPoly->x1 = DbScreenWidth;
             aPoly->y0 = 0;   aPoly->y1 = 0;
-            aPoly->x2 = 0;   aPoly->x3 = FlashScreenWidth;
-            aPoly->y2 = FlashScreenHeight;
-            aPoly->y3 = FlashScreenHeight;
+            aPoly->x2 = 0;   aPoly->x3 = DbScreenWidth;
+            aPoly->y2 = DbScreenHeight;
+            aPoly->y3 = DbScreenHeight;
             addPrim(OTPos, aPoly);
 
-            ptpage->tag = 0x01000000;
+            ptpage->tag = FadePageTag;
             if (Fading != 0)
-                ptpage->code[0] = 0xE1000640;
+                ptpage->code[0] = FadeSubtractiveMode;
             else
-                ptpage->code[0] = 0xE1000620;
+                ptpage->code[0] = FlashAdditiveMode;
             addPrim(OTPos, ptpage);
         }
     }

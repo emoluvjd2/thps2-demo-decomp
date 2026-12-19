@@ -5,54 +5,31 @@
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "SMODEL.h"
+#include "MODELBOUNDS.h"
 #include <INLINE_C.H>
 #include "gte_extensions.h"
+#include "SCAMERA.h"
+#include "M3D.h"
+#include "TEXTURE.h"
+#include <LIBGPU.H>
+#include "CURRENTCAMERA.h"
+#include "PROJECTEDVERTICES.h"
+#include "BIT.h"
 
-/** Compact GTE vector recorded for the ellipsoid working set. */
+// Fixed-point maths routines used by the ellipsoid and shadow code.
+#include "M3DMATHS.h"
+
+/** Three-component short vector used by the ellipsoid and shadow maths. */
 struct Vec {
     short vx;
     short vy;
     short vz;
 };
 
-#include "SCAMERA.h"
-
-#define M3D_VERTEX_WIBBLE_LAYOUTS
-#include "M3D.h"
-#undef M3D_VERTEX_WIBBLE_LAYOUTS
-
-/** Fixed header of a loaded PSX model. */
-struct M3dElipsBounds {
-    short XMax;
-    short XMin;
-    short YMax;
-    short YMin;
-    short ZMax;
-    short ZMin;
-};
-
 struct tag_S_Pal;
 
-#include "TEXTURE.h"
+int M3dElips_MinDotProd = 1024;
 
-typedef char M3dElips_SDK_SVECTOR_size_must_be_8[
-    (sizeof(SVECTOR) == 8) ? 1 : -1];
-typedef char M3dElips_Bounds_size_must_be_12[
-    (sizeof(M3dElipsBounds) == 12) ? 1 : -1];
-typedef char M3dElips_Texture_size_must_be_40[(sizeof(Texture) == 40) ? 1 : -1];
-typedef char M3dElips_Vec_size_must_be_6[(sizeof(Vec) == 6) ? 1 : -1];
-
-#include <LIBGPU.H>
-
-#define M3DELIPS_DECLARE_MIN_DOT_PROD_VIEW
-#include "M3DELIPS.h"
-#include "CURRENTCAMERA.h"
-#include "PROJECTEDVERTICES.h"
-#define BITSTATE_DECLARE_SHADOW_TEXTURE
-#include "BITSTATE.h"
-
-// Maths helpers retain their proven pointer signatures from MAIN.SYM.
-#include "M3DMATHS.h"
 void M3dMaths_ZeroMat(unsigned short *matrix);
 void M3dMaths_TransformVec0(unsigned short *matrix);
 int M3dMaths_LastVecMagnitude(void);
@@ -61,20 +38,14 @@ void M3dMaths_NormaliseLastVec(void);
 void M3dMaths_ScaleLastVec12(int scale);
 void M3dMaths_AddScaledLastVec12(Vec *vector, int scale);
 
-typedef short M3dElipsMatrix[3][3];
-typedef char M3dElips_Matrix_size_must_be_18[
-    (sizeof(M3dElipsMatrix) == 18) ? 1 : -1];
-
-// The original maths ABI exposes matrix storage as unsigned 16-bit words.
-// Keep that representation conversion named at the boundary instead of
-// scattering raw casts throughout the projection calculations.
+// The maths routines take matrix storage as unsigned 16-bit words.
 #define M3dElips_MatrixWords(matrix) ((unsigned short *)(matrix))
 #define M3dElips_VectorComponents(vector) ((Vec *)(vector))
 #define M3dElips_OrderingTableEntry(table, index)                         \
-    ((unsigned int *)((index) * sizeof(unsigned int) + (unsigned int)(table)))
+    (((index) * sizeof(unsigned int) + (unsigned int)(table)))
 
-// GPU primitives are consumed as packed words while the shared allocation
-// cursor is word-addressed. Name those representation boundaries explicitly.
+// The primitive allocation cursor pPoly advances in words; these convert
+// between it, GPU primitives and the packed words written into them.
 #define M3dElips_QuadFromWords(words) ((POLY_FT4 *)(words))
 #define M3dElips_WordsFromQuad(quad) ((unsigned int *)(quad))
 #define M3dElips_ByteAddress(words) ((unsigned char *)(words))
@@ -83,7 +54,9 @@ typedef char M3dElips_Matrix_size_must_be_18[
 /**
  * Projects an ellipsoid along the supplied light vector onto a plane, builds
  * its camera-space bounding quad, and inserts the textured shadow primitive
- * into the ordering table.
+ * into the ordering table.  Nothing is drawn when the light meets the plane
+ * below M3dElips_MinDotProd, when the ellipsoid centre is behind the plane, or
+ * when the primitive buffer is full.
  *
  * @param pModel Model whose bounding box defines the shadow ellipsoid.
  * @param pTransform Model-to-world transform.
@@ -103,10 +76,10 @@ void M3dElips_RenderShadow(
     int d12;
     int k;
     int n_dot_l;
-    M3dElipsMatrix R;
-    M3dElipsMatrix RT;
-    M3dElipsMatrix d_Ainv;
-    M3dElipsMatrix M;
+    short R[3][3];
+    short RT[3][3];
+    short d_Ainv[3][3];
+    short M[3][3];
     Vec t;
     Vec v;
     Vec d_m;
@@ -125,19 +98,20 @@ void M3dElips_RenderShadow(
     int t2;
     int t3;
 
-    a = ((((M3dElipsBounds *)&pModel->Box)->XMax -
-          ((M3dElipsBounds *)&pModel->Box)->XMin) >> 1) * 5 >> 2;
-    b = ((((M3dElipsBounds *)&pModel->Box)->YMax -
-          ((M3dElipsBounds *)&pModel->Box)->YMin) >> 1) * 11 >> 3;
-    c = ((((M3dElipsBounds *)&pModel->Box)->ZMax -
-          ((M3dElipsBounds *)&pModel->Box)->ZMin) >> 1) * 5 >> 2;
+    const Sint16 xmax = ModelMaximum(pModel->Box.vx);
+    const Sint16 xmin = ModelMinimum(pModel->Box.vx);
+    const Sint16 ymax = ModelMaximum(pModel->Box.vy);
+    const Sint16 ymin = ModelMinimum(pModel->Box.vy);
+    const Sint16 zmax = ModelMaximum(pModel->Box.vz);
+    const Sint16 zmin = ModelMinimum(pModel->Box.vz);
 
-    Centre.vx = (((M3dElipsBounds *)&pModel->Box)->XMax +
-                 ((M3dElipsBounds *)&pModel->Box)->XMin) >> 1;
-    Centre.vy = (((M3dElipsBounds *)&pModel->Box)->YMax +
-                 ((M3dElipsBounds *)&pModel->Box)->YMin) >> 1;
-    Centre.vz = (((M3dElipsBounds *)&pModel->Box)->ZMax +
-                 ((M3dElipsBounds *)&pModel->Box)->ZMin) >> 1;
+    a = ((xmax - xmin) >> 1) * 5 >> 2;
+    b = ((ymax - ymin) >> 1) * 11 >> 3;
+    c = ((zmax - zmin) >> 1) * 5 >> 2;
+
+    Centre.vx = (xmax + xmin) >> 1;
+    Centre.vy = (ymax + ymin) >> 1;
+    Centre.vz = (zmax + zmin) >> 1;
 
     gte_ldsv(&Centre);
     M3dMaths_TransformLastVec(M3dElips_MatrixWords(pTransform));
@@ -314,17 +288,16 @@ void M3dElips_RenderShadow(
     addPrim(M3dElips_OrderingTableEntry(CurrentOrderingTable, OTPos), pQuad);
 }
 
-
 /**
- * Builds the camera-facing quad that bounds a transformed ellipsoid.  The
- * axes are derived in inverse ellipsoid space, transformed back into model
- * space, and projected through the GTE before the textured primitive is
- * inserted into the ordering table.
+ * Draws a semi-transparent textured quad, facing the camera, that bounds a
+ * model's ellipsoid.  The quad's axes are found in the ellipsoid's unit-sphere
+ * space and transformed back into world space, and its corners are projected
+ * through the GTE and added to the ordering table at their average depth.
  *
  * @param pModel Model whose bounding box defines the ellipsoid.
  * @param pTransform Model-to-world transform.
- * @param Rgb Packed primitive colour and command value.
- * @param Scale 12-bit fixed-point ellipsoid scale.
+ * @param Rgb Packed 24-bit primitive colour.
+ * @param Scale Fixed-point scale of the box half-extents (0x1000 is 1.0).
  * @param OTPushback Ordering-table depth adjustment.
  * @param pTex Texture applied to the generated quad.
  */
@@ -338,9 +311,9 @@ void M3dElips_RenderEllipsoid(
     short Mag_d_m;
     int d12;
     int k;
-    M3dElipsMatrix R;
-    M3dElipsMatrix RT;
-    M3dElipsMatrix d_Ainv;
+    short R[3][3];
+    short RT[3][3];
+    short d_Ainv[3][3];
     Vec l;
     Vec t;
     Vec v;
@@ -354,19 +327,20 @@ void M3dElips_RenderEllipsoid(
     POLY_FT4 *pQuad;
     unsigned int OTPos;
 
-    a = ((((M3dElipsBounds *)&pModel->Box)->XMax -
-          ((M3dElipsBounds *)&pModel->Box)->XMin) >> 1) * Scale >> 12;
-    b = ((((M3dElipsBounds *)&pModel->Box)->YMax -
-          ((M3dElipsBounds *)&pModel->Box)->YMin) >> 1) * Scale >> 12;
-    c = ((((M3dElipsBounds *)&pModel->Box)->ZMax -
-          ((M3dElipsBounds *)&pModel->Box)->ZMin) >> 1) * Scale >> 12;
+    const Sint16 xmax = ModelMaximum(pModel->Box.vx);
+    const Sint16 xmin = ModelMinimum(pModel->Box.vx);
+    const Sint16 ymax = ModelMaximum(pModel->Box.vy);
+    const Sint16 ymin = ModelMinimum(pModel->Box.vy);
+    const Sint16 zmax = ModelMaximum(pModel->Box.vz);
+    const Sint16 zmin = ModelMinimum(pModel->Box.vz);
 
-    Centre.vx = (((M3dElipsBounds *)&pModel->Box)->XMax +
-                 ((M3dElipsBounds *)&pModel->Box)->XMin) >> 1;
-    Centre.vy = (((M3dElipsBounds *)&pModel->Box)->YMax +
-                 ((M3dElipsBounds *)&pModel->Box)->YMin) >> 1;
-    Centre.vz = (((M3dElipsBounds *)&pModel->Box)->ZMax +
-                 ((M3dElipsBounds *)&pModel->Box)->ZMin) >> 1;
+    a = ((xmax - xmin) >> 1) * Scale >> 12;
+    b = ((ymax - ymin) >> 1) * Scale >> 12;
+    c = ((zmax - zmin) >> 1) * Scale >> 12;
+
+    Centre.vx = (xmax + xmin) >> 1;
+    Centre.vy = (ymax + ymin) >> 1;
+    Centre.vz = (zmax + zmin) >> 1;
 
     gte_ldsv(&Centre);
     M3dMaths_TransformLastVec(M3dElips_MatrixWords(pTransform));

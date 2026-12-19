@@ -16,15 +16,9 @@ void PutHex2Byte(char *p, unsigned int n);
 void PutHex4Byte(char *p, unsigned int n);
 
 /** Mix the recorded score state into its 32-bit check value. */
-u32 CheckSum_Calculate(u32 Score, u8 Random, int gs);
+Uint32 CheckSum_Calculate(Uint32 Score, Uint8 Random, int gs);
 
 /** Encode the calculated check value into the shared eight-digit string. */
-void CheckSum_Encode(u32 Score, u8 Random, int gs);
+void CheckSum_Encode(Uint32 Score, Uint8 Random, int gs);
 
 #endif // COMPCHECK_H_INC_H
-
-#ifdef COMPCHECK_DECLARE_CHECKSUM_STRING_VIEW
-/** Eight-character address view of MAIN's nine-byte encoded-check buffer. */
-extern char Main_ChecksumCodeString[8] asm("Code_String");
-#undef COMPCHECK_DECLARE_CHECKSUM_STRING_VIEW
-#endif

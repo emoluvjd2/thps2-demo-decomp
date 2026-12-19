@@ -1,27 +1,19 @@
 // Career progression, persistent preferences, and controller remapping.
 
-#define CAREER_LAYOUT_DECLARATIONS
 #include "CAREER.h"
-#undef CAREER_LAYOUT_DECLARATIONS
-#define CAREER_OWNER_LAYOUT
-#include "CAREER.h"
-#undef CAREER_OWNER_LAYOUT
 #include "STATS.h"
 #include "PAD.h"
 #include "UTILS.h"
 #include <STDIO.H>
-typedef char Career_SCharacterProgress_size_must_be_32[
-    (sizeof(SCharacterProgress) == 0x20) ? 1 : -1];
-typedef char Career_SHighScore_size_must_be_12[
-    (sizeof(SHighScore) == 0x0c) ? 1 : -1];
-typedef char Career_SOptions_size_must_be_416[
-    (sizeof(SOptions) == 0x1a0) ? 1 : -1];
-typedef char Career_SCareer_size_must_be_2420[
-    (sizeof(SCareer) == 0x974) ? 1 : -1];
-typedef char Career_GamePreferences_size_must_be_416[
-    (sizeof(GamePreferences) == 0x1a0) ? 1 : -1];
 
-/** Fixed counts and volume conversions used by career preferences. */
+// The career save (GCareer) and the skaters whose progress it records.
+#include "MAIN.h"
+#include "GSKATER_STATE.h"
+#include "CVECTOR.h"
+#include "CSVECTOR.h"
+#include "CBRUCE.h"
+
+/** Counts, codes and volume conversions used by the career and option code. */
 enum CareerConstant
 {
     CareerSkaterCount = 14,
@@ -54,17 +46,12 @@ enum CareerConstant
         CareerDefaultMusicVolume * CareerMusicLevelPerVolume
 };
 
-// Canonical declaration for the MAIN-owned career save.
-#include "MAIN.h"
-#include "GSKATER_STATE.h"
-
 /**
  * Initials used to seed each level's default high-score table.
  *
- * The final two entries deliberately reuse earlier initials, matching the
- * original pointer table rather than duplicating the strings.
+ * The list ends with a null entry; the last two initials repeat earlier ones.
  */
-char *DefaultHighScoreInitials[25] __attribute__((section(".data"))) = {
+char *DefaultHighScoreInitials[25] = {
     "RJM", "RAD", "JKU", "JRK", "DRS", "MIK", "SIL", "SMP",
     "JOW", "DMT", "NIC", "NAH", "CJR", "AJC", "KEN", "JJJ",
     "CCT", "TVO", "CAB", "DWP", "GAJ", "JAF", "DWP", "TVO",
@@ -72,16 +59,16 @@ char *DefaultHighScoreInitials[25] __attribute__((section(".data"))) = {
 };
 
 /** Persistent option values mirrored into each career save. */
-GamePreferences GPreferences __attribute__((section(".data"))) = {};
+GamePreferences GPreferences = {};
 
-// === Owner-local function declarations ===
+// Prototypes
 void Options_SetPreferences(void);
 void Options_RemapControllers(void);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * Populate per-skater career stats and medals for a demo save.
+ * Fill every skater's career earnings, cash and medals with random test values.
  */
 void Career_Test(void)
 {
@@ -119,11 +106,16 @@ void Career_Test(void)
 }
 
 /**
- * Initialize the career blob, seed high scores, and reset career flags.
+ * Clear the career save and fill in its default high scores and settings.
+ *
+ * Each level's high scores get random initials and skaters, with scores
+ * stepping down by 5000 to the level's HiScore. The career then receives
+ * random test progress, the load flags are cleared and the current option
+ * preferences are applied.
  */
 void Career_Init(void)
 {
-    // Retained by the original demo build even though this path does not read it.
+    // Not used.
     static char first_game = 1;
     char *p;
     char **pHighScore;
@@ -134,7 +126,7 @@ void Career_Init(void)
     {
         int i;
 
-        p = reinterpret_cast<char *>(&GCareer);
+        p = (char *)&GCareer;
         for (i = 0; i < sizeof(GCareer); ++i)
         {
             *p = 0;
@@ -151,6 +143,11 @@ void Career_Init(void)
         ++HighScoreCount;
     }
 
+    // The demo initializes 16 score tables but has only ten levels.
+    // It keeps stepping through PSX memory at the same offset. The last
+    // six base scores come from FileType and SLOT_DIR in the card data.
+    const unsigned long firstScoreAddress =
+        reinterpret_cast<unsigned long>(&Levels[0].HiScore);
     Level = 0;
     do
     {
@@ -161,8 +158,10 @@ void Career_Init(void)
             GCareer.HighScore[Level][Score].Name[0] = (*pHighScore)[0];
             GCareer.HighScore[Level][Score].Name[1] = (*pHighScore)[1];
             GCareer.HighScore[Level][Score].Name[2] = (*pHighScore)[2];
+            const unsigned long scoreAddress =
+                firstScoreAddress + Level * sizeof(SLevel);
             GCareer.HighScore[Level][Score].Score =
-                CAREER_LEVEL_HIGH_SCORE(Levels, Level) +
+                *reinterpret_cast<const int *>(scoreAddress) +
                 (CareerScoresPerLevel - 1 - Score) * 5000;
             GCareer.HighScore[Level][Score].Skater =
                 Rnd(CareerRandomSkaterCount);
@@ -321,13 +320,16 @@ void Options_Init(void)
  */
 int Career_Got(int Goal)
 {
-    return (GCareer.CharacterProgress[
-                reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
+    return (GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                 .GoalMask[GLevel] >> Goal) & 1;
 }
 
 /**
- * Award a tape, then recompute the skater's tape count.
+ * Award a goal tape to the current skater, recount their tapes and add one to
+ * the session's tape count.
+ *
+ * Only the five ordinary goals of the non-competition levels among the first
+ * eight are counted.
  *
  * @param Level  Level whose goal mask is updated.
  * @param Goal  Goal bit to award within that level.
@@ -337,20 +339,16 @@ void Career_GiveTape(int Level, int Goal)
     int t = 0;
     int j = 0;
 
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .GoalMask[Level] |= 1 << Goal;
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].GoalMask[Level] |=
+        1 << Goal;
     do
     {
         int i = 0;
         do
         {
-            if (CAREER_LEVEL_IS_COMPETITION(Levels, j) == 0 &&
-                ((static_cast<unsigned char>(
-                      GCareer.CharacterProgress[
-                          reinterpret_cast<CBruceCareerView *>(GSkater[0])
-                              ->mSkaterType]
-                          .GoalMask[j]) >> i) & 1))
+            if (Levels[j].isCompetition == 0 &&
+                ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
+                      .GoalMask[j] >> i) & 1))
             {
                 ++t;
             }
@@ -358,14 +356,12 @@ void Career_GiveTape(int Level, int Goal)
         } while (i < CareerOrdinaryGoalCount);
         ++j;
     } while (j < CareerGoalLevelCount);
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .NumTapes = t;
-    ++reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSessionTapes;
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].NumTapes = t;
+    ++GSkater[0]->mSessionTapes;
 }
 
 /**
- * Award a medal, then recompute the skater's medal totals.
+ * Award a medal to the current skater, then recount their gold, silver and bronze medals.
  *
  * @param Level  Level slot to mark with the medal bit.
  * @param medal Medal bit index to award.
@@ -377,31 +373,23 @@ void Career_GiveMedal(int Level, EMedalType medal)
     int b = 0;
     int j = 0;
 
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .GoalMask[Level] |=
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].GoalMask[Level] |=
         1 << medal;
     do
     {
         if (!Levels[j].isCompetition)
         {
-            if ((GCareer.CharacterProgress[
-                     reinterpret_cast<CBruceCareerView *>(GSkater[0])
-                         ->mSkaterType]
+            if ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                      .GoalMask[j] & (1 << MEDAL_GOLD)) != 0)
             {
                 ++g;
             }
-            if ((GCareer.CharacterProgress[
-                     reinterpret_cast<CBruceCareerView *>(GSkater[0])
-                         ->mSkaterType]
+            if ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                      .GoalMask[j] & (1 << MEDAL_SILVER)) != 0)
             {
                 ++s;
             }
-            if ((GCareer.CharacterProgress[
-                     reinterpret_cast<CBruceCareerView *>(GSkater[0])
-                         ->mSkaterType]
+            if ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                      .GoalMask[j] & (1 << MEDAL_BRONZE)) != 0)
             {
                 ++b;
@@ -409,32 +397,24 @@ void Career_GiveMedal(int Level, EMedalType medal)
         }
         ++j;
     } while (j < CareerGoalLevelCount);
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .NumGold = g;
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .NumSilver = s;
-    GCareer.CharacterProgress[
-        reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
-        .NumBronze = b;
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].NumGold = g;
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].NumSilver = s;
+    GCareer.CharacterProgress[GSkater[0]->mSkaterType].NumBronze = b;
 }
 
 /**
  * Count the five ordinary goal bits in the current level.
  *
- * @param Level Legacy parameter retained by the ABI; GLevel selects the level.
+ * @param Level Unused; GLevel selects the level.
  * @return Number of ordinary goals already awarded.
  */
 int Career_LevelTapes(int Level)
 {
-    (void)Level;
     int t = 0;
     int i = 0;
     do
     {
-        if ((GCareer.CharacterProgress[
-                 reinterpret_cast<CBruceCareerView *>(GSkater[0])->mSkaterType]
+        if ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                  .GoalMask[GLevel] >> i) & 1)
         {
             ++t;

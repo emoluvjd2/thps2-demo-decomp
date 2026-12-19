@@ -1,8 +1,7 @@
-// MIPS.cpp -- semantic C++ reference for the original MIPS.S application module.
-// Original: MIPS.S
-// Address range: 0x8006B024 - 0x8006B1E4
-// The canonical link object is assembled from the independently reconstructed
-// target instructions in output/asm/Mips_*.s.
+// MIPS.cpp -- C++ equivalents of the MIPS.S fixed-point maths routines, and
+// the file-size table stored with them
+// Object: MIPS.S, text 0x8006B024-0x8006B1E4
+// MIPS.S is hand-written assembly; this file states what each routine computes.
 
 #include "globals.h"
 #include "MIPS.h"
@@ -21,24 +20,11 @@ union MipsWideValue {
     } word;
 };
 
-typedef char SizesFileCommonRecordSize[
-    sizeof(SizesFileCommonRecord) == 36 ? 1 : -1];
-typedef char SizesFileSkateRecordSize[
-    sizeof(SizesFileSkateRecord) == 32 ? 1 : -1];
-typedef char SizesFileSchoolRecordSize[
-    sizeof(SizesFileSchoolRecord) == 40 ? 1 : -1];
-typedef char SizesFileVansRecordSize[
-    sizeof(SizesFileVansRecord) == 36 ? 1 : -1];
-typedef char SizesFileTableSize[sizeof(SizesFileTable) == 148 ? 1 : -1];
-
 /**
- * File-size metadata used by the front end.
- *
- * The original hand-written module deliberately stored this read-only table
- * before its routines in the text section.
+ * Named lists of file sizes, each list ended by 0xFFFFFFFF.  Front_Init points
+ * pSizeData at this table.
  */
-extern "C" const SizesFileTable SizesFile
-    __attribute__((section(".text"))) = {
+const SizesFileTable SizesFile = {
         {
             "common",
             {0x800, 0x800, 0x71800, 0x7000, 0xD000, 0, 0xFFFFFFFF}
@@ -60,7 +46,7 @@ extern "C" const SizesFileTable SizesFile
     };
 
 /**
- * Returns the sign of the modulo-2^64 sum of two signed 32-bit products.
+ * Return the sign of a * b + c * d, computed in 64 bits.
  *
  * @return -1 for a negative sum, 0 for zero, or 1 for a positive sum.
  */
@@ -83,7 +69,7 @@ extern "C" int Mips_DotProd2Sign(int a, int b, int c, int d)
 }
 
 /**
- * Multiplies two signed fixed-point values and returns bits 12 through 43 of
+ * Multiply two signed 20.12 fixed-point values: returns bits 12 through 43 of
  * the full 64-bit product.
  */
 int Mips_FixMul(int a, int b)
@@ -99,8 +85,8 @@ int Mips_FixMul(int a, int b)
 }
 
 /**
- * Adds two signed 32-bit product bit patterns modulo 2^64 and returns bits 12
- * through 43 of the resulting sum.
+ * Return the fixed-point value of a * b + c * d: bits 12 through 43 of the
+ * 64-bit sum of the two products.
  */
 extern "C" int Mips_DotProd2(int a, int b, int c, int d)
 {
@@ -116,8 +102,8 @@ extern "C" int Mips_DotProd2(int a, int b, int c, int d)
 }
 
 /**
- * Computes the fixed-point dot product with signed products and modulo-2^64
- * accumulation, matching the original low/high-word arithmetic.
+ * Return the fixed-point dot product of two vectors: bits 12 through 43 of the
+ * 64-bit sum of the component products.
  */
 int Mips_CVecDotProd(CVector *a, CVector *b)
 {
@@ -131,8 +117,3 @@ int Mips_CVecDotProd(CVector *a, CVector *b)
     high |= low;
     return high;
 }
-
-/**
- * Original module-local saved global-pointer word.
- */
-static unsigned int StoredGP __attribute__((section(".rdata"))) = 0;

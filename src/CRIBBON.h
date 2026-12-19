@@ -2,6 +2,9 @@
 #ifndef CRIBBON_INC_H
 #define CRIBBON_INC_H
 
+#include "TYPES.h"
+#include "CNONRENDEREDBIT.h"
+
 struct CRibbonBit;
 
 /** History-backed chain of animated ribbon segments. */
@@ -20,13 +23,11 @@ struct CRibbon : CNonRenderedBit {
     /** Destroy the ribbon's animated segments and position history. */
     ~CRibbon();
     /** Apply one tint to every animated ribbon segment. */
-    void SetTint(u8 r, u8 g, u8 b);
+    void SetTint(Uint8 r, Uint8 g, Uint8 b);
     /** Apply one scale to every animated ribbon segment. */
     void SetScale(int Scale);
     /** Advance the ribbon history to the supplied position. */
     void SetPos(CVector &pos);
-    /** Release ribbon storage through the CBit allocator. */
-    static void operator delete(void *p) { CBit::operator delete(p); }
 };
 
 #endif // CRIBBON_INC_H

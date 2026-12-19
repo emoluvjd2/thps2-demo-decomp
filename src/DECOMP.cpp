@@ -1,8 +1,8 @@
-// DECOMP.cpp -- Animation stream decompression and pose reconstruction.
-// Original: DECOMP.CPP
-// Functions: 2
-// Address range: 0x80023B38 - 0x80023ED0
+// DECOMP.cpp -- Animation stream decompression and bone-matrix calculation.
+// Object: DECOMP.CPP, text 0x80023B38-0x80023ED0
 
+#include "DECOMP.h"
+#include "ANIMFILE.h"
 #include "MEM.h"
 #include "M3DUTILS.h"
 #include "globals.h"
@@ -11,8 +11,16 @@
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 #include "PSXREGION.h"
+#include "PSXFILE.h"
+#include "CSUPER.h"
 
-/** Euler angles and pivot packed after each decompressed matrix array. */
+// TweenBuffer, which M3dUtils_InBetween fills with interpolated matrices.
+#include "TWEENBUFFER.h"
+
+// M3dMaths_RotMatrixYXZ, which builds a rotation matrix from Euler angles.
+#include "M3DMATHS.h"
+
+/** One bone's Euler angles and pivot for one decompressed animation frame. */
 struct SEulerPivot {
     short vx;
     short vy;
@@ -22,119 +30,45 @@ struct SEulerPivot {
     short pz;
 };
 
-/** DECOMP's proven CItem prefix through the region selector. */
-struct DecompCItemOwner {
-    u8 pad_to_mRegion[27];
-    u8 mRegion;
-    u8 pad_after_mRegion[48];
-};
-
-/** DECOMP's opaque CBody slice containing the CItem prefix. */
-struct DecompCBodyOwner {
-    struct DecompCItemOwner CItem;
-    u8 pad_after_CItem[188];
-};
-
-/** Animation state consumed by DECOMP, with target-proven field offsets. */
-struct CSuper {
-    struct DecompCBodyOwner CBody;
-    u32 mExtraFlags;
-    u16 *mpCalculationOrder;
-    struct SMatrix *mpDecompressedFrame;
-    u16 mRoot;
-    u8 mDecompressedAnim;
-    signed char mDecompressedFrame;
-    s16 mFrame;
-    u16 mAnim;
-    u8 opaque_after_mAnim[116];
-};
-
-typedef char DecompCItemOwner_size_must_be_0x4c[
-    (sizeof(DecompCItemOwner) == 0x4c) ? 1 : -1];
-typedef char DecompCBodyOwner_size_must_be_0x108[
-    (sizeof(DecompCBodyOwner) == 0x108) ? 1 : -1];
-typedef char DecompCSuper_size_must_be_0x190[
-    (sizeof(CSuper) == 0x190) ? 1 : -1];
-
-/** Animation data owned by M3DUTILS and shared with the decompressor. */
-#define TWEENBUFFER_CONSUMER_DECLARATION
-#include "TWEENBUFFER.h"
-
-/** Build a Y-X-Z rotation matrix from the packed Euler angles. */
-#define M3DMATHS_TYPED_API
-#include "M3DMATHS.h"
-#undef M3DMATHS_TYPED_API
-
+/** Components per bone and the missing-root marker. */
 enum {
-    DECOMP_PACKET_UNCOMPRESSED = 0x2A,
-    DECOMP_PACKET_COMPRESSED = 0x2C,
+    DECOMP_COMPONENTS_PER_BONE = sizeof(SEulerPivot) / sizeof(short),
     DECOMP_NO_ROOT_MODEL = 0xFFFF
 };
 
-/** Apply the shared rotation helper to DECOMP's packed matrix slice. */
+/** Set a bone matrix's rotation from the bone's Euler angles. */
 static inline void Decomp_SetRotation(SEulerPivot *pEulerPivot, SMatrix *pMat)
 {
-    M3dMaths_RotMatrixYXZ(reinterpret_cast<SVECTOR *>(pEulerPivot),
-        reinterpret_cast<MATRIX *>(pMat));
+    M3dMaths_RotMatrixYXZ((SVECTOR *)pEulerPivot, (MATRIX *)pMat);
 }
 
-/** Read one packed 32-bit word for a GTE register transfer. */
+/** Read the index'th 32-bit word at pMat, for loading into the GTE. */
 static inline int Decomp_PackedWord(const void *pMat, int index = 0)
 {
-    return reinterpret_cast<const int *>(pMat)[index];
-}
-
-/** Locate an eight-byte animation table entry in a packet. */
-static inline unsigned char *Decomp_AnimEntry(
-    unsigned int *pAnimFile, int AnimNumber)
-{
-    return reinterpret_cast<unsigned char *>(
-        (AnimNumber << 3) + reinterpret_cast<unsigned int>(pAnimFile));
-}
-
-/** Read the interpolation flag stored in an animation table entry. */
-static inline unsigned short Decomp_AnimTweenFlag(
-    unsigned int *pAnimFile, int AnimNumber)
-{
-    return *reinterpret_cast<unsigned short *>(
-        Decomp_AnimEntry(pAnimFile, AnimNumber) + 10);
-}
-
-/** Read the frame-data offset stored in an animation table entry. */
-static inline unsigned int Decomp_AnimFrameOffset(
-    unsigned int *pAnimFile, int AnimNumber)
-{
-    return *reinterpret_cast<unsigned int *>(
-        Decomp_AnimEntry(pAnimFile, AnimNumber) + 4);
-}
-
-/** Read the model count stored immediately before the region's pointer table. */
-static inline unsigned int Decomp_ModelCount(SPSXRegion *pRegion)
-{
-    return reinterpret_cast<unsigned int *>(pRegion->ppModels)[-1];
+    return ((const int *)pMat)[index];
 }
 
 /** Locate the Euler-frame storage packed after an object's matrix array. */
 static inline SEulerPivot *Decomp_EulerFrames(
     SMatrix *matrices, unsigned int NumModels)
 {
-    return reinterpret_cast<SEulerPivot *>(matrices + NumModels);
+    return (SEulerPivot *)(matrices + NumModels);
 }
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * DecompressStream(unsigned char *, short *, int, int)
- * Animation stream decompression codec.
- * The first byte encodes the interpolation interval in its high nibble and
- * the compression mode in its low nibble.
- * Mode 0: 16-bit linear interpolation. Modes 1-13: bit-packed delta
- * interpolation (bit width = mode+1). Mode 14 repeats one 16-bit value;
+ * Decode one compressed animation component stream into every StepSize'th
+ * element of pDest.  The first byte holds the key interval minus one in its
+ * high nibble and the compression mode in its low nibble.  Modes 0-13 start
+ * with a 16-bit key value; mode 0 stores each later key as a 16-bit value and
+ * modes 1-13 store it as a signed delta of mode + 1 bits, packed most
+ * significant bit first and padded to a whole byte at the end.  Values
+ * between keys are linearly interpolated, with a shorter final segment when
+ * the stream length does not divide evenly.  Mode 14 repeats one 16-bit value;
  * mode 15 fills the stream with zeroes.
- * Returns updated source pointer (bytes consumed).
  *
  * Address: 0x80023B38
- * Mangled: DecompressStream__FPUcPsii
  *
  * @param pSource  Start of the compressed component stream.
  * @param pDest  First destination component to populate.
@@ -145,11 +79,13 @@ static inline SEulerPivot *Decomp_EulerFrames(
 unsigned char *DecompressStream(
     unsigned char *pSource, short *pDest, int StepSize, int StreamLength)
 {
-    int Interval;
     unsigned char Type;
+    int Interval;
     int Segs;
     int RemainderLength;
+    int Bits;
     int Val;                                 /* decoded value */
+    int Off;
 
     Type = *pSource++;
     Interval = (Type >> 4) + 1;
@@ -157,8 +93,7 @@ unsigned char *DecompressStream(
 
     if (Interval >= 2) {
         Segs = (StreamLength - 1) / Interval;
-        int consumed = Segs * Interval + 1;
-        RemainderLength = StreamLength - consumed;
+        RemainderLength = StreamLength - 1 - Segs * Interval;
     } else {
         Segs = StreamLength - 1;
         RemainderLength = 0;
@@ -167,49 +102,47 @@ unsigned char *DecompressStream(
     switch (Type) {
     case 0: {
         /* 16-bit linear interpolation, 2 bytes per segment endpoint */
-        short v = *pSource++;
-        v = v + (*pSource++ << 8);
-        int i = 0;
-        *pDest = v;
-        pDest = pDest + StepSize;
-        if (Segs > 0) {
-            int lim = Interval - 1;
-            do {
-                short NewVal = *pSource++;
-                NewVal += *pSource++ << 8;
-                short Inc = (NewVal - v) / Interval;
-                int j = 0;
-                if (lim > 0) {
-                    do {
+        short v;
+        {
+            int i;
+            v = *pSource++;
+            v = v + (*pSource++ << 8);
+            *pDest = v;
+            pDest = pDest + StepSize;
+            for (i = 0; i < Segs; i++) {
+                short NewVal;
+                short Inc;
+                {
+                    int j;
+                    NewVal = *pSource++;
+                    NewVal += *pSource++ << 8;
+                    Inc = (NewVal - v) / Interval;
+                    for (j = 0; j < Interval - 1; j++) {
                         v = v + Inc;
                         *pDest = v;
-                        j++;
                         pDest = pDest + StepSize;
-                    } while (j < lim);
+                    }
+                    v = NewVal;
+                    *pDest = v;
+                    pDest = pDest + StepSize;
                 }
-                v = NewVal;
-                *pDest = v;
-                i++;
-                pDest = pDest + StepSize;
-            } while (i < Segs);
+            }
         }
         if (RemainderLength != 0) {
-            short NewVal = *pSource++;
-            int Off;
-            NewVal = NewVal + (*pSource++ << 8);
-            Off = NewVal - v;
-            short Inc = Off / RemainderLength;
-            register int rlim asm("$7") = RemainderLength - 1;
-            int j = 0;                            /* $a0 */
-            if (rlim > 0) {
-                do {
+            {
+                short NewVal;
+                short Inc;
+                int j;
+                NewVal = *pSource++;
+                NewVal = NewVal + (*pSource++ << 8);
+                Inc = (NewVal - v) / RemainderLength;
+                for (j = 0; j < RemainderLength - 1; j++) {
                     v = v + Inc;
                     *pDest = v;
-                    j++;
                     pDest = pDest + StepSize;
-                } while (j < rlim);
+                }
+                *pDest = NewVal;
             }
-            *pDest = NewVal;
         }
         break;
     }
@@ -217,74 +150,64 @@ unsigned char *DecompressStream(
     case 1: case 2: case 3: case 4: case 5: case 6: case 7:
     case 8: case 9: case 10: case 11: case 12: case 13: {
         /* bit-packed delta interpolation, bit width = Type + 1 */
-        int Bits = Type + 1;
-        int Off;
+        Bits = Type + 1;
         Val = *pSource++;
-        int b1 = *pSource++;
-        Val = Val + (b1 << 8);
-        int i = 0;
+        Val = Val + (*pSource++ << 8);
+        int i;
         Off = 0;
         *pDest = Val;
         pDest = pDest + StepSize;
-        if (Segs > 0) {
-            int shiftAmt;
-            shiftAmt = 32 - Bits;
-            int lim = Interval - 1;
-            do {
-                register unsigned int b0 asm("$7") = pSource[0];
-                register unsigned int b1 asm("$4") = pSource[1];
-                unsigned int b2 = pSource[2];
-                register int k asm("$7");
-                { register unsigned int sh0 asm("$2") = b0 << 8; k = sh0 | b1; }
-                { register unsigned int sh1 asm("$3") = static_cast<unsigned int>(k) << 8; k = sh1 | b2; }
-                k = static_cast<int>(static_cast<unsigned int>(k) << (Off + 8)) >> shiftAmt;
-                short Inc = k / Interval;
-                { int d = Off + Bits;
-                  pSource = pSource + (d >> 3);
-                  Off = d & 7; }
-                int j = 0;
-                short NewVal;
-                { register int et asm("$2") = Val + k; NewVal = et; }
-                if (lim > 0) {
-                    do {
-                        Val = Val + Inc;
-                        *pDest = Val;
-                        j++;
-                        pDest = pDest + StepSize;
-                    } while (j < lim);
+        for (i = 0; i < Segs; i++) {
+            int k;
+            short NewVal;
+            int d;
+            short Inc;
+            {
+                int j;
+                k = pSource[0];
+                k = (k << 8) | pSource[1];
+                k = (k << 8) | pSource[2];
+                k <<= Off + 8;
+                k >>= 32 - Bits;
+                NewVal = Val + k;
+                d = Off + Bits;
+                pSource = pSource + (d >> 3);
+                Off = d & 7;
+                Inc = k / Interval;
+                for (j = 0; j < Interval - 1; j++) {
+                    Val = Val + Inc;
+                    *pDest = Val;
+                    pDest = pDest + StepSize;
                 }
                 Val = NewVal;
                 *pDest = Val;
-                i++;
                 pDest = pDest + StepSize;
-            } while (i < Segs);
+            }
         }
         if (RemainderLength != 0) {
-            register unsigned int b0 asm("$7") = pSource[0];
-            register unsigned int b1 asm("$4") = pSource[1];
-            unsigned int b2 = pSource[2];
             int k;
-            { register unsigned int sh0 asm("$2") = b0 << 8; k = sh0 | b1; }
-            { register unsigned int sh1 asm("$3") = static_cast<unsigned int>(k) << 8; k = sh1 | b2; }
-            k = static_cast<int>(static_cast<unsigned int>(k) << (Off + 8));
-            k >>= 32 - Bits;
-            short Inc = k / RemainderLength;
-            { int d = Off + Bits;
-              pSource = pSource + (d >> 3);
-              Off = d & 7; }
-            int j = 0;
-            short NewVal = Val + k;
-            register int rlim asm("$5");
-            { register int r asm("$25") = RemainderLength; asm("" : "+r"(r) : "r"(NewVal)); rlim = r - 1; }
-            if (rlim > 0) {
-                do {
+            short NewVal;
+            int d;
+            short Inc;
+            {
+                int j;
+                k = pSource[0];
+                k = (k << 8) | pSource[1];
+                k = (k << 8) | pSource[2];
+                k <<= Off + 8;
+                k >>= 32 - Bits;
+                NewVal = Val + k;
+                d = Off + Bits;
+                pSource = pSource + (d >> 3);
+                Off = d & 7;
+                Inc = k / RemainderLength;
+                for (j = 0; j < RemainderLength - 1; j++) {
                     Val = Val + Inc;
                     *pDest = Val;
-                    j++;
                     pDest = pDest + StepSize;
-                } while (j < rlim);
+                }
+                *pDest = NewVal;
             }
-            *pDest = NewVal;
         }
         if (Off != 0) {
             pSource = pSource + 1;
@@ -295,28 +218,21 @@ unsigned char *DecompressStream(
     case 14: {
         /* repeat single 16-bit value */
         Val = *pSource++;
-        int b1 = *pSource++;
-        Val = Val + (b1 << 8);
-        int i = 0;
-        if (StreamLength > 0) {
-            do {
-                *pDest = Val;
-                i++;
-                pDest = pDest + StepSize;
-            } while (i < StreamLength);
+        Val = Val + (*pSource++ << 8);
+        int i;
+        for (i = 0; i < StreamLength; i++) {
+            *pDest = Val;
+            pDest = pDest + StepSize;
         }
         break;
     }
 
     case 15: {
         /* fill zeros */
-        int i = 0;
-        if (StreamLength > 0) {
-            do {
-                *pDest = 0;
-                i++;
-                pDest = pDest + StepSize;
-            } while (i < StreamLength);
+        int i;
+        for (i = 0; i < StreamLength; i++) {
+            *pDest = 0;
+            pDest = pDest + StepSize;
         }
         break;
     }
@@ -325,16 +241,23 @@ unsigned char *DecompressStream(
     return pSource;
 }
 
-
 /**
- * Decomp_GetAnimTransform(CSuper *)
- * Animation transform extraction — decompresses and builds bone transforms.
- * Type 0x2A: simple uncompressed animation data lookup.
- * Type 0x2C: compressed streams, decompressed per-bone with GTE rotation.
- * Returns the matrix array for the current animation frame.
+ * Return the bone matrices for an object's current animation frame.
+ *
+ * For an uncompressed animation file (packet 0x2A) the frame's stored matrices
+ * are returned directly, unless the animation's keys are more than one frame
+ * apart, in which case M3dUtils_InBetween interpolates them into TweenBuffer.
+ *
+ * For a compressed file (0x2C) the object is given, on first use, one buffer
+ * holding its bone matrices followed by every frame's Euler angles and pivots,
+ * and a calculation order that lists the root model and then each parent's
+ * children.  The current animation's streams are decompressed into that
+ * buffer whenever the animation changes, and the matrices are rebuilt
+ * whenever the frame changes: each bone's rotation comes from its own Euler
+ * angles, and its translation is its pivot rotated by the parent's rotation
+ * plus the parent's translation.
  *
  * Address: 0x80023ED0
- * Mangled: Decomp_GetAnimTransform__FP6CSuper
  *
  * @param pSuper  Object whose current animation pose is required.
  * @return The object's decompressed matrices, an uncompressed frame, or the tween buffer.
@@ -347,26 +270,25 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
     unsigned int NumItems;
     int AnimNumber;
 
-    pRegion = &PSXRegion[pSuper->CBody.CItem.mRegion];
+    pRegion = &PSXRegion[pSuper->mRegion];
 
     pAnimFile = pRegion->pAnimFile;
-    NumModels = Decomp_ModelCount(pRegion);
-    NumItems = pRegion->pPSX[2];
+    NumModels = PSXFile_ModelCount(pRegion->ppModels);
+    NumItems = PSXFile_ItemCount(pRegion->pPSX);
     AnimNumber = pSuper->mAnim;
 
-    switch (pAnimFile[-2]) {
-    case DECOMP_PACKET_UNCOMPRESSED:
+    const Uint32 *packet = pAnimFile - PSXPacket_HeaderWords;
+    switch (packet[PSXPacket_Type]) {
+    case PSXPacket_UncompressedAnimation:
     {
-        if (Decomp_AnimTweenFlag(pAnimFile, AnimNumber) != 0) {
+        if (AnimFile_KeyGap(pAnimFile, AnimNumber) != 0) {
             M3dUtils_InBetween(pSuper);
             return TweenBuffer;
         }
-        return reinterpret_cast<SMatrix *>(reinterpret_cast<unsigned char *>(pAnimFile) +
-            Decomp_AnimFrameOffset(pAnimFile, AnimNumber) +
-            pSuper->mFrame * NumItems * sizeof(SMatrix));
+        return AnimFile_Matrices(pAnimFile, AnimNumber) + pSuper->mFrame * NumItems;
     }
 
-    case DECOMP_PACKET_COMPRESSED:
+    case PSXPacket_CompressedAnimation:
     {
         int NewBuffer;
         unsigned int *pAnimHeader;
@@ -383,37 +305,26 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
             unsigned short *pChild;
             int c;
 
-            NumAnims = *pAnimFile;
-            pHeader = pAnimFile + 1;
+            NumAnims = pAnimFile[AnimFile_NumAnims];
+            pHeader = pAnimFile + AnimFile_HeaderWords;
             MaxFrames = 0;
-            {
-                int i;
-
-                i = 0;
-                if (NumAnims > 0) {
-                    do {
-                        pHeader++;
-                        {
-                            unsigned int NumFrames;
-                            NumFrames = *pHeader;
-                            if (MaxFrames < NumFrames) {
-                                MaxFrames = NumFrames;
-                            }
-                        }
-                        i++;
-                        pHeader++;
-                    } while (i < NumAnims);
+            for (int i = 0; i < NumAnims; ++i) {
+                ++pHeader; // Skip the byte offset.
+                const unsigned int NumFrames = *pHeader;
+                if (MaxFrames < NumFrames) {
+                    MaxFrames = NumFrames;
                 }
+                ++pHeader;
             }
 
             CalculationOrderSize = NumModels * sizeof(unsigned short);
 
-            pSuper->mpDecompressedFrame = static_cast<SMatrix *>(Mem_New(
+            pSuper->mpDecompressedFrame = (SMatrix *)Mem_New(
                 NumModels * sizeof(SMatrix) + MaxFrames * NumModels * sizeof(SEulerPivot),
-                1, 1));
+                1, 1);
 
-            pSuper->mpCalculationOrder = static_cast<unsigned short *>(Mem_New(
-                CalculationOrderSize, 0, 1));
+            pSuper->mpCalculationOrder =
+                (unsigned short *)Mem_New(CalculationOrderSize, 0, 1);
             pSuper->mRoot = DECOMP_NO_ROOT_MODEL;
 
             {
@@ -455,7 +366,8 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
 
         {
             NewAnim = 0;
-            pAnimHeader = pAnimFile + (AnimNumber * 2 + 1);
+            pAnimHeader = pAnimFile +
+                (AnimNumber * AnimEntry_Words + AnimFile_HeaderWords);
 
             if (pSuper->mDecompressedAnim != AnimNumber || NewBuffer != 0) {
                 {
@@ -469,10 +381,11 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
                         pEulerPivot = Decomp_EulerFrames(
                             pSuper->mpDecompressedFrame, NumModels);
                         m = 0;
-                        pCompressedStream = reinterpret_cast<unsigned char *>(pAnimFile) +
-                            pAnimHeader[0];
-                        NumFrames = pAnimHeader[1];
-                        StepSize = NumModels * 6;
+                        pCompressedStream = reinterpret_cast<Uint8 *>(pAnimFile) +
+                            pAnimHeader[AnimEntry_DataOffset];
+                        // Compressed clips use the entire word for the frame count.
+                        NumFrames = pAnimHeader[AnimEntry_FrameInfo];
+                        StepSize = NumModels * DECOMP_COMPONENTS_PER_BONE;
                         if (NumModels != 0) {
                             do {
                                 pCompressedStream = DecompressStream(pCompressedStream, &pEulerPivot->vx, StepSize, NumFrames);
@@ -525,22 +438,16 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
 
                         Decomp_SetRotation(pEulerPivot, pMat);
 
-                        // --- Parent-rotate the child's local translation (GTE MVMVA) ---
+                        // Rotate the child's pivot by the parent's 3.12 fixed-point
+                        // rotation with GTE MVMVA ((R * V0) >> 12, saturated to 16
+                        // bits); the parent's translation is added below.
                         //
-                        //     t_child(parent space) = (parentRot * t_local) >> 12   (this block)
-                        //                            + t_parent                     (added below)
-                        //
-                        // t_local = pEulerPivot's three translation components.
-                        // parentRot = pParentMat's packed 3.12 fixed-point rotation,
-                        // loaded into GTE ctrl $0..$4. MVMVA 0x4A486012 computes
-                        // (R*V0)>>12, results saturated to s16 in IR1/IR2/IR3.
-                        //
-                        // Two load paths keyed on (pEulerPivot & 3): the record is only
-                        // guaranteed 2-aligned (12-byte records). When 2-mod-4 aligned,
-                        // +6/+0xA are word-aligned and each pair is one lw; when 4-aligned,
-                        // the three shorts are staged through an aligned stack scratch.
+                        // The pivot is loaded into the GTE as whole words.  When the
+                        // record starts on a word boundary its pivot shorts do not,
+                        // so they are copied into an SVECTOR first; otherwise they
+                        // are loaded in place.
                         {
-                            if ((reinterpret_cast<unsigned int>(pEulerPivot) & 3) == 0) {
+                            if (((unsigned int)pEulerPivot & 3) == 0) {
                                 SVECTOR vec;
                                 vec.vx = pEulerPivot->px;
                                 vec.vy = pEulerPivot->py;

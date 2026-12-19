@@ -1,3 +1,7 @@
+/*
+ * Hand-written M3dAsm assembly routines used by the renderer and collision
+ * code.  The routines with C linkage are declared in M3DASM_FLAT.h.
+ */
 #ifndef THPS2_M3DASM_H
 #define THPS2_M3DASM_H
 
@@ -5,12 +9,6 @@
 #include <LIBGTE.H>
 #include "globals.h"
 
-/**
- * Shared C++ interface to the hand-written M3dAsm owner.
- *
- * The natural signatures below emit the linker names recorded by MAIN.SYM;
- * the separately grouped entry points have flat linkage.
- */
 struct SClipLineBuf;
 struct SLineInfo;
 struct SModel;

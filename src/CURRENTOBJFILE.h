@@ -1,16 +1,10 @@
 /*
- * TRIG physically owns the current object-file cursor in small data. This
- * header is intentionally re-entrant because TRIG first needs its owner view
- * and later encounters BACKGRND's target-recorded absolute-address view.
+ * Current object-file cursor, defined by TRIG.cpp.
  */
-#ifdef CURRENTOBJFILE_OWNER_DECLARATION
-#define CURRENTOBJFILE_DECL_ATTR
-#else
-#define CURRENTOBJFILE_DECL_ATTR __attribute__((section(".data")))
-#endif
+#ifndef CURRENTOBJFILE_INC_H
+#define CURRENTOBJFILE_INC_H
 
 /** Start of the object file currently being interpreted. */
-extern char *pCurrentObjFile CURRENTOBJFILE_DECL_ATTR;
+extern char *pCurrentObjFile;
 
-#undef CURRENTOBJFILE_DECL_ATTR
-#undef CURRENTOBJFILE_OWNER_DECLARATION
+#endif // CURRENTOBJFILE_INC_H

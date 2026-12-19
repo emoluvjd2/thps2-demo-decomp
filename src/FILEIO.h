@@ -1,14 +1,19 @@
-// Shared public interface for the FILEIO owner.
+// Public interface for FILEIO.cpp.
 #ifndef FILEIO_INC_H
 #define FILEIO_INC_H
 
-#ifndef FILEIO_OWNER_DECLARATIONS
-/** Current state of the asynchronous file transfer. */
-extern int Loading __attribute__((section(".data")));
+/** Exact byte size of the currently opened asset. */
+extern int FileIO_Size;
+/** Name of the asset being searched for in the WAD directory. */
+extern char *Opening;
+/** Previous asynchronous-transfer state. */
+extern int LastLoading;
 
-/** Prevents file I/O while the queued spooler changes transfer ownership. */
-extern int SpoolerBlocksFileIO __attribute__((section(".data")));
-#endif
+/** Current state of the asynchronous file transfer. */
+extern int Loading;
+
+/** Set by the Spooler while it is using the CD; Redbook_XAPlay waits for it to clear. */
+extern bool SpoolerBlocksFileIO;
 
 /** Load a complete file into a newly allocated heap buffer. */
 char *FileIO_OpenLoad(char *pName);

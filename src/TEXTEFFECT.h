@@ -1,26 +1,44 @@
 #ifndef TEXTEFFECT_INC_H
 #define TEXTEFFECT_INC_H
 
+#include "globals.h"
+
+struct Font;
+
 /** Base state and non-pure operations shared by all font text effects. */
-struct TextEffect {
-    CClass CClass;
+struct TextEffect : CClass {
     int mEnabled;
 
+    /** Construct a disabled text effect. */
+    TextEffect();
+
+    /** Destroy the effect. */
+    virtual ~TextEffect();
+
     /** Attach an enabled effect to a font. */
-    void bind(Font *pFont);
+    virtual void bind(Font *pFont);
 
     /** Detach an enabled effect from a font. */
-    void unbind(Font *pFont);
+    virtual void unbind(Font *pFont);
+
+    /** Start the effect. */
+    virtual void init() = 0;
+
+    /** Advance the effect by one frame. */
+    virtual void update() = 0;
 
     /** Apply the effect's screen-position adjustment. */
-    void getScreenPos(int *pX, int *pY);
+    virtual void getScreenPos(int *pX, int *pY);
 
     /** Apply the effect's color adjustment. */
-    void getColor(unsigned char *pR, unsigned char *pG,
-                  unsigned char *pB);
+    virtual void getColor(unsigned char *pR, unsigned char *pG,
+                          unsigned char *pB);
+
+    /** Report whether the effect has finished. */
+    virtual int handleComplete() = 0;
 
     /** Run the effect after drawing one character. */
-    void PostEffect(int oldX, int oldY, int screenX, int screenY);
+    virtual void PostEffect(int oldX, int oldY, int screenX, int screenY);
 
     /** Disable the effect. */
     void disable();

@@ -1,13 +1,7 @@
-// LEVELEDITOR.cpp -- Reconstructed translation unit
-// Original: LEVELEDITOR.CPP
-// Functions: 44 reconstructed entries
-// Address range: 0x80082F4C - 0x80087600
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// LEVELEDITOR.cpp -- Level editor: main loop, LevelEditor, piece SelectManager,
+// EditorCamera and placement Cursor
+// Object: LEVELEDITOR.CPP, text 0x80082F4C-0x80087600
 
-#define LEVELEDITOR_OWNER_DECLARATIONS
-#include "LEVELEDITOR.h"
-#undef LEVELEDITOR_OWNER_DECLARATIONS
 #include "CITEM.h"
 #include "CBODY.h"
 #include "SFX.h"
@@ -18,11 +12,8 @@
 #include "PACK.h"
 #include "PAD.h"
 #include "PSXREGION.h"
-#define SCREENTOOLS_AGGREGATE_LAYOUT
-#define SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
+#include "PSXFILE.h"
 #include "SCREENTOOLS.h"
-#undef SCREENTOOLS_AGGREGATE_LAYOUT_ONLY
-#undef SCREENTOOLS_AGGREGATE_LAYOUT
 #include "PROMPTSCREENELEMENT.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
@@ -30,417 +21,41 @@
 #include <LIBETC.H>
 #include <LIBGPU.H>
 
-/** Placement construction for explicitly managed Font storage. */
-inline void *operator new(unsigned int, void *address)
-{
-    return address;
-}
+#include "CCAMERA.h"
+#include "LEVELEDITOR.h"
+#include "EDITORINMODEL.h"
+#include "EDITOROUTMODEL.h"
+#include "LEVELGENERATOR.h"
+#include "IMAGE.h"
+#include "MENU.h"
+#include "SCAMERA.h"
+#include <STDIO.H>
 
-/** Exact-size runtime camera view used by the editor's construction path. */
-struct CCamera
-{
-    unsigned char opaque[0x684];
+// LevelEditor::Draw helpers
+#include "DB.h"
+#include "PDOUBLEBUFFER.h"
 
-    CCamera(CBody *tripod, unsigned short mikeIndex);
-};
+// LevelEditor constructor dependencies
+#include "SPOOL.h"
+#include "PAL.h"
+#include "RCOSSIN.h"
+#include "FRONTEND2.h"
 
-typedef char level_editor_runtime_camera_size_must_be_0x684[
-    (sizeof(CCamera) == 0x684) ? 1 : -1];
+// Types
 
-// === Forward type declarations ===
-
-class EditorCamera;
 class SelectManager;
 
-/** Owner-local EditorInModel (source model) layout; matches MAIN.SYM. */
-struct EditorInModel
-{
-    /** Toggles transparency bits on every face in this source model. */
-    void SetTransparency(bool on);
-
-    void *vtable;
-    void *Faces;
-    SModel *mModel;
-    unsigned char mIndex;
-    unsigned char indexPadding[3];
-    int w;
-    int h;
-    int l;
-    int xleft;
-    int xright;
-    int ztop;
-    int zbottom;
-    int yoff;
-    int railXOff;
-    int railYOff;
-    int railZOff;
-    void *railInfo;
-    unsigned char flags;
-    unsigned char flagsPadding[3];
-};
-
-typedef char editor_source_model_size_must_be_68[
-    (sizeof(EditorInModel) == 68) ? 1 : -1];
-
-/** Owner-local EditorOutModel slice used by cursor sorting and visibility. */
-struct EditorOutModel
-{
-    unsigned char unused[0x60];
-    unsigned char XCell;
-    unsigned char YCell;
-    unsigned char ZCell;
-    unsigned char WCell;
-    unsigned char HCell;
-    unsigned char LCell;
-    short X;
-    short Y;
-    short Z;
-    unsigned char Rot;
-    unsigned char rotPadding[3];
-    EditorInModel *SourceModel;
-    SModel *TargetModel;
-    Item *TargetItem;
-    EditorOutModel *Next;
-};
-
-typedef char editor_out_model_size_must_be_128[
-    (sizeof(EditorOutModel) == 128) ? 1 : -1];
-
-/** Opaque LevelGenerator method surface used by the level editor. */
-struct LevelGenerator
-{
-    /** Constructs a generator for editor or in-game output. */
-    LevelGenerator(bool game_build);
-    /** Initializes the shared editor grid and model tables. */
-    static void Init();
-    /** Loads a saved park map into the shared editor state. */
-    static void LoadMap(char *load_name);
-    /** Selects the active editor map theme. */
-    static void SetMapTheme(int theme);
-    /** Releases the shared generated-level output. */
-    static void UnloadOutPSX(bool kill_buffers);
-    /** Loads source models for one editor theme. */
-    void LoadModels(char *file);
-    /** Builds a runtime PSX level image and returns its allocated word buffer. */
-    unsigned int *CreatePSX(int *ret_region, bool refresh_models);
-    /** Restores or hides the floor beneath one placed model. */
-    void UnhideFloor(EditorOutModel *model, bool on);
-    /** Updates shared faces around one placed model. */
-    void UnhideFaces(EditorOutModel *model, bool on);
-    /** Applies wall visibility for the active editor view. */
-    void HideWalls(bool hide);
-    /** Adds one source model to the editor occupancy map. */
-    void AddModel(int x, int z, int slot, int rot, int index);
-    /** Removes the uppermost model occupying one editor map cell. */
-    int RemoveModelFromMap(
-        int x, int z, int *noLowerThan, EditorInModel **removedModel);
-};
-
-#define LEVELGEN_GRID_MAP_LAYOUT
-#define LEVELGEN_GRID_MAP_LAYOUT_ONLY
-#include "LEVELGEN.h"
-#undef LEVELGEN_GRID_MAP_LAYOUT_ONLY
-#undef LEVELGEN_GRID_MAP_LAYOUT
-
-/** LevelGenerator slice through the placed-model occupancy map. */
-struct EditorLevelGeneratorView
-{
-    unsigned char opaqueToOutModelMap[0x280c];
-    MapCell OutModelMap[24][24];
-};
-
-/** LevelGenerator slice exposing its placed-model and floor-model chains. */
-struct EditorLevelGeneratorListsView
-{
-    unsigned char opaqueToOutModelList[0x2808];
-    EditorOutModel *OutModelList;
-    unsigned char opaqueToFloorModelList[0x7928 - 0x280c];
-    EditorOutModel *FloorModelList;
-};
-
-typedef char editor_level_generator_lists_size_must_be_0x792c[
-    (sizeof(EditorLevelGeneratorListsView) == 0x792c) ? 1 : -1];
-
-struct ModelFace;
-struct RailInfo;
-
-#include "IMAGEBASE.h"
-
-/** Sliced-image service view used by the editor arrows. */
-struct SlicedImage2 : Image
-{
-    unsigned char opaque[32];
-
-    int screenWidth();
-};
-/** Sprite storage with its natural sliced-image base. */
-struct Sprite2 : SlicedImage2
-{
-    /** Allocate sprite storage through the shared CClass arena. */
-    static void *operator new(unsigned int size) throw()
-    {
-        return ::CClass::operator new(size);
-    }
-    /** Build a sprite from a bitmap file. */
-    Sprite2(char *name, int pack, int sliceWidth, int sliceHeight);
-};
-
-typedef char editor_sliced_image2_size_must_be_60[
-    (sizeof(SlicedImage2) == 60) ? 1 : -1];
-typedef char editor_sprite2_size_must_be_60[
-    (sizeof(Sprite2) == 60) ? 1 : -1];
-/** Pointer-only menu service used by the editor wrapper. */
-struct BasicMenu
-{
-    /** Highlights the menu item with the requested identifier. */
-    void setHighlighted(int id);
-};
-
-/** One editor source model record (EditorInModel layout, 68-byte stride). */
-struct EditorSourceModelView
-{
-    void *CClass;
-    ModelFace *Faces;
-    SModel *mModel;
-    unsigned char mIndex;
-    int w;
-    int h;
-    int l;
-    int xleft;
-    int xright;
-    int ztop;
-    int zbottom;
-    int yoff;
-    int railXOff;
-    int railYOff;
-    int railZOff;
-    RailInfo *railInfo;
-    unsigned char flags;
-};
-
-typedef char editor_source_model_stride_must_be_68[
-    (sizeof(EditorSourceModelView) == 68) ? 1 : -1];
-
-/** LevelGenerator prefix through the editor's source-model table. */
-struct EditorLevelGeneratorModelsView
-{
-    void *vtable;
-    unsigned int NumSourceModels;
-    char SourceFileName[16];
-    int SourceRegion;
-    EditorSourceModelView SourceModelTab[150];
-};
-
 /**
- * Generator-relative source-model view used when code keeps the generator
- * header as its addressing base while stepping by the 68-byte model stride.
+ * The level-editor cursor: the piece models being placed, the model sort
+ * list, grid position and footprint, and screen/camera interpolation state.
  */
-struct EditorSourceModelAddressView
-{
-    unsigned char generatorHeader[0x1c];
-    EditorSourceModelView SourceModel;
-};
-
-typedef char editor_source_model_address_size_must_be_0x60[
-    (sizeof(EditorSourceModelAddressView) == 0x60) ? 1 : -1];
-
-typedef char editor_source_model_table_offset_must_be_28[
-    ((sizeof(void *) + sizeof(unsigned int) + 16 + sizeof(int)) == 28)
-        ? 1
-        : -1];
-
-/** Polymorphic screen element prefix used by editor menu draw calls. */
-struct EditorDrawableView
-{
-    void **vtable;
-};
-
-/** ScreenElement prefix used to reposition the editor's controller prompts. */
-struct EditorScreenElementView
-{
-    void **vtable;
-    int mHomeX;
-    int mHomeY;
-};
-
-typedef char editor_screen_element_prefix_must_be_12[
-    (sizeof(EditorScreenElementView) == 12) ? 1 : -1];
-
-/** Double-buffer slice exposing the panel ordering table at offset 0x84. */
-struct EditorDoubleBufferView
-{
-    unsigned char opaqueToPanelOT[0x84];
-    unsigned int *PanelOT;
-    unsigned int *OrderingTable;
-};
-
-typedef char editor_double_buffer_prefix_size_must_be_0x8c[
-    (sizeof(EditorDoubleBufferView) == 0x8c) ? 1 : -1];
-
-#include "SCAMERA.h"
-
-/**
- * Polymorphic Font overlay used to recover the compiler-generated assignment
- * operator.  GCC preserves the destination vtable while copying the complete
- * object image, matching the original Font value-assignment semantics.
- */
-struct EditorClassAssignmentView
-{
-    virtual void ClassTypeAnchor();
-};
-
-/** Font value layout with its CClass base vtable at offset zero. */
-struct EditorFontAssignmentView : public EditorClassAssignmentView
-{
-    int JustX;
-    int JustY;
-    int SpaceX;
-    int SpaceY;
-    int R;
-    int G;
-    int B;
-    void *Aliased;
-    void *Shadow;
-    int ShadowDx;
-    int ShadowDy;
-    int CharMap;
-    int FixedWidth;
-    int Scale;
-    FontCharacter *CharTab;
-    int NumChars;
-    int Clut;
-    TextEffect *CurrentTextEffect;
-    unsigned char OldR;
-    unsigned char OldG;
-    unsigned char OldB;
-};
-
-typedef char editor_font_assignment_size_must_be_80[
-    (sizeof(EditorFontAssignmentView) == 80) ? 1 : -1];
-
-/** CBody prefix used by the level-editor camera's focus calculations. */
-struct EditorCameraBodyView
-{
-    unsigned short flags;
-    unsigned short inquiry;
-    CVector mPos;
-};
-
-/** CItem polymorphic prefix; its virtual-function table lives at offset 0x48. */
-struct EditorItemVtableView
-{
-    unsigned char opaqueToVtable[0x48];
-    void **vtable;
-};
-
-typedef char editor_item_vtable_offset_must_be_0x48[
-    (sizeof(EditorItemVtableView) == 0x4c) ? 1 : -1];
-
-/** Packed fixed-point sine/cosine entry used by the original table macros. */
-struct EditorSinCos
-{
-    short Sin;
-    short Cos;
-};
-
-/** Text-menu item prefix containing the horizontal justification field. */
-struct EditorMenuItemView
-{
-    void **vtable;
-    int unused;
-    int JustX;
-};
-
-/** Image prefix containing Sprite2's byte-sized justification controls. */
-struct EditorSpriteJustificationView
-{
-    unsigned char opaqueToJustX[0x13];
-    unsigned char JustX;
-    unsigned char JustY;
-};
-
-typedef char editor_sprite_justification_size_must_be_0x15[
-    (sizeof(EditorSpriteJustificationView) == 0x15) ? 1 : -1];
-
-/** TextMenuWrapper layout used by the level editor's state machine. */
-struct TextMenuWrapper
-{
-    void **vtable;
-    BasicMenu *Menu;
-    int HighlightedId;
-    unsigned char properties[0x80];
-    EditorMenuItemView *ItemList[32];
-    int NumItems;
-};
-
-typedef TextMenuWrapper EditorTextMenuView;
-
-typedef char editor_text_menu_size_must_be_272[
-    (sizeof(EditorTextMenuView) == 272) ? 1 : -1];
-
-/**
- * Runtime-camera slice used by EditorCamera.  The named fields retain their
- * original CCamera offsets while unrelated camera state stays opaque.
- */
-struct EditorRuntimeCameraView
-{
-    unsigned char opaqueToVtable[0x48];
-    void (**vtable)(EditorRuntimeCameraView *);
-    unsigned char opaqueToTripod[0x3f4 - 0x4c];
-    EditorCameraBodyView *mTripod;
-    EditorCameraBodyView *mOldTripod;
-    /** Whether the runtime camera should calculate its tripod position. */
-    bool mCalcTripod;
-    CVector mOldTripodPos;
-    /** Whether the runtime camera's focus target changed. */
-    bool new_focus;
-    CVector mTripodPos;
-    CVector mTripodPosIncrement;
-    unsigned int mTripodTime;
-    EditorCameraBodyView *mFocus;
-    /** Whether the runtime camera should calculate its focus position. */
-    bool mCalcFocus;
-    unsigned char opaqueToCameraMode[0x558 - 0x434];
-    int mCameraMode;
-
-    /** Select an explicit tripod position for the next camera update. */
-    void SetTripodPosition(const CVector &position)
-    {
-        mCalcTripod = false;
-        mTripodPos = position;
-        mTripod = 0;
-        new_focus = true;
-    }
-
-    /** Select the body that the runtime camera should follow. */
-    void SetFocus(EditorCameraBodyView *focus)
-    {
-        mCalcFocus = true;
-        mFocus = focus;
-        new_focus = true;
-    }
-
-    /** Dispatch the camera's virtual update method. */
-    void Update()
-    {
-        vtable[4](this);
-    }
-};
-
-typedef char editor_runtime_camera_mode_offset_must_be_0x558[
-    (sizeof(EditorRuntimeCameraView) == 0x55c) ? 1 : -1];
-
-// The level editor stores the cursor models and sort list inline.
-// Keep the field order and array lengths in sync with the Cursor
-// layout recorded in MAIN.SYM.
 struct Cursor : CClass {
     struct CursorModel Models[4];
-    struct EditorOutModel (*SortList[1200]);
+    EditorOutModel *SortList[1200];
     int LatestModel;
     signed char CameraDirX;
     signed char CameraDirZ;
-    char Pad146A[2];
-    void *ResortGrid;
+    bool ResortGrid;
     int Piece;
     int Rot;
     int XRot;
@@ -462,7 +77,7 @@ struct Cursor : CClass {
     int TargetScreenX;
     int TargetScreenZ;
     int Gradient;
-    void *NewLocation;
+    bool NewLocation;
     int CameraX;
     int CameraZ;
     int StartCameraX;
@@ -478,15 +93,15 @@ struct Cursor : CClass {
 
     Cursor(struct LevelGenerator &ed);
     ~Cursor();
-    int SetPiece(int piece);
+    bool SetPiece(int piece);
     void Rotate(int dir);
-    int Move(int x, int y, int z);
-    void Move(int dir);
+    bool Move(int x, int y, int z);
+    bool Move(int dir);
     void SetPosition();
     void Update();
     void Draw();
-    int Stamp();
-    int Remove();
+    bool Stamp();
+    bool Remove();
     void WireframeCollidingPieces(bool);
     void PushbackPieces(bool);
     void AddSortModel(struct EditorOutModel *new_model);
@@ -494,91 +109,57 @@ struct Cursor : CClass {
     void SetCameraTargetVector(SVector camera);
 };
 
-typedef char level_editor_Cursor_size_must_be_5372[(sizeof(Cursor) == 5372) ? 1 : -1];
+// Externals
 
-// === Owner-local vtable anchors ===
-extern int __vt_12EditorCamera;
-extern int __vt_12EditorCamera_base;
-extern int __vt_11LevelEditor;
-extern int __vt_11LevelEditor_base;
-extern int __vt_13SelectManager;
-extern int __vt_13SelectManager_base;
-extern int __vt_6Cursor;
-extern int __vt_base_6Cursor;
-
-// === External function declarations ===
-#include <STDIO.H>
-
-// SelectManager diagnostics retained by the original object.
-extern const char DAT_800B3C18[];
-extern const char s_not_available_in_demo_800b3c30[];
-
-// Draw__11LevelEditor helpers
-#include "DB.h"
-
-// === Extern "C" forward declarations ===
-// Cursor methods are declared as members on `struct Cursor` above.
-#include "PDOUBLEBUFFER.h"
-#define MENU_ABI_DECLARATIONS_ONLY
-#define MENU_DECLARE_TEXT_WRAPPER_CONSTRUCTOR_ABI
-#define MENU_TEXT_WRAPPER_CONSTRUCTOR_RECEIVER EditorTextMenuView
-#include "MENU.h"
-#undef MENU_ABI_DECLARATIONS_ONLY
-// --- __11LevelEditor ctor dependencies ---
-#include "SPOOL.h"
-#include "PAL.h"
-#define RCOSSIN_DECL_TYPE int
-#define RCOSSIN_SCALAR_VIEW
-#include "RCOSSIN.h"
 #define EditorSine(angle) \
-    ((*(EditorSinCos *)(&rcossin_tbl + ((angle) & 0xfff))).Sin)
+    (SinCosTable[(angle) & 0xfff].Sin)
 #define EditorCosine(angle) \
-    ((*(EditorSinCos *)(&rcossin_tbl + ((angle) & 0xfff))).Cos)
-// === Function implementations (address order) ===
+    (SinCosTable[(angle) & 0xfff].Cos)
+/** Active theme index used while rebuilding a generated level. */
+int GenerateThemeNumber = 0;
+bool GenerateLevel;
+int PiecesRemaining;
 
 /**
- * LevelEditor_Main__Fv
+ * A new demo park starts with 48 points. Large pieces cost two points
+ * to stamp and refund both on removal.
+ */
+enum {
+    DemoPieceBudget = 48,
+    DoubleCostMinFaces = 37
+};
+
+// Functions
+
+/**
+ * Runs the park editor from the front end: creates a LevelEditor, then each
+ * frame keeps the front-end music loop going and draws and updates the
+ * editor until Update reports that the player has left, and destroys it.
  *
  * Address:   0x80082F4C
- * Mangled:   LevelEditor_Main__Fv
- * Demangled: LevelEditor_Main(void)
- *            Main editor loop: alloc, construct, draw/update loop, destroy
- *
+ * LevelEditor_Main(void)
  */
-#include "FRONTEND2.h"
 void LevelEditor_Main(void)
 {
-    LevelEditor *Ed = static_cast<LevelEditor *>(
-        ::CClass::operator new(sizeof(LevelEditor)));
-    if (Ed != 0)
-    {
-        Ed = ::new (Ed) LevelEditor;
-    }
+    LevelEditor *Ed = new LevelEditor;
     do
     {
         FrontEnd2_UpdateMusicLoop();
         Ed->Draw();
     } while (Ed->Update() == 0);
-    if (Ed != 0)
-    {
-        int *vtable = Ed->CClass.vtable;
-        reinterpret_cast<void (*)(LevelEditor *, int)>(vtable[2])(Ed, 3);
-    }
+    delete Ed;
 }
 
 /**
  * Construct a level-editor session and its owned editor subsystems.
  *
  * Address:   0x80082FC8
- * Mangled:   __11LevelEditor
- * Demangled: LevelEditor::LevelEditor(void)
- *
+ * LevelEditor::LevelEditor(void)
  */
 LevelEditor::LevelEditor()
 {
     char theme_name[10];
 
-    this->CClass.vtable = &__vt_11LevelEditor;
     this->NewTheme = -1;
     Spool_RemoveUnusedTextures();
     Pal_RemoveUnusedPalettes();
@@ -590,42 +171,33 @@ LevelEditor::LevelEditor()
     if (!GenerateLevel) {
         LevelGenerator::Init();
         EditorPieces_SetTheme(GenerateThemeNumber);
-        PiecesRemaining = 0x30;
+        PiecesRemaining = DemoPieceBudget;
     }
     GenerateLevel = 0;
 
     void *obj;
-    obj = ::CClass::operator new(sizeof(SelectManager));
-    if (obj != 0)
-        obj = ::new (obj) SelectManager;
+    obj = new SelectManager;
     {
         int theme = GenerateThemeNumber;
-        this->PieceManager = static_cast<SelectManager *>(obj);
+        this->PieceManager = (SelectManager *)obj;
         this->PieceManager->SetTheme(theme);
     }
 
-    obj = ::CClass::operator new(0xa634);
-    if (obj != 0)
-        obj = ::new (obj) LevelGenerator(false);
+    obj = new LevelGenerator(false);
     int theme = GenerateThemeNumber;
-    this->Gen = static_cast<LevelGenerator *>(obj);
+    this->Gen = (LevelGenerator *)obj;
     sprintf(theme_name, "SkEd%d", theme + 1);
     this->Gen->LoadModels(theme_name);
     this->Gen->CreatePSX(&this->mRegion, true);
     int region = this->mRegion;
-    this->pItemList =
-        reinterpret_cast<Item *>(PSXRegion[region].pPSX + 3);
+    this->pItemList = PSXFile_Items(PSXRegion[region].pPSX);
     printf("mRegion is %d\n", region);
 
-    obj = ::CClass::operator new(sizeof(EditorCamera));
-    if (obj != 0)
-        obj = ::new (obj) EditorCamera;
-    this->mCamera = static_cast<EditorCamera *>(obj);
+    obj = new EditorCamera;
+    this->mCamera = (EditorCamera *)obj;
 
-    obj = ::CClass::operator new(sizeof(Cursor));
-    if (obj != 0)
-        obj = ::new (obj) Cursor(*this->Gen);
-    this->mCursor = static_cast<Cursor *>(obj);
+    obj = new Cursor(*this->Gen);
+    this->mCursor = (Cursor *)obj;
 
     {
         int pidx = this->PieceManager->GetPieceIndex();
@@ -634,76 +206,64 @@ LevelEditor::LevelEditor()
     this->mCursor->SetCameraTargetVector(
         this->mCamera->GetCameraTargetVector());
 
-    this->mViewPort.xR = 0x200;
-    this->mViewPort.yB = 0xf0;
+    this->mViewPort.xR = 512;
+    this->mViewPort.yB = 240;
     this->mViewPort.xL = 0;
     this->mViewPort.yT = 0;
-    this->mViewPort.Hither = 0xa;
-    this->mViewPort.Yon = 0x7530;
-    this->mViewPort.TanHalf = 0xd55;
+    this->mViewPort.Hither = 10;
+    this->mViewPort.Yon = 30000;
+    this->mViewPort.TanHalf = 3413;
     this->mTime = VSync(-1);
     Pad_ClearTriggers(Pad);
     this->mPadWait = 0;
 }
 
 /**
- * _._11LevelEditor — Tear down owned editor subobjects, unload editor resources,
- * reset viewport/pushback state, then optionally delete the LevelEditor itself.
+ * Tear down the editor's camera, cursor, level generator and piece selector,
+ * unload editor resources, and reset the viewport and pushback state.
  *
  * Address:   0x800831D4
- * Mangled:   _._11LevelEditor
- * Demangled: LevelEditor::~LevelEditor()
- *
+ * LevelEditor::~LevelEditor()
  */
 LevelEditor::~LevelEditor()
 {
-    this->CClass.vtable = &__vt_11LevelEditor;
-
-    ::CClass *obj = static_cast< ::CClass *>(this->mCamera);
+    ::CClass *obj = this->mCamera;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(::CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
-    obj = static_cast< ::CClass *>(this->mCursor);
+    obj = this->mCursor;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(::CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
     LevelGenerator::UnloadOutPSX(true);
 
-    obj = reinterpret_cast< ::CClass *>(this->Gen);
+    obj = this->Gen;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(::CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
-    obj = static_cast< ::CClass *>(this->PieceManager);
+    obj = this->PieceManager;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(::CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
     FontManager::UnloadFont("ingame1.fnt");
-    register int *vtbase asm("$3") = &__vt_11LevelEditor_base;
-    pCurrentViewport = (SViewport *)-1;
     M3d_OTPushback = 0;
     M3d_OTPushback2 = 0;
-    this->CClass.vtable = vtbase;
+    pCurrentViewport = (SViewport *)-1;
 }
 
 /**
  * Draw the level editor and its active menu, cursor, and scene.
  *
  * Address:   0x800832E8
- * Mangled:   Draw__11LevelEditor
- * Demangled: LevelEditor::Draw(void)
- *
+ * LevelEditor::Draw(void)
  */
 void LevelEditor::Draw()
 {
@@ -712,19 +272,16 @@ void LevelEditor::Draw()
     SCamera *C = MikeCamera;
     this->PieceManager->Draw();
 
-    EditorTextMenuView *wrapper = this->Wrapper;
+    TextMenuWrapper *wrapper = this->Wrapper;
     if (wrapper != 0)
     {
-        EditorDrawableView *menu =
-            reinterpret_cast<EditorDrawableView *>(wrapper->Menu);
-        reinterpret_cast<void (*)(EditorDrawableView *)>(menu->vtable[5])(
-            menu);
+        wrapper->Menu->draw();
     }
 
     M3d_RenderSetup(
-        C, &this->mViewPort, reinterpret_cast<EditorDoubleBufferView *>(pDoubleBuffer)->OrderingTable);
+        C, &this->mViewPort, pDoubleBuffer->OrderingTable);
 
-    ForceWireFrameColor = 0x8000;
+    ForceWireFrameColor = M3dWireGreen;
     CurrentOrderingTable += 200;
     this->mCursor->PushbackPieces(true);
     M3d_Render(this->pItemList);
@@ -734,8 +291,8 @@ void LevelEditor::Draw()
     CurrentOrderingTable -= 100;
     this->mCursor->Draw();
 
-    M3d_OTPushback = 0x400;
-    M3d_OTPushback2 = 0x400;
+    M3d_OTPushback = 1024;
+    M3d_OTPushback2 = 1024;
     CurrentOrderingTable -= 100;
     this->mCursor->PushbackPieces(false);
     M3d_Render(this->pItemList);
@@ -745,36 +302,42 @@ void LevelEditor::Draw()
 }
 
 /**
- * Update__11LevelEditor
+ * Runs one frame of the editor.  The pause menu is updated first, and the
+ * editor finishes once it reaches DONE.  After a park has been loaded the
+ * park model data is rebuilt and the cursor repositioned.  With no menu open
+ * the piece selector slides in, controller input is handled, and a theme
+ * chosen from the menu is applied by loading that theme's models; otherwise
+ * the selector slides out.  The cursor, camera and selector are then
+ * updated, the frame waits for drawing to finish and for two vblanks since
+ * the last frame, and the controllers are read.
  *
  * Address:   0x8008342C
- * Mangled:   Update__11LevelEditor
- * Demangled: LevelEditor::Update(void)
+ * LevelEditor::Update(void)
  *
  * @return One when the editor is leaving, otherwise zero.
  */
-int LevelEditor::Update()
+bool LevelEditor::Update()
 {
     int new_time;
 
     this->UpdateMenu();
-    if (this->MenuState == 4)
+    if (this->MenuState == DONE)
     {
         return 1;
     }
 
-    if (this->DidLoad != 0)
+    if (this->DidLoad)
     {
-        this->DidLoad = 0;
+        this->DidLoad = false;
         this->Gen->CreatePSX(&this->mRegion, true);
-        this->pItemList = (struct Item *)(PSXRegion[this->mRegion].pPSX + 3);
+        this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
         this->mCursor->Move(this->mCursor->X,
                               this->mCursor->Y,
                               this->mCursor->Z);
-        this->mCursor->ResortGrid = (void *)1;
+        this->mCursor->ResortGrid = true;
     }
 
-    if (this->MenuState == 0)
+    if (this->MenuState == NOTHING)
     {
         this->PieceManager->SetMenuState(true);
         this->HandleInput();
@@ -791,8 +354,8 @@ int LevelEditor::Update()
             LevelGenerator::UnloadOutPSX(true);
             this->Gen->LoadModels(theme_name);
             this->Gen->CreatePSX(&this->mRegion, true);
-            this->mCursor->ResortGrid = (void *)1;
-            this->pItemList = (struct Item *)(PSXRegion[this->mRegion].pPSX + 3);
+            this->mCursor->ResortGrid = true;
+            this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
         }
     }
     else
@@ -833,9 +396,7 @@ int LevelEditor::Update()
  * removal, and directional cursor movement.
  *
  * Address:   0x80083634
- * Mangled:   HandleInput__11LevelEditor
- * Demangled: LevelEditor::HandleInput(void)
- *
+ * LevelEditor::HandleInput(void)
  */
 void LevelEditor::HandleInput()
 {
@@ -845,7 +406,7 @@ void LevelEditor::HandleInput()
         this->mCamera->Rotate();
         this->mCursor->SetCameraTargetVector(
             this->mCamera->GetCameraTargetVector());
-        this->mCursor->ResortGrid = (void *)1;
+        this->mCursor->ResortGrid = true;
     }
 
     if (Pad[0].Circle.Triggered != 0)
@@ -865,16 +426,15 @@ void LevelEditor::HandleInput()
         Pad[0].X.Triggered = 0;
         if (this->mCursor->Stamp() != 0)
         {
-            SFX_PlayX(0xea, 0x2000, 0);
+            SFX_PlayX(234, 0x2000, 0);
             this->Gen->CreatePSX(&this->mRegion, false);
         }
         else
         {
-            SFX_PlayX(0x92, 0x2000, 0);
+            SFX_PlayX(146, 0x2000, 0);
         }
-        this->mCursor->ResortGrid = (void *)1;
-        this->pItemList =
-            (Item *)(PSXRegion[this->mRegion].pPSX + 3);
+        this->mCursor->ResortGrid = true;
+        this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
     }
 
     if (Pad[0].Triangle.Triggered != 0)
@@ -882,16 +442,15 @@ void LevelEditor::HandleInput()
         Pad[0].Triangle.Triggered = 0;
         if (this->mCursor->Remove() != 0)
         {
-            SFX_PlayX(0x93, 0x2000, 0);
+            SFX_PlayX(147, 0x2000, 0);
             this->Gen->CreatePSX(&this->mRegion, false);
         }
         else
         {
-            SFX_PlayX(0x92, 0x2000, 0);
+            SFX_PlayX(146, 0x2000, 0);
         }
-        this->mCursor->ResortGrid = (void *)1;
-        this->pItemList =
-            (Item *)(PSXRegion[this->mRegion].pPSX + 3);
+        this->mCursor->ResortGrid = true;
+        this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
     }
 
     if (Pad[0].LeftTwo.Triggered != 0)
@@ -979,82 +538,67 @@ void LevelEditor::HandleInput()
 }
 
 /**
- * CreateMenu__11LevelEditor — Clear the level editor's menu state.
+ * Clear the level editor's menu state.
  *
- * Address:   0x80083A58, Size: 16 bytes (4 instructions)
- * Mangled:   CreateMenu__11LevelEditor
- * Demangled: LevelEditor::CreateMenu(void)
- *
+ * Address:   0x80083A58
+ * LevelEditor::CreateMenu(void)
  */
 void LevelEditor::CreateMenu()
 {
     this->MenuState = NOTHING;
     this->Wrapper = 0;
-    this->DidLoad = 0;
+    this->DidLoad = false;
 }
 
 /**
  * Advance the level editor's pause, save/load, theme, and confirmation menus.
- * Menu wrappers are created on entry to a state and destroyed once a choice
- * has completed.
+ * The demo makes Save, Load and the last two themes unselectable.
+ * The load handler still accepts park0.prk through park9.prk. Confirming
+ * a save returns to the editor without writing the file.
  *
  * Address:   0x80083A68
- * Mangled:   UpdateMenu__11LevelEditor
- * Demangled: LevelEditor::UpdateMenu(void)
- *
+ * LevelEditor::UpdateMenu(void)
  */
 void LevelEditor::UpdateMenu()
 {
     LevelEditor *editor = this;
-    typedef int (*MenuFunction)(EditorTextMenuView *);
-    typedef void (*MenuUpdateFunction)(EditorTextMenuView *);
-    typedef void (*MenuDestroyFunction)(EditorTextMenuView *, int);
-
     switch (editor->MenuState)
     {
-    case 0:
+    case NOTHING:
         if (Pad[0].Start.Triggered != 0)
         {
             Pad[0].Start.Triggered = 0;
-            editor->LastMenuState = 0;
-            editor->MenuState = 1;
+            editor->LastMenuState = NOTHING;
+            editor->MenuState = MAIN;
         }
         goto update_menu;
 
-    case 1:
+    case MAIN:
     {
         if (editor->Wrapper == 0)
         {
-            const char *names[6] = {
+            char *names[6] = {
                 "CONTINUE", "PLAY", "SET THEME", "SAVE", "LOAD", "QUIT"
             };
             int ids[6] = {2, 4, 5, 1, 3, 0};
 
-            EditorTextMenuView *wrapper =
-                static_cast<EditorTextMenuView *>(
-                    ::CClass::operator new(sizeof(EditorTextMenuView)));
-            if (wrapper != 0)
-            {
-                wrapper = __15TextMenuWrapperPCPcPiiPcb(
-                    wrapper, names, ids, 6,
-                    "ingame1.fnt", false);
-            }
+            TextMenuWrapper *wrapper = new TextMenuWrapper(
+                names, ids, 6,
+                "ingame1.fnt", false);
             editor->Wrapper = wrapper;
-            editor->Wrapper->ItemList[3]->JustX = 0;
-            editor->Wrapper->ItemList[4]->JustX = 0;
+            editor->Wrapper->ItemList[3]->Selectable = 0;
+            editor->Wrapper->ItemList[4]->Selectable = 0;
             goto update_menu;
         }
 
-        if (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[4])(
-                editor->Wrapper) == 0)
+        if (editor->Wrapper->TestComplete() == 0)
         {
             goto update_menu;
         }
 
-        editor->LastMenuState = 1;
+        editor->LastMenuState = MAIN;
         EnumMenuState next_state;
-        switch (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[5])(
-            editor->Wrapper))
+        switch (editor->Wrapper->GetHighlightedId())
         {
         case 0:
             next_state = VERIFY_CHOICE;
@@ -1067,7 +611,7 @@ void LevelEditor::UpdateMenu()
             break;
         case 4:
             editor->MenuState = DONE;
-            GenerateLevel = (void *)1;
+            GenerateLevel = true;
             goto destroy_main_menu;
         case 5:
             next_state = SET_THEME;
@@ -1080,18 +624,18 @@ void LevelEditor::UpdateMenu()
 destroy_main_menu:
         if (editor->Wrapper != 0)
         {
-            EditorTextMenuView *wrapper = editor->Wrapper;
-            ((MenuDestroyFunction)wrapper->vtable[2])(wrapper, 3);
+            TextMenuWrapper *wrapper = editor->Wrapper;
+            delete wrapper;
         }
         editor->Wrapper = 0;
         break;
     }
 
-    case 2:
+    case SAVE:
         if (editor->Wrapper == 0)
         {
             char names[10][2];
-            const char *name_ptrs[10];
+            char *name_ptrs[10];
             int ids[10];
 
             for (int i = 0; i < 10; i++)
@@ -1101,23 +645,15 @@ destroy_main_menu:
                 ids[i] = i;
             }
 
-            EditorTextMenuView *wrapper =
-                static_cast<EditorTextMenuView *>(
-                    ::CClass::operator new(sizeof(EditorTextMenuView)));
-            if (wrapper != 0)
-            {
-                wrapper = __15TextMenuWrapperPCPcPiiPcb(
-                    wrapper, name_ptrs, ids, 10,
-                    "ingame1.fnt", true);
-            }
+            TextMenuWrapper *wrapper = new TextMenuWrapper(
+                name_ptrs, ids, 10,
+                "ingame1.fnt", true);
             editor->Wrapper = wrapper;
         }
-        else if (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[4])(
-                     editor->Wrapper) != 0)
+        else if (editor->Wrapper->TestComplete() != 0)
         {
-            editor->LastMenuState = 2;
-            int id = reinterpret_cast<MenuFunction>(
-                editor->Wrapper->vtable[5])(editor->Wrapper);
+            editor->LastMenuState = SAVE;
+            int id = editor->Wrapper->GetHighlightedId();
             if (id >= 0 && id < 10)
             {
                 sprintf(editor->SaveName, "park%d.prk", id);
@@ -1129,18 +665,18 @@ destroy_main_menu:
             }
             if (editor->Wrapper != 0)
             {
-                EditorTextMenuView *wrapper = editor->Wrapper;
-                ((MenuDestroyFunction)wrapper->vtable[2])(wrapper, 3);
+                TextMenuWrapper *wrapper = editor->Wrapper;
+                delete wrapper;
             }
             editor->Wrapper = 0;
         }
         break;
 
-    case 3:
+    case LOAD:
         if (editor->Wrapper == 0)
         {
             char names[10][2];
-            const char *name_ptrs[10];
+            char *name_ptrs[10];
             int ids[10];
 
             for (int i = 0; i < 10; i++)
@@ -1150,102 +686,86 @@ destroy_main_menu:
                 ids[i] = i;
             }
 
-            EditorTextMenuView *wrapper =
-                static_cast<EditorTextMenuView *>(
-                    ::CClass::operator new(sizeof(EditorTextMenuView)));
-            if (wrapper != 0)
-            {
-                wrapper = __15TextMenuWrapperPCPcPiiPcb(
-                    wrapper, name_ptrs, ids, 10,
-                    "ingame1.fnt", true);
-            }
+            TextMenuWrapper *wrapper = new TextMenuWrapper(
+                name_ptrs, ids, 10,
+                "ingame1.fnt", true);
             editor->Wrapper = wrapper;
             goto update_menu;
         }
 
-        if (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[4])(
-                editor->Wrapper) == 0)
+        if (editor->Wrapper->TestComplete() == 0)
         {
             goto update_menu;
         }
 
-        editor->LastMenuState = 3;
+        editor->LastMenuState = LOAD;
         {
-            int id = reinterpret_cast<MenuFunction>(
-                editor->Wrapper->vtable[5])(editor->Wrapper);
+            int id = editor->Wrapper->GetHighlightedId();
             if (id >= 0 && id < 10)
             {
                 char load_name[14];
                 sprintf(load_name, "park%d.prk", id);
                 LevelGenerator::LoadMap(load_name);
-                editor->MenuState = 0;
-                editor->DidLoad = (void *)1;
+                editor->MenuState = NOTHING;
+                editor->DidLoad = true;
             }
             else
             {
-                editor->MenuState = 1;
+                editor->MenuState = MAIN;
             }
         }
         if (editor->Wrapper != 0)
         {
-            EditorTextMenuView *wrapper = editor->Wrapper;
-            ((MenuDestroyFunction)wrapper->vtable[2])(wrapper, 3);
+            TextMenuWrapper *wrapper = editor->Wrapper;
+            delete wrapper;
         }
         editor->Wrapper = 0;
         break;
 
-    case 4:
+    case DONE:
         goto update_menu;
 
-    case 5:
+    case SET_THEME:
         if (editor->Wrapper == 0)
         {
-            const char *names[4] = {
+            char *names[4] = {
                 "THEME ONE", "THEME TWO", "THEME THREE", "THEME FOUR"
             };
             int ids[4] = {0, 1, 2, 3};
 
-            EditorTextMenuView *wrapper =
-                static_cast<EditorTextMenuView *>(
-                    ::CClass::operator new(sizeof(EditorTextMenuView)));
-            if (wrapper != 0)
-            {
-                wrapper = __15TextMenuWrapperPCPcPiiPcb(
-                    wrapper, names, ids, 4,
-                    "ingame1.fnt", false);
-            }
+            TextMenuWrapper *wrapper = new TextMenuWrapper(
+                names, ids, 4,
+                "ingame1.fnt", false);
             editor->Wrapper = wrapper;
-            editor->Wrapper->ItemList[2]->JustX = 0;
-            editor->Wrapper->ItemList[3]->JustX = 0;
+            editor->Wrapper->ItemList[2]->Selectable = 0;
+            editor->Wrapper->ItemList[3]->Selectable = 0;
             goto update_menu;
         }
 
-        if (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[4])(
-                editor->Wrapper) == 0)
+        if (editor->Wrapper->TestComplete() == 0)
         {
             goto update_menu;
         }
 
-        editor->LastMenuState = 5;
-        editor->NewTheme = reinterpret_cast<MenuFunction>(
-            editor->Wrapper->vtable[5])(editor->Wrapper);
+        editor->LastMenuState = SET_THEME;
+        editor->NewTheme = editor->Wrapper->GetHighlightedId();
         editor->MenuState = NOTHING;
         if (editor->Wrapper != 0)
         {
-            EditorTextMenuView *wrapper = editor->Wrapper;
-            ((MenuDestroyFunction)wrapper->vtable[2])(wrapper, 3);
+            TextMenuWrapper *wrapper = editor->Wrapper;
+            delete wrapper;
         }
         editor->Wrapper = 0;
         break;
 
-    case 6:
+    case VERIFY_CHOICE:
         if (editor->Wrapper == 0)
         {
-            const char *names[3] = {"", "YES", "NO"};
+            char *names[3] = {"", "YES", "NO"};
             int ids[3] = {-1, 0, 1};
             char title[30];
 
-            if (editor->LastMenuState == 2)
+            if (editor->LastMenuState == SAVE)
             {
                 sprintf(title, "save over this file?");
             }
@@ -1255,34 +775,23 @@ destroy_main_menu:
             }
             names[0] = title;
 
-            EditorTextMenuView *wrapper =
-                static_cast<EditorTextMenuView *>(
-                    ::CClass::operator new(sizeof(EditorTextMenuView)));
-            if (wrapper != 0)
-            {
-                wrapper = __15TextMenuWrapperPCPcPiiPcb(
-                    wrapper, names, ids, 3,
-                    "ingame1.fnt", false);
-            }
+            TextMenuWrapper *wrapper = new TextMenuWrapper(
+                names, ids, 3,
+                "ingame1.fnt", false);
             editor->Wrapper = wrapper;
             editor->Wrapper->Menu->setHighlighted(1);
 
-            EditorDrawableView *menu =
-                reinterpret_cast<EditorDrawableView *>(editor->Wrapper->Menu);
-            reinterpret_cast<void (*)(EditorDrawableView *)>(menu->vtable[4])(
-                menu);
+            editor->Wrapper->Menu->activate();
             goto update_menu;
         }
 
-        if (reinterpret_cast<MenuFunction>(editor->Wrapper->vtable[4])(
-                editor->Wrapper) == 0)
+        if (editor->Wrapper->TestComplete() == 0)
         {
             goto update_menu;
         }
 
         {
-            int id = reinterpret_cast<MenuFunction>(
-                editor->Wrapper->vtable[5])(editor->Wrapper);
+            int id = editor->Wrapper->GetHighlightedId();
             if (id == 1 || id == -1)
             {
                 editor->MenuState = NOTHING;
@@ -1304,8 +813,8 @@ destroy_main_menu:
         }
         if (editor->Wrapper != 0)
         {
-            EditorTextMenuView *wrapper = editor->Wrapper;
-            ((MenuDestroyFunction)wrapper->vtable[2])(wrapper, 3);
+            TextMenuWrapper *wrapper = editor->Wrapper;
+            delete wrapper;
         }
         editor->Wrapper = 0;
         break;
@@ -1314,78 +823,41 @@ destroy_main_menu:
 update_menu:
     if (editor->Wrapper != 0)
     {
-        EditorTextMenuView *wrapper = editor->Wrapper;
-        ((MenuUpdateFunction)wrapper->vtable[3])(wrapper);
+        TextMenuWrapper *wrapper = editor->Wrapper;
+        wrapper->HandleInput();
     }
-
-    static const char demoPiecesLeft[] asm("DAT_800B3C18") =
-        "demo pieces left: %d";
-    static const char notAvailableInDemo[]
-        asm("s_not_available_in_demo_800b3c30") =
-        "not available in demo";
-
-    /*
-     * The original owner retains these diagnostics in its read-only data even
-     * though the corresponding PSX verification path is disabled in the demo.
-     */
-    static const char verifyPsx[] = "\nVERIFYING PSX\n\n";
-    static const char itemCount[] = "number of items: %d\n";
-    static const char itemAddress[] =
-        "Item %d at: %x, next at %x, diff is %d\n";
-    static const char modelCount[] = "\nnumber of models: %d\n";
-    static const char modelAddress[] =
-        "model %d: supposedly at %x, actually at %x\n";
-    static const char modelDimensions[] =
-        "   NumVertices %d, NumNormals %d, NumFaces %d\n";
-    static const char modelBox[] =
-        "   Box: [%d,%d],[%d,%d],[%d,%d]\n";
-    static const char zonesOkay[] = "Zones packet seems OK\n";
-    static const char zonesIncorrect[] = "Zones packet incorrect\n";
-    static const char terminatorOkay[] = "Terminator packet seems OK\n";
-    static const char terminatorIncorrect[] =
-        "Terminator packet incorrect\n";
 }
 
 /**
- * __13SelectManager
- *
- * Address:   0x80084144
- * Mangled:   __13SelectManager
- * Demangled: SelectManager::SelectManager(void)
- *
  * Builds the editor's category/piece selector, loads its fonts and arrows,
  * and creates the four controller-prompt elements.
  *
+ * Address:   0x80084144
+ * SelectManager::SelectManager(void)
  */
 SelectManager::SelectManager()
 {
-    this->vtable = &__vt_13SelectManager;
-    ::new (FontFromStorage(&this->TheFont)) Font;
-    ::new (FontFromStorage(&this->PromptFont)) Font;
-
     int i = 0;
-    while (PieceMap[i].map[0] != 0xff)
+    while (PieceMap[i].map[0] != EditorPieceUnavailable)
     {
         i++;
     }
     this->NumPieces = i;
 
     i = 0;
-    while (CategoryMap[i].firstPiece != 0xff)
+    while (CategoryMap[i].firstPiece != EditorPieceUnavailable)
     {
         i++;
     }
     this->NumCategories = i;
 
     Font *loaded_font = FontManager::LoadFont("s2park1.fnt");
-    *(EditorFontAssignmentView *)&this->TheFont =
-        *(EditorFontAssignmentView *)loaded_font;
+    this->TheFont = *loaded_font;
     this->TheFont.JustX = 0;
     this->TheFont.ShadowDx = 2;
     this->TheFont.ShadowDy = 2;
     this->TheFont.SpaceX = 1;
-    *(EditorFontAssignmentView *)&this->PromptFont =
-        *(EditorFontAssignmentView *)&this->TheFont;
+    this->PromptFont = this->TheFont;
     this->PromptFont.JustY = 2;
 
     this->WindowHeight = 43;
@@ -1393,18 +865,18 @@ SelectManager::SelectManager()
     this->WindowTop = -43;
     Sprite2 *sprite = new Sprite2("s2l1l2.bmp", 1, 0, 0);
     this->LeftButton = sprite;
-    ((EditorSpriteJustificationView *)this->LeftButton)->JustX = 2;
-    ((EditorSpriteJustificationView *)this->LeftButton)->JustY = 1;
+    this->LeftButton->JustX = 2;
+    this->LeftButton->JustY = 1;
     this->LeftX =
-        reinterpret_cast<SlicedImage2 *>(this->LeftButton)->screenWidth() +
+        this->LeftButton->screenWidth() +
         12;
 
     sprite = new Sprite2("s2r1r2.bmp", 1, 0, 0);
     this->RightButton = sprite;
-    ((EditorSpriteJustificationView *)this->RightButton)->JustX = 0;
-    ((EditorSpriteJustificationView *)this->RightButton)->JustY = 1;
+    this->RightButton->JustX = 0;
+    this->RightButton->JustY = 1;
     this->RightX =
-        0x1f2 - reinterpret_cast<SlicedImage2 *>(this->RightButton)
+        498 - this->RightButton
                     ->screenWidth();
 
     this->Theme = 0;
@@ -1414,24 +886,24 @@ SelectManager::SelectManager()
     this->SetCategory(0);
 
     PromptScreenElement *prompt = new PromptScreenElement(
-        "s2EDsqua.bmp", "view ", FontFromStorage(&this->PromptFont),
+        "s2EDsqua.bmp", "view ", &this->PromptFont,
         60, 221, -1, 260);
-    this->PromptItem[0] = reinterpret_cast<ScreenElement *>(prompt);
+    this->PromptItem[0] = prompt;
 
     prompt = new PromptScreenElement(
-        "s2EDcirc.bmp", "piece ", FontFromStorage(&this->PromptFont),
+        "s2EDcirc.bmp", "piece ", &this->PromptFont,
         144, 221, -1, 260);
-    this->PromptItem[1] = reinterpret_cast<ScreenElement *>(prompt);
+    this->PromptItem[1] = prompt;
 
     prompt = new PromptScreenElement(
-        "s2EDcros.bmp", "place ", FontFromStorage(&this->PromptFont),
+        "s2EDcros.bmp", "place ", &this->PromptFont,
         264, 221, -1, 260);
-    this->PromptItem[2] = reinterpret_cast<ScreenElement *>(prompt);
+    this->PromptItem[2] = prompt;
 
     prompt = new PromptScreenElement(
-        "s2EDtria.bmp", "erase ", FontFromStorage(&this->PromptFont),
+        "s2EDtria.bmp", "erase ", &this->PromptFont,
         358, 221, -1, 260);
-    this->PromptItem[3] = reinterpret_cast<ScreenElement *>(prompt);
+    this->PromptItem[3] = prompt;
 
     this->SetMenuState(true);
     this->OldPiecesRemaining = -1;
@@ -1439,102 +911,80 @@ SelectManager::SelectManager()
 }
 
 /**
- * _._13SelectManager — SelectManager dtor: unload font, tear down child objects,
- * destroy embedded Font subobjects, optionally delete self.
+ * Unloads the selector's font and deletes its arrow buttons and controller
+ * prompts.
  *
  * Address:   0x800844CC
- * Mangled:   _._13SelectManager
- * Demangled: SelectManager::~SelectManager()
+ * SelectManager::~SelectManager()
  */
 SelectManager::~SelectManager()
 {
-    vtable = &__vt_13SelectManager;
     FontManager::UnloadFont("s2park1.fnt");
 
-    CClass *obj = reinterpret_cast<CClass *>(LeftButton);
+    CClass *obj = LeftButton;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
-    obj = reinterpret_cast<CClass *>(RightButton);
+    obj = RightButton;
     if (obj != 0)
     {
-        int *vt = obj->vtable;
-        reinterpret_cast<void (*)(CClass *, int)>(vt[2])(obj, 3);
+        delete obj;
     }
 
     int i = 0;
     ScreenElement **slot = PromptItem;
     do
     {
-        CClass *item = reinterpret_cast<CClass *>(*slot);
+        CClass *item = *slot;
         if (item != 0)
         {
-            int *vt = item->vtable;
-            reinterpret_cast<void (*)(CClass *, int)>(vt[2])(item, 3);
+            delete item;
         }
         i++;
         slot++;
     } while (i < 4);
 
-    FontFromStorage(&PromptFont)->~Font();
-    FontFromStorage(&TheFont)->~Font();
-    vtable = &__vt_13SelectManager_base;
 }
 
 /**
- * Draw__13SelectManager
- *
- * Address:   0x800845DC
- * Mangled:   Draw__13SelectManager
- * Demangled: SelectManager::Draw(void)
- *
  * Draws the category and piece labels, the scrolling window background, its
  * navigation buttons, and the four controller prompts.
  *
+ * Address:   0x800845DC
+ * SelectManager::Draw(void)
  */
 void SelectManager::Draw()
 {
-    typedef void (*DrawAtFunction)(void *, int, int, int);
-    typedef void (*DrawPromptFunction)(void *, int, int);
+    this->LeftButton->draw(
+        this->LeftX, this->WindowTop + this->WindowMidpoint, 0);
 
-    EditorDrawableView *left =
-        (EditorDrawableView *)this->LeftButton;
-    ((DrawAtFunction)left->vtable[5])(
-        left, this->LeftX,
-        this->WindowTop + this->WindowMidpoint, 0);
+    this->TheFont.draw(this->CatStringX[0],
+                       this->WindowTop + this->CatStringY[0],
+                       this->CatString[0], 0);
+    this->TheFont.draw(this->CatStringX[1],
+                       this->WindowTop + this->CatStringY[1],
+                       this->CatString[1], 0);
 
-    Font *font = FontFromStorage(&this->TheFont);
-    font->draw(this->CatStringX[0],
-               this->WindowTop + this->CatStringY[0],
-               this->CatString[0], 0);
-    font->draw(this->CatStringX[1],
-               this->WindowTop + this->CatStringY[1],
-               this->CatString[1], 0);
+    this->RightButton->draw(
+        this->RightX, this->WindowTop + this->WindowMidpoint, 0);
 
-    EditorDrawableView *right =
-        (EditorDrawableView *)this->RightButton;
-    ((DrawAtFunction)right->vtable[5])(
-        right, this->RightX,
-        this->WindowTop + this->WindowMidpoint, 0);
+    this->TheFont.draw(this->PieceStringX[0],
+                       this->WindowTop + this->PieceStringY[0],
+                       this->PieceString[0], 0);
+    this->TheFont.draw(this->PieceStringX[1],
+                       this->WindowTop + this->PieceStringY[1],
+                       this->PieceString[1], 0);
+    this->TheFont.draw(this->PieceStringX[2],
+                       this->WindowTop + this->PieceStringY[2],
+                       this->PieceString[2], 0);
 
-    font->draw(this->PieceStringX[0],
-               this->WindowTop + this->PieceStringY[0],
-               this->PieceString[0], 0);
-    font->draw(this->PieceStringX[1],
-               this->WindowTop + this->PieceStringY[1],
-               this->PieceString[1], 0);
-    font->draw(this->PieceStringX[2],
-               this->WindowTop + this->PieceStringY[2],
-               this->PieceString[2], 0);
-
-    if (this->Blink > 12 && this->NotInDemo != 0)
+    if (this->Blink > 12 && this->NotInDemo)
     {
-        font->draw(this->PieceStringX[3],
-                   this->WindowTop + this->PieceStringY[3],
-                   this->PieceString[3], 0);
+        this->TheFont.draw(this->PieceStringX[3],
+                           this->WindowTop + this->PieceStringY[3],
+                           this->PieceString[3], 0);
     }
 
     this->Blink--;
@@ -1549,32 +999,32 @@ void SelectManager::Draw()
     setRGB0(Poly, 60, 60, 60);
     setXY4(Poly,
            0, this->WindowTop,
-           0x200, this->WindowTop,
+           512, this->WindowTop,
            0, this->WindowTop + this->WindowHeight,
-           0x200, this->WindowTop + this->WindowHeight);
+           512, this->WindowTop + this->WindowHeight);
     setSemiTrans(Poly, 1);
 
     int tpage = GetTPage(2, 2, 0, 0);
     DR_MODE *dr = (DR_MODE *)pPoly;
     pPoly = (unsigned int *)(dr + 1);
     SetDrawMode(dr, 0, 1, tpage, 0);
-    addPrim(reinterpret_cast<EditorDoubleBufferView *>(pDoubleBuffer)->PanelOT, dr);
+    addPrim(pDoubleBuffer->PanelOT, dr);
 
     for (int i = 0; i < 4; i++)
     {
-        EditorDrawableView *prompt =
-            (EditorDrawableView *)this->PromptItem[i];
-        ((DrawPromptFunction)prompt->vtable[4])(prompt, 0, 0);
+        this->PromptItem[i]->draw(0, 0);
     }
 }
 
 /**
- * Update__13SelectManager
+ * Per-frame update for the piece selector.  Eases the window's top edge
+ * toward its target, counts down a pending piece unpack, updates the four
+ * controller prompts, and restarts the blink cycle while the window is
+ * moving.  When PiecesRemaining changes, the "demo pieces left" line is
+ * reformatted and placed below the piece name.
  *
  * Address:   0x800848A4
- * Mangled:   Update__13SelectManager
- * Demangled: SelectManager::Update(void)
- *
+ * SelectManager::Update(void)
  */
 void SelectManager::Update()
 {
@@ -1604,11 +1054,9 @@ void SelectManager::Update()
     ScreenElement **prompt = this->PromptItem;
     do
     {
-        EditorDrawableView *item =
-            reinterpret_cast<EditorDrawableView *>(*prompt);
-        void **vt = item->vtable;
+        ScreenElement *item = *prompt;
         prompt++;
-        reinterpret_cast<void (*)(EditorDrawableView *)>(vt[3])(item);
+        item->update();
         i++;
     } while (i < 4);
 
@@ -1622,24 +1070,24 @@ void SelectManager::Update()
     {
         char *pieceString = this->PieceString[2];
         this->OldPiecesRemaining = pieces;
-        sprintf(pieceString, (char *)DAT_800B3C18, pieces);
-        int width = FontFromStorage(&this->TheFont)->width(pieceString);
+        sprintf(pieceString, "demo pieces left: %d", pieces);
+        int width = this->TheFont.width(pieceString);
         int x = this->RightX - width - 6;
         this->PieceStringX[2] = x;
-        int height = FontFromStorage(&this->TheFont)->height(
+        int height = this->TheFont.height(
             this->PieceString[1]);
         this->PieceStringY[2] = this->WindowMidpoint + height + 3;
     }
 }
 
 /**
+ * Selects a piece, refreshes its labels, and positions the piece/demo prompts.
+ * Does nothing while the previous piece is still being unpacked.
  *
  * Address:   0x800849D0
- * Mangled:   SetPiece__13SelectManageri
- * Demangled: SelectManager::SetPiece(int)
- *            Selects a piece, refreshes its labels, and positions the piece/demo prompts.
+ * SelectManager::SetPiece(int)
  *
- * @param piece  Editor piece data.
+ * @param piece  Index of the piece to select.
  */
 void SelectManager::SetPiece(int piece)
 {
@@ -1670,7 +1118,7 @@ void SelectManager::SetPiece(int piece)
     sprintf(pieceNameString, "%s",
             PieceMap[this->Piece].name);
 
-    Font *font = FontFromStorage(&this->TheFont);
+    Font *font = &this->TheFont;
     int width = font->width(pieceCountString);
     this->PieceStringX[0] = this->RightX - width - 6;
 
@@ -1681,34 +1129,33 @@ void SelectManager::SetPiece(int piece)
     this->PieceStringY[0] = this->WindowMidpoint - height - 1;
     this->PieceStringY[1] = this->WindowMidpoint + 1;
 
-    if ((PieceMap[this->Piece].flags & 0x80) != 0)
+    if ((PieceMap[this->Piece].flags & PieceLockedInDemo) != 0)
     {
-        this->NotInDemo = (void *)1;
+        this->NotInDemo = true;
     }
     else
     {
-        this->NotInDemo = 0;
+        this->NotInDemo = false;
     }
 
     char *demoString = this->PieceString[3];
-    sprintf(demoString, (char *)s_not_available_in_demo_800b3c30);
+    sprintf(demoString, "not available in demo");
 
     width = font->width(demoString);
-    this->PieceStringX[3] = 0x100 - (width >> 1);
+    this->PieceStringX[3] = 256 - (width >> 1);
 
     height = font->height(demoString);
-    this->PieceStringY[3] = 0x78 - (height >> 1);
+    this->PieceStringY[3] = 120 - (height >> 1);
 }
 
 /**
- * ChangePiece__13SelectManageri
+ * Steps the selected piece within the current category, wrapping round, and
+ * selects it.
  *
  * Address:   0x80084BCC
- * Mangled:   ChangePiece__13SelectManageri
- * Demangled: SelectManager::ChangePiece(int)
- *            Wraps piece index within category bounds, then calls SetPiece
+ * SelectManager::ChangePiece(int)
  *
- * @param dir  Direction.
+ * @param dir  Signed step added to the current piece.
  */
 void SelectManager::ChangePiece(int dir)
 {
@@ -1727,12 +1174,11 @@ void SelectManager::ChangePiece(int dir)
 }
 
 /**
+ * Chooses the active editor category, finds its first/default piece, refreshes
+ * the displayed category strings, and recenters their screen positions.
  *
  * Address:   0x80084C28
- * Mangled:   SetCategory__13SelectManageri
- * Demangled: SelectManager::SetCategory(int)
- *            Chooses the active editor category, finds its first/default piece, refreshes
- *            the displayed category strings, and recenters their screen positions.
+ * SelectManager::SetCategory(int)
  *
  * @param category Category index to activate.
  */
@@ -1782,27 +1228,18 @@ void SelectManager::SetCategory(int category)
     CatStringX[0] = y;
     CatStringX[1] = y;
 
-    int stringHeight = FontFromStorage(&TheFont)->height(CatString[0]);
+    int stringHeight = TheFont.height(CatString[0]);
     CatStringY[0] = WindowMidpoint - stringHeight - 1;
     CatStringY[1] = WindowMidpoint + 1;
 }
 
 /**
- * ChangeCategory__13SelectManageri — Change category with wrapping, call SetCategory
+ * Steps the selected category, wrapping round, and selects it.
  *
- * Address:   0x80084DB8, Size: 80 bytes (20 instructions)
- * Mangled:   ChangeCategory__13SelectManageri
- * Demangled: SelectManager::ChangeCategory(int)
- *            Assembly:
- *            lw $v0, 0x164($a0); addiu $sp, -0x18; addu $a1, $v0, $a1
- *            bgez $a1, .check_upper; sw $ra, 0x10($sp)
- *            lw $v0, 0x574($a0); nop; addiu $a1, $v0, -1
- *            .check_upper: lw $v0, 0x574($a0); nop; slt $v0, $a1, $v0
- *            bnez $v0, .call; nop; move $a1, $zero
- *            .call: jal SetCategory; nop
- *            lw $ra, 0x10($sp); nop; jr $ra; addiu $sp, 0x18
+ * Address:   0x80084DB8
+ * SelectManager::ChangeCategory(int)
  *
- * @param dir  Direction.
+ * @param dir  Signed step added to the current category.
  */
 void SelectManager::ChangeCategory(int dir)
 {
@@ -1820,11 +1257,14 @@ void SelectManager::ChangeCategory(int dir)
 }
 
 /**
- * SetMenuState__13SelectManagerb
+ * Slides the piece selector window and its controller prompts on or off
+ * screen.  Turning it on targets the window at the top of the screen, moves
+ * the prompts to their on-screen row, and centres the "not available in
+ * demo" message; turning it off targets the window above the screen, moves
+ * the prompts below it, and moves the message off screen.
  *
  * Address:   0x80084E08
- * Mangled:   SetMenuState__13SelectManagerb
- * Demangled: SelectManager::SetMenuState(bool)
+ * SelectManager::SetMenuState(bool)
  *
  * @param turn_on  Nonzero to open the selector menu; zero to hide it.
  */
@@ -1834,12 +1274,11 @@ void SelectManager::SetMenuState(bool turn_on)
     {
         this->WindowTarget = 0;
         int i = 0;
-        int val = 0xD7;
+        int val = 215;
         ScreenElement **items = this->PromptItem;
         do
         {
-            EditorScreenElementView *item =
-                (EditorScreenElementView *)*items++;
+            ScreenElement *item = *items++;
             i++;
             item->mHomeY = val;
         } while (i < 4);
@@ -1847,14 +1286,13 @@ void SelectManager::SetMenuState(bool turn_on)
     else
     {
         int i = 0;
-        int val = 0xFB;
+        int val = 251;
         int neg = this->WindowHeight;
         ScreenElement **items = this->PromptItem;
         this->WindowTarget = -neg;
         do
         {
-            EditorScreenElementView *item =
-                (EditorScreenElementView *)*items++;
+            ScreenElement *item = *items++;
             i++;
             item->mHomeY = val;
         } while (i < 4);
@@ -1862,30 +1300,24 @@ void SelectManager::SetMenuState(bool turn_on)
 
     if (turn_on)
     {
-        int h = FontFromStorage(&this->TheFont)->height(
+        int h = this->TheFont.height(
             this->PieceString[3]);
-        int v = 0x78 - (h >> 1);
+        int v = 120 - (h >> 1);
         this->PieceStringY[3] = v;
     }
     else
     {
-        this->PieceStringY[3] = -0x78;
+        this->PieceStringY[3] = -120;
     }
 }
 
 /**
- * GetPieceIndex__13SelectManager — Return piece index from table[theme + category*50]
+ * Return the selected piece's identifier in the current theme.
  *
- * Address:   0x80084EB8, Size: 56 bytes (14 instructions)
- * Mangled:   GetPieceIndex__13SelectManager
- * Demangled: SelectManager::GetPieceIndex(void)
- *            Assembly:
- *            lui $a2, 0x800c; addiu $a2, 0x6244
- *            lw $a1, 0x168($a0); lw $v1, 0x160($a0)
- *            sll $v0, $a1, 1; addu $v0, $a1; sll $v0, 3; addu $v0, $a1; sll $v0, 1
- *            addu $v1, $v0; addu $v1, $a2; lbu $v0, ($v1); jr $ra; nop
+ * Address:   0x80084EB8
+ * SelectManager::GetPieceIndex(void)
  *
- * @return The theme byte from the category's PieceMap record.
+ * @return PieceMap[Piece].map[Theme].
  */
 int SelectManager::GetPieceIndex()
 {
@@ -1895,12 +1327,10 @@ int SelectManager::GetPieceIndex()
 }
 
 /**
- * SetTheme__13SelectManageri — Store the active theme index.
+ * Store the active theme index.
  *
- * Address:   0x80084EF0, Size: 8 bytes (2 instructions)
- * Mangled:   SetTheme__13SelectManageri
- * Demangled: SelectManager::SetTheme(int)
- *            Assembly: jr $ra; sw $a1, 0x160($a0)
+ * Address:   0x80084EF0
+ * SelectManager::SetTheme(int)
  *
  * @param theme  Theme identifier.
  */
@@ -1909,139 +1339,83 @@ void SelectManager::SetTheme(int theme)
     this->Theme = theme;
 }
 
+/** Camera rotations use a full turn of 4096. Positions have 12 fractional bits. */
+enum {
+    FullTurn = 4096,
+    QuarterTurn = FullTurn / 4,
+    DefaultHeading = 3 * QuarterTurn,
+    IsometricAngle = 340,
+    CameraRadius = 2000,
+    OverheadHeight = 2000 * ONE,
+    SideViewHeight = 1732 * ONE,
+    HighViewHeight = 4000 * ONE,
+    WallSnapPosition = 4082 * ONE
+};
+
 /**
  * Construct the editor camera and its tripod, camera, and target bodies.
  *
  * Address:   0x80084EF8
- * Mangled:   __12EditorCamera
- * Demangled: EditorCamera::EditorCamera(void)
+ * EditorCamera::EditorCamera(void)
  *
  */
 EditorCamera::EditorCamera()
 {
-    this->vtable = &__vt_12EditorCamera;
-
-    CBody *body1 = static_cast<CBody *>(::CItem::operator new(0x108));
-    if (body1 != 0)
-    {
-        body1 = ::new (body1) CBody();
-    }
+    CBody *body1 = new CBody();
     this->CamTri = body1;
-    ((EditorCameraBodyView *)this->CamTri)->mPos.vx = 0;
-    EditorCameraBodyView *b1 =
-        (EditorCameraBodyView *)this->CamTri;
-    b1->mPos.vy = 0;
-    EditorCameraBodyView *b1b =
-        (EditorCameraBodyView *)this->CamTri;
-    b1b->mPos.vz = 0;
+    this->CamTri->mPos.vx = 0;
+    this->CamTri->mPos.vy = 0;
+    this->CamTri->mPos.vz = 0;
 
-    CCamera *cam = static_cast<CCamera *>(::CItem::operator new(0x684));
-    if (cam != 0)
-    {
-        cam = ::new (cam) CCamera(this->CamTri, 0);
-    }
+    CCamera *cam = new CCamera(this->CamTri, 0);
     this->Camera = cam;
-    reinterpret_cast<EditorRuntimeCameraView *>(cam)->mCameraMode = 2;
-    register int size2 asm("$4") = 0x108;
-    asm volatile("" : "+r"(size2));
-    register int yval asm("$2") = 0xff830000;
-    EditorRuntimeCameraView *c1 =
-        (EditorRuntimeCameraView *)this->Camera;
-    asm volatile("" : "+r"(c1));
-    bool one = true;
-    asm volatile("" : "+r"(one));
+    cam->mCameraMode = CAMERAMODE_NO_BIG_AIR;
+    CCamera *c1 = this->Camera;
     this->Tripod.vx = 0;
-    this->Tripod.vy = yval;
+    this->Tripod.vy = -OverheadHeight;
     this->Tripod.vz = 0;
     c1->mCalcTripod = false;
-    register int tx asm("$7") = this->Tripod.vx;
-    register int ty asm("$8") = this->Tripod.vy;
-    register int tz asm("$9") = this->Tripod.vz;
-    c1->mTripodPos.vx = tx;
-    c1->mTripodPos.vy = ty;
-    c1->mTripodPos.vz = tz;
-    asm volatile("");
+    c1->mTripodPos = this->Tripod;
     c1->mTripod = 0;
-    c1->new_focus = one;
+    c1->new_focus = true;
 
-    CBody *body2 = static_cast<CBody *>(::CItem::operator new(size2));
-    if (body2 != 0)
-    {
-        body2 = ::new (body2) CBody();
-    }
+    CBody *body2 = new CBody();
     this->Target = body2;
-    ((EditorCameraBodyView *)this->Target)->mPos.vx = 0;
-    EditorCameraBodyView *b2 =
-        (EditorCameraBodyView *)this->Target;
-    b2->mPos.vy = 0;
-    EditorCameraBodyView *b2b =
-        (EditorCameraBodyView *)this->Target;
-    b2b->mPos.vz = 0;
+    this->Target->mPos.vx = 0;
+    this->Target->mPos.vy = 0;
+    this->Target->mPos.vz = 0;
 
-    EditorRuntimeCameraView *camPtr =
-        (EditorRuntimeCameraView *)this->Camera;
-    EditorCameraBodyView *focus =
-        (EditorCameraBodyView *)this->Target;
-    camPtr->mCalcFocus = one;
+    CCamera *camPtr = this->Camera;
+    CBody *focus = this->Target;
+    camPtr->mCalcFocus = true;
     camPtr->mFocus = focus;
-    camPtr->new_focus = one;
-    this->Type = one;
-    this->Rot = 0xc00;
-    this->TargetRot = 0xc00;
+    camPtr->new_focus = true;
+    this->Type = ISOMETRIC;
+    this->Rot = DefaultHeading;
+    this->TargetRot = DefaultHeading;
     this->Change = 0;
 }
 
 /**
- * EditorCamera::~EditorCamera()
+ * Destroys the editor camera together with its tripod body, CCamera, and
+ * target body.
  *
  * Address:   0x80085028
- * Mangled:   _._12EditorCamera
- * Demangled: EditorCamera::~EditorCamera()
+ * EditorCamera::~EditorCamera()
  *
  */
 EditorCamera::~EditorCamera()
 {
-    vtable = &__vt_12EditorCamera;
-    CBody *child1 = CamTri;
-    if (child1 != 0)
-    {
-        void **childVtable =
-            reinterpret_cast<EditorItemVtableView *>(child1)->vtable;
-        typedef void (*VtFunc)(void *, int);
-        VtFunc func = reinterpret_cast<VtFunc>(childVtable[2]);
-        func(child1, 3);
-    }
-    CCamera *child2 = Camera;
-    if (child2 != 0)
-    {
-        void **childVtable =
-            reinterpret_cast<EditorItemVtableView *>(child2)->vtable;
-        typedef void (*VtFunc)(void *, int);
-        VtFunc func = reinterpret_cast<VtFunc>(childVtable[2]);
-        func(child2, 3);
-    }
-    CBody *child3 = Target;
-    if (child3 != 0)
-    {
-        void **childVtable =
-            reinterpret_cast<EditorItemVtableView *>(child3)->vtable;
-        typedef void (*VtFunc)(void *, int);
-        VtFunc func = reinterpret_cast<VtFunc>(childVtable[2]);
-        func(child3, 3);
-    }
-    vtable = &__vt_12EditorCamera_base;
+    delete CamTri;
+    delete Camera;
+    delete Target;
 }
 
 /**
- * SetTarget__12EditorCameraiii — Store x, y, and z in the target body's position.
+ * Store x, y, and z in the target body's position.
  *
- * Address:   0x800850E4, Size: 36 bytes (9 instructions)
- * Mangled:   SetTarget__12EditorCameraiii
- * Demangled: EditorCamera::SetTarget(int, int, int)
- *            Assembly:
- *            lw $v0, 0x28($a0); nop; sw $a1, 4($v0)
- *            lw $v1, 0x28($a0); nop; sw $a2, 8($v1)
- *            lw $v0, 0x28($a0); jr $ra; sw $a3, 0xC($v0)
+ * Address:   0x800850E4
+ * EditorCamera::SetTarget(int, int, int)
  *
  * @param x  X coordinate.
  * @param y  Y coordinate.
@@ -2049,65 +1423,51 @@ EditorCamera::~EditorCamera()
  */
 void EditorCamera::SetTarget(int x, int y, int z)
 {
-    ((EditorCameraBodyView *)this->Target)->mPos.vx = x;
-    ((EditorCameraBodyView *)this->Target)->mPos.vy = y;
-    ((EditorCameraBodyView *)this->Target)->mPos.vz = z;
+    this->Target->mPos.vx = x;
+    this->Target->mPos.vy = y;
+    this->Target->mPos.vz = z;
 }
 
 /**
- * SwitchType__12EditorCamera — Increment camera type, wrap at 4 back to 0
+ * Advances to the next of the four camera view types, wrapping round.
  *
- * Address:   0x80085108, Size: 36 bytes (9 instructions)
- * Mangled:   SwitchType__12EditorCamera
- * Demangled: EditorCamera::SwitchType(void)
- *            Assembly:
- *            lw $v0, 4($a0); nop; addiu $v0, 1; slti $v1, $v0, 4
- *            bnez $v1, .skip; nop; move $v0, $zero
- *            .skip: jr $ra; sw $v0, 4($a0)
+ * Address:   0x80085108
+ * EditorCamera::SwitchType(void)
  *
  */
 void EditorCamera::SwitchType()
 {
-    register int type asm("$2") = this->Type;
-    type = type + 1;
-    if (type >= 4)
+    int type = this->Type + 1;
+    if (type > HIGH_ABOVE)
     {
-        type = 0;
+        type = ABOVE;
     }
-    this->Type = type;
+    this->Type = static_cast<ViewType>(type);
 }
 
 /**
- * Rotate__12EditorCamera — Start the next quarter-turn when no turn is active.
+ * Start the next quarter-turn when no turn is active.
+ * Begin a quarter turn in eight equal steps.
  *
- * Address:   0x8008512C, Size: 40 bytes (10 instructions)
- * Mangled:   Rotate__12EditorCamera
- * Demangled: EditorCamera::Rotate(void)
- *            Assembly:
- *            lw $v0, 0x10($a0); nop; bnez $v0, .end; addiu $v1, $zero, 0x80
- *            lw $v0, 0xC($a0); sw $v1, 0x10($a0); addiu $v0, 0x400; sw $v0, 0xC($a0)
- *            .end: jr $ra; nop
+ * Address:   0x8008512C
+ * EditorCamera::Rotate(void)
  *
  */
 void EditorCamera::Rotate()
 {
     if (this->Change == 0)
     {
-        this->Change = 0x80;
-        this->TargetRot = this->TargetRot + 0x400;
+        this->Change = QuarterTurn / 8;
+        this->TargetRot += QuarterTurn;
     }
 }
 
 /**
- * Update__12EditorCamera
- *
- * Address:   0x80085154
- * Mangled:   Update__12EditorCamera
- * Demangled: EditorCamera::Update(void)
- *
  * Advances an in-progress camera rotation, derives the editor tripod from the
  * selected view mode, clamps it to the buildable grid, and updates CCamera.
  *
+ * Address:   0x80085154
+ * EditorCamera::Update(void)
  */
 void EditorCamera::Update()
 {
@@ -2121,10 +1481,11 @@ void EditorCamera::Update()
         this->Rot += this->Change;
         if ((this->Rot >> 10) != start_sector)
         {
-            this->Rot &= 0xc00;
-            if (this->Rot >= 0x1000)
+            this->Rot &= 3 * QuarterTurn;
+            // The demo checks for a full turn even after masking Rot to 0, 90, 180 or 270 degrees.
+            if (this->Rot >= FullTurn)
             {
-                this->Rot -= 0x1000;
+                this->Rot -= FullTurn;
             }
             this->Change = 0;
         }
@@ -2132,102 +1493,112 @@ void EditorCamera::Update()
 
     switch (this->Type)
     {
-    case 0:
+    case ABOVE:
         this->Tripod.vx =
-            ((EditorCameraBodyView *)this->Target)->mPos.vx;
+            this->Target->mPos.vx;
         this->Tripod.vy =
-            ((EditorCameraBodyView *)this->Target)->mPos.vy - 0x7d0000;
+            this->Target->mPos.vy - OverheadHeight;
         this->Tripod.vz =
-            ((EditorCameraBodyView *)this->Target)->mPos.vz;
-        this->Rot = 0xc00;
+            this->Target->mPos.vz;
+        this->Rot = DefaultHeading;
         break;
 
-    case 1:
+    case ISOMETRIC:
         this->Tripod.vx =
-            ((EditorCameraBodyView *)this->Target)->mPos.vx +
-            EditorCosine(this->Rot + 0x154) * 2000;
+            this->Target->mPos.vx +
+            EditorCosine(this->Rot + IsometricAngle) * CameraRadius;
         this->Tripod.vy =
-            ((EditorCameraBodyView *)this->Target)->mPos.vy - 0x6c4000;
+            this->Target->mPos.vy - SideViewHeight;
         this->Tripod.vz =
-            ((EditorCameraBodyView *)this->Target)->mPos.vz +
-            EditorSine(this->Rot + 0x154) * 2000;
+            this->Target->mPos.vz +
+            EditorSine(this->Rot + IsometricAngle) * CameraRadius;
         break;
 
-    case 2:
+    case PERSPECTIVE:
         this->Tripod.vx =
-            ((EditorCameraBodyView *)this->Target)->mPos.vx +
-            EditorCosine(this->Rot) * 2000;
+            this->Target->mPos.vx +
+            EditorCosine(this->Rot) * CameraRadius;
         this->Tripod.vy =
-            ((EditorCameraBodyView *)this->Target)->mPos.vy - 0x6c4000;
+            this->Target->mPos.vy - SideViewHeight;
         this->Tripod.vz =
-            ((EditorCameraBodyView *)this->Target)->mPos.vz +
-            EditorSine(this->Rot) * 2000;
+            this->Target->mPos.vz +
+            EditorSine(this->Rot) * CameraRadius;
         break;
 
-    case 3:
+    case HIGH_ABOVE:
         this->Tripod.vx =
-            ((EditorCameraBodyView *)this->Target)->mPos.vx;
+            this->Target->mPos.vx;
         this->Tripod.vy =
-            ((EditorCameraBodyView *)this->Target)->mPos.vy - 0xfa0000;
+            this->Target->mPos.vy - HighViewHeight;
         this->Tripod.vz =
-            ((EditorCameraBodyView *)this->Target)->mPos.vz;
-        this->Rot = 0xc00;
+            this->Target->mPos.vz;
+        this->Rot = DefaultHeading;
         break;
     }
 
-    wall = (GridSize * _14LevelGenerator_GridCellWidth) >> 1;
+    // Snap to the fixed limit when the camera is within 30 units of the inside wall.
+    wall = (GridSize * LevelGenerator::GridCellWidth) >> 1;
     diffx = wall - (this->Tripod.vx >> 12);
-    if ((unsigned int)diffx < 30)
+    if (diffx >= 0 && diffx < 30)
     {
-        this->Tripod.vx = 0xff2000;
+        this->Tripod.vx = WallSnapPosition;
     }
     diffx = wall + (this->Tripod.vx >> 12);
-    if ((unsigned int)diffx < 30)
+    if (diffx >= 0 && diffx < 30)
     {
-        this->Tripod.vx = (int)0xff00e000;
+        this->Tripod.vx = -WallSnapPosition;
     }
 
     diffz = wall - (this->Tripod.vz >> 12);
-    if ((unsigned int)diffz < 30)
+    if (diffz >= 0 && diffz < 30)
     {
-        this->Tripod.vz = 0xff2000;
+        this->Tripod.vz = WallSnapPosition;
     }
     diffz = wall + (this->Tripod.vz >> 12);
-    if ((unsigned int)diffz < 30)
+    if (diffz >= 0 && diffz < 30)
     {
-        this->Tripod.vz = (int)0xff00e000;
+        this->Tripod.vz = -WallSnapPosition;
     }
 
-    ((EditorRuntimeCameraView *)this->Camera)->SetTripodPosition(this->Tripod);
-    ((EditorRuntimeCameraView *)this->Camera)->SetFocus(
-        (EditorCameraBodyView *)this->Target);
-    ((EditorRuntimeCameraView *)this->Camera)->Update();
+    {
+        CCamera *camera = this->Camera;
+        camera->mCalcTripod = false;
+        camera->mTripodPos = this->Tripod;
+        camera->mTripod = 0;
+        camera->new_focus = true;
+    }
+    {
+        CCamera *camera = this->Camera;
+        CBody *focus = this->Target;
+        camera->mCalcFocus = true;
+        camera->mFocus = focus;
+        camera->new_focus = true;
+    }
+    this->Camera->AI();
 }
 
 /**
- * TranslatePress__12EditorCamerai
+ * Maps d-pad direction based on the camera rotation.
  *
  * Address:   0x800853F4
- * Mangled:   TranslatePress__12EditorCamerai
- * Demangled: EditorCamera::TranslatePress(int)
- *            Maps d-pad direction based on the camera rotation.
+ * EditorCamera::TranslatePress(int)
  *
  * @param press  Button press code.
  * @return The press code rotated into camera-relative direction space.
  */
 int EditorCamera::TranslatePress(int press)
 {
-    int angle = this->Rot;
-    unsigned int a = (unsigned int)(angle - 0x200);
-    if (a >= 0xC00u)
+    // Centre each sector on a quarter turn. Unsigned subtraction wraps at zero.
+    const Uint32 offset = this->Rot - QuarterTurn / 2u;
+    if (offset >= 3 * QuarterTurn)
     {
         return (press + 1) & 3;
     }
-    if (a < 0x400u)
+    if (offset < QuarterTurn)
     {
         return (press + 2) & 3;
     }
-    if ((unsigned int)(angle - 0x600) < 0x400u)
+    if (offset - QuarterTurn < QuarterTurn)
     {
         return (press + 3) & 3;
     }
@@ -2235,112 +1606,49 @@ int EditorCamera::TranslatePress(int press)
 }
 
 /**
- * GetCameraTargetVector__12EditorCamera - Return the fixed-point direction from
- * the camera target to its look-at point, applying editor-camera type offsets.
+ * Return the vector from an offset point to the target body's position,
+ * shifted down by 12 bits.
+ * ISOMETRIC and PERSPECTIVE place the point 2000 units along TargetRot.
+ * ISOMETRIC adds 340 angle units. Both overhead views offset only Y.
  *
  * Address:   0x80085448
- * Mangled:   GetCameraTargetVector__12EditorCamera
- * Demangled: EditorCamera::GetCameraTargetVector(void)
+ * EditorCamera::GetCameraTargetVector(void)
  *
- * @param out  Output buffer.
- * @return Fixed-point direction from the target to the look-at point.
+ * @return Target position minus the offset point, each component >> 12.
  */
 SVector EditorCamera::GetCameraTargetVector()
 {
     Vector temp;
-    EditorCameraBodyView *target;
     SVector vect;
-    int type = this->Type;
 
-    if (type == 1)
+    switch (this->Type)
     {
-        goto type_one;
-    }
-    int defaultYOffset;
-    defaultYOffset = (int)0xFF060000;
-    if (type == 2)
-        goto type_two;
-    goto type_default;
+    case ISOMETRIC:
+        temp.vx = this->Target->mPos.vx +
+            EditorCosine(this->TargetRot + IsometricAngle) * CameraRadius;
+        temp.vy = this->Target->mPos.vy - SideViewHeight;
+        temp.vz = this->Target->mPos.vz +
+            EditorSine(this->TargetRot + IsometricAngle) * CameraRadius;
+        break;
 
-type_one:
-    {
-        int tableBase = (int)&rcossin_tbl;
-        register int yOffset asm("$8") = (int)0xFF930000;
-        asm volatile("" : "+r"(yOffset));
-        yOffset |= 0xC000;
-        int angle = this->TargetRot;
-        target = reinterpret_cast<EditorCameraBodyView *>(this->Target);
-        angle += 0x154;
-        angle &= 0xFFF;
-        angle <<= 2;
-        angle += tableBase;
-        int cosValue = reinterpret_cast<EditorSinCos *>(angle)->Cos;
-        register int targetPos asm("$3") = target->mPos.vx;
-        int product = cosValue * 2000;
-        targetPos += product;
-        temp.vx = targetPos;
-        int targetYPos = target->mPos.vy;
-        int sinValue = reinterpret_cast<EditorSinCos *>(angle)->Sin;
-        temp.vy = targetYPos + yOffset;
-        register int targetZPos asm("$3") = target->mPos.vz;
-        int zProduct = sinValue * 2000;
-        targetZPos += zProduct;
-        temp.vz = targetZPos;
-        goto make_vector;
+    case PERSPECTIVE:
+        temp.vx = this->Target->mPos.vx +
+            EditorCosine(this->TargetRot) * CameraRadius;
+        temp.vy = this->Target->mPos.vy - SideViewHeight;
+        temp.vz = this->Target->mPos.vz +
+            EditorSine(this->TargetRot) * CameraRadius;
+        break;
+
+    default:
+        temp.vx = this->Target->mPos.vx;
+        temp.vy = this->Target->mPos.vy - HighViewHeight;
+        temp.vz = this->Target->mPos.vz;
+        break;
     }
 
-type_two:
-    {
-        int tableBase = (int)&rcossin_tbl;
-        register int yOffset asm("$8") = (int)0xFF930000;
-        asm volatile("" : "+r"(yOffset));
-        yOffset |= 0xC000;
-        int angle = this->TargetRot;
-        target = reinterpret_cast<EditorCameraBodyView *>(this->Target);
-        angle &= 0xFFF;
-        angle <<= 2;
-        angle += tableBase;
-        int cosValue = reinterpret_cast<EditorSinCos *>(angle)->Cos;
-        register int targetPos asm("$3") = target->mPos.vx;
-        int product = cosValue * 2000;
-        targetPos += product;
-        temp.vx = targetPos;
-        int targetYPos = target->mPos.vy;
-        int sinValue = reinterpret_cast<EditorSinCos *>(angle)->Sin;
-        temp.vy = targetYPos + yOffset;
-        register int targetZPos asm("$3") = target->mPos.vz;
-        int zProduct = sinValue * 2000;
-        targetZPos += zProduct;
-        temp.vz = targetZPos;
-        goto make_vector;
-    }
-
-type_default:
-    {
-        register EditorCameraBodyView *defaultTarget asm("$5") =
-            reinterpret_cast<EditorCameraBodyView *>(this->Target);
-        temp.vx = defaultTarget->mPos.vx;
-        register int defaultY asm("$2") = defaultTarget->mPos.vy;
-        defaultY += defaultYOffset;
-        temp.vy = defaultY;
-        int defaultZ = defaultTarget->mPos.vz;
-        temp.vz = defaultZ;
-    }
-
-make_vector:
-    {
-        EditorCameraBodyView *targetReg =
-            reinterpret_cast<EditorCameraBodyView *>(this->Target);
-        vect.vx = (short)((targetReg->mPos.vx - temp.vx) >> 12);
-        vect.vy = (short)((targetReg->mPos.vy - temp.vy) >> 12);
-        {
-            register int zValue asm("$2") = targetReg->mPos.vz;
-            int zPoint = temp.vz;
-            zValue = zValue - zPoint;
-            zValue = zValue >> 12;
-            vect.vz = (short)zValue;
-        }
-    }
+    vect.vx = (this->Target->mPos.vx - temp.vx) >> 12;
+    vect.vy = (this->Target->mPos.vy - temp.vy) >> 12;
+    vect.vz = (this->Target->mPos.vz - temp.vz) >> 12;
     return vect;
 }
 
@@ -2348,14 +1656,12 @@ make_vector:
  * Construct a cursor bound to the supplied level generator.
  *
  * Address:   0x80085604
- * Mangled:   __6CursorR14LevelGenerator
- * Demangled: Cursor::Cursor(LevelGenerator &)
+ * Cursor::Cursor(LevelGenerator &)
  *
  * @param ed Level generator whose model tables the cursor edits.
  */
 Cursor::Cursor(struct LevelGenerator &ed)
 {
-    vtable = &__vt_6Cursor;
     Ed = &ed;
     Rot = 0;
     X = GridSize >> 1;
@@ -2365,36 +1671,39 @@ Cursor::Cursor(struct LevelGenerator &ed)
     ZRot = 0;
     WRot = 1;
     LRot = 1;
-    ResortGrid = (void *)1;
+    ResortGrid = true;
     Gradient = 4;
-    NewLocation = (void *)1;
+    NewLocation = true;
     Models[0].index = -1;
     SetPiece(0);
 }
 
 /**
- * _._6Cursor
+ * Destroy the cursor; it owns no resources of its own.
  *
  * Address:   0x80085688
- * Mangled:   _._6Cursor
- * Demangled: Cursor::~Cursor()
- *
+ * Cursor::~Cursor()
  */
 Cursor::~Cursor()
 {
-    vtable = &__vt_base_6Cursor;
-    // cc1plus generates the trailing `if (__in_chrg & 1) operator delete(this)`
-    // branch automatically for the in-charge dtor variant.
 }
 
 /**
- * SetPiece__6Cursori
+ * Makes a piece the cursor's current piece.  A piece flagged as unavailable
+ * in the demo is replaced by the not-in-demo piece.  The wireframe is cleared
+ * from pieces under the old footprint, the four cursor models are reset, and
+ * the piece goes into the first; a piece with flag 0x10 also gets the floor
+ * piece of matching size (1x1, 1x2 or 2x2) stacked on top of it.  The
+ * footprint becomes the models' bounding box, turned for the current
+ * rotation, and the cursor snaps to its grid position.
  *
  * Address:   0x800856B8
- * Mangled:   SetPiece__6Cursori
- * Demangled: Cursor::SetPiece(int)
+ * Cursor::SetPiece(int)
+ *
+ * @param piece  Source model index of the piece to place.
+ * @return Always 1.
  */
-int Cursor::SetPiece(int piece)
+bool Cursor::SetPiece(int piece)
 {
     Item *pSourceItem;
     int min_x;
@@ -2404,10 +1713,7 @@ int Cursor::SetPiece(int piece)
     int min_z;
     int max_z;
 
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[piece]
-             .flags &
-         0x80) != 0)
+    if ((Ed->SourceModelTab[piece].flags & PieceLockedInDemo) != 0)
     {
         piece = NotInDemoPiece;
     }
@@ -2429,28 +1735,18 @@ int Cursor::SetPiece(int piece)
         Models[i].item.Frame = 0;
         Models[i].item.TintIndex = 0;
         Models[i].item.Anim = 0;
-        Models[i].item.Region =
-            ((EditorLevelGeneratorModelsView *)Ed)->SourceRegion;
+        Models[i].item.Region = Ed->SourceRegion;
         Models[i].item.RGB = 0xff00;
         Models[i].item.NextItem = 0;
     }
 
     Piece = piece;
     Models[0].index = piece;
-    Models[0].W = ((EditorLevelGeneratorModelsView *)Ed)
-                      ->SourceModelTab[piece]
-                      .w;
-    Models[0].H = ((EditorLevelGeneratorModelsView *)Ed)
-                      ->SourceModelTab[piece]
-                      .h;
-    Models[0].L = ((EditorLevelGeneratorModelsView *)Ed)
-                      ->SourceModelTab[piece]
-                      .l;
+    Models[0].W = Ed->SourceModelTab[piece].w;
+    Models[0].H = Ed->SourceModelTab[piece].h;
+    Models[0].L = Ed->SourceModelTab[piece].l;
 
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[piece]
-             .flags &
-         0x10) != 0)
+    if ((Ed->SourceModelTab[piece].flags & PieceUseModelHeight) != 0)
     {
         if (Models[0].W == 1 && Models[0].L == 1)
         {
@@ -2468,15 +1764,9 @@ int Cursor::SetPiece(int piece)
             }
         }
 
-        Models[1].W = ((EditorLevelGeneratorModelsView *)Ed)
-                          ->SourceModelTab[Models[1].index]
-                          .w;
-        Models[1].H = ((EditorLevelGeneratorModelsView *)Ed)
-                          ->SourceModelTab[Models[1].index]
-                          .h;
-        Models[1].L = ((EditorLevelGeneratorModelsView *)Ed)
-                          ->SourceModelTab[Models[1].index]
-                          .l;
+        Models[1].W = Ed->SourceModelTab[Models[1].index].w;
+        Models[1].H = Ed->SourceModelTab[Models[1].index].h;
+        Models[1].L = Ed->SourceModelTab[Models[1].index].l;
         Models[1].Y = Models[0].H;
     }
 
@@ -2486,11 +1776,7 @@ int Cursor::SetPiece(int piece)
     max_y = -1;
     min_z = 0;
     max_z = -1;
-    pSourceItem =
-        (Item *)(PSXRegion[
-                     ((EditorLevelGeneratorModelsView *)Ed)->SourceRegion]
-                     .pPSX +
-                 3);
+    pSourceItem = PSXFile_Items(PSXRegion[Ed->SourceRegion].pPSX);
 
     for (int i = 0; i < 4; i++)
     {
@@ -2499,13 +1785,10 @@ int Cursor::SetPiece(int piece)
             Models[i].item.Frame = pSourceItem[Models[i].index].Frame;
             Models[i].item.Anim = pSourceItem[Models[i].index].Anim;
 
-            if ((((EditorLevelGeneratorModelsView *)Ed)
-                     ->SourceModelTab[Models[i].index]
-                     .flags &
-                 8) != 0)
+            if ((Ed->SourceModelTab[Models[i].index].flags & PiecePool) != 0)
             {
-                Models[i].item.Frame = 0x81;
-                Models[i].item.Anim = 0x81;
+                Models[i].item.Frame = 129;
+                Models[i].item.Anim = 129;
             }
 
             if (Models[i].X < min_x)
@@ -2556,20 +1839,19 @@ int Cursor::SetPiece(int piece)
 
     Gradient = 4;
     SetPosition();
-    NewLocation = (void *)1;
+    NewLocation = true;
     return 1;
 
 }
 
 /**
- * Rotate__6Cursori
+ * Rotate the cursor by quarter turns, swapping the footprint's width and length
+ * on odd rotations, and start the turn from the previous angle.
  *
  * Address:   0x80085BA0
- * Mangled:   Rotate__6Cursori
- * Demangled: Cursor::Rotate(int)
- *            Rotate the cursor orientation and swap footprint dimensions for odd turns.
+ * Cursor::Rotate(int)
  *
- * @param dir  Direction.
+ * @param dir  Quarter turns to add to the rotation.
  */
 void Cursor::Rotate(int dir)
 {
@@ -2608,19 +1890,18 @@ void Cursor::Rotate(int dir)
 }
 
 /**
- * Move__6Cursoriii
+ * Moves the cursor to a grid position: stores it, restarts the move
+ * interpolation at the current rotation's angle, and repositions the cursor.
  *
  * Address:   0x80085C70
- * Mangled:   Move__6Cursoriii
- * Demangled: Cursor::Move(int, int, int)
- *            Sets movement target and speed, resets counter, calls SetPosition
+ * Cursor::Move(int, int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param z  Z coordinate.
+ * @param x  Grid X coordinate.
+ * @param y  Grid slot.
+ * @param z  Grid Z coordinate.
  * @return Always one after starting the move.
  */
-int Cursor::Move(int x, int y, int z)
+bool Cursor::Move(int x, int y, int z)
 {
     WireframeCollidingPieces(false);
     int scale = Rot;
@@ -2636,22 +1917,23 @@ int Cursor::Move(int x, int y, int z)
 }
 
 /**
- * Move__6Cursori
+ * Steps the cursor across the grid in one direction: one cell, or two for
+ * pool pieces, which sit on the coarse two-cell grid.  The new position is
+ * applied through Move(int, int, int).
  *
  * Address:   0x80085CEC
- * Mangled:   Move__6Cursori
- * Demangled: Cursor::Move(int)
+ * Cursor::Move(int)
  *
- * @param dir  Direction.
+ * @param dir  Grid direction: 0 is +X, 1 is -Z, 2 is -X and 3 is +Z.
+ * @return Always 1.
  */
-void Cursor::Move(int dir)
+bool Cursor::Move(int dir)
 {
     int index = Models[0].index;
-    EditorLevelGeneratorModelsView *modelBase =
-        reinterpret_cast<EditorLevelGeneratorModelsView *>(Ed);
+    LevelGenerator *modelBase = Ed;
     int flags = modelBase->SourceModelTab[index].flags;
     int inc = 1;
-    if (flags & 8)
+    if (flags & PiecePool)
     {
         inc = 2;
     }
@@ -2672,20 +1954,17 @@ void Cursor::Move(int dir)
         break;
     }
 
-    Move(X, Y, Z);
+    return Move(X, Y, Z);
 }
 
 /**
- * SetPosition__6Cursor
- *
- * Address:   0x80085DD4
- * Mangled:   SetPosition__6Cursor
- * Demangled: Cursor::SetPosition(void)
- *
  * Clamps the cursor footprint to the editor grid, computes its interpolated
  * screen and camera targets, and rotates each visible model into its placed
  * footprint.  The source-model flags also enforce the two-cell alignment used
  * by pieces that occupy the editor's coarse grid.
+ *
+ * Address:   0x80085DD4
+ * Cursor::SetPosition(void)
  */
 void Cursor::SetPosition()
 {
@@ -2748,10 +2027,7 @@ void Cursor::SetPosition()
         Z--;
     }
 
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[Models[0].index]
-             .flags &
-         8) != 0)
+    if ((Ed->SourceModelTab[Models[0].index].flags & PiecePool) != 0)
     {
         if ((XRot & 1) != 0)
         {
@@ -2765,12 +2041,12 @@ void Cursor::SetPosition()
         }
     }
 
-    int screen_x = ((-GridSize >> 1) + XRot) * _14LevelGenerator_GridCellWidth;
-    int screen_w = WRot * _14LevelGenerator_GridCellWidth;
-    int screen_z = ((GridSize >> 1) - ZRot) * _14LevelGenerator_GridCellWidth;
-    int screen_l = LRot * _14LevelGenerator_GridCellWidth;
-    int camera_x = ((-GridSize >> 1) + X) * _14LevelGenerator_GridCellWidth;
-    int camera_z = ((GridSize >> 1) - Z) * _14LevelGenerator_GridCellWidth;
+    int screen_x = ((-GridSize >> 1) + XRot) * LevelGenerator::GridCellWidth;
+    int screen_w = WRot * LevelGenerator::GridCellWidth;
+    int screen_z = ((GridSize >> 1) - ZRot) * LevelGenerator::GridCellWidth;
+    int screen_l = LRot * LevelGenerator::GridCellWidth;
+    int camera_x = ((-GridSize >> 1) + X) * LevelGenerator::GridCellWidth;
+    int camera_z = ((GridSize >> 1) - Z) * LevelGenerator::GridCellWidth;
 
     StartScreenX = ScreenX;
     StartScreenZ = ScreenZ;
@@ -2787,7 +2063,7 @@ void Cursor::SetPosition()
     TargetCameraX = camera_x << 12;
     TargetCameraZ = camera_z << 12;
 
-    ScreenY = (-H * _14LevelGenerator_GridCellHeight) >> 1;
+    ScreenY = (-H * LevelGenerator::GridCellHeight) >> 1;
     ScreenY <<= 12;
 
     lowest_slot = 0;
@@ -2796,7 +2072,7 @@ void Cursor::SetPosition()
         for (int i = 0; i < WRot; i++)
         {
             int temp =
-                _14LevelGenerator_GridTab[ZRot + j][XRot + i].numUsedSlots - 1;
+                LevelGenerator::GridTab[ZRot + j][XRot + i].numUsedSlots - 1;
             if (lowest_slot < temp)
             {
                 lowest_slot = temp;
@@ -2850,7 +2126,7 @@ void Cursor::SetPosition()
             Models[i].HRot = Models[i].H;
             Models[i].ScreenY =
                 (-lowest_slot - Models[i].YRot) *
-                _14LevelGenerator_GridCellHeight * 0x1000;
+                LevelGenerator::GridCellHeight * 0x1000;
             Models[i].item.Model = Models[i].index;
 
             if (last_model >= 0)
@@ -2861,19 +2137,16 @@ void Cursor::SetPosition()
         }
     }
 
-    NewLocation = 0;
+    NewLocation = false;
 
 }
 
 /**
- * Update__6Cursor
- *
- * Address:   0x800864D0
- * Mangled:   Update__6Cursor
- * Demangled: Cursor::Update(void)
- *
  * Interpolates the cursor and editor-camera positions, advances an active
  * move, and transforms each visible cursor model into world space.
+ *
+ * Address:   0x800864D0
+ * Cursor::Update(void)
  */
 void Cursor::Update()
 {
@@ -2888,10 +2161,10 @@ void Cursor::Update()
     CameraZ = StartCameraZ +
               (((TargetCameraZ - StartCameraZ) * Gradient) >> 2);
 
-    if (NewLocation != 0)
+    if (NewLocation)
     {
         WireframeCollidingPieces(true);
-        NewLocation = 0;
+        NewLocation = false;
     }
 
     if (Gradient < 4)
@@ -2900,7 +2173,7 @@ void Cursor::Update()
         Gradient++;
         if (Gradient == 4)
         {
-            NewLocation = (void *)1;
+            NewLocation = true;
         }
     }
 
@@ -2912,12 +2185,12 @@ void Cursor::Update()
                 ScreenX +
                 (Models[i].X * EditorCosine(Angle) -
                  Models[i].Z * EditorSine(Angle)) *
-                    _14LevelGenerator_GridCellWidth;
+                    LevelGenerator::GridCellWidth;
             Models[i].ScreenZ =
                 ScreenZ +
                 (Models[i].X * EditorSine(Angle) +
                  Models[i].Z * EditorCosine(Angle)) *
-                    _14LevelGenerator_GridCellWidth;
+                    LevelGenerator::GridCellWidth;
 
             Models[i].item.Position.vx = Models[i].ScreenX;
             Models[i].item.Position.vy = Models[i].ScreenY;
@@ -2927,57 +2200,41 @@ void Cursor::Update()
     }
 }
 
-// ====== 0x8008673C Draw__6Cursor ===============================================
-// Address: 0x8008673C
-// Demangled: Cursor::Draw(void)
 /**
- * Draws the cursor piece model, toggling its visibility before and after the
- * shared cursor render pass.
+ * Draws the cursor's first piece model; a pool piece (source flag 8) is drawn
+ * semi-transparent.
+ *
+ * Address:   0x8008673C
+ * Cursor::Draw(void)
  */
 void Cursor::Draw()
 {
     int idx = Models[0].index;
-    unsigned char *models = reinterpret_cast<unsigned char *>(Ed);
-    int offset = ((idx << 4) + idx) << 2;
-    unsigned int flags =
-        reinterpret_cast<EditorSourceModelAddressView *>(
-            models + offset)->SourceModel.flags;
-    unsigned int shifted = flags >> 3;
-    int v = shifted & 1;
-    int is_pool_piece = v;
-    if (v == 0) goto skip1;
-    {
-        int a0arg = offset +
-            sizeof(((EditorSourceModelAddressView *)0)->generatorHeader);
-        reinterpret_cast<EditorInModel *>(models + a0arg)
-            ->SetTransparency(true);
-    }
-skip1:
+    unsigned int flags = Ed->SourceModelTab[idx].flags;
+    const int isPool = (flags & PiecePool) != 0;
+    if (isPool)
+        Ed->SourceModelTab[idx].SetTransparency(true);
     M3d_Render(&Models[0]);
-    if (is_pool_piece == 0) goto end;
-    {
-        int idx2 = Models[0].index;
-        unsigned char *models2 = reinterpret_cast<unsigned char *>(Ed);
-        int a0arg = ((idx2 << 4) + idx2) << 2;
-        a0arg +=
-            sizeof(((EditorSourceModelAddressView *)0)->generatorHeader);
-        reinterpret_cast<EditorInModel *>(models2 + a0arg)
-            ->SetTransparency(false);
-    }
-end:
-    ;
+    if (isPool)
+        Ed->SourceModelTab[Models[0].index].SetTransparency(false);
 }
 
 /**
- * Stamp__6Cursor
+ * Places the cursor's current piece into the park at the cursor footprint.
+ * Placement fails when too few demo pieces remain (a piece with more than
+ * 36 faces costs two), the piece is the not-in-demo piece, the stack would
+ * rise above slot 4, the footprint cells are not all at the same height or
+ * already hold a model in that slot, a pool piece would sit above ground
+ * level, or the piece's pool edges do not join those of the neighbouring
+ * pieces.  On success the model is added, the grid cell heights are raised
+ * (every footprint cell for a piece using its full model height), and the cost is deducted.
  *
  * Address:   0x800867D4
- * Mangled:   Stamp__6Cursor
- * Demangled: Cursor::Stamp(void)
+ * Cursor::Stamp(void)
  *
  * @return 1 when the piece was placed, or 0 when placement is invalid.
  */
-int Cursor::Stamp()
+bool Cursor::Stamp()
 {
     int num_faces;
     int cost;
@@ -2987,12 +2244,9 @@ int Cursor::Stamp()
     int link1;
     EditorOutModel *mod;
 
-    num_faces = ((EditorLevelGeneratorModelsView *)Ed)
-                    ->SourceModelTab[Models[0].index]
-                    .mModel
-                    ->NumFaces;
+    num_faces = Ed->SourceModelTab[Models[0].index].mModel->NumFaces;
     cost = 1;
-    if (num_faces > 36)
+    if (num_faces >= DoubleCostMinFaces)
     {
         cost = 2;
     }
@@ -3007,11 +2261,8 @@ int Cursor::Stamp()
         return 0;
     }
 
-    slot = _14LevelGenerator_GridTab[ZRot][XRot].numUsedSlots - 1;
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[Models[0].index]
-             .flags &
-         0x10) != 0)
+    slot = LevelGenerator::GridTab[ZRot][XRot].numUsedSlots - 1;
+    if ((Ed->SourceModelTab[Models[0].index].flags & PieceUseModelHeight) != 0)
     {
         top_slot = slot + Models[0].H;
     }
@@ -3029,13 +2280,11 @@ int Cursor::Stamp()
     {
         for (int x = XRot; x < XRot + WRot; x++)
         {
-            if (_14LevelGenerator_GridTab[z][x].numUsedSlots - 1 != slot)
+            if (LevelGenerator::GridTab[z][x].numUsedSlots - 1 != slot)
             {
                 return 0;
             }
-            if (((EditorLevelGeneratorView *)Ed)
-                    ->OutModelMap[z][x]
-                    .modelInSlot[slot] != 0)
+            if (Ed->OutModelMap[z][x].modelInSlot[slot] != 0)
             {
                 return 0;
             }
@@ -3043,10 +2292,7 @@ int Cursor::Stamp()
     }
 
     this_slot = Models[0].YRot + slot;
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[Models[0].index]
-             .flags &
-         8) != 0 &&
+    if ((Ed->SourceModelTab[Models[0].index].flags & PiecePool) != 0 &&
         this_slot > 0)
     {
         return 0;
@@ -3054,9 +2300,7 @@ int Cursor::Stamp()
 
     if (XRot > 0)
     {
-        mod = ((EditorLevelGeneratorView *)Ed)
-                  ->OutModelMap[ZRot][XRot - 1]
-                  .modelInSlot[this_slot];
+        mod = Ed->OutModelMap[ZRot][XRot - 1].modelInSlot[this_slot];
         if (mod != 0)
         {
             link1 = GetPoolLink(Models[0].index, 2, Rot);
@@ -3072,9 +2316,7 @@ int Cursor::Stamp()
 
     if (XRot + WRot < GridSize)
     {
-        mod = ((EditorLevelGeneratorView *)Ed)
-                  ->OutModelMap[ZRot][XRot + WRot]
-                  .modelInSlot[this_slot];
+        mod = Ed->OutModelMap[ZRot][XRot + WRot].modelInSlot[this_slot];
         if (mod != 0)
         {
             link1 = GetPoolLink(Models[0].index, 0, Rot);
@@ -3090,9 +2332,7 @@ int Cursor::Stamp()
 
     if (ZRot > 0)
     {
-        mod = ((EditorLevelGeneratorView *)Ed)
-                  ->OutModelMap[ZRot - 1][XRot]
-                  .modelInSlot[this_slot];
+        mod = Ed->OutModelMap[ZRot - 1][XRot].modelInSlot[this_slot];
         if (mod != 0)
         {
             link1 = GetPoolLink(Models[0].index, 1, Rot);
@@ -3108,9 +2348,7 @@ int Cursor::Stamp()
 
     if (ZRot + LRot < GridSize)
     {
-        mod = ((EditorLevelGeneratorView *)Ed)
-                  ->OutModelMap[ZRot + LRot][XRot]
-                  .modelInSlot[this_slot];
+        mod = Ed->OutModelMap[ZRot + LRot][XRot].modelInSlot[this_slot];
         if (mod != 0)
         {
             link1 = GetPoolLink(Models[0].index, 3, Rot);
@@ -3126,26 +2364,23 @@ int Cursor::Stamp()
 
     Ed->AddModel(XRot, ZRot, this_slot, Rot, Models[0].index);
 
-    if (_14LevelGenerator_GridTab[ZRot][XRot].numUsedSlots <= this_slot)
+    if (LevelGenerator::GridTab[ZRot][XRot].numUsedSlots <= this_slot)
     {
-        _14LevelGenerator_GridTab[ZRot][XRot].numUsedSlots =
+        LevelGenerator::GridTab[ZRot][XRot].numUsedSlots =
             Models[0].H + this_slot;
     }
 
-    if ((((EditorLevelGeneratorModelsView *)Ed)
-             ->SourceModelTab[Models[0].index]
-             .flags &
-         0x10) != 0)
+    if ((Ed->SourceModelTab[Models[0].index].flags & PieceUseModelHeight) != 0)
     {
         for (int z = ZRot; z < ZRot + LRot; z++)
         {
             for (int x = XRot; x < XRot + WRot; x++)
             {
-                _14LevelGenerator_GridTab[z][x].numUsedSlots =
+                LevelGenerator::GridTab[z][x].numUsedSlots =
                     Models[0].H + this_slot + 1;
                 for (int s = 1; s < Models[0].H + 1; s++)
                 {
-                    _14LevelGenerator_GridTab[z][x].modelIndex[this_slot + s] = -1;
+                    LevelGenerator::GridTab[z][x].modelIndex[this_slot + s] = -1;
                 }
             }
         }
@@ -3157,18 +2392,16 @@ int Cursor::Stamp()
 }
 
 /**
- * Remove__6Cursor
+ * Removes models under the cursor footprint and refunds their demo-piece cost.
  *
  * Address:   0x80086DCC
- * Mangled:   Remove__6Cursor
- * Demangled: Cursor::Remove(void)
- *            Removes models under the cursor footprint and refunds their demo-piece cost.
+ * Cursor::Remove(void)
  *
  * @return 1 when at least one model was removed, otherwise 0.
  */
-int Cursor::Remove()
+bool Cursor::Remove()
 {
-    int successful_remove = 0;
+    bool successful_remove = 0;
     int lowest_removal_slot = 0;
     struct EditorInModel *in_model;
 
@@ -3182,7 +2415,7 @@ int Cursor::Remove()
             {
                 do
                 {
-                    int result = Ed->RemoveModelFromMap(
+                    bool result = Ed->RemoveModelFromMap(
                         cursor_x, cursor_z, &lowest_removal_slot,
                         &in_model);
                     if (result != 0)
@@ -3192,11 +2425,10 @@ int Cursor::Remove()
 
                     int cost = 1;
                     int source_index = in_model->mIndex;
-                    EditorLevelGeneratorModelsView *generator =
-                        reinterpret_cast<EditorLevelGeneratorModelsView *>(Ed);
+                    LevelGenerator *generator = Ed;
                     int num_faces = generator->SourceModelTab[source_index]
                                         .mModel->NumFaces;
-                    if (num_faces >= 0x25)
+                    if (num_faces >= DoubleCostMinFaces)
                     {
                         cost = 2;
                     }
@@ -3216,14 +2448,11 @@ int Cursor::Remove()
 }
 
 /**
- * WireframeCollidingPieces__6Cursorb
- *
- * Address:   0x80086F10
- * Mangled:   WireframeCollidingPieces__6Cursorb
- * Demangled: Cursor::WireframeCollidingPieces(bool)
- *
  * Applies or removes wireframe visibility on every placed model beneath the
  * cursor footprint, including models stacked in higher occupancy slots.
+ *
+ * Address:   0x80086F10
+ * Cursor::WireframeCollidingPieces(bool)
  *
  * @param wireframe_on Whether intersecting models should be wireframed.
  */
@@ -3254,7 +2483,7 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
     {
         for (int x = xleft; x < xright; x++)
         {
-            int cell_highest = _14LevelGenerator_GridTab[z][x].numUsedSlots - 1;
+            int cell_highest = LevelGenerator::GridTab[z][x].numUsedSlots - 1;
             if (highest_slot < cell_highest)
             {
                 highest_slot = cell_highest;
@@ -3269,12 +2498,10 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
             for (int x = xleft; x < xright; x++)
             {
                 EditorOutModel *das_model =
-                    ((EditorLevelGeneratorView *)Ed)
-                        ->OutModelMap[z][x]
-                        .modelInSlot[slot];
+                    Ed->OutModelMap[z][x].modelInSlot[slot];
 
                 if (das_model != 0 &&
-                    (das_model->SourceModel->flags & 0x10) == 0)
+                    (das_model->SourceModel->flags & PieceUseModelHeight) == 0)
                 {
                     Ed->UnhideFaces(das_model, wireframe_on);
 
@@ -3285,7 +2512,7 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
                     else
                     {
                         das_model->TargetModel->Flags &=
-                            (unsigned short)~0x420;
+                            ~0x420;
                     }
 
                     Ed->UnhideFloor(das_model, wireframe_on);
@@ -3296,21 +2523,24 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
 }
 
 /**
- * PushbackPieces__6Cursorb
+ * Chooses which placed models each of LevelEditor::Draw's two scene passes
+ * renders.  After resorting the model list if needed, it finds the last sorted
+ * model (floor pieces aside) that is not wholly past the cursor footprint
+ * along the camera's grid direction.  The models up to that one are shown and
+ * the rest hidden when draw_back is true; when it is false the choice is
+ * reversed and the level's walls are hidden as well.
  *
  * Address:   0x800871AC
- * Mangled:   PushbackPieces__6Cursorb
- * Demangled: Cursor::PushbackPieces(bool)
+ * Cursor::PushbackPieces(bool)
  *
- * @param draw_back When true, keep the nearer sorted group visible and push the
- *                 remaining group back; false selects the complementary group.
+ * @param draw_back Selects which of the two groups of models is shown.
  */
 void Cursor::PushbackPieces(bool draw_back)
 {
-    if (ResortGrid != 0)
+    if (ResortGrid)
     {
         SortModels();
-        ResortGrid = 0;
+        ResortGrid = false;
     }
 
     {
@@ -3321,26 +2551,26 @@ void Cursor::PushbackPieces(bool draw_back)
             do
             {
                 EditorOutModel *model = SortList[i];
-                void *behind = (void *)1;
+                bool behind = true;
                 if (CameraDirX < 0 &&
                     XRot + WRot <= model->XCell)
                 {
-                    behind = 0;
+                    behind = false;
                 }
                 else if (CameraDirX > 0 &&
                          model->XCell + model->WCell <= XRot)
                 {
-                    behind = 0;
+                    behind = false;
                 }
                 if (CameraDirZ < 0 &&
                     ZRot + LRot <= model->ZCell)
                 {
-                    behind = 0;
+                    behind = false;
                 }
                 else if (CameraDirZ > 0 &&
                          model->ZCell + model->LCell <= ZRot)
                 {
-                    behind = 0;
+                    behind = false;
                 }
 
                 if (behind && IsAFloorPiece(model->SourceModel->mIndex) == 0)
@@ -3361,20 +2591,18 @@ void Cursor::PushbackPieces(bool draw_back)
                 do
                 {
                     EditorOutModel *model = *modelSlot;
-                    void *draw_it = (void *)(i <= last_blocked
-                                                 ? draw_back
-                                                 : reversePushback);
+                    bool draw_it = i <= last_blocked ? draw_back : reversePushback;
 
                     if (draw_it)
                     {
-                        if ((model->TargetModel->Flags & 2) == 0)
+                        if ((model->TargetModel->Flags & SModel_KeepFloorHidden) == 0)
                         {
-                            model->TargetModel->Flags &= (unsigned short)~0x20;
+                            model->TargetModel->Flags &= ~SModel_Hidden;
                         }
                     }
                     else
                     {
-                        model->TargetModel->Flags |= 0x20;
+                        model->TargetModel->Flags |= SModel_Hidden;
                     }
 
                     i++;
@@ -3388,11 +2616,13 @@ void Cursor::PushbackPieces(bool draw_back)
 }
 
 /**
- * AddSortModel__6CursorP14EditorOutModel
+ * Inserts a placed model into the cursor's sort list, which runs from
+ * farthest to nearest along the camera's grid direction.  The model goes
+ * in front of the first entry that does not lie wholly beyond it, and the
+ * later entries each move down one place.
  *
  * Address:   0x80087390
- * Mangled:   AddSortModel__6CursorP14EditorOutModel
- * Demangled: Cursor::AddSortModel(EditorOutModel *)
+ * Cursor::AddSortModel(EditorOutModel *)
  *
  * @param new_model  Model to insert into the camera-relative sort order.
  */
@@ -3403,28 +2633,28 @@ void Cursor::AddSortModel(struct EditorOutModel *new_model)
 
     for (i = 0; i < LatestModel; i++)
     {
-        void *behind = (void *)1;
+        bool behind = true;
 
         if (CameraDirX < 0 &&
             SortList[i]->XCell + SortList[i]->WCell <= new_model->XCell)
         {
-            behind = 0;
+            behind = false;
         }
         else if (CameraDirX > 0 &&
                  new_model->XCell + new_model->WCell <= SortList[i]->XCell)
         {
-            behind = 0;
+            behind = false;
         }
 
         if (CameraDirZ < 0 &&
             SortList[i]->ZCell + SortList[i]->LCell <= new_model->ZCell)
         {
-            behind = 0;
+            behind = false;
         }
         else if (CameraDirZ > 0 &&
                  new_model->ZCell + new_model->LCell <= SortList[i]->ZCell)
         {
-            behind = 0;
+            behind = false;
         }
 
         if (behind)
@@ -3444,12 +2674,10 @@ void Cursor::AddSortModel(struct EditorOutModel *new_model)
 }
 
 /**
- * SortModels__6Cursor
+ * Build the cursor's sorted model list from the two editor model chains.
  *
  * Address:   0x800874D8
- * Mangled:   SortModels__6Cursor
- * Demangled: Cursor::SortModels(void)
- *            Build the cursor's sorted model list from the two editor model chains.
+ * Cursor::SortModels(void)
  *
  */
 void Cursor::SortModels()
@@ -3481,8 +2709,7 @@ void Cursor::SortModels()
     int list;
     for (list = 0; list < 2; list++)
     {
-        EditorLevelGeneratorListsView *generator =
-            reinterpret_cast<EditorLevelGeneratorListsView *>(Ed);
+        LevelGenerator *generator = Ed;
         EditorOutModel *model;
         if (list == 0)
         {
@@ -3501,11 +2728,11 @@ void Cursor::SortModels()
 }
 
 /**
- * SetCameraTargetVector__6CursorG7SVector
+ * Records the editor camera's viewing vector.  SortModels takes the camera's
+ * grid direction from it when ordering the placed models.
  *
  * Address:   0x800875A8
- * Mangled:   SetCameraTargetVector__6CursorG7SVector
- * Demangled: Cursor::SetCameraTargetVector(SVector)
+ * Cursor::SetCameraTargetVector(SVector)
  *
  * @param camera  New camera-target direction vector.
  */
@@ -3514,24 +2741,28 @@ void Cursor::SetCameraTargetVector(SVector camera)
     CamVect = camera;
 }
 
-// GCC 2.x emits a private copy of CClass::~CClass at the end of every owner
-// containing a CClass-derived hierarchy. MAIN.SYM records this copy at the
-// byte immediately after Cursor::SetCameraTargetVector.
-extern "C" {
-static void __DOT__6CClass_800875D0(CClass *base, int flags);
-}
+/** Unused PSX model verification messages found in the demo. */
+static const char verifyPsx[] = "\nVERIFYING PSX\n\n";
+static const char itemCount[] = "number of items: %d\n";
+static const char itemAddress[] =
+    "Item %d at: %x, next at %x, diff is %d\n";
+static const char modelCount[] = "\nnumber of models: %d\n";
+static const char modelAddress[] =
+    "model %d: supposedly at %x, actually at %x\n";
+static const char modelDimensions[] =
+    "   NumVertices %d, NumNormals %d, NumFaces %d\n";
+static const char modelBox[] =
+    "   Box: [%d,%d],[%d,%d],[%d,%d]\n";
+static const char zonesOkay[] = "Zones packet seems OK\n";
+static const char zonesIncorrect[] = "Zones packet incorrect\n";
+static const char terminatorOkay[] = "Terminator packet seems OK\n";
+static const char terminatorIncorrect[] =
+    "Terminator packet incorrect\n";
 
-/**
- * Destroy the private CClass base emitted at the end of LevelEditor.obj.
- *
- * @param base Base-subobject address.
- * @param flags GCC 2.x in-charge flags; bit zero also deletes the object.
- */
-static void __DOT__6CClass_800875D0(CClass *base, int flags)
-{
-    base->vtable = &__vt_11LevelEditor_base;
-    if (flags & 1)
-    {
-        ::CClass::operator delete(base);
-    }
-}
+/** The editor retains these face labels in small data. The diagnostic code is absent. */
+static char versionFormat[] = "version: %x\n";
+static char faceFormat[] = "      face %d: ";
+static char texturedLabel[] = "textured ";
+static char litLabel[] = "lit ";
+static char tiledLabel[] = "tiled ";
+static char endOfLine[] = "\n";

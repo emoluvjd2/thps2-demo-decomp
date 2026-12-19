@@ -3,15 +3,7 @@
 
 struct SViewport;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-/** Full-screen viewport owned by MAIN and shared with initialization. */
+/** Full-screen viewport, defined by MAIN.cpp and also used by INIT.cpp. */
 extern SViewport ApocalypseViewport;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif // APOCALYPSEVIEWPORT_INC_H

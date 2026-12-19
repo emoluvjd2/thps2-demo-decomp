@@ -3,19 +3,14 @@
 
 struct STexWibItemInfo;
 
-#ifdef M3DINIT_OWNER_DECLARATIONS
-#define M3DINIT_SHARED_STATE_DECL_ATTR
-#else
-#define M3DINIT_SHARED_STATE_DECL_ATTR __attribute__((section(".data")))
-#endif
+/**
+ * Model part index of the skater's head, enlarged by M3dInit_ParsePSX while
+ * skaters are loaded with the big-head cheat on; -1 when no part is enlarged.
+ */
+extern int GHeadPart; // 0x800DC574
 
-/** Model part index enlarged for the character-select head preview. */
-extern int GHeadPart M3DINIT_SHARED_STATE_DECL_ATTR; // 0x800DC574
-
-/** Vertical offset applied to the enlarged character-select head. */
-extern int GHeadUp M3DINIT_SHARED_STATE_DECL_ATTR; // 0x800DC584
-
-#undef M3DINIT_SHARED_STATE_DECL_ATTR
+/** Vertical offset (the skater's neck stat) applied to the enlarged head. */
+extern int GHeadUp; // 0x800DC584
 
 /** Initialize renderer scratch storage and default projection state. */
 void M3dInit_InitAtStart(void);
@@ -29,19 +24,13 @@ void M3dInit_SetFoggingParams(int Dummy, int Min, unsigned int Range);
 /** Apply runtime fixups to the models and items in a loaded PSX region. */
 void M3dInit_ParsePSX(int Region);
 
-/** Mark texture-wibble records whose amplitude data is entirely zero. */
+/** Mark texture-wibble items whose U or V amplitudes are all below six. */
 void M3dInit_FlagZeroWibbles(STexWibItemInfo *pTexWibItemInfo);
 
-#endif // THPS2_M3DINIT_H
-
-#ifdef M3DINIT_DECLARE_BOARD_WHEEL_PARTS
 /**
- * Model-part indices selected while fixing up the active skater model.
- *
- * This owner-only view retains M3DINIT's original declaration encounter and
- * GP-relative compiler treatment without exposing the state to API clients.
+ * Board and wheel part indices chosen by M3dInit_ParsePSX while a skater's head
+ * is enlarged.
  */
 extern int GBoardPart, GWheel1Part, GWheel2Part;
 
-#undef M3DINIT_DECLARE_BOARD_WHEEL_PARTS
-#endif
+#endif // THPS2_M3DINIT_H

@@ -1,16 +1,7 @@
-/*
- * CAMERA physically owns the active Mike-camera index in small BSS.  This
- * header is intentionally re-entrant so absolute-address consumers can retain
- * their original declaration points without inventing alternate C++ names.
- */
-#ifdef CAMERASELECTION_GP_RELATIVE_DECLARATIONS
-#define CAMERASELECTION_DECL_ATTR
-#else
-#define CAMERASELECTION_DECL_ATTR __attribute__((section(".data")))
-#endif
+#ifndef CAMERASELECTION_INC_H
+#define CAMERASELECTION_INC_H
 
-/** Index of the MikeCamera entry used by the active render pass. */
-extern unsigned int Camera_CurrentMikeCamera CAMERASELECTION_DECL_ATTR;
+/** MikeCamera entry used by the active render pass, defined by CAMERA.cpp. */
+extern unsigned int Camera_CurrentMikeCamera;
 
-#undef CAMERASELECTION_DECL_ATTR
-#undef CAMERASELECTION_GP_RELATIVE_DECLARATIONS
+#endif // CAMERASELECTION_INC_H

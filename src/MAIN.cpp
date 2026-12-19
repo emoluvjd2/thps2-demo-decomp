@@ -1,559 +1,284 @@
-// MAIN.cpp -- Reconstructed translation unit
-// Original: MAIN.CPP
-// Functions: 36 reconstructed entries
-// Address range: 0x80033160 - 0x80036848
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// MAIN.cpp -- Game setup and main loop: skater and camera creation, per-frame
+// logic and display, viewport and rectangle drawing, texture replacement, FPS display
+// Object: MAIN.CPP, text 0x80033160-0x80036848
 
-#define MAIN_OWNER_DECLARATIONS
 #include "MAIN.h"
-#undef MAIN_OWNER_DECLARATIONS
+#include "BMP8.h"
+
+// Camera list, demo timer, environment list, level, replay descriptors,
+// polygon-buffer size, palette area and display buffer.
+#include "CAMERALIST.h"
+#include "DEMOTIMER.h"
+#include "ENVIROLIST.h"
+#include "GLEVEL.h"
+#include "VIDEOINFO.h"
+#include "POLYBUFFERSIZE.h"
+#include "PAL256.h"
+#include "PDOUBLEBUFFER.h"
 #include "APOCALYPSEVIEWPORT.h"
 #include "GSKATER_STATE.h"
 #include "BADDY.h"
+#include "BIT.h"
 #include "VIDEO.h"
 #include "PHYSICS.h"
 #include "RFRONT.h"
 #include "COMPCHECK_H.h"
 #include "CITEM.h"
 #include "SHELL.h"
+#include "SHELLUTILS.h"
 #include "CARD.h"
 #include "CAREER.h"
-#define CAREER_OWNER_LAYOUT
-#include "CAREER.h"
-#undef CAREER_OWNER_LAYOUT
 #include "FLASH.h"
 #include "GAMEFMV.h"
 #include "HIRES.h"
 #include "INIT.h"
 #include "PACK.h"
 #include "POWERUP.h"
+#include "CPOWERUP.h"
 #include "REDBOOK.h"
 #include "SHATTER.h"
 #include "STATS.h"
-#include "MECH.h"
 #include "BOARDSTATSSTATE.h"
 #include "TRICKOB.h"
 #include "TRICKTIPS.h"
 #include "OB.h"
 #include "CBODY.h"
-#include "CSUPER.h"
 #include "M3D.h"
 #include "UTILS.h"
-#include "VBLANKUPDATEBAR.h"
 #include "STARTSCREEN.h"
 #include "FONT.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
+#include "CSUPER.h"
 #include <LIBGPU.H>
-
-/** Placement construction for explicitly allocated gameplay objects. */
-inline void *operator new(unsigned int, void *address)
-{
-    return address;
-}
-
-/** Exact-size camera view used by MAIN's construction and query paths. */
-struct CCamera
-{
-    unsigned char _padToCameraMode[0x558];
-    int mCameraMode;
-    unsigned char _remainingState[0x684 - 0x55C];
-
-    CCamera(CBody *tripod, unsigned short mikeIndex);
-    /** Return the current fixed-point projection zoom. */
-    int GetZoom();
-    /** Enter the competition-intro camera mode. */
-    void StartCompetitionIntro();
-    /** Return whether the competition-intro camera mode is active. */
-    int InCompetitionIntro();
-};
-
-typedef CCamera MainCreationCamera;
-
-/**
- * MAIN's read-only diagnostic text.
- *
- * These strings form one contiguous main.obj contribution immediately before
- * the two compiler-generated switch tables. Keeping even the currently unused
- * memory-report labels preserves the original table and literal order.
- */
-    static char Main_checksumSuccessFormat[]
-        __attribute__((section(".rdata"))) =
-        "FOUND Valid checksum %lx , score %d, on the %dth try\n";
-    static char Main_randomAttemptsFormat[]
-        __attribute__((section(".rdata"))) =
-        "Tried\t%d randoms numbers, \n";
-    static char sDumpAutoTestFmt[]
-        __attribute__((section(".rdata"))) =
-        "L-%d, P1-%d, P2-%d, G-%d";
-    static char Main_memoryRowFormat[]
-        __attribute__((section(".rdata"))) =
-        "%5d,%03d - %s (%d%%)\n";
-    static char Main_memoryUsageHeader[]
-        __attribute__((section(".rdata"))) =
-        "\nMEMORY USAGE  (1K = 1000 bytes\n\n";
-    static char Main_tablesAndVariablesLabel[]
-        __attribute__((section(".rdata"))) =
-        "Tables and Variables";
-    static char Main_commandPointUsageLabel[]
-        __attribute__((section(".rdata"))) =
-        "Command Point usage";
-    static char Main_bitEffectsLabel[]
-        __attribute__((section(".rdata"))) =
-        "Bits effects (glows, fringes)";
-    static char Main_skater1DecompressBufferLabel[]
-        __attribute__((section(".rdata"))) =
-        "Skater 1 Decompress Buffer";
-    static char Main_skater1VideoReplayBufferLabel[]
-        __attribute__((section(".rdata"))) =
-        "Skater 1 Video Replay buffer";
-    static char Main_skater2DecompressBufferLabel[]
-        __attribute__((section(".rdata"))) =
-        "Skater 2 Decompress Buffer";
-    static char Main_skater2VideoReplayBufferLabel[]
-        __attribute__((section(".rdata"))) =
-        "Skater 2 Video Replay buffer";
-    static char Main_otherHeapUsageLabel[]
-        __attribute__((section(".rdata"))) =
-        "Other Heap Usage";
-    static char Main_endCodeTweakJumpMessage[]
-        __attribute__((section(".rdata"))) =
-        "ENDCODE_TWEAKJUMP\n";
-    static char Main_notEndCodeTweakJumpMessage[]
-        __attribute__((section(".rdata"))) =
-        "not .... ENDCODE_TWEAKJUMP\n";
-
-/**
- * MAIN's initialized small-data prefix.
- *
- * MAIN.SYM assigns this complete run to main.obj, from Cheat_FlipScreen
- * through PatchY. Keeping the real owners together also preserves the
- * owner-local Released/LoopTimer/FPS string fragment which follows it.
- */
-    int Cheat_FlipScreen __attribute__((section(".sdata"))) = 0;
-    short *GTricks __attribute__((section(".sdata"))) = 0;
-    char Code_String[9] __attribute__((section(".sdata"))) = "12345678";
-    int GGame __attribute__((section(".sdata"))) = 1;
-    int GNumberOfPlayers __attribute__((section(".sdata"))) = 1;
-    int GAutoTest __attribute__((section(".sdata"))) = 0;
-    int GAutoPlayer1 __attribute__((section(".sdata"))) = 0;
-    int GAutoPlayer2 __attribute__((section(".sdata"))) = 0;
-    int GAutoLevel __attribute__((section(".sdata"))) = 0;
-    int GAutoGame __attribute__((section(".sdata"))) = 0;
-    int GAutoPlayer1a __attribute__((section(".sdata"))) = 0;
-    int GAutoPlayer2a __attribute__((section(".sdata"))) = 0;
-    int GAutoLevela __attribute__((section(".sdata"))) = 0;
-    int GAutoGamea __attribute__((section(".sdata"))) = 0;
-    int GHorseWordChosen __attribute__((section(".sdata"))) = 0;
-    int Mick_MapMode __attribute__((section(".sdata"))) = 0;
-    int Mick_MapDoit __attribute__((section(".sdata"))) = 0;
-    int SelectedSkater2 __attribute__((section(".sdata"))) = 0;
-
-/** Optional auto-test restart label displayed over the current frame. */
-static char *pAutoTestRestartName __attribute__((section(".sdata"))) = 0;
-
-    EEndCode EndCode __attribute__((section(".sdata"))) = ENDCODE_NONE;
-    int TTime __attribute__((section(".sdata"))) = 0;
-    int EveryOther __attribute__((section(".sdata"))) = 0;
-    int Restart __attribute__((section(".sdata"))) = 0;
-    int CurrentWaterLevel __attribute__((section(".sdata"))) = 0x7fffffff;
-    int CurrentWaterLevel2 __attribute__((section(".sdata"))) = 0x7fffffff;
-    int CurrentDualShockLevel __attribute__((section(".sdata"))) = 2;
-    int GameFrozen __attribute__((section(".sdata"))) = 0;
-#define CHEATPANELON_OWNER_DECLARATION
+#include "CCAMERA.h"
 #include "CHEATPANELON.h"
-    int Cheat_PanelOn __attribute__((section(".sdata"))) = 1;
-    int Cheat_L2KillsBaddies __attribute__((section(".sdata"))) = 0;
-    int Cheat_LevelSelect __attribute__((section(".sdata"))) = 0;
-    int Cheat_AutoTest __attribute__((section(".sdata"))) = 0;
-#define FRONTCHEATS_OWNER_DECLARATION
 #include "FRONTCHEATS.h"
-    int Cheat_RestartSkip __attribute__((section(".sdata"))) = 0;
-    int Cheat_GameInfo __attribute__((section(".sdata"))) = 0;
-    int Cheat_FPS __attribute__((section(".sdata"))) = 0;
-    int Cheat_Blood __attribute__((section(".sdata"))) = 1;
-    int Cheat_SlowMo __attribute__((section(".sdata"))) = 0;
-    int Cheat_BigHead __attribute__((section(".sdata"))) = 0;
-    int Cheat_ScreenShots __attribute__((section(".sdata"))) = 0;
-    int Cheat_Fire __attribute__((section(".sdata"))) = 0;
-    int PolyBufferBytesUsed __attribute__((section(".sdata"))) = 0;
-    int MusicStopped __attribute__((section(".sdata"))) = 0;
-    VECTOR Zero __attribute__((section(".sdata"))) = {0, 0, 0, 0};
-    #define TOTALCCLASSUSAGE_OWNER_DECLARATION
-    #include "TOTALCCLASSUSAGE.h"
-    int TotalCClassUsage __attribute__((section(".sdata"))) = 0;
-    int Mick_Darkness __attribute__((section(".sdata"))) = 0;
-    int ViewportMode __attribute__((section(".sdata"))) = 0;
-    int PatchX __attribute__((section(".sdata"))) = 16;
-    int PatchY __attribute__((section(".sdata"))) = 150;
-
-/** Select-button edge latch owned by Display. */
-static int Display_Released asm("Released.30")
-    __attribute__((section(".sdata"))) = 1;
-
-/** MAIN-owned frame-loop state stored alongside the FPS counters. */
-static unsigned int LoopTimer __attribute__((section(".sdata"))) = 0;
-
-int FPSIndex __attribute__((section(".sdata"))) = 0;
-
-/**
- * MAIN-private storage that also needs compiler-distinct absolute address
- * views remains namespace-scoped while retaining its target C symbols.
- */
-namespace MainAddressViewOwners
-{
-extern "C"
-{
-static char Main_fpsFormat[]
-    __attribute__((section(".sdata"))) = " %d FPS";
-}
-}
-
-/**
- * Small diagnostic strings retained by the original main.obj data image.
- */
-namespace MainAddressViewOwners
-{
-extern "C"
-{
-    static char DefaultPSH[]
-        __attribute__((section(".sdata"))) = "sk2anim";
-}
-}
-    static char Main_gameFontName[]
-        __attribute__((section(".sdata"))) = "ingame1.fnt";
-    int MemTotal __attribute__((section(".sdata"))) = 0;
-    static char Main_systemAreaLabel[]
-        __attribute__((section(".sdata"))) = "System Area";
-    static char Main_codeLabel[]
-        __attribute__((section(".sdata"))) = "Code";
-    static char Main_polyBuffersLabel[]
-        __attribute__((section(".sdata"))) = "2 Poly Buffers ";
-    static char Main_orderingTablesLabel[]
-        __attribute__((section(".sdata"))) = "2 OTs";
-    static char Main_tricksFileName[]
-        __attribute__((section(".sdata"))) = "Tricks.bin";
-    static char Main_triggerFileLabel[]
-        __attribute__((section(".sdata"))) = ".TRG file";
-    static char Main_classUsageLabel[]
-        __attribute__((section(".sdata"))) = "CClass usage";
-    static char Main_palettesLabel[]
-        __attribute__((section(".sdata"))) = "Palletes";
-    static char Main_packRegionsLabel[]
-        __attribute__((section(".sdata"))) = "Pack Regions";
-    static char Main_textureInfoLabel[]
-        __attribute__((section(".sdata"))) = "Texture Info";
-    static char Main_vabHeadersLabel[]
-        __attribute__((section(".sdata"))) = "VAB Headers";
-    static char Main_memoryDivider[]
-        __attribute__((section(".sdata"))) = "---------\n";
-    static char Main_freeMemoryLabel[]
-        __attribute__((section(".sdata"))) = "Free Memory";
-    int DemoDiskMode __attribute__((section(".sdata"))) = 0;
-
-namespace MainAddressViewOwners
-{
-extern "C"
-{
-    static char s_xxx_main_800d976c[]
-        __attribute__((section(".sdata"))) = "xxx main\n";
-    static char DAT_800d9778[]
-        __attribute__((section(".sdata"))) = "9,";
-    static char DAT_800d977c[]
-        __attribute__((section(".sdata"))) = "10,";
-    static char DAT_800d9780[]
-        __attribute__((section(".sdata"))) = "11,";
-    static char DAT_800d9784[]
-        __attribute__((section(".sdata"))) = "12,";
-    static char DAT_800d9788[]
-        __attribute__((section(".sdata"))) = "13\n";
-    static char s_s2bgd0_bmp_800d978c[]
-        __attribute__((section(".sdata"))) = "s2bgd0.bmp";
-    static char s_s2market_bmp_800d9798[]
-        __attribute__((section(".sdata"))) = "s2market.bmp";
-}
-}
-
-    void *OldSP __attribute__((section(".sdata"))) = 0;
-    int CurrentGameLevel __attribute__((section(".sdata"))) = 0;
-    int CurrentWaterDamage __attribute__((section(".sdata"))) = 0;
-    int CurrentDifficultyLevel __attribute__((section(".sdata"))) = 0;
-    int XFrames __attribute__((section(".sdata"))) = 0;
-    int TimeScale __attribute__((section(".sdata"))) = 0;
-    int TimeScaleSquared __attribute__((section(".sdata"))) = 0;
-    unsigned char *PolyBufferEnd __attribute__((section(".sdata"))) = 0;
-    int GState __attribute__((section(".sdata"))) = 0;
-    int GSpin __attribute__((section(".sdata"))) = 0;
-    int GSpinSpeed __attribute__((section(".sdata"))) = 0;
-    int GStartTime __attribute__((section(".sdata"))) = 0;
-    int GSkaterRegion[2] __attribute__((section(".sdata"))) = {0, 0};
-    int GHorsePlayer __attribute__((section(".sdata"))) = 0;
-    int GHorseMode __attribute__((section(".sdata"))) = 0;
-    int GHorseScore __attribute__((section(".sdata"))) = 0;
-    int GHorseDoneStart __attribute__((section(".sdata"))) = 0;
-    int GHorseRestart __attribute__((section(".sdata"))) = 0;
-    /** Per-player counts of letters accumulated in the current HORSE round. */
-    int GHorseLetters[2] __attribute__((section(".sdata"))) = {0, 0};
-    int GHorseCursorPos __attribute__((section(".sdata"))) = 0;
-    int GHorseWaitTime __attribute__((section(".sdata"))) = 0;
-    int GHorseClearInput2 __attribute__((section(".sdata"))) = 0;
-    char GVideoFlags __attribute__((section(".sdata"))) = 0;
-    short *GTricksKeys __attribute__((section(".sdata"))) = 0;
-    short *GGrindTricksList __attribute__((section(".sdata"))) = 0;
-    short *GBailsList __attribute__((section(".sdata"))) = 0;
-    CBruce *GSkater[2]
-        __attribute__((section(".sdata"))) = {0, 0};
-
-    CPowerUp *GPowS __attribute__((section(".sdata"))) = 0;
-    CPowerUp *GPowK __attribute__((section(".sdata"))) = 0;
-    CPowerUp *GPowA __attribute__((section(".sdata"))) = 0;
-    CPowerUp *GPowT __attribute__((section(".sdata"))) = 0;
-    CPowerUp *GPowE __attribute__((section(".sdata"))) = 0;
-    CPowerUp *GPowTape __attribute__((section(".sdata"))) = 0;
-    int GClear1 __attribute__((section(".sdata"))) = 0;
-    int GClear2 __attribute__((section(".sdata"))) = 0;
-    int GRenderedInvisible __attribute__((section(".sdata"))) = 0;
-    int GRenderedCulled __attribute__((section(".sdata"))) = 0;
-    int GRenderedFast __attribute__((section(".sdata"))) = 0;
-    int GRenderedNonRotated __attribute__((section(".sdata"))) = 0;
-    int GRenderedRotated __attribute__((section(".sdata"))) = 0;
-    int NumPolyF3 __attribute__((section(".sdata"))) = 0;
-    int NumPolyFT3 __attribute__((section(".sdata"))) = 0;
-    int NumPolyG3 __attribute__((section(".sdata"))) = 0;
-    int NumPolyGT3 __attribute__((section(".sdata"))) = 0;
-    int NumPolyF4 __attribute__((section(".sdata"))) = 0;
-    int NumPolyFT4 __attribute__((section(".sdata"))) = 0;
-    int NumPolyG4 __attribute__((section(".sdata"))) = 0;
-    int NumPolyGT4 __attribute__((section(".sdata"))) = 0;
-    int NumSetTile __attribute__((section(".sdata"))) = 0;
-    int NumTile1 __attribute__((section(".sdata"))) = 0;
-    int NumOther __attribute__((section(".sdata"))) = 0;
-    int CloseCam __attribute__((section(".sdata"))) = 0;
-    int PrimitiveCount __attribute__((section(".sdata"))) = 0;
-    int XFramesShifted __attribute__((section(".sdata"))) = 0;
-    int FPS __attribute__((section(".sdata"))) = 0;
-    static int Main_FPSTail[2]
-        __attribute__((section(".sdata"))) = {0, 0};
-    int LastXblanks __attribute__((section(".sdata"))) = 0;
-    int Profile_Bop __attribute__((section(".sdata"))) = 0;
-    Sprite *pScoreSprite __attribute__((section(".sdata"))) = 0;
-    Sprite *pSpecialSprite __attribute__((section(".sdata"))) = 0;
-    Sprite *pBarSprite __attribute__((section(".sdata"))) = 0;
-    Sprite *pPausedSprite __attribute__((section(".sdata"))) = 0;
-    int MemDumpLoop __attribute__((section(".sdata"))) = 0;
-    int DemoSize __attribute__((section(".sdata"))) = 0;
-
 #include "PAD.h"
-
 #include "SAVEGAME.h"
-
-/**
- * Persistent career/save state owned by MAIN.
- *
- * The member layout is recovered from MAIN_STRUCTS and is shared with the
- * proven career owner overlays.  Its 2,420-byte size is part of the original
- * binary interface.
- */
-struct SCareer
-{
-    int Version;
-    int MaxTapes;
-    SCharacterProgress CharacterProgress[14];
-    SHighScore HighScore[16][8];
-    char LastSkater[2];
-    char LastDeck[2];
-    char LastWheel[2];
-    char LastTrucks[2];
-    char LastLevel;
-    char pad_7D1;
-    unsigned short TimeStamp;
-    SOptions Options;
-};
-
-typedef char SCareer_size_must_be_2420[(sizeof(SCareer) == 2420) ? 1 : -1];
-typedef char SDemo_size_must_be_8[(sizeof(SDemo) == 8) ? 1 : -1];
-typedef char SViewport_size_must_be_20[(sizeof(SViewport) == 20) ? 1 : -1];
-
 #include "SCAMERA.h"
+#include "DB.h"
+#include "FADEPAGE.h"
+#include "PAL.h"
+#include "TEXTURE.h"
 
-/** Display buffer fields used to select the ordering table for a viewport. */
-struct MainDoubleBuffer
-{
-    DRAWENV Draw;
-    DISPENV Disp;
-    int Visible;
-    int RenderNow;
-    int Rendering;
-    int FlipNow;
-    int LastVblanks;
-    unsigned int *PanelOT;
-    unsigned int *OrderingTable;
-    unsigned int *ViewportOT;
-    int Top;
-    RECT Window;
-    DR_AREA Clip;
-    unsigned char *Polys;
-};
-
-/** CBruce fields consulted while selecting the mechanical-model OT bias. */
-struct MainViewportBruce
-{
-    unsigned char pad_0000[0xF7C];
-    int mInBail;
-    unsigned char pad_0F80[0xEC];
-    int mPhysicsState;
-};
-
-/** CBruce fields used to decide whether to draw each player's balance meter. */
-struct MainDisplayBruce
-{
-    unsigned char pad_0000[0xE10];
-    int mBalanceMeterActive;
-    unsigned char pad_0E14[0x134];
-    int mBalanceValue;
-};
-
-/** Palette prefix used by MAIN's runtime texture replacement path. */
-struct MainTexturePalette
-{
-    unsigned short Clut;
-    unsigned char slot;
-    unsigned char flags;
-};
-
-/** Texture prefix through its VRAM coordinates, recovered from MAIN_STRUCTS. */
-struct MainTexture
-{
-    unsigned char pad_000[0x18];
-    MainTexturePalette *pPalette;
-    unsigned short x;
-    unsigned short y;
-};
-
-typedef char Main_SDoubleBuffer_size_must_be_172[(sizeof(MainDoubleBuffer) == 172) ? 1 : -1];
-typedef char Main_TexturePalette_prefix_size_must_be_4[
-    (sizeof(MainTexturePalette) == 4) ? 1 : -1];
-typedef char Main_Texture_prefix_size_must_be_32[
-    (sizeof(MainTexture) == 32) ? 1 : -1];
-
-extern char Main_fpsFormat[];
-
-// FILEIO is a natural C++ owner interface; keep it outside the C-linkage
-// declarations that follow.
+// FILEIO declares C++ functions, so it is included outside the C-linkage
+// block below.
 #include "FILEIO.h"
 #include "MEM.h"
 #include "SPOOL.h"
+#include "CBRUCE.h"
+#include "STARTUPGAMESTATE.h"
+#include "FRONTFLOWSTATE.h"
+#include "GENERATELEVEL.h"
+#include "MESS.h"
+#include "PANEL.h"
+#include "FRONTEND2.h"
+#include "FRONT.h"
+#include "CROWD.h"
+#include "RAIL.h"
+#include "TRIG.h"
+#include "SCRATCHPAD.h"
+#include "CAMERATUNING.h"
+#include "FRONTSTATUS.h"
 
-/** Draw every active transient bit effect. */
-void Bit_Display(void);
+// Camera-selection and body-list declarations used by Display_Viewport.
+#include "CAMERASELECTION.h"
+#include "BODYLISTS.h"
+#include "MECHLIST.h"
+#include "M3DCOLIJ.h"
+#include "CREATE.h"
+#include "SVIDEOINFO.h"
+#include "LOCALTXT.h"
+#include "DEMONAME.h"
+#include "SFX.h"
 
-/** Method-only view of the skater interface used by MAIN. */
-struct CBruce
-{
-    /** Save and temporarily adjust this skater's render transform. */
-    void TempTransform();
-    /** Restore this skater's saved render transform. */
-    void TempRestore();
-    /** Initialize item data and the skater-specific hook packet. */
-    void InitItem(char *filename);
-    /** Fill one displayed-stat slot for this skater. */
-    void GetStats(int skaterSlot);
-};
+// Forward declarations for large/opaque types
+struct CBody;
+struct CSuper;
+struct EditorOutModel;
+struct EditorInModel;
+struct LevelGenerator;
+struct CBruce;
+struct CBaddy;
+struct SModel;
+struct SHook;
 
-// === External declarations (C linkage) ===
+// Additional shared forward declarations
+struct CBit;
+struct CGlow;
+struct CSpecialDisplay;
+struct CFlatBit;
+struct Font;
+struct TextEffect;
+struct FontManager;
+struct RailPoint;
+struct SCardHead;
+struct SCamera;
+struct STexWibVertInfo;
+struct SViewport;
+struct SColCache;
+struct SLineInfo;
+struct STexWibItemInfo;
+struct SBlockHeader;
+struct ControllerData;
+struct SVideoInfo;
+struct SDoubleBuffer;
+struct Item;
+
+/**
+ * Game-mode selection, auto-test settings, cheat flags, water levels and
+ * frame state.
+ */
+    int Cheat_FlipScreen = 0;
+    short *GTricks = 0;
+    char Code_String[9] = "12345678";
+    int GGame = 1;
+    int GNumberOfPlayers = 1;
+    int GAutoTest = 0;
+    int GAutoPlayer1 = 0;
+    int GAutoPlayer2 = 0;
+    int GAutoLevel = 0;
+    int GAutoGame = 0;
+    int GAutoPlayer1a = 0;
+    int GAutoPlayer2a = 0;
+    int GAutoLevela = 0;
+    int GAutoGamea = 0;
+    int GHorseWordChosen = 0;
+    int Mick_MapMode = 0;
+    int Mick_MapDoit = 0;
+    int SelectedSkater2 = 0;
+
+/** Optional auto-test restart label displayed over the current frame. */
+static char *pAutoTestRestartName = 0;
+
+    EEndCode EndCode = ENDCODE_NONE;
+    int TTime = 0;
+    int EveryOther = 0;
+    int Restart = 0;
+    int CurrentWaterLevel = 0x7fffffff;
+    int CurrentWaterLevel2 = 0x7fffffff;
+    int CurrentDualShockLevel = 2;
+    int GameFrozen = 0;
+    int Cheat_PanelOn = 1;
+    int Cheat_L2KillsBaddies = 0;
+    int Cheat_LevelSelect = 0;
+    int Cheat_AutoTest = 0;
+    int Cheat_RestartSkip = 0;
+    int Cheat_GameInfo = 0;
+    int Cheat_FPS = 0;
+    int Cheat_Blood = 1;
+    int Cheat_SlowMo = 0;
+    int Cheat_BigHead = 0;
+    int Cheat_ScreenShots = 0;
+    int Cheat_Fire = 0;
+    int PolyBufferBytesUsed = 0;
+    int MusicStopped = 0;
+    VECTOR Zero = {0, 0, 0, 0};
+    #include "TOTALCCLASSUSAGE.h"
+    int TotalCClassUsage = 0;
+    int Mick_Darkness = 0;
+    int ViewportMode = 0;
+    int PatchX = 16;
+    int PatchY = 150;
+
+/** Select-button edge latch used by Display. */
+static int Released = 1;
+
+/** Frame-loop timer; unused. */
+static unsigned int LoopTimer = 0;
+
+int FPSIndex = 0;
+
+/**
+ * Globals without initializers, in the order MAIN.h declares them: the words
+ * at the end of the unit's small data, after its functions' literals.
+ */
+    void *OldSP;
+    int CurrentGameLevel;
+    int CurrentWaterDamage;
+    int CurrentDifficultyLevel;
+    int XFrames;
+    int TimeScale;
+    int TimeScaleSquared;
+    unsigned char *PolyBufferEnd;
+    int GState;
+    int GSpin;
+    int GSpinSpeed;
+    int GStartTime;
+    int GSkaterRegion[2];
+    int GHorsePlayer;
+    int GHorseMode;
+    int GHorseScore;
+    int GHorseDoneStart;
+    int GHorseRestart;
+    /** Per-player counts of letters accumulated in the current HORSE round. */
+    int GHorseLetters[2];
+    int GHorseCursorPos;
+    int GHorseWaitTime;
+    int GHorseClearInput2;
+    char GVideoFlags;
+    short *GTricksKeys;
+    short *GGrindTricksList;
+    short *GBailsList;
+    CBruce *GSkater[2];
+
+    CPowerUp *GPowS;
+    CPowerUp *GPowK;
+    CPowerUp *GPowA;
+    CPowerUp *GPowT;
+    CPowerUp *GPowE;
+    CPowerUp *GPowTape;
+    int GClear1;
+    int GClear2;
+    int GRenderedInvisible;
+    int GRenderedCulled;
+    int GRenderedFast;
+    int GRenderedNonRotated;
+    int GRenderedRotated;
+    int NumPolyF3;
+    int NumPolyFT3;
+    int NumPolyG3;
+    int NumPolyGT3;
+    int NumPolyF4;
+    int NumPolyFT4;
+    int NumPolyG4;
+    int NumPolyGT4;
+    int NumSetTile;
+    int NumTile1;
+    int NumOther;
+    int CloseCam;
+    int PrimitiveCount;
+    int XFramesShifted;
+    int FPS[3];
+    int LastXblanks;
+    int Profile_Bop;
+    Sprite *pScoreSprite;
+    Sprite *pSpecialSprite;
+    Sprite *pBarSprite;
+    Sprite *pPausedSprite;
+    int MemDumpLoop;
+    int DemoSize;
+
+// Externals
 extern "C"
 {
     #include <STDIO.H>
     #include <STRINGS.H>
     #include <LIBAPI.H>
-
-    #include "STARTUPGAMESTATE.h"
-    #define FRONTFLOWSTATE_DECLARE_BACKOUT
-    #include "FRONTFLOWSTATE.h"
-    #include "GENERATELEVEL.h"
-    extern char DAT_800d9778[];
-    extern char DAT_800d977c[];
-    extern char DAT_800d9780[];
-    extern char DAT_800d9784[];
-    extern char DAT_800d9788[];
-    // Draw_Rect / Mick_Darken globals (absolute addressing)
-    // db.obj owns pPoly at 0x800DA344; no pPoly_arr array view is needed in MAIN.
-    // db.obj owns pPoly at 0x800DA344; no pPoly2_arr array view is needed in MAIN.
-    // db.obj owns pPoly at 0x800DA344; no pPoly3_arr array view is needed in MAIN.
-    // db.obj owns pPoly at 0x800DA344; no pPoly4_arr array view is needed in MAIN.
-    // db.obj owns pPoly at 0x800DA344; no pPoly5_arr array view is needed in MAIN.
-    // Auto-test stats variables (GP-relative)
-    // Mick_Darken externals
-    // Game_Over externals
-    // Game_Over globals (GP-relative)
-    // Game_Over globals (absolute addressing)
-
-    // Multiplayer stat globals are owned by physics.obj; MAIN uses typed scalar views.
-    // physics.obj owns GWins1 at 0x800D7D48; MAIN reads the live GWins1 scalar.
-    // physics.obj owns GWins1 at 0x800D7D48; MAIN writes the live GWins1 scalar.
-    // physics.obj owns GLosses1 at 0x800D7D4C; MAIN reads the live GLosses1 scalar.
-    // physics.obj owns GLosses1 at 0x800D7D4C; MAIN writes the live GLosses1 scalar.
-    // physics.obj owns GStreak1 at 0x800D7D50; MAIN reads the live GStreak1 scalar.
-    // physics.obj owns GStreak1 at 0x800D7D50; MAIN writes the live GStreak1 scalar.
-    // physics.obj owns GStreak1 at 0x800D7D50; MAIN reloads the live GStreak1 scalar.
-    // physics.obj owns GHighTags1 at 0x800D7D54; MAIN reads the live GHighTags1 scalar.
-    // physics.obj owns GHighTags1 at 0x800D7D54; MAIN writes the live GHighTags1 scalar.
-    // physics.obj owns GWins2 at 0x800D7D58; MAIN reads the live GWins2 scalar.
-    // physics.obj owns GWins2 at 0x800D7D58; MAIN writes the live GWins2 scalar.
-    // physics.obj owns GLosses2 at 0x800D7D5C; MAIN reads the live GLosses2 scalar.
-    // physics.obj owns GLosses2 at 0x800D7D5C; MAIN writes the live GLosses2 scalar.
-    // physics.obj owns GStreak2 at 0x800D7D60; MAIN reads the live GStreak2 scalar.
-    // physics.obj owns GStreak2 at 0x800D7D60; MAIN writes the live GStreak2 scalar.
-    // physics.obj owns GStreak2 at 0x800D7D60; MAIN reloads the live GStreak2 scalar.
-    // physics.obj owns GHighTags2 at 0x800D7D64; MAIN reads the live GHighTags2 scalar.
-    // physics.obj owns GHighTags2 at 0x800D7D64; MAIN writes the live GHighTags2 scalar.
-
-    // FPS_Init globals
-    // The scalar declaration is the original code-generation view; the
-    // three-word owner storage is defined above under the same linker name.
-
-    // Display pipeline and diagnostic-message helpers.
 }
-#include "MESS.h"
-#define PANEL_PRIMITIVE_API
-#include "PANEL.h"
-#undef PANEL_PRIMITIVE_API
-#include "FRONTEND2.h"
-#include "FRONT.h"
-void LoadingScreen_Main(void);
-int Horse_Reset(void);
-#include "CROWD.h"
-#include "RAIL.h"
-#include "TRIG.h"
 
+/** The display stack starts 16 words below the end of scratchpad RAM. */
+static const unsigned long DisplayStackAddress =
+    reinterpret_cast<unsigned long>(getScratchAddr(ScratchpadDisplayStack));
 
-#define CAMERA_TUNING_ABSOLUTE_DECLARATIONS
-#include "CAMERATUNING.h"
-#include "FRONTSTATUS.h"
+static const Uint32 CHECKSUM_RANDOM_MULTIPLIER = 62061;
+static const Uint32 CHECKSUM_POLYNOMIAL = 0x4517215A;
+static const Uint32 CHECKSUM_VALUE_MASK = 0xFFFFFE00;
+static const Uint32 CHECKSUM_GS_BIT = 0x100;
+static const Uint32 CHECKSUM_FINAL_XOR = 0xAF350F23;
 
-// === Free function declarations ===
-
-void UnloadGTricks(void);
-#include "DB.h"
-
-// CClass memory tracking counter (gp+0x19E4)
-// Used[1] is the global memory-usage counter at 0x800DA4C0.  This scalar
-// address view preserves the two target loads around Mem_Delete.
-extern int CClassDelete_Used asm("Used+4")
-    __attribute__((section(".data")));
-
-/** Eight-character header view of MAIN's nine-byte encoded-check buffer. */
-#define COMPCHECK_DECLARE_CHECKSUM_STRING_VIEW
-#include "COMPCHECK_H.h"
-
-static const u32 CHECKSUM_RANDOM_MULTIPLIER = 0xF26D;
-static const u32 CHECKSUM_POLYNOMIAL = 0x4517215A;
-static const u32 CHECKSUM_VALUE_MASK = 0xFFFFFE00;
-static const u32 CHECKSUM_GS_BIT = 0x100;
-static const u32 CHECKSUM_FINAL_XOR = 0xAF350F23;
-
-// === Function implementations (address order) ===
+// Functions
 
 /**
  * Write one hexadecimal digit through the shared lookup table.
@@ -610,32 +335,24 @@ void PutHex4Byte(char *p, unsigned int n)
  * @param gs Whether to toggle the game-state bit.
  * @return Encoded check value.
  */
-u32 CheckSum_Calculate(u32 Score, u8 Random, int gs)
+Uint32 CheckSum_Calculate(Uint32 Score, Uint8 Random, int gs)
 {
-    u32 c;
-    u32 x;
-    int i;
-
-    x = 0;
-    c = Score ^ (Random & 0xFF) * CHECKSUM_RANDOM_MULTIPLIER;
-    i = 0;
-    do
+    Uint32 c = 0;
+    Uint32 x = Score ^ (Random * CHECKSUM_RANDOM_MULTIPLIER);
+    for (int i = 0; i < 32; ++i)
     {
-        x = (x << 1) | (x >> 31);
-        if ((c & 1) != 0)
-        {
-            x = x ^ CHECKSUM_POLYNOMIAL;
-        }
-        i = i + 1;
-        c = c >> 1;
-    } while (i < 32);
-    x &= CHECKSUM_VALUE_MASK;
-    x |= (Random & 0xFF);
-    if (gs != 0)
-    {
-        x = x ^ CHECKSUM_GS_BIT;
+        c = (c << 1) | (c >> 31);
+        if (x & 1)
+            c ^= CHECKSUM_POLYNOMIAL;
+        x >>= 1;
     }
-    return x ^ CHECKSUM_FINAL_XOR;
+
+    c &= CHECKSUM_VALUE_MASK;
+    c |= Random;
+    if (gs)
+        c ^= CHECKSUM_GS_BIT;
+    c ^= CHECKSUM_FINAL_XOR;
+    return c;
 }
 
 /**
@@ -645,86 +362,78 @@ u32 CheckSum_Calculate(u32 Score, u8 Random, int gs)
  * @param Random Random byte embedded in the result.
  * @param gs Whether to toggle the game-state bit.
  */
-void CheckSum_Encode(u32 Score, u8 Random, int gs)
+void CheckSum_Encode(Uint32 Score, Uint8 Random, int gs)
 {
-    PutHex4Byte(Main_ChecksumCodeString,
-                CheckSum_Calculate(Score, Random, gs));
+    PutHex4Byte(Code_String, CheckSum_Calculate(Score, Random, gs));
 }
 
+/** Format strings from the unused checksum search. */
+static const char checksumFound[] =
+    "FOUND Valid checksum %lx , score %d, on the %dth try\n";
+static const char checksumTried[] = "Tried\t%d randoms numbers, \n";
+
 /**
- * DumpAutoTest__Fv
+ * Debug diagnostic: prints the previous auto-test level, players and game
+ * with the debug font, then records the current values for the next call.
  *
- * Address:   0x800332F0, Size: 252 bytes (63 instructions)
- * Mangled:   DumpAutoTest__Fv
- * Demangled: DumpAutoTest(void)
- *            Debug diagnostic: displays auto-test stats on screen via PSX font system
+ * Address:   0x800332F0
+ * DumpAutoTest(void)
  */
 void DumpAutoTest(void)
 {
-    char pad[24];     // 24 bytes padding before DrawEnv
-    char DrawEnv[96]; // DRAWENV at sp+0x30
-    char buf[200];    // sprintf buffer at sp+0x90
-    int fntId;
-    DRAWENV *pDraw;
-    char *pBuf;
-    (void)pad;
+    DISPENV DispEnv;
+    DRAWENV DrawEnv;
+    char Temp[200];
+    int n;
 
     SetDispMask(1);
     SetGraphDebug(0);
     FntLoad(0, 0);
-    fntId = FntOpen(0xc8, 0xaf, 0xa0, 0x10, 1, 0x400);
+    n = FntOpen(0xc8, 0xaf, 0xa0, 0x10, 1, 0x400);
     DrawSync(0);
-    pDraw = reinterpret_cast<DRAWENV *>(DrawEnv);
-    SetDefDrawEnv(pDraw, 0, 0, 0x200, 0xf0);
-    PutDrawEnv(pDraw);
-    pBuf = buf;
-    sprintf(pBuf, sDumpAutoTestFmt, GAutoLevela, GAutoPlayer1a, GAutoPlayer2a,
-            GAutoGamea);
-    FntPrint(pBuf);
-    FntFlush(fntId);
+    SetDefDrawEnv(&DrawEnv, 0, 0, 512, 240);
+    PutDrawEnv(&DrawEnv);
+    sprintf(Temp, "L-%d, P1-%d, P2-%d, G-%d", GAutoLevela, GAutoPlayer1a,
+            GAutoPlayer2a, GAutoGamea);
+    FntPrint(Temp);
+    FntFlush(n);
 
-    // Copy "previous" stats to "current"
-    {
-        int a = GAutoLevel;
-        int b = GAutoPlayer1;
-        int c = GAutoPlayer2;
-        int d = GAutoGame;
-        GAutoLevela = a;
-        GAutoPlayer1a = b;
-        GAutoPlayer2a = c;
-        GAutoGamea = d;
-    }
+    // Remember the current stats for the next display.
+    GAutoLevela = GAutoLevel;
+    GAutoPlayer1a = GAutoPlayer1;
+    GAutoPlayer2a = GAutoPlayer2;
+    GAutoGamea = GAutoGame;
 }
 
 /**
- * ResetMainDemoTimer__Fv
+ * Hook for restarting the main-loop demo timer; the body is empty.  It is
+ * called when the pads are initialized or a button is pressed, and when the
+ * title screen or a game starts.
  *
  * Address:   0x800333EC
- * Mangled:   ResetMainDemoTimer__Fv
- * Demangled: ResetMainDemoTimer(void)
+ * ResetMainDemoTimer(void)
  */
 void ResetMainDemoTimer(void)
 {
 }
 
 /**
- * __nw__6CClassUi
+ * Allocates object storage from heap 0, zero-fills it a word at a time, and
+ * adds the size rounded up to four bytes, plus four, to TotalCClassUsage.
  *
  * Address:   0x800333F4
- * Mangled:   __nw__6CClassUi
- * Demangled: CClass::operator new(unsigned int)
- *            Allocates, zero-fills, and tracks CClass memory usage
+ * CClass::operator new(unsigned int)
  *
  * @param size  Buffer size in bytes.
- * @return ptr
+ * @return The zeroed storage.
  */
-void *CClass::operator new(unsigned int size)
+void *CClass::operator new(unsigned int size) throw()
 {
     void *pnew = Mem_New(size, 0, 1);
     size = (size + 3) & ~3U;
-    unsigned int *p = static_cast<unsigned int *>(pnew);
+    unsigned int *p = (unsigned int *)pnew;
     int i;
-    for (i = 0; static_cast<unsigned int>(i) < size >> 2; i++)
+    for (i = 0; i < size >> 2; i++)
     {
         *p++ = 0;
     }
@@ -733,68 +442,55 @@ void *CClass::operator new(unsigned int size)
 }
 
 /**
- * __dl__6CClassPv
+ * Frees the allocation and subtracts the drop in Used[1] from
+ * TotalCClassUsage.
  *
  * Address:   0x80033468
- * Mangled:   __dl__6CClassPv
- * Demangled: CClass::operator delete(void *)
- *            Deletes memory and tracks the freed size delta in CClass_MemUsage.
+ * CClass::operator delete(void *)
  *
  * @param p  CClass allocation to release.
  */
 void CClass::operator delete(void *p)
 {
-    int Before = CClassDelete_Used;
+    int Before = Used[1];
     Mem_Delete(p);
-    Before -= CClassDelete_Used;
+    Before -= Used[1];
     TotalCClassUsage -= Before;
 }
 
 /**
- * CalcPolyBufferEnd__Fv
+ * Recomputes the active polygon buffer end from the current double buffer.
+ * PolyBufferEnd is set 256 bytes short of the end of the buffer's primitive
+ * area, so primitive builders can check for room before writing.
  *
- * Address:   0x800334AC, Size: 52 bytes (13 instructions)
- * Mangled:   CalcPolyBufferEnd__Fv
- * Demangled: CalcPolyBufferEnd(void)
- *            Recomputes the active polygon buffer end from the current double buffer.
+ * Address:   0x800334AC
+ * CalcPolyBufferEnd(void)
  */
-#include "PDOUBLEBUFFER.h"
 void CalcPolyBufferEnd(void)
 {
-    PolyBufferEnd = reinterpret_cast<unsigned char *>(
-        (reinterpret_cast<unsigned int>(reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer)->Polys) +
-         POLYBUFFERSIZE - 256) & 0x7FFFFFFF);
+    PolyBufferEnd = (unsigned char *)(((unsigned int)pDoubleBuffer->Polys +
+                                       POLYBUFFERSIZE - 256) & 0x7FFFFFFF);
 }
 
 /**
- * PollHost__Fv
+ * Hook for servicing the development host connection at the end of each
+ * frame; the body is empty.
  *
  * Address:   0x800334E0
- * Mangled:   PollHost__Fv
- * Demangled: PollHost(void)
- *
+ * PollHost(void)
  */
 void PollHost(void)
 {
 }
 
-/** CBruce fields owned by the end-of-game scoreboard path. */
-struct MainGameOverSkater
-{
-    unsigned char _opaqueToTags[0xDB8];
-    int mTags;
-    unsigned char _opaqueToLeanAngle[0x10F0 - 0xDBC];
-    int mLeanAngle;
-};
-
 /**
- * Game_Over__Fv
- * Handles end-of-game scoring: compares scores in head-to-head mode (GGame==8),
- * updates win/loss/streak counters and high scores, initializes game-over state.
+ * Ends the current game.  Fades out the XA music; in a graffiti game
+ * (GGame 8) with unequal tag counts, updates each player's wins, losses and
+ * streak and their best tag counts; then, if the game is still running,
+ * starts the game-over spin (GState 1) and clears the second skater's lean.
  *
- * Address:   0x800334E8, Size: 420 bytes (105 instructions)
- * Mangled:   Game_Over__Fv
- * Demangled: Game_Over(void)
+ * Address:   0x800334E8
+ * Game_Over(void)
  */
 void Game_Over(void)
 {
@@ -805,14 +501,14 @@ void Game_Over(void)
         goto end_section;
 
     {
-        if (reinterpret_cast<MainGameOverSkater *>(GSkater[1])->mTags ==
-            reinterpret_cast<MainGameOverSkater *>(GSkater[0])->mTags)
+        if (GSkater[1]->mTags ==
+            GSkater[0]->mTags)
             goto end_section;
 
-        if (reinterpret_cast<MainGameOverSkater *>(GSkater[0])->mTags <
-            reinterpret_cast<MainGameOverSkater *>(GSkater[1])->mTags)
+        if (GSkater[0]->mTags <
+            GSkater[1]->mTags)
         {
-            // Player 1 wins
+            // The second player has more tags.
             GWins2 = GWins2 + 1;
             GLosses1 = GLosses1 + 1;
             if (GStreak2 >= 0)
@@ -827,7 +523,7 @@ void Game_Over(void)
         }
         else
         {
-            // Player 2 wins
+            // The first player has more tags.
             GWins1 = GWins1 + 1;
             GLosses2 = GLosses2 + 1;
             if (GStreak1 >= 0)
@@ -842,17 +538,17 @@ void Game_Over(void)
         }
 
         if (GHighTags1 <
-            reinterpret_cast<MainGameOverSkater *>(GSkater[0])->mTags)
+            GSkater[0]->mTags)
         {
             GHighTags1 =
-                reinterpret_cast<MainGameOverSkater *>(GSkater[0])->mTags;
+                GSkater[0]->mTags;
         }
 
         if (GHighTags2 <
-            reinterpret_cast<MainGameOverSkater *>(GSkater[1])->mTags)
+            GSkater[1]->mTags)
         {
             GHighTags2 =
-                reinterpret_cast<MainGameOverSkater *>(GSkater[1])->mTags;
+                GSkater[1]->mTags;
         }
     }
 
@@ -861,10 +557,10 @@ end_section:
     {
         GState = 1;
         {
-            MainGameOverSkater *skater =
-                reinterpret_cast<MainGameOverSkater *>(GSkater[1]);
-            GSpin = 0x50;
-            GSpinSpeed = 0x40;
+            CBruce *skater =
+                GSkater[1];
+            GSpin = 80;
+            GSpinSpeed = 64;
             if (skater != 0)
             {
                 skater->mLeanAngle = 0;
@@ -874,148 +570,82 @@ end_section:
 }
 
 /**
- * Mick_Darken__Fv
- * Draws a full-screen semi-transparent dark overlay.
- * Builds a POLY_F4 (flat shaded quad) covering the entire screen (0,0)-(512,240)
- * with RGB = Mick_Darkness (increasing each frame by 4, max 40).
- * Also emits a DR_TPAGE primitive for semi-transparency blending mode.
- * Both primitives are linked into the ordering table via inline addPrim.
+ * Darkens the whole screen while the game is paused.
+ * Builds a semi-transparent POLY_F4 (flat shaded quad) covering the entire
+ * screen (0,0)-(512,240) with RGB = Mick_Darkness (increasing each call by 4,
+ * max 40), and a DR_TPAGE selecting subtractive blending.  Both are linked
+ * into the second panel ordering-table entry, the DR_TPAGE ahead of the quad.
+ * Nothing is drawn when the polygon buffer is full.
  *
- * Address:   0x8003368C, Size: 276 bytes (69 instructions)
- * Mangled:   Mick_Darken__Fv
- * Demangled: Mick_Darken(void)
+ * Address:   0x8003368C
+ * Mick_Darken(void)
  */
 void Mick_Darken(void)
 {
-    register int darkness asm("$4") = Mick_Darkness;
-    register MainDoubleBuffer *dblBuf asm("$2") =
-        reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer);
-    register int cond asm("$3") = (darkness < 0x28);
-    register unsigned int *otBase asm("$9") = dblBuf->PanelOT;
-    if (cond)
+    POLY_F4 *aPoly;
+    DR_TPAGE *ptpage;
+    unsigned char *newppoly;
+    unsigned int *OTPos = pDoubleBuffer->PanelOT;
+
+    if (Mick_Darkness < 40)
+        Mick_Darkness += 4;
+
+    aPoly = (POLY_F4 *)pPoly;
+    ptpage = (DR_TPAGE *)(aPoly + 1);
+    newppoly = (unsigned char *)(aPoly + 1) + sizeof(DR_TPAGE);
+    if (newppoly <= PolyBufferEnd)
     {
-        register int newDarkness asm("$2") = darkness + 4;
-        Mick_Darkness = newDarkness;
+        pPoly = (unsigned int *)newppoly;
+
+        setPolyF4(aPoly);
+        setSemiTrans(aPoly, 1);
+        setRGB0(aPoly, Mick_Darkness, Mick_Darkness, Mick_Darkness);
+
+        aPoly->x0 = 0;   aPoly->x1 = DbScreenWidth;
+        aPoly->y0 = 0;   aPoly->y1 = 0;
+        aPoly->x2 = 0;   aPoly->x3 = DbScreenWidth;
+        aPoly->y2 = DbScreenHeight; aPoly->y3 = DbScreenHeight;
+        addPrim(OTPos + 1, aPoly);
+
+        ptpage->tag = FadePageTag;
+        ptpage->code[0] = FadeSubtractiveMode;
+        addPrim(OTPos + 1, ptpage);
     }
-
-    register int p asm("$8") = reinterpret_cast<int>(pPoly);
-    int newppoly = p + sizeof(POLY_F4) + sizeof(DR_TPAGE);
-    register int tpage_p asm("$10") = p + sizeof(POLY_F4);
-    if ((u32)PolyBufferEnd < (u32)newppoly)
-    {
-        return;
-    }
-    asm volatile("" : "+r"(tpage_p));
-    register int loMask asm("$5") = 0x00FFFFFF;
-
-    // Advance pPoly past both primitives
-    pPoly = reinterpret_cast<unsigned int *>(newppoly);
-
-    register int code asm("$2") = 5;
-    asm volatile("" : "+r"(code));
-    register int color asm("$3") = 0x2A;
-    register int tpage_cmd asm("$7") = 0xE1000000;
-    asm volatile("" : "+r"(tpage_cmd));
-    // Set POLY_F4 tag code = 5, color code = 0x2A (semi-transparent)
-    reinterpret_cast<P_TAG *>(p)->len = code;
-    reinterpret_cast<POLY_F4 *>(p)->code = color;
-
-    register u8 d1 asm("$2") = (u8)Mick_Darkness;
-    {
-        register int v200 asm("$3") = 0x200;
-        reinterpret_cast<POLY_F4 *>(p)->x1 = v200;
-        reinterpret_cast<POLY_F4 *>(p)->x3 = v200;
-    }
-
-    register int tag asm("$3") = *(volatile int *)p;
-    asm volatile("" : "+r"(tag));
-    tpage_cmd |= 0x640;
-
-    reinterpret_cast<POLY_F4 *>(p)->x0 = 0;
-    reinterpret_cast<POLY_F4 *>(p)->y0 = 0;
-    reinterpret_cast<POLY_F4 *>(p)->y1 = 0;
-    reinterpret_cast<POLY_F4 *>(p)->x2 = 0;
-
-    reinterpret_cast<POLY_F4 *>(p)->r0 = d1;
-    u8 d2 = (u8)Mick_Darkness;
-
-    reinterpret_cast<POLY_F4 *>(p)->y2 = 0xF0;
-    reinterpret_cast<POLY_F4 *>(p)->y3 = 0xF0;
-
-    reinterpret_cast<POLY_F4 *>(p)->g0 = d2;
-    u8 d3 = (u8)Mick_Darkness;
-
-    register int hiMask asm("$6") = 0xFF000000;
-
-    reinterpret_cast<POLY_F4 *>(p)->b0 = d3;
-
-    // First addPrim: link POLY_F4 into OT at otBase+4
-    register int link asm("$2") = otBase[1];
-    tag = (tag & hiMask) | (link & loMask);
-    reinterpret_cast<POLY_F4 *>(p)->tag = tag;
-    register int link2 asm("$4") = otBase[1];
-    link2 = (link2 & hiMask) |
-            ((u32)p & loMask);
-    otBase[1] = link2;
-
-    // Store DR_TPAGE primitive
-    reinterpret_cast<DR_TPAGE *>(p + sizeof(POLY_F4))->tag = 0x01000000;
-    reinterpret_cast<DR_TPAGE *>(tpage_p)->code[0] = tpage_cmd;
-
-    // Second addPrim: link DR_TPAGE into OT at otBase+4
-    register int tag2 asm("$4") =
-        reinterpret_cast<DR_TPAGE *>(p + sizeof(POLY_F4))->tag;
-    register int link3 asm("$3") = otBase[1];
-    tag2 = (tag2 & hiMask) | (link3 & loMask);
-    reinterpret_cast<DR_TPAGE *>(p + sizeof(POLY_F4))->tag = tag2;
-    register int link4 asm("$2") = otBase[1];
-    link4 = (link4 & hiMask) |
-            ((u32)tpage_p & loMask);
-    otBase[1] = link4;
 }
 
 /**
- * DownloadBMP__FPciiii
+ * Uploads an 8-bit BMP image held in memory to VRAM.  The palette is
+ * converted to 15-bit colors and loaded as a 256-entry color table: an entry
+ * with red and blue above 247 and no green becomes the transparent color 0,
+ * and an entry whose channels are all below 8 (black after the conversion)
+ * becomes 0x8000 so it stays opaque.  The bottom-up pixel rows
+ * are then copied top-down into a temporary buffer, each row padded to a
+ * multiple of four with the transparent index, and loaded as the image.
  *
  * Address:   0x800337A0
- * Mangled:   DownloadBMP__FPciiii
- * Demangled: DownloadBMP(char *, int, int, int, int)
+ * DownloadBMP(char *, int, int, int, int)
  *
- * @param pData  Data to operate on.
- * @param x  X coordinate.
- * @param y  Y coordinate.
+ * @param pData  BMP file image, starting at its file header.
+ * @param x  VRAM X coordinate for the pixel data.
+ * @param y  VRAM Y coordinate for the pixel data.
  * @param ClutX  VRAM X coordinate for the uploaded color table.
  * @param ClutY  VRAM Y coordinate for the uploaded color table.
  */
-/** BMP header fields consumed by the texture download path. */
-struct MainBitmapHeader
-{
-    unsigned char pad_00[0x12];
-    unsigned short width;
-    unsigned char pad_14[2];
-    unsigned short height;
-    unsigned char pad_18[4];
-    unsigned short bitsPerPixel;
-    unsigned char pad_1E[0x10];
-    unsigned short colorCount;
-    unsigned char pad_30[6];
-    char colorData[1];
-};
-
 void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
 {
-    unsigned short colorTab[256];
+    unsigned short colorTab[Bmp8PaletteSize];
     RECT r;
 
+    const unsigned short *header = (const unsigned short *)pData;
     int w, h;
-    w = reinterpret_cast<MainBitmapHeader *>(pData)->width;
-    h = reinterpret_cast<MainBitmapHeader *>(pData)->height;
+    w = header[Bmp8WidthWord];
+    h = header[Bmp8HeightWord];
 
-    int colors = reinterpret_cast<MainBitmapHeader *>(pData)->colorCount;
+    int colors = header[Bmp8ColorCountWord];
     if (colors == 0)
-        colors = 0x100;
+        colors = Bmp8PaletteSize;
 
-    char *pColor = reinterpret_cast<MainBitmapHeader *>(pData)->colorData;
+    char *pColor = pData + Bmp8PaletteOffset;
     int i = 0;
     int transparent_color = 0;
     if (colors != 0)
@@ -1026,9 +656,9 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
         do
         {
             unsigned short r, g, b;
-            b = (unsigned short)*pColor;
-            g = (unsigned short)*(pRed - 1);
-            r = (unsigned short)*pRed;
+            b = *pColor;
+            g = *(pRed - 1);
+            r = *pRed;
             if (b > 247 && g == 0 && r > 247)
             {
                 transparent_color = i;
@@ -1044,8 +674,8 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
                 else
                     *cp = (b << 10) + (g << 5) + r;
             }
-            pRed += 4;
-            pColor += 4;
+            pRed += Bmp8PaletteEntryBytes;
+            pColor += Bmp8PaletteEntryBytes;
             i++;
             cp++;
         } while (i < colors);
@@ -1053,9 +683,9 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
 
     r.x = ClutX;
     r.y = ClutY;
-    r.w = 0x100;
+    r.w = Bmp8PaletteSize;
     r.h = 1;
-    LoadImage(&r, reinterpret_cast<unsigned long *>(colorTab));
+    LoadImage(&r, (unsigned long *)colorTab);
     DrawSync(0);
 
     int pad = w % 4;
@@ -1063,9 +693,8 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
         pad = 4 - pad;
     w += pad;
 
-    char *data = static_cast<char *>(Mem_New((w + 3) * h, 1, 1));
-    char *in = reinterpret_cast<MainBitmapHeader *>(pData)->colorData +
-               colors * 4;
+    char *data = (char *)Mem_New((w + 3) * h, 1, 1);
+    char *in = pData + Bmp8PaletteOffset + colors * Bmp8PaletteEntryBytes;
     char *out = data + (h - 1) * w;
     for (int row = 0; row < h; row++)
     {
@@ -1074,7 +703,7 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
 
         for (int f = 0; f < pad; f++)
         {
-            *out++ = static_cast<char>(transparent_color);
+            *out++ = transparent_color;
             in++;
         }
         out -= w * 2;
@@ -1084,38 +713,35 @@ void DownloadBMP(char *pData, int x, int y, int ClutX, int ClutY)
     r.y = y;
     r.w = w / 2;
     r.h = h;
-    LoadImage(&r, reinterpret_cast<unsigned long *>(data));
+    LoadImage(&r, (unsigned long *)data);
     DrawSync(0);
     Mem_Delete(data);
 }
 
 /**
- * ReplaceTexture__FUiPc — Replace a texture in VRAM with data from a BMP file
+ * Replace a texture in VRAM with data from a BMP file
  * Looks up a texture by checksum, loads a BMP file from disc into RAM,
  * and downloads it to the texture's VRAM location. Used for dynamic
  * texture replacement (e.g. custom skater graphics).
  * The palette Y coordinate is computed from the 256-color palette base
  * plus the palette entry's slot index.
  *
- * Address:   0x800339E4, Size: 192 bytes (48 instructions)
- * Mangled:   ReplaceTexture__FUiPc
- * Demangled: void ReplaceTexture(unsigned int, char *)
+ * Address:   0x800339E4
+ * void ReplaceTexture(unsigned int, char *)
  *
- * @param Checksum  Asset hash for content lookup.
- * @param pFile  File to operate on.
+ * @param Checksum  Checksum of the loaded texture to replace.
+ * @param pFile  Name of the BMP file to load.
  */
-
-void ReplaceTexture(u32 Checksum, char *pFile)
+void ReplaceTexture(Uint32 Checksum, char *pFile)
 {
-    MainTexture *pTexture;
+    Texture *pTexture;
     int X;
     int Y;
     int ClutX;
     int ClutY;
     char *buf;
 
-    pTexture = reinterpret_cast<MainTexture *>(
-        Spool_FindTextureEntry(Checksum));
+    pTexture = Spool_FindTextureEntry(Checksum);
     if (pTexture != 0)
     {
         ClutY = Pal256Y;
@@ -1123,7 +749,7 @@ void ReplaceTexture(u32 Checksum, char *pFile)
         Y = pTexture->y;
         ClutY += pTexture->pPalette->slot;
         ClutX = Pal256X;
-        buf = static_cast<char *>(Mem_New(FileIO_Open(pFile), 1, 1));
+        buf = (char *)Mem_New(FileIO_Open(pFile), 1, 1);
         FileIO_Load(buf);
         FileIO_Sync();
         DownloadBMP(buf, X, Y, ClutX, ClutY);
@@ -1131,55 +757,27 @@ void ReplaceTexture(u32 Checksum, char *pFile)
     }
 }
 
-/**
- * FlipPrimitives__Fv
- *
- * Address:   0x80033AA4
- * Mangled:   FlipPrimitives__Fv
- * Demangled: FlipPrimitives(void)
- *            Mirror the horizontal coordinates of polygon primitives linked
- *            into the active panel ordering table.
- */
-
-/** X-coordinate view shared by the PSY-Q POLY_FT3 and POLY_G3 layouts. */
-struct MainThreeVertexWidePrimitive
-{
-    unsigned char pad_00[8];
-    short x0;
-    unsigned char pad_0A[6];
-    short x1;
-    unsigned char pad_12[6];
-    short x2;
-};
-
-/** X-coordinate view shared by the PSY-Q POLY_FT4 and POLY_G4 layouts. */
-struct MainFourVertexWidePrimitive
-{
-    unsigned char pad_00[8];
-    short x0;
-    unsigned char pad_0A[6];
-    short x1;
-    unsigned char pad_12[6];
-    short x2;
-    unsigned char pad_1A[6];
-    short x3;
-};
-
-typedef char Main_ThreeVertexWidePrimitive_size_must_be_0x1A[
-    (sizeof(MainThreeVertexWidePrimitive) == 0x1A) ? 1 : -1];
-typedef char Main_FourVertexWidePrimitive_size_must_be_0x22[
-    (sizeof(MainFourVertexWidePrimitive) == 0x22) ? 1 : -1];
-
 /** Reflect one GPU primitive X coordinate across the 512-pixel framebuffer. */
 static inline short Main_MirrorPrimitiveX(unsigned short x)
 {
-    return static_cast<short>(0x200 - x);
+    return 512 - x;
 }
 
+/**
+ * Mirror the horizontal coordinates of polygon primitives linked
+ * into the active panel ordering table.  The chain is walked from the
+ * table's last entry to the end marker, skipping empty link entries; flat,
+ * Gouraud and textured triangles and quads are reflected across the screen
+ * width, and other primitives are left alone.  Display calls this when the
+ * flip-screen cheat is on.
+ *
+ * Address:   0x80033AA4
+ * FlipPrimitives(void)
+ */
 void FlipPrimitives(void)
 {
     int otSize = Db_OTSize();
-    unsigned int *ot = reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer)->PanelOT;
+    unsigned int *ot = pDoubleBuffer->PanelOT;
     P_TAG *pPrim;
 
     pPrim = (P_TAG *)ot[otSize - 1];
@@ -1195,7 +793,7 @@ void FlipPrimitives(void)
             {
                 case 0x20:
                 {
-                    POLY_F3 *poly = reinterpret_cast<POLY_F3 *>(pPrim);
+                    POLY_F3 *poly = (POLY_F3 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1204,8 +802,8 @@ void FlipPrimitives(void)
                 case 0x24:
                 case 0x30:
                 {
-                    MainThreeVertexWidePrimitive *poly =
-                        reinterpret_cast<MainThreeVertexWidePrimitive *>(pPrim);
+                    // POLY_G3 has its x coordinates at the same offsets.
+                    POLY_FT3 *poly = (POLY_FT3 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1213,7 +811,7 @@ void FlipPrimitives(void)
                 }
                 case 0x34:
                 {
-                    POLY_GT3 *poly = reinterpret_cast<POLY_GT3 *>(pPrim);
+                    POLY_GT3 *poly = (POLY_GT3 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1221,7 +819,7 @@ void FlipPrimitives(void)
                 }
                 case 0x28:
                 {
-                    POLY_F4 *poly = reinterpret_cast<POLY_F4 *>(pPrim);
+                    POLY_F4 *poly = (POLY_F4 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1231,8 +829,8 @@ void FlipPrimitives(void)
                 case 0x2c:
                 case 0x38:
                 {
-                    MainFourVertexWidePrimitive *poly =
-                        reinterpret_cast<MainFourVertexWidePrimitive *>(pPrim);
+                    // POLY_G4 has its x coordinates at the same offsets.
+                    POLY_FT4 *poly = (POLY_FT4 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1241,7 +839,7 @@ void FlipPrimitives(void)
                 }
                 case 0x3c:
                 {
-                    POLY_GT4 *poly = reinterpret_cast<POLY_GT4 *>(pPrim);
+                    POLY_GT4 *poly = (POLY_GT4 *)pPrim;
                     poly->x0 = Main_MirrorPrimitiveX(poly->x0);
                     poly->x1 = Main_MirrorPrimitiveX(poly->x1);
                     poly->x2 = Main_MirrorPrimitiveX(poly->x2);
@@ -1257,27 +855,15 @@ void FlipPrimitives(void)
     }
 }
 
-// Display_Viewport globals whose owners use small data.  These declarations
-// preserve MAIN's target-proven absolute-addressing behavior.
-#include "CAMERASELECTION.h"
-#define BODYLISTS_DECLARE_ENVIRONMENTAL_OBJECT_LIST
-#include "BODYLISTS.h"
-#include "MECHLIST.h"
-#define BODYLISTS_DECLARE_BACKGROUND_LIST
-#include "BODYLISTS.h"
-
 /**
- * Display_Viewport__FP9SViewporti
+ * Render one camera viewport and its environment, skaters,
+ * gameplay objects, effects, and background in ordering-table
+ * order.
  *
  * Address:   0x80033C7C
- * Mangled:   Display_Viewport__FP9SViewporti
- * Demangled: Display_Viewport(SViewport *, int)
- *            Render one camera viewport and its environment, skaters,
- *            gameplay objects, effects, and background in ordering-table
- *            order.
+ * Display_Viewport(SViewport *, int)
  *
- * MAIN.SYM records the legacy `int` ABI; the target intentionally falls
- * through after rendering and leaves the final call's incidental `$v0`.
+ * Declared to return int but has no return statement.
  *
  * @param pViewport  Projection and screen bounds for this render pass.
  * @param ViewportNumber  Camera and ordering-table slice used by the viewport.
@@ -1286,36 +872,36 @@ int Display_Viewport(SViewport *pViewport, int ViewportNumber)
 {
     Camera_CurrentMikeCamera = ViewportNumber;
 
-    MainDoubleBuffer *doubleBuffer =
-        reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer);
+    SDoubleBuffer *doubleBuffer =
+        pDoubleBuffer;
     unsigned int *viewportOT =
-        doubleBuffer->OrderingTable + ViewportNumber * 0x1000;
+        doubleBuffer->OrderingTable + ViewportNumber * DbViewportEntries;
     doubleBuffer->ViewportOT = viewportOT;
     M3d_RenderSetup(
         &MikeCamera[ViewportNumber], pViewport, viewportOT);
 
     Mick_MapDoit = Mick_MapMode;
-    M3d_Render((void *)EnviroList);
+    M3d_Render(EnviroList);
     Mick_MapDoit = 0;
     M3d_Render(EnvironmentalObjectList);
 
-    OldSP = reinterpret_cast<void *>(SetSp(0x1F8003C0));
+    OldSP = reinterpret_cast<void *>(SetSp(DisplayStackAddress));
     GSkater[0]->TempTransform();
     if (GSkater[1] != 0)
     {
         GSkater[1]->TempTransform();
     }
-    SetSp(reinterpret_cast<unsigned int>(OldSP));
+    SetSp(reinterpret_cast<unsigned long>(OldSP));
 
     int t1 = M3d_OTPushback;
-    MainViewportBruce *skater = (MainViewportBruce *)GSkater[0];
+    CBruce *skater = GSkater[0];
     int t2 = M3d_OTPushback2;
-    M3d_OTPushback = -0x40;
+    M3d_OTPushback = -64;
 
-    if (skater->mPhysicsState != 0 &&
+    if (skater->mPhysicsState != PHYSICS_ON_GROUND &&
         skater->mInBail == 0)
     {
-        M3d_OTPushback2 = 0x80;
+        M3d_OTPushback2 = 128;
     }
     else
     {
@@ -1324,13 +910,13 @@ int Display_Viewport(SViewport *pViewport, int ViewportNumber)
 
     M3d_Render(MechList);
 
-    OldSP = reinterpret_cast<void *>(SetSp(0x1F8003C0));
+    OldSP = reinterpret_cast<void *>(SetSp(DisplayStackAddress));
     GSkater[0]->TempRestore();
     if (GSkater[1] != 0)
     {
         GSkater[1]->TempRestore();
     }
-    SetSp(reinterpret_cast<unsigned int>(OldSP));
+    SetSp(reinterpret_cast<unsigned long>(OldSP));
 
     M3d_OTPushback = t1;
     M3d_OTPushback2 = t2;
@@ -1346,18 +932,15 @@ int Display_Viewport(SViewport *pViewport, int ViewportNumber)
     M3d_RenderCleanup();
 }
 
-/** Typed render-buffer globals used by the original PSY-Q primitive macros. */
-
 /**
- * Draw_Rect__Fiiiiiiiii
  * Draws a flat-shaded quad (POLY_F4) primitive.
- * Params: x0,y0, x1,y1, x2,y2, x3,y3, color
- * x1,x2 get +1 and y1,y2 get +1 (PSX GPU exclusive endpoint convention)
- * Links the primitive into the ordering table via inline addPrim.
+ * The corners are given in order around the quad; the third corner is stored
+ * as POLY_F4 vertex 3 and the fourth as vertex 2.  X1 and X2, and Y2 and Y3,
+ * are each increased by one.
+ * Links the primitive into the first ordering-table entry and advances pPoly.
  *
- * Address:   0x80033E6C, Size: 208 bytes (52 instructions)
- * Mangled:   Draw_Rect__Fiiiiiiiii
- * Demangled: Draw_Rect(int, int, int, int, int, int, int, int, int)
+ * Address:   0x80033E6C
+ * Draw_Rect(int, int, int, int, int, int, int, int, int)
  *
  * @param X0  First corner X coordinate.
  * @param Y0  First corner Y coordinate.
@@ -1385,24 +968,22 @@ void Draw_Rect(int X0, int Y0, int X1, int Y1, int X2, int Y2, int X3, int Y3, i
     pF4->y2 = Y3 + 1;
 
     SetPolyF4(pF4);
-    addPrim((P_TAG *)reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer)->OrderingTable,
-            (P_TAG *)pPoly);
+    addPrim(pDoubleBuffer->OrderingTable,
+            pPoly);
     pPoly = (unsigned int *)newppoly;
 }
 
 /**
- * BlackOut__Fiiii
  * Draws a black filled rectangle by calling Draw_Rect with the four corner
  * coordinates computed from (x, y, w, h) and a flag/color of 0x40000000.
  *
- * Address:   0x80033F3C, Size: 64 bytes (16 instructions)
- * Mangled:   BlackOut__Fiiii
- * Demangled: BlackOut(int, int, int, int)
+ * Address:   0x80033F3C
+ * BlackOut(int, int, int, int)
  *
- * @param x  X coordinate.
- * @param y  Y coordinate.
- * @param w  Width.
- * @param h  Height.
+ * @param x  Left screen coordinate.
+ * @param y  Top screen coordinate.
+ * @param w  Width in pixels.
+ * @param h  Height in pixels.
  */
 void BlackOut(int x, int y, int w, int h)
 {
@@ -1412,14 +993,11 @@ void BlackOut(int x, int y, int w, int h)
 }
 
 /**
- * Display__Fv
- *
- * Address:   0x80033F7C
- * Mangled:   Display__Fv
- * Demangled: Display(void)
- *
  * Updates the active camera and viewport layout, draws the game and panel
  * overlays, and records the primitive-buffer usage for the frame.
+ *
+ * Address:   0x80033F7C
+ * Display(void)
  */
 void Display(void)
 {
@@ -1429,11 +1007,10 @@ void Display(void)
         Mess_SetScale(256);
         Mess_SetTextJustify(0);
         Mess_DrawText(
-            256, 60, (const char *)pAutoTestRestartName, 0, 0, 256, false);
+            256, 60, pAutoTestRestartName, 0, 0, 256, false);
     }
 
-    ApocalypseViewport.Zoom = static_cast<unsigned short>(
-        reinterpret_cast<CCamera *>(CameraList)->GetZoom());
+    ApocalypseViewport.Zoom = ((CCamera *)CameraList)->GetZoom();
 
     if (!GameFrozen || Cheat_ScreenShots)
     {
@@ -1444,9 +1021,9 @@ void Display(void)
     {
         if (Pad[0].Select.Pressed)
         {
-            if (Display_Released)
+            if (Released)
             {
-                Display_Released = 0;
+                Released = 0;
                 if (GNumberOfPlayers == 2 && GGame != 7)
                 {
                     ViewportMode++;
@@ -1463,7 +1040,7 @@ void Display(void)
         }
         else
         {
-            Display_Released = 1;
+            Released = 1;
         }
 
         if (Pad[1].Select.Triggered)
@@ -1564,33 +1141,30 @@ void Display(void)
 
     if (!GSkater[1])
     {
-        if (((MainDisplayBruce *)GSkater[0])->mBalanceMeterActive)
+        if (GSkater[0]->mManual)
         {
-            Panel_BalanceUD(
-                ((MainDisplayBruce *)GSkater[0])->mBalanceValue,
-                4000, 30, 200, 120, 255, 0xff00);
+            Panel_BalanceUD(GSkater[0]->mManualLean,
+                            4000, 30, 200, 120, 255, 0xff00);
         }
     }
     else
     {
-        if (((MainDisplayBruce *)GSkater[0])->mBalanceMeterActive)
+        if (GSkater[0]->mManual)
         {
-            Panel_BalanceUD(
-                ((MainDisplayBruce *)GSkater[0])->mBalanceValue,
-                4000, 25, 80, 120, 255, 0xff00);
+            Panel_BalanceUD(GSkater[0]->mManualLean,
+                            4000, 25, 80, 120, 255, 0xff00);
         }
-        if (((MainDisplayBruce *)GSkater[1])->mBalanceMeterActive)
+        if (GSkater[1]->mManual)
         {
-            Panel_BalanceUD(
-                ((MainDisplayBruce *)GSkater[1])->mBalanceValue,
-                4000, 25, 336, 120, 255, 0xff00);
+            Panel_BalanceUD(GSkater[1]->mManualLean,
+                            4000, 25, 336, 120, 255, 0xff00);
         }
     }
 
-    OldSP = reinterpret_cast<void *>(SetSp(0x1f8003c0));
+    OldSP = reinterpret_cast<void *>(SetSp(DisplayStackAddress));
     Front_Display();
     Mess_Display();
-    SetSp(reinterpret_cast<unsigned int>(OldSP));
+    SetSp(reinterpret_cast<unsigned long>(OldSP));
 
     if (GamePaused && Status != STATUS_STARTHORSE)
     {
@@ -1603,30 +1177,27 @@ void Display(void)
 
     Flash_Display();
 
-    int polyBufferStart = (int)reinterpret_cast<MainDoubleBuffer *>(pDoubleBuffer)->Polys;
-    int polyBufferEnd = reinterpret_cast<int>(pPoly);
+    int polyBufferStart = (int)pDoubleBuffer->Polys;
+    int polyBufferEnd = (int)pPoly;
     PolyBufferBytesUsed =
         (polyBufferEnd & 0x7fffffff) -
         (polyBufferStart & 0x7fffffff);
 }
 
 /**
- * FPS_Init__Fv
  * Initializes FPS tracking: sets 3 frame counters to 2 and stores
  * current Xblanks - 2 into LastXblanks.
  *
- * Address:   0x800344E0, Size: 60 bytes (15 instructions)
- * Mangled:   FPS_Init__Fv
- * Demangled: FPS_Init(void)
+ * Address:   0x800344E0
+ * FPS_Init(void)
  *
- * MAIN.SYM records the legacy `int` ABI; the target intentionally falls
- * through with the final `Xblanks - 2` value still in `$v0`.
+ * Declared to return int but has no return statement.
  */
 int FPS_Init(void)
 {
     int i = 0;
     int value = 2;
-    int *pFPS = &FPS;
+    int *pFPS = FPS;
     do
     {
         *pFPS = value;
@@ -1637,20 +1208,19 @@ int FPS_Init(void)
 }
 
 /**
- * FPS_Display__Fv
- *
- * Address:   0x8003451C
- * Mangled:   FPS_Display__Fv
- * Demangled: FPS_Display(void)
- *
  * Updates the game time scale from a rolling three-frame average and draws
  * the optional frame-rate diagnostic.
+ *
+ * Address:   0x8003451C
+ * FPS_Display(void)
+ *
+ * Declared to return int but has no return statement.
  */
 int FPS_Display(void)
 {
     if (!GamePaused)
     {
-        (&FPS)[FPSIndex] = Xblanks - LastXblanks;
+        FPS[FPSIndex] = Xblanks - LastXblanks;
         FPSIndex++;
         if (FPSIndex == 3)
         {
@@ -1662,7 +1232,7 @@ int FPS_Display(void)
 
     int Total = 0;
     int i = 0;
-    int *fps = &FPS;
+    int *fps = FPS;
     do
     {
         Total += *fps++;
@@ -1690,12 +1260,12 @@ int FPS_Display(void)
 
     if (Cheat_FPS)
     {
-        static int FPS_Pulse asm("FPS_Pulse.335");
+        static int FPS_Pulse;
         FPS_Pulse += 10;
         FPS_Pulse &= 127;
 
-        static char tmp1[100] asm("tmp1.336");
-        sprintf(tmp1, Main_fpsFormat, averageFPS);
+        static char tmp1[100];
+        sprintf(tmp1, " %d FPS", averageFPS);
         if (!GameFrozen)
         {
             if (averageFPS >= 25)
@@ -1717,47 +1287,41 @@ int FPS_Display(void)
 }
 
 /**
- * PlayAway_Init__Fv
+ * Resets per-game state before a level starts: clears the pad-clear
+ * requests and GState, sets each viewport's field of view (narrower for the
+ * side-by-side and quarter-screen layouts), zeroes the frame and vblank
+ * counters, leaves the shell, clears controller input and EndCode, reseeds
+ * the random number generator with a fixed value, flushes the collision
+ * cache, makes sure the trick table is loaded, and starts a random XA track.
  *
  * Address:   0x80034740
- * Mangled:   PlayAway_Init__Fv
- * Demangled: PlayAway_Init(void)
+ * PlayAway_Init(void)
+ *
+ * @return Nonzero once the XA track has started seeking.
  */
-#include "M3DCOLIJ.h"
-void EnsureGTricksLoaded(void);
 int PlayAway_Init(void)
 {
-    char buf1[16];
-    char buf2[16];
+    char tex[2][16];
 
     GClear1 = 0;
     GClear2 = 0;
 
-    strcpy(buf1, Stats[SelectedSkater].Boards[GCareer.LastDeck[0]].BoardTexture);
-    strcpy(buf2, Stats[SelectedSkater2].Boards[GCareer.LastDeck[1]].BoardTexture);
+    strcpy(tex[0], Stats[SelectedSkater].Boards[GCareer.LastDeck[0]].BoardTexture);
+    strcpy(tex[1], Stats[SelectedSkater2].Boards[GCareer.LastDeck[1]].BoardTexture);
 
-    {
-        int i = 0;
-        int separator = '_';
-        char *p = &buf1[1];
-        do
-        {
-            *p = separator;
-            i++;
-            p += 0x10;
-        } while (i < 2);
-    }
+    for (int i = 0; i < 2; i++)
+        tex[i][1] = '_';
 
     GState = 0;
-    ApocalypseViewport.TanHalf = 0xd55;
-    LeftViewport.TanHalf = 0x8e3;
-    RightViewport.TanHalf = 0x8e3;
-    TopViewport.TanHalf = 0xd55;
-    BottomViewport.TanHalf = 0xd55;
-    TopLeftViewport.TanHalf = 0x8e3;
-    BottomRightViewport.TanHalf = 0x8e3;
-    TopLeftBigViewport.TanHalf = 0x8e3;
-    BottomRightBigViewport.TanHalf = 0x8e3;
+    ApocalypseViewport.TanHalf = 3413;
+    LeftViewport.TanHalf = 2275;
+    RightViewport.TanHalf = 2275;
+    TopViewport.TanHalf = 3413;
+    BottomViewport.TanHalf = 3413;
+    TopLeftViewport.TanHalf = 2275;
+    BottomRightViewport.TanHalf = 2275;
+    TopLeftBigViewport.TanHalf = 2275;
+    BottomRightBigViewport.TanHalf = 2275;
     XFramesShifted = 0;
     XFrames = 0;
     Vblanks = 0;
@@ -1776,33 +1340,26 @@ int PlayAway_Init(void)
     return Redbook_XAPlayRandom();
 }
 
-// ====== 0x800348DC SetSkater__FP6CBrucePc ======================================
-// SetSkater__FP6CBrucePc
-// Address: 0x800348DC
-// Demangled: SetSkater(CBruce *, char *)
-#include "CREATE.h"
-/** CBruce prefix through the create-a-skater discriminator. */
-struct MainSetSkaterBruce
-{
-    unsigned char pad_000[0xDA8];
-    int mSkaterType;
-};
-
-typedef char Main_SetSkaterBruce_prefix_size_must_be_0xDAC[
-    (sizeof(MainSetSkaterBruce) == 0xDAC) ? 1 : -1];
 /**
- * Absolute-addressed call-site view of MAIN's `DefaultPSH` string.
+ * Set up a skater's model and animation order.
  *
- * Keeping this declaration distinct from the small-data owner preserves the
- * original caller's address materialization without duplicating storage.
+ * When Create_UseSkater accepts the skater's type, the skater is built by
+ * Create_BuildSkater.  Otherwise the item is initialized from `filename`, and
+ * the default "sk2anim" animation hierarchy is ordered against the model
+ * hierarchy from `filename`.
+ *
+ * Address:   0x800348DC
+ * SetSkater(CBruce *, char *)
+ *
+ * @param pBruce    Skater to set up.
+ * @param filename  Skater model name.
  */
-extern char DefaultPSH[];
 void SetSkater(CBruce *pBruce, char *filename)
 {
     if (Create_UseSkater(
-            reinterpret_cast<MainSetSkaterBruce *>(pBruce)->mSkaterType) != 0)
+            pBruce->mSkaterType) != 0)
     {
-        Create_BuildSkater(reinterpret_cast<CSuper *>(pBruce));
+        Create_BuildSkater(pBruce);
         return;
     }
     pBruce->InitItem(filename);
@@ -1811,10 +1368,10 @@ void SetSkater(CBruce *pBruce, char *filename)
     char *PSH_ModelHierarchy[32];
     int mModelPartCount = 0;
     char *pData1 = Spool_LoadPSH(
-        DefaultPSH, PSH_AnimHierarchy, &mAnimPartCount, 32);
+        "sk2anim", PSH_AnimHierarchy, &mAnimPartCount, 32);
     char *pData2 = Spool_LoadPSH(
         filename, PSH_ModelHierarchy, &mModelPartCount, 32);
-    reinterpret_cast<CSuper *>(pBruce)->CalculateAnimOrder(
+    pBruce->CalculateAnimOrder(
         PSH_AnimHierarchy, mAnimPartCount,
         PSH_ModelHierarchy, mModelPartCount);
     Mem_Delete(pData1);
@@ -1822,33 +1379,19 @@ void SetSkater(CBruce *pBruce, char *filename)
 }
 
 /**
- * CreateSkatersAndCameras__Fv
+ * Resets the trick tips, then creates the on-screen skaters and a
+ * normal-mode camera following each.
+ * Two skaters are made in two-player games other than HORSE, one otherwise;
+ * the second takes SelectedSkater2 and the rest SelectedSkater.  Each loads
+ * its model (the two-player model name when two are on screen), starts in
+ * the flipped stance when its stance ability is zero, and takes its board
+ * and skater stats.  The two skaters are linked to each other in two-player
+ * games, and a career competition level that is not restarting or replaying
+ * a video starts the camera's competition intro.
  *
  * Address:   0x800349A4
- * Mangled:   CreateSkatersAndCameras__Fv
- * Demangled: CreateSkatersAndCameras(void)
+ * CreateSkatersAndCameras(void)
  */
-/** CBruce fields initialized while constructing the active skater list. */
-struct MainCreationBruce
-{
-    unsigned char _padToExtraFlags[0x108];
-    unsigned int mExtraFlags;
-    unsigned char _padToCamera[0xA74 - 0x10C];
-    MainCreationCamera *mpCamera;
-    BoardStats *mpBoardStats;
-    void *mIgnoreCar;
-    MainCreationBruce *mpOtherPlayer;
-    unsigned char _padToSkaterType[0xDA8 - 0xA84];
-    int mSkaterType;
-    int mIndex;
-    unsigned char _remainingState[0x146C - 0xDB0];
-};
-
-typedef char MainCreationBruce_size_check[
-    (sizeof(MainCreationBruce) == 0x146C) ? 1 : -1];
-typedef char MainCreationCamera_size_check[
-    (sizeof(MainCreationCamera) == 0x684) ? 1 : -1];
-
 void CreateSkatersAndCameras(void)
 {
     TrickTips_Init();
@@ -1864,29 +1407,18 @@ void CreateSkatersAndCameras(void)
         int oneP = NumberOfOnscreenSkaters < 2;
         SStats *stats = Stats;
         char *multiplayerStats = (char *)&stats[0].PSXName2;
-        BoardStats *bs = &GBoardStats;
-        int cameraActive = 1;
+        BoardStats *bs = GBoardStats;
+        ECameraMode cameraActive = CAMERAMODE_NORMAL;
         do
         {
-            MainCreationBruce *pBruce =
-                (MainCreationBruce *)::CItem::operator new(
-                    sizeof(MainCreationBruce));
-            if (pBruce != 0)
-                pBruce = reinterpret_cast<MainCreationBruce *>(
-                    CBruceConstructorABI::__6CBruce(
-                        reinterpret_cast<CBruceCtorSlice *>(pBruce)));
+            CBruce *pBruce = new CBruce;
             int selectedSkater = SelectedSkater;
-            GSkater[i] = reinterpret_cast<CBruce *>(pBruce);
+            GSkater[i] = pBruce;
             pBruce->mIndex = i;
             pBruce->mSkaterType = selectedSkater;
             if (i > 0 && (GGame != 7 || GHorsePlayer != 0))
                 pBruce->mSkaterType = SelectedSkater2;
-            MainCreationCamera *pCam =
-                (MainCreationCamera *)::CItem::operator new(
-                    sizeof(MainCreationCamera));
-            if (pCam != 0)
-                pCam = ::new (pCam) CCamera(
-                    reinterpret_cast<CBody *>(pBruce), 0);
+            CCamera *pCam = new CCamera(pBruce, 0);
             pCam->mCameraMode = cameraActive;
             pBruce->mpCamera = pCam;
             char *skaterFilename;
@@ -1895,104 +1427,40 @@ void CreateSkatersAndCameras(void)
                     multiplayerStats + pBruce->mSkaterType * sizeof(SStats));
             else
                 skaterFilename = stats[pBruce->mSkaterType].PSXName;
-            SetSkater((CBruce *)pBruce, skaterFilename);
-            if (stats[pBruce->mSkaterType].Ability[11] == 0)
-                pBruce->mExtraFlags |= 2;
+            SetSkater(pBruce, skaterFilename);
+            if (stats[pBruce->mSkaterType].Ability[SkaterStanceSlot] == 0)
+                pBruce->mExtraFlags |= CSuper::Mirrored;
             pBruce->mpBoardStats = bs;
-            reinterpret_cast<CBruce *>(pBruce)->GetStats(i);
+            pBruce->GetStats(i);
             i++;
             bs++;
         } while (i < NumberOfOnscreenSkaters);
     }
     if (GNumberOfPlayers == 2)
     {
-        ((MainCreationBruce *)GSkater[1])->mpOtherPlayer =
-            (MainCreationBruce *)GSkater[0];
-        ((MainCreationBruce *)GSkater[0])->mpOtherPlayer =
-            (MainCreationBruce *)GSkater[1];
+        GSkater[1]->mpOtherPlayer = GSkater[0];
+        GSkater[0]->mpOtherPlayer = GSkater[1];
     }
     if (Levels[GLevel].isCompetition != 0 && GGame == 1 && GVideoRestart.NumSkaters == 0)
     {
         if (GVideoReplay == 0)
-            ((MainCreationBruce *)GSkater[0])->mpCamera
-                ->StartCompetitionIntro();
+            GSkater[0]->mpCamera->StartCompetitionIntro();
     }
 }
 
-#define VIDEO_HEAD_LAYOUT
-#include "VIDEO.h"
-#undef VIDEO_HEAD_LAYOUT
-
 /**
- * Active replay descriptor.  MAIN only needs the block pointer, the frame
- * count, and the highlight table; the reserved runs keep the 192-byte stride.
- */
-struct SVideoInfo
-{
-    int VideoMode;
-    unsigned long *pBlockStart;
-    char reserved_008[0x14];
-    unsigned long NumFrames;
-    char reserved_020[0x2C];
-    int ReplayHighlight;
-    SHighlight Highlights[5];
-    char reserved_078[0x48];
-};
-
-typedef char Main_SVideoInfo_size_must_be_192[
-    (sizeof(SVideoInfo) == 192) ? 1 : -1];
-
-/** Powerup lifetime re-armed when a replay carries the S-K-A-T-E letters. */
-struct MainGameInitPowerUp
-{
-    unsigned char pad_0000[0x130];
-    unsigned short mLifetime;
-};
-
-/** Mech-list entry fields used while priming a replay playback. */
-struct MainGameInitReplaySkater
-{
-    unsigned char pad_0000[0x1C];
-    MainGameInitReplaySkater *mNextItem;
-    unsigned char pad_0020[0xDB0 - 0x20];
-    int mPlayTime;
-};
-
-/** Skater velocity/facing pair primed so the AI settles the start camera. */
-struct MainGameInitSkater
-{
-    unsigned char pad_0000[0x54];
-    int mVelX;
-    int mVelY;
-    int mVelZ;
-    unsigned char pad_0060[0x10A0 - 0x60];
-    int mFrontX;
-    int mFrontY;
-    int mFrontZ;
-};
-
-#include "LOCALTXT.h"
-#include "DEMONAME.h"
-
-void ResetOT(void);
-void SetClippingBox(int x, int y, int w, int h);
-void DrawColoredBox(int x, int y, int w, int h, unsigned char r,
-                    unsigned char g, unsigned char b);
-
-/**
- * Game_Init__Fv
- *
- * Address:   0x80034C70
- * Mangled:   Game_Init__Fv
- * Demangled: Game_Init(void)
- *
  * Brings a level up to its first logic frame.  Restarts the attract timer and
  * the crowd, then either reloads a replay (memory card while a demo is queued,
- * otherwise the next CD demo) or arms a fresh recording, re-arms the collectible
- * letters the saved video says are still available, and settles the camera by
- * running ten AI passes with the skater launched along its facing vector.  A
- * card failure paints the "load failed" prompt, waits for X or Start, and leaves
- * ENDCODE_LOADVIDEOFAILED so the main loop quits back to the front end.
+ * otherwise the next CD demo) or arms a fresh recording.  In a career level
+ * that is not a competition, the SKATE letters and the secret tape are removed
+ * when the career (or the replay being played) has already collected them.
+ * The camera is then settled by running ten AI passes with the skater launched
+ * along its facing vector.  A card failure paints the "load failed" prompt,
+ * waits for X or Start, and leaves ENDCODE_LOADVIDEOFAILED so the main loop
+ * quits back to the front end.
+ *
+ * Address:   0x80034C70
+ * Game_Init(void)
  */
 void Game_Init(void)
 {
@@ -2028,18 +1496,18 @@ void Game_Init(void)
             VblankUpdateBar = 0;
             if (LoadError != 0)
             {
-                Mess_SetCurrentFont(Main_gameFontName);
+                Mess_SetCurrentFont("ingame1.fnt");
                 HiRes_ClearOTag();
                 ResetOT();
-                SetClippingBox(0, 0, 0x200, 0xF0);
-                DrawColoredBox(0, 0, 0x200, 0xF0, 0, 0, 0);
+                SetClippingBox(0, 0, 512, 240);
+                DrawColoredBox(0, 0, 512, 240, 0, 0, 0);
                 Mess_SetTextJustify(0);
                 Mess_SetScale(0xFF);
-                Mess_SetRGB(0x96, 0x64, 0x19, 0);
+                Mess_SetRGB(150, 100, 25, 0);
                 Mess_DrawText(
-                    0x100, 0x6E, (const char *)GameText.pLoadFailed, 1, 0, 0x100, 0);
+                    256, 110, GameText.pLoadFailed, 1, 0, 256, 0);
                 Mess_DrawText(
-                    0x100, 0x82, (const char *)GameText.pPressXToContinue, 1, 0, 0x100, 0);
+                    256, 130, GameText.pPressXToContinue, 1, 0, 256, 0);
                 HiRes_DrawOTag();
                 Pad_ClearTriggers(&Pad[0]);
                 Pad_ClearTriggers(&Pad[1]);
@@ -2055,8 +1523,7 @@ void Game_Init(void)
             }
             {
                 int i;
-                SVideoHead *VH1 =
-                    (SVideoHead *)((char *)GVInfo1.pBlockStart + 0x200);
+                SVideoHead *VH1 = Card_VideoHeader(GVInfo1.pBlockStart);
                 SHighlight *pDst;
                 SHighlight *pSrc;
 
@@ -2075,8 +1542,7 @@ void Game_Init(void)
             if (GVideoRestart.NumSkaters == 2)
             {
                 int i;
-                SVideoHead *VH2 =
-                    (SVideoHead *)((char *)GVInfo2.pBlockStart + 0x200);
+                SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
                 SHighlight *pDst;
                 SHighlight *pSrc;
 
@@ -2105,11 +1571,11 @@ void Game_Init(void)
 
         VblankUpdateBar = 1;
         LoadError = Card_LoadReplayFromCD(
-            GVInfo1.pBlockStart, GVInfo2.pBlockStart, (char *)DemoName);
+            GVInfo1.pBlockStart, GVInfo2.pBlockStart, DemoName);
         DemoName[4]++;
-        if (DemoName[4] > 0x4A)
+        if (DemoName[4] > 'J')
         {
-            DemoName[4] = 0x41;
+            DemoName[4] = 'A';
         }
         VblankUpdateBar = 0;
         if (LoadError != 0)
@@ -2117,7 +1583,7 @@ void Game_Init(void)
             EndCode = ENDCODE_LOADVIDEOFAILED;
             return;
         }
-        VH = (SVideoHead *)((char *)GVInfo1.pBlockStart + 0x200);
+        VH = Card_VideoHeader(GVInfo1.pBlockStart);
         GVideoRestart.NumSkaters = VH->NumSkaters;
         GVideoRestart.Skater = VH->Skater;
         GVideoRestart.Skater2 = VH->Skater2;
@@ -2143,8 +1609,7 @@ void Game_Init(void)
         if (GVideoRestart.NumSkaters == 2)
         {
             int i;
-            SVideoHead *VH2 =
-                (SVideoHead *)((char *)GVInfo2.pBlockStart + 0x200);
+            SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
             SHighlight *pDst;
             SHighlight *pSrc;
 
@@ -2186,51 +1651,42 @@ void Game_Init(void)
     else
     {
         GVideoFlags =
-            ((SVideoHead *)((char *)GVInfo1.pBlockStart + 0x200))->VideoFlags;
+            Card_VideoHeader(GVInfo1.pBlockStart)->VideoFlags;
     }
 
     if (GGame == 1 && Levels[GLevel].isCompetition == 0)
     {
         if ((GVideoFlags & 2) != 0)
         {
-            MainGameInitPowerUp *pS = (MainGameInitPowerUp *)GPowS;
-            MainGameInitPowerUp *pK = (MainGameInitPowerUp *)GPowK;
-            MainGameInitPowerUp *pA = (MainGameInitPowerUp *)GPowA;
-            MainGameInitPowerUp *pT = (MainGameInitPowerUp *)GPowT;
-            MainGameInitPowerUp *pE = (MainGameInitPowerUp *)GPowE;
-
-            pS->mLifetime = 1;
-            pK->mLifetime = 1;
-            pA->mLifetime = 1;
-            pT->mLifetime = 1;
-            pE->mLifetime = 1;
+            GPowS->mLifetime = 1;
+            GPowK->mLifetime = 1;
+            GPowA->mLifetime = 1;
+            GPowT->mLifetime = 1;
+            GPowE->mLifetime = 1;
         }
         if ((GVideoFlags & 1) != 0)
         {
-            ((MainGameInitPowerUp *)GPowTape)->mLifetime = 1;
+            GPowTape->mLifetime = 1;
         }
     }
 
     if (GVideoReplay != 0)
     {
-        MainGameInitReplaySkater *pSkater =
-            (MainGameInitReplaySkater *)MechList;
-        MainGameInitReplaySkater *pSkater2 = pSkater->mNextItem;
+        CBruce *pSkater = (CBruce *)MechList;
+        CBruce *pSkater2 = (CBruce *)pSkater->mNextItem;
 
         if (GVideoReplay > 0)
         {
             GVInfo1.ReplayHighlight = GVideoReplay;
             GVInfo2.ReplayHighlight = GVideoReplay;
-            Video_Start(
-                reinterpret_cast<CBruce *>(pSkater), VIDEO_PLAYBACK,
-                GVInfo1.Highlights[GVideoReplay - 1].FromFrame,
-                GVInfo1.Highlights[GVideoReplay - 1].ToFrame);
+            Video_Start(pSkater, VIDEO_PLAYBACK,
+                        GVInfo1.Highlights[GVideoReplay - 1].FromFrame,
+                        GVInfo1.Highlights[GVideoReplay - 1].ToFrame);
             if (pSkater2 != 0)
             {
-                Video_Start(
-                    reinterpret_cast<CBruce *>(pSkater2), VIDEO_PLAYBACK,
-                    GVInfo1.Highlights[GVideoReplay - 1].FromFrame,
-                    GVInfo1.Highlights[GVideoReplay - 1].ToFrame);
+                Video_Start(pSkater2, VIDEO_PLAYBACK,
+                            GVInfo1.Highlights[GVideoReplay - 1].FromFrame,
+                            GVInfo1.Highlights[GVideoReplay - 1].ToFrame);
             }
             Video_SyncObsIfNeeded();
         }
@@ -2239,47 +1695,42 @@ void Game_Init(void)
             GVideoReplay = 0;
             GVInfo1.ReplayHighlight = 0;
             GVInfo2.ReplayHighlight = 0;
-            Video_Start(reinterpret_cast<CBruce *>(pSkater), VIDEO_PLAYBACK,
-                        1, 0x7FFFFFFF);
+            Video_Start(pSkater, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
             if (pSkater2 != 0)
             {
-                Video_Start(reinterpret_cast<CBruce *>(pSkater2),
-                            VIDEO_PLAYBACK, 1, 0x7FFFFFFF);
+                Video_Start(pSkater2, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
             }
         }
         GState = 0;
         Flash_Reset();
         {
-            MainGameInitReplaySkater *pMech =
-                (MainGameInitReplaySkater *)MechList;
+            CBruce *pMech = (CBruce *)MechList;
 
-            pMech->mPlayTime = Xblanks + 0x34BDE;
+            pMech->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
             if (pMech->mNextItem != 0)
             {
-                pMech->mNextItem->mPlayTime = Xblanks + 0x34BDE;
+                ((CBruce *)pMech->mNextItem)->mPlayTime =
+                    Xblanks + CBruce::ReplayDurationTicks;
             }
         }
     }
     else
     {
-        MainGameInitReplaySkater *pSkater;
-        MainGameInitReplaySkater *pSkater2;
+        CBruce *pSkater;
+        CBruce *pSkater2;
 
         Video_Cleanup();
-        pSkater = (MainGameInitReplaySkater *)MechList;
-        pSkater2 = pSkater->mNextItem;
+        pSkater = (CBruce *)MechList;
+        pSkater2 = (CBruce *)pSkater->mNextItem;
         if (GVInfo1.VideoMode == 0 &&
-            reinterpret_cast<CCamera *>(CameraList)
-                    ->InCompetitionIntro() == 0)
+            ((CCamera *)CameraList)->InCompetitionIntro() == 0)
         {
-            Video_Start(reinterpret_cast<CBruce *>(pSkater), VIDEO_RECORD,
-                        1, 0x7FFFFFFF);
+            Video_Start(pSkater, VIDEO_RECORD, 1, VideoNoEndFrame);
             if (pSkater2 != 0)
             {
-                Video_Start(reinterpret_cast<CBruce *>(pSkater2), VIDEO_RECORD,
-                            1, 0x7FFFFFFF);
+                Video_Start(pSkater2, VIDEO_RECORD, 1, VideoNoEndFrame);
             }
-            ((SVideoHead *)((char *)GVInfo1.pBlockStart + 0x200))->VideoFlags =
+            Card_VideoHeader(GVInfo1.pBlockStart)->VideoFlags =
                 GVideoFlags;
         }
     }
@@ -2289,12 +1740,9 @@ void Game_Init(void)
     {
         PadEnableCom(1);
     }
-    ((MainGameInitSkater *)GSkater[0])->mVelX =
-        ((MainGameInitSkater *)GSkater[0])->mFrontX * 20;
-    ((MainGameInitSkater *)GSkater[0])->mVelY =
-        ((MainGameInitSkater *)GSkater[0])->mFrontY * 20;
-    ((MainGameInitSkater *)GSkater[0])->mVelZ =
-        ((MainGameInitSkater *)GSkater[0])->mFrontZ * 20;
+    GSkater[0]->mVel.vx = GSkater[0]->mFront.vx * 20;
+    GSkater[0]->mVel.vy = GSkater[0]->mFront.vy * 20;
+    GSkater[0]->mVel.vz = GSkater[0]->mFront.vz * 20;
     {
         int i;
 
@@ -2303,38 +1751,43 @@ void Game_Init(void)
             Ob_AI(&CameraList);
         }
     }
-    ((MainGameInitSkater *)GSkater[0])->mVelX = 0;
-    ((MainGameInitSkater *)GSkater[0])->mVelY = 0;
-    ((MainGameInitSkater *)GSkater[0])->mVelZ = 0;
+    GSkater[0]->mVel.vx = 0;
+    GSkater[0]->mVel.vy = 0;
+    GSkater[0]->mVel.vz = 0;
     GameFade = 0;
-    (void)XStart;
 }
 
+/** Total memory reported by the memory report. */
+int MemTotal = 0;
+
 /**
- * System_Logic__Fv
+ * Reads the controllers for this frame.  The button configuration is undone,
+ * the pads are updated, and the configuration is applied again; while the
+ * second HORSE player has the turn the two pad records are exchanged around
+ * the update so that Pad[0] holds that player's controller.  A pending
+ * GClear1 or GClear2 request then clears player one's or player two's input.
  *
  * Address:   0x80035450
- * Mangled:   System_Logic__Fv
- * Demangled: System_Logic(void)
- *
- * @return 0
+ * System_Logic(void)
  */
 void System_Logic(void)
 {
+    SControl TempPad;
+
     if (GGame == 7 && GHorsePlayer == 1)
     {
-        SControl temp = Pad[0];
+        TempPad = Pad[0];
         Pad[0] = Pad[1];
-        Pad[1] = temp;
+        Pad[1] = TempPad;
     }
     Pad_Restore();
     Pad_Update();
     Pad_Remap();
     if (GGame == 7 && GHorsePlayer == 1)
     {
-        SControl temp = Pad[0];
+        TempPad = Pad[0];
         Pad[0] = Pad[1];
-        Pad[1] = temp;
+        Pad[1] = TempPad;
     }
     if (GClear1 != 0)
         Pad_ClearAllOne(0);
@@ -2343,99 +1796,69 @@ void System_Logic(void)
 }
 
 /**
- * CheckEndGame__Fv
+ * Finishes a run once the game is over and every skater has come to rest
+ * (rolling on the ground outside a manual, or stopped).  While GState is 1
+ * the GSpin countdown runs only on frames when the skaters are at rest.
+ * When it expires with a landed trick score still pending outside HORSE, the
+ * camera spin stops and the check repeats next frame; otherwise the rolling
+ * sounds and the second skater's grind sound are stopped (for the first
+ * skater a live grind handle stops his wallride voice and is cleared),
+ * GState returns to 0, and the end-heat menu (career competitions) or
+ * end-level menu is switched on.
  *
  * Address:   0x800356DC
- * Mangled:   CheckEndGame__Fv
- * Demangled: CheckEndGame(void)
- *
- * @return 0
+ * CheckEndGame(void)
  */
-#include "SFX.h"
-
-/** Camera prefix through the frontend skater's extra yaw accumulator. */
-struct MainLogicCamera
-{
-    unsigned char pad_000[0x5C4];
-    int extra_YRot;
-};
-
-/**
- * CBruce slice shared by MAIN's end-of-game and input-clear paths.
- * Field names and offsets come from the target's CBruce definition.
- */
-struct MainLogicSkater
-{
-    unsigned char pad_000[0x2D0];
-    unsigned int mLandedTotal;
-    unsigned char pad_2D4[0x7A0];
-    MainLogicCamera *mpCamera;
-    unsigned char pad_A78[0x398];
-    int mManual;
-    unsigned char pad_E14[0x22C];
-    unsigned int mSFXWallride;
-    unsigned int mSFXGrind;
-    unsigned int mSFXGround;
-    unsigned char pad_104C[0x20];
-    int mPhysicsState;
-};
-
-typedef char MainLogicCamera_prefix_size_must_be_0x5C8[
-    (sizeof(MainLogicCamera) == 0x5C8) ? 1 : -1];
-typedef char MainLogicSkater_prefix_size_must_be_0x1070[
-    (sizeof(MainLogicSkater) == 0x1070) ? 1 : -1];
 void CheckEndGame(void)
 {
-    MainLogicSkater *p0 = reinterpret_cast<MainLogicSkater *>(GSkater[0]);
-    MainLogicSkater *p1;
-    if ((((p0->mPhysicsState == 0 && p0->mManual == 0) ||
-          p0->mPhysicsState == 7)
-         && (((p1 = reinterpret_cast<MainLogicSkater *>(GSkater[1])) == 0
-              || (p1->mPhysicsState == 0 && p1->mManual == 0))
-             || p1->mPhysicsState == 7))
+    CBruce *p0 = GSkater[0];
+    CBruce *p1;
+    if ((((p0->mPhysicsState == PHYSICS_ON_GROUND && p0->mManual == 0) ||
+          p0->mPhysicsState == PHYSICS_STOPPED)
+         && (((p1 = GSkater[1]) == 0
+              || (p1->mPhysicsState == PHYSICS_ON_GROUND && p1->mManual == 0))
+             || p1->mPhysicsState == PHYSICS_STOPPED))
         && (GState == 1 && (GSpin = GSpin - 1, GSpin < 1)))
     {
-        if (GGame != 7 &&
-            reinterpret_cast<MainLogicSkater *>(GSkater[0])->mLandedTotal != 0)
+        if (GGame != 7 && GSkater[0]->mPanelData.mLandedTotal != 0)
         {
             GSpinSpeed = 0;
             GSpin = GState;
             return;
         }
 
-        MainLogicSkater *b0 =
-            reinterpret_cast<MainLogicSkater *>(GSkater[0]);
+        CBruce *b0 = GSkater[0];
         if (b0->mSFXGrind != 0)
         {
             SFX_Stop(b0->mSFXWallride);
-            reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGrind = 0;
-            if (reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGrind != 0)
+            GSkater[0]->mSFXGrind = 0;
+            if (GSkater[0]->mSFXGrind != 0)
             {
                 SFX_Stop(
-                    reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGrind);
-                reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGrind = 0;
+                    GSkater[0]->mSFXGrind);
+                GSkater[0]->mSFXGrind = 0;
             }
         }
-        if (reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGround != 0)
+        if (GSkater[0]->mSFXGround != 0)
         {
             SFX_Stop(
-                reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGround);
-            reinterpret_cast<MainLogicSkater *>(GSkater[0])->mSFXGround = 0;
+                GSkater[0]->mSFXGround);
+            GSkater[0]->mSFXGround = 0;
         }
         if (GSkater[1] != 0)
         {
-            if (reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGrind != 0)
+            if (GSkater[1]->mSFXGrind != 0)
             {
                 SFX_Stop(
-                    reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGrind);
-                reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGrind = 0;
+                    GSkater[1]->mSFXGrind);
+                GSkater[1]->mSFXGrind = 0;
             }
             if (GSkater[1] != 0 &&
-                reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGround != 0)
+                GSkater[1]->mSFXGround != 0)
             {
                 SFX_Stop(
-                    reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGround);
-                reinterpret_cast<MainLogicSkater *>(GSkater[1])->mSFXGround = 0;
+                    GSkater[1]->mSFXGround);
+                GSkater[1]->mSFXGround = 0;
             }
         }
         GState = 0;
@@ -2447,12 +1870,14 @@ void CheckEndGame(void)
 }
 
 /**
- * CheckSkatersStop__Fv
+ * Brings the skaters to a halt after the game is over.  While GState is 1
+ * and the game is not paused, each player whose skater is rolling on the
+ * ground outside a manual has all controller input cleared except Circle,
+ * and Down is held so the skater brakes.  Player two is handled only in
+ * two-player games.
  *
  * Address:   0x80035920
- * Mangled:   CheckSkatersStop__Fv
- * Demangled: CheckSkatersStop(void)
- *
+ * CheckSkatersStop(void)
  */
 void CheckSkatersStop(void)
 {
@@ -2462,25 +1887,23 @@ void CheckSkatersStop(void)
     if (GamePaused != 0)
         return;
 
-    MainLogicSkater *player0 =
-        reinterpret_cast<MainLogicSkater *>(GSkater[0]);
-    if (player0->mPhysicsState == 0)
+    CBruce *player0 = GSkater[0];
+    if (player0->mPhysicsState == PHYSICS_ON_GROUND)
     {
         if (player0->mManual == 0)
         {
             int t = Pad[0].Circle.Pressed;
             Pad_ClearAllOne(0);
-            Pad[0].Down.Pressed = static_cast<unsigned char>(state);
-            Pad[0].Circle.Pressed = static_cast<unsigned char>(t);
+            Pad[0].Down.Pressed = state;
+            Pad[0].Circle.Pressed = t;
         }
     }
 
     if (GNumberOfPlayers != 2)
         return;
 
-    MainLogicSkater *player1 =
-        reinterpret_cast<MainLogicSkater *>(GSkater[1]);
-    if (player1->mPhysicsState != 0)
+    CBruce *player1 = GSkater[1];
+    if (player1->mPhysicsState != PHYSICS_ON_GROUND)
         return;
     if (player1->mManual != 0)
         return;
@@ -2488,20 +1911,25 @@ void CheckSkatersStop(void)
     int t = Pad[1].Circle.Pressed;
     Pad_ClearAllOne(1);
     Pad[1].Down.Pressed = 1;
-    Pad[1].Circle.Pressed = static_cast<unsigned char>(t);
+    Pad[1].Circle.Pressed = t;
 }
 
 /**
- * Game_Logic__Fv
+ * Runs one frame of game logic.  Handles the end-of-game checks, crowd and
+ * replay stepping, and clears player two's input (except Select) in
+ * one-player games or when HORSE requests it, unless the screenshot cheat is
+ * on.  Then, unless the game is paused or frozen, runs the skaters, bits,
+ * rails, power-ups, trick objects, environment, background and baddies, and
+ * turns the cameras
+ * while the game-over spin is running (a paused or frozen game over runs
+ * only the cameras).  The panel, front end, trick tips, messages, spooling
+ * and file I/O update every frame, HORSE shows its letters or start menu at
+ * the start of a turn, and EndCode becomes ENDCODE_BRUCEDIED when the first
+ * skater is dead.
  *
  * Address:   0x80035A08
- * Mangled:   Game_Logic__Fv
- * Demangled: Game_Logic(void)
- *
+ * Game_Logic(void)
  */
-void Bit_Move(void);
-void Ob_MaybeUnSuspendOrCull(void);
-void Bit_RemoveDeadBits(void);
 void Game_Logic(void)
 {
     CheckEndGame();
@@ -2513,20 +1941,16 @@ void Game_Logic(void)
     if ((GNumberOfPlayers == 1 || (GGame == 7 && GHorseClearInput2 != 0)) &&
         Cheat_ScreenShots == 0)
     {
-        /* Preserve player 2's Select across the single-player input clear.
-         * The original saves and restores INSIDE the conditional
-         * (MAIN.CPP:3857-3859: lbu / jal / sb around Pad_ClearAllOne). */
-        unsigned char select = Pad[1].Select.Pressed;
+        /* Preserve player 2's Select across the input clear. */
+        int t = Pad[1].Select.Pressed;
         Pad_ClearAllOne(1);
-        Pad[1].Select.Pressed = select;
+        Pad[1].Select.Pressed = t;
     }
-    TTime = TTime + 1;
+    ++TTime;
 
     Font_Reset();
 
-    int Frozen = 0;
-    if (GamePaused != 0 || GameFrozen != 0)
-        Frozen = 1;
+    int Frozen = GamePaused || GameFrozen;
 
     if (!Frozen)
     {
@@ -2547,31 +1971,22 @@ void Game_Logic(void)
             Ob_AI(&BaddyList);
             Bit_RemoveDeadBits();
 
-            /* Constant slow spin on the frontend skater display. */
-            if (GGame != 7 && GState == 1 && GSpin < 0x28)
+            /* Turn the cameras for the game-over spin once the skaters are at rest. */
+            if (GGame != 7 && GState == 1 && GSpin < 40)
             {
-                if ((reinterpret_cast<MainLogicSkater *>(GSkater[0])
-                             ->mPhysicsState == 0 &&
-                     reinterpret_cast<MainLogicSkater *>(GSkater[0])
-                             ->mManual == 0) ||
-                    reinterpret_cast<MainLogicSkater *>(GSkater[0])
-                            ->mPhysicsState == 7)
+                if ((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND &&
+                     GSkater[0]->mManual == 0) ||
+                    GSkater[0]->mPhysicsState == PHYSICS_STOPPED)
                 {
                     if (GSkater[1] == 0 ||
-                        (reinterpret_cast<MainLogicSkater *>(GSkater[1])
-                                 ->mPhysicsState == 0 &&
-                         reinterpret_cast<MainLogicSkater *>(GSkater[1])
-                                 ->mManual == 0) ||
-                        reinterpret_cast<MainLogicSkater *>(GSkater[1])
-                                ->mPhysicsState == 7)
+                        (GSkater[1]->mPhysicsState == PHYSICS_ON_GROUND &&
+                         GSkater[1]->mManual == 0) ||
+                        GSkater[1]->mPhysicsState == PHYSICS_STOPPED)
                     {
-                        int spin = GSpinSpeed;
-                        reinterpret_cast<MainLogicSkater *>(GSkater[0])
-                            ->mpCamera->extra_YRot += spin;
+                        GSkater[0]->mpCamera->extra_YRot += GSpinSpeed;
                         if (GSkater[1] != 0)
                         {
-                            reinterpret_cast<MainLogicSkater *>(GSkater[1])
-                                ->mpCamera->extra_YRot += spin;
+                            GSkater[1]->mpCamera->extra_YRot += GSpinSpeed;
                         }
                     }
                 }
@@ -2587,8 +2002,8 @@ void Game_Logic(void)
     Shatter_MaybeMakeGlassShatterSound();
     Panel_Update();
 
-    /* HORSE hands the front end player 1's pad: rotate Pad[0] -> TempPad,
-     * Pad[1] -> Pad[0], TempPad -> Pad[1] around the update, and back after. */
+    /* While the second HORSE player has the turn, swap the pad records around
+     * the front-end update so Pad[0] holds that player's controller. */
     if (GGame == 7 && GHorsePlayer == 1)
     {
         TempPad = Pad[0];
@@ -2630,12 +2045,15 @@ void Game_Logic(void)
 }
 
 /**
- * Game_Display__Fv
+ * Draws one game frame: updates the frame rate and time scale, renders the
+ * viewports and overlays, puts a black box behind the frame-rate counter
+ * when that cheat is on, and flashes the demo caption during the attract
+ * demo.  The in-level movie stream is serviced, decoding new data only when
+ * the level has a movie, a video-textured model was drawn this frame, and
+ * the game is one-player or HORSE; then the XA music is serviced.
  *
  * Address:   0x80035F9C
- * Mangled:   Game_Display__Fv
- * Demangled: Game_Display(void)
- *
+ * Game_Display(void)
  */
 void Game_Display(void)
 {
@@ -2665,15 +2083,12 @@ void Game_Display(void)
 }
 
 /**
- * MainLoop_End__Fv
+ * Paces the frame: pauses if no vblank has passed since GStartTime,
+ * renders, pauses again if only one has passed, then records the
+ * new GStartTime and polls the host.
  *
- * Address:   0x800360A0, Size: 112 bytes (28 instructions)
- * Mangled:   MainLoop_End__Fv
- * Demangled: MainLoop_End(void)
- *            Keeps the frame loop aligned to the original two-vblank cadence.
- *            Synchronizes frame timing: pauses if Vblanks matches GStartTime, renders,
- *            pauses if 1-behind, updates GStartTime, polls host.
- *
+ * Address:   0x800360A0
+ * MainLoop_End(void)
  */
 int MainLoop_End(void)
 {
@@ -2682,7 +2097,7 @@ int MainLoop_End(void)
         Pause(1);
     }
     Db_Render();
-    if (Vblanks == GStartTime + 1)
+    if (Vblanks == GStartTime + 1u)
     {
         Pause(1);
     }
@@ -2692,14 +2107,42 @@ int MainLoop_End(void)
 }
 
 /**
- * PlayAway__Fv
+ * The memory report is absent. Its labels survive in two sections, with
+ * the writable arrays in small data and the other strings in read-only data.
+ */
+static const char memoryRow[] = "%5d,%03d - %s (%d%%)\n";
+static const char memoryHeader[] = "\nMEMORY USAGE  (1K = 1000 bytes\n\n";
+static char systemArea[] = "System Area";
+static char code[] = "Code";
+static char polyBuffers[] = "2 Poly Buffers ";
+static char orderingTables[] = "2 OTs";
+static char tricksFile[] = "Tricks.bin";
+static char triggerFile[] = ".TRG file";
+static char classUsage[] = "CClass usage";
+static const char tablesAndVariables[] = "Tables and Variables";
+static const char commandPointUsage[] = "Command Point usage";
+static char palettes[] = "Palletes";
+static char packRegions[] = "Pack Regions";
+static char textureInfo[] = "Texture Info";
+static char vabHeaders[] = "VAB Headers";
+static const char bitEffects[] = "Bits effects (glows, fringes)";
+static const char skater1Decompress[] = "Skater 1 Decompress Buffer";
+static const char skater1Replay[] = "Skater 1 Video Replay buffer";
+static const char skater2Decompress[] = "Skater 2 Decompress Buffer";
+static const char skater2Replay[] = "Skater 2 Video Replay buffer";
+static const char otherHeap[] = "Other Heap Usage";
+static char divider[] = "---------\n";
+static char freeMemory[] = "Free Memory";
+
+/**
+ * Plays a level: initializes the game, then runs the system logic, game logic
+ * and display each frame until EndCode is set, and finally unloads the trick
+ * table, re-enables both pad ports, finishes spooling, resets the display
+ * buffers and stops the crowd.
  *
  * Address:   0x80036110
- * Mangled:   PlayAway__Fv
- * Demangled: PlayAway(void)
- *
+ * PlayAway(void)
  */
-// Runs the main gameplay loop until EndCode requests shutdown.
 void PlayAway(void)
 {
     Game_Init();
@@ -2727,27 +2170,31 @@ done:
     Crowd_Stop();
 }
 
+/** Set when the build runs from the demo disk; unused. */
+int DemoDiskMode = 0;
+
+#include "FRONTSPLASH.h"
+
 /**
  * Initializes the game systems, plays the startup movies, and enters the
  * front end before displaying the high-resolution title screen.
  *
  * Address: 0x800361D8
- * Mangled: main
  *
  * @return 0 after the title-screen flow finishes
  */
 int main(void)
 {
-    printf(MainAddressViewOwners::s_xxx_main_800d976c);
-    printf(DAT_800d9778);
+    printf("xxx main\n");
+    printf("9,");
     Options_Init();
-    printf(DAT_800d977c);
+    printf("10,");
     Career_Init();
-    printf(DAT_800d9780);
+    printf("11,");
     Init_AtStart();
-    printf(DAT_800d9784);
+    printf("12,");
     Init_Restart(PACK512x240, 16);
-    printf(DAT_800d9788);
+    printf("13\n");
     Db_Init();
 
     Pad_Update();
@@ -2771,36 +2218,7 @@ int main(void)
         GameFMV_PlayMovie(-25);
     }
 
-    Front_DisplayScreen(MainAddressViewOwners::s_s2bgd0_bmp_800d978c);
-
-    Pad_Update();
-    int i = 0;
-    Pad[0].Start.Triggered = 0;
-    Pad[0].X.Triggered = 0;
-    Pad[1].Start.Triggered = 0;
-    Pad[1].X.Triggered = 0;
-
-    while (true)
-    {
-        Pause(1);
-        Pad_Update();
-        if (Pad[0].Start.Triggered ||
-            Pad[0].X.Triggered ||
-            Pad[1].Start.Triggered ||
-            Pad[1].X.Triggered)
-        {
-            break;
-        }
-        if (++i >= 120)
-        {
-            break;
-        }
-    }
-
-    Pad[0].Start.Triggered = 0;
-    Pad[0].X.Triggered = 0;
-    Pad[1].Start.Triggered = 0;
-    Pad[1].X.Triggered = 0;
+    FRONT_SHOW_SPLASH("s2bgd0.bmp", 120);
 
     FrontEnd2_Main();
 
@@ -2842,11 +2260,16 @@ int main(void)
 }
 
 /**
- * LaunchGame__Fv
+ * Starts gameplay from the front end.  Holding R1 selects the two-player
+ * GGame 8 mode.  The display and game systems are reinitialized with the
+ * startup save state preserved, the loading screen runs and the game is
+ * loaded; backing out of the load returns to the front end instead.  The
+ * level is then played until it ends, being rebuilt and replayed whenever
+ * it ends with ENDCODE_TWEAKJUMP.  Any other end code shows the
+ * s2market.bmp screen for up to 480 frames or until Start or X is pressed.
  *
  * Address:   0x8003651C
- * Mangled:   LaunchGame__Fv
- * Demangled: LaunchGame(void)
+ * LaunchGame(void)
  *
  * @return 0
  */
@@ -2921,7 +2344,7 @@ play_game:
     switch (EndCode)
     {
     case ENDCODE_TWEAKJUMP:
-        printf(Main_endCodeTweakJumpMessage);
+        printf("ENDCODE_TWEAKJUMP\n");
         Init_Cleanup(GenerateLevel ? 2 : 1);
         Trig_ParseTRGFile();
         Rail_CreateRails();
@@ -2930,49 +2353,23 @@ play_game:
         goto play_game;
 
     default:
-        printf(Main_notEndCodeTweakJumpMessage);
+        printf("not .... ENDCODE_TWEAKJUMP\n");
         Panel_Uninit();
         Init_Restart(PACK512x240, 16);
         Db_Init();
         GNumberOfPlayers = 1;
-        Front_DisplayScreen(MainAddressViewOwners::s_s2market_bmp_800d9798);
-        Pad_Update();
-
-        Pad[0].Start.Triggered = 0;
-        Pad[0].X.Triggered = 0;
-        Pad[1].Start.Triggered = 0;
-        Pad[1].X.Triggered = 0;
-
-        int i = 0;
-        while (i < 480)
-        {
-            Pause(1);
-            Pad_Update();
-            if (Pad[0].Start.Triggered ||
-                Pad[0].X.Triggered ||
-                Pad[1].Start.Triggered ||
-                Pad[1].X.Triggered)
-            {
-                break;
-            }
-            ++i;
-        }
-
-        Pad[0].Start.Triggered = 0;
-        Pad[0].X.Triggered = 0;
-        Pad[1].Start.Triggered = 0;
-        Pad[1].X.Triggered = 0;
+        FRONT_SHOW_SPLASH("s2market.bmp", 480);
     }
 
     return 0;
 }
 
-    /** Uppercase digits used by the checksum/debug formatting helpers. */
-    char HexDigits[17] __attribute__((section(".data"))) =
+    /** Sixteen letters used as the digits of the encoded check string. */
+    char HexDigits[17] =
         "ABCFHJKLMNPSTVXY";
 
     /** Short controller scripts used by the attract-mode demo. */
-    SDemo pLittleDemo[4] __attribute__((section(".data"))) =
+    SDemo pLittleDemo[4] =
     {
         {5, 5, 10, 1},
         {5, 5, 0, 1},
@@ -2980,56 +2377,44 @@ play_game:
         {10, 0xffff, 0, 0},
     };
 
-    /** Full-screen viewport used by the Apocalypse camera mode. */
-    SViewport ApocalypseViewport __attribute__((section(".data"))) =
-        {0x200, 0xf0, 0, 0, 10, 30000, 0, 0, 0, 0};
+    /** Full-screen viewport used by the single-screen mode (ViewportMode 0). */
+    SViewport ApocalypseViewport =
+        {512, 240, 0, 0, 10, 30000, 0, 0, 0, 0};
 
     /** Left half of the two-player horizontal layout. */
-    SViewport LeftViewport __attribute__((section(".data"))) =
-        {0xfe, 0xf0, 0, 0, 10, 30000, 0, 0, 0, 0};
+    SViewport LeftViewport =
+        {254, 240, 0, 0, 10, 30000, 0, 0, 0, 0};
 
     /** Right half of the two-player horizontal layout. */
-    SViewport RightViewport __attribute__((section(".data"))) =
-        {0x200, 0xf0, 0x102, 0, 10, 30000, 0, 0, 0, 0};
+    SViewport RightViewport =
+        {512, 240, 258, 0, 10, 30000, 0, 0, 0, 0};
 
     /** Top half of the two-player vertical layout. */
-    SViewport TopViewport __attribute__((section(".data"))) =
-        {0x200, 0x76, 0, 0, 10, 30000, 0, 0, 0, 0};
+    SViewport TopViewport =
+        {512, 118, 0, 0, 10, 30000, 0, 0, 0, 0};
 
     /** Bottom half of the two-player vertical layout. */
-    SViewport BottomViewport __attribute__((section(".data"))) =
-        {0x200, 0xf0, 0, 0x7a, 10, 30000, 0, 0, 0, 0};
+    SViewport BottomViewport =
+        {512, 240, 0, 122, 10, 30000, 0, 0, 0, 0};
 
     /** Top-left quadrant of the four-way layout. */
-    SViewport TopLeftViewport __attribute__((section(".data"))) =
-        {0x100, 0x78, 0, 0, 10, 30000, 0, 0, 0, 0};
+    SViewport TopLeftViewport =
+        {256, 120, 0, 0, 10, 30000, 0, 0, 0, 0};
 
     /** Bottom-right quadrant of the four-way layout. */
-    SViewport BottomRightViewport __attribute__((section(".data"))) =
+    SViewport BottomRightViewport =
         {0x200, 0xf0, 0x100, 0x78, 10, 30000, 0, 0, 0, 0};
 
     /** Enlarged top-left viewport used by asymmetric layouts. */
-    SViewport TopLeftBigViewport __attribute__((section(".data"))) =
-        {0x130, 0x98, 0, 0, 10, 30000, 0xd55, 0, 0, 0};
+    SViewport TopLeftBigViewport =
+        {304, 152, 0, 0, 10, 30000, 3413, 0, 0, 0};
 
     /** Small bottom-right viewport paired with TopLeftBigViewport. */
-    SViewport BottomRightBigViewport __attribute__((section(".data"))) =
+    SViewport BottomRightBigViewport =
         {0x200, 0xf0, 0xd0, 0x58, 10, 30000, 0, 0, 0, 0};
 
     /** Persistent career/save state, zeroed at startup. */
-    SCareer GCareer __attribute__((section(".data"))) = {};
+    SCareer GCareer = {};
 
     /** Temporary controller state used while remapping or restoring input. */
-    SControl TempPad __attribute__((section(".data"))) = {};
-
-
-/**
- * Starts an animation over an explicit frame range with the default playback
- * speed and no transition.
- */
-
-
-/**
- * Starts an animation over an explicit frame range with the default playback
- * speed and a caller-selected transition.
- */
+    SControl TempPad = {};

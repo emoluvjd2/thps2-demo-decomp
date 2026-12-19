@@ -1,31 +1,22 @@
-// RAIL.cpp -- Reconstructed translation unit
-// Original: RAIL.CPP
-// Functions: 16
-// Address range: 0x8005086C - 0x800515EC
-//
-// Compiled with cc1plus (GCC 2.91.66-psx). Compiler auto-mangles symbol names.
+// RAIL.cpp -- Rail node queries, rail construction, and skater rail acquisition.
+// Object: RAIL.CPP, text 0x8005086C-0x800515EC
 
-#define RAIL_OWNER_DECLARATIONS
 #include "RAIL.h"
-#undef RAIL_OWNER_DECLARATIONS
 #include "MAIN.h"
 #include "MEM.h"
 #include "M3DZONE.h"
 #include "M3DUTILS.h"
-#define M3DCOLIJ_LAYOUT_PREREQUISITES
-#define M3DCOLIJ_OWNER_LAYOUT
 #include "M3DCOLIJ.h"
-#undef M3DCOLIJ_OWNER_LAYOUT
-#undef M3DCOLIJ_LAYOUT_PREREQUISITES
 
-// Owner-local layouts used while recovering this translation unit.
-// Keep these slices local until the same fields are proven by other owners.
-#include "RAIL.h"
-#define OB_LAYOUT_ONLY
-#define OB_OWNER_LAYOUT
-#include "OB.h"
-#undef OB_OWNER_LAYOUT
-#undef OB_LAYOUT_ONLY
+// The skater body classes.
+#include "CSUPER.h"
+#include "CBRUCE.h"
+#include "PAD.h"
+#include "CAREER.h"
+#include "TRIG.h"
+#include "MIPS.h"
+#include "CVECTOROPS.h"
+#include "MECHLIST.h"
 
 enum { RAIL_NODE_CAPACITY = 2000 };
 enum {
@@ -43,200 +34,32 @@ enum {
     RAIL_SNAP_DISTANCE = 100 << 12
 };
 
-/* Target-order address formation used while filling the lookup table. */
-#define RAIL_LOOKUP_ADDRESS(nodes) ((int)(nodes))
-#define RAIL_LOOKUP_AT_ADDRESS(address) ((NodeSort *)(address))
+// Globals
+CRail *RailList = 0;
+NodeSort *RailNodeLookup;
+int TotalRailNodes;
 
-/*
- * Preserve the target's store-before-copy schedule when publishing the final
- * count. Straight assignments commute these two instructions under GCC 2.91.
- */
-#define RAIL_PUBLISH_NODE_COUNT(count, savedCount) \
-    ((TotalRailNodes = (count)) ? ((savedCount) = (count)) \
-                                : ((savedCount) = (count)))
-
-/** Virtual prefix used to retire an allocated rail segment. */
-struct RailVTable {
-    void (*reserved0)(CRail *rail);
-    void (*reserved1)(CRail *rail);
-    void (*destroy)(CRail *rail, int flags);
-};
-
-/** Alias-compatible view of the two list links used during insertion. */
-struct RailLinkAlias {
-    unsigned char prefix[32];
-    CRail *previous;
-    CRail *next;
-};
-
-#define RAIL_LINK_ALIAS_OFFSET(member) \
-    ((unsigned int)&((RailLinkAlias *)0)->member)
-#define RAIL_PREVIOUS_LINK_ALIAS(rail) \
-    (*(CRail **)((unsigned char *)(rail) + \
-                 RAIL_LINK_ALIAS_OFFSET(previous)))
-#define RAIL_NEXT_LINK_ALIAS(rail) \
-    (*(CRail **)((unsigned char *)(rail) + RAIL_LINK_ALIAS_OFFSET(next)))
-
-typedef char rail_previous_alias_offset_check[
-    ((unsigned int)&((RailLinkAlias *)0)->previous ==
-     (unsigned int)&((CRail *)0)->mpPrevious) ? 1 : -1];
-typedef char rail_next_alias_offset_check[
-    ((unsigned int)&((RailLinkAlias *)0)->next ==
-     (unsigned int)&((CRail *)0)->mpNext) ? 1 : -1];
-typedef char rail_node_sort_size_check[
-    (sizeof(NodeSort) == 4) ? 1 : -1];
-typedef char rail_object_size_check[
-    (sizeof(CRail) == 40) ? 1 : -1];
-
-/** Dispatch destruction through CRail's named virtual slot. */
-static inline void Rail_Destroy(CRail *rail) {
-    RailVTable *vtable = (RailVTable *)rail->vtable;
-    vtable->destroy(rail, 3);
-}
-
-/*
- * The destructor's first vtable write must retain the original all-types alias
- * edge against RailList; otherwise GCC hoists it ahead of the target prologue.
- */
-#define RAIL_VTABLE_ALIAS(object) (*(int **)(object))
-
-/** The triangle-button prefix read by the rail acquisition pass. */
-struct SControlRailOwner {
-    u8 TrianglePressed;
-};
-
-/** Physics states referenced by the rail-acquisition height filter. */
-enum EPhysicsStateRailOwner {
-    PHYSICS_ON_GROUND_RAIL_OWNER = 0,
-    PHYSICS_ON_INVISIBLE_RAIL_OWNER = 2
-};
-
-/**
- * CBruce slice covering the movement and rail state consumed by RAIL.cpp.
- *
- * Field offsets come from original/MAIN_STRUCTS.h and are independently
- * visible in Rail_Update's target loads and stores.
- */
-struct CBruceRailOwner {
-    struct CSuperOwner CSuper;
-    u8 pad_to_mRail_LedgeType[3228 - sizeof(struct CSuperOwner)];
-    int mRail_LedgeType;
-    int mRail_Direction;
-    u8 pad_to_mPad[3508 - 3236];
-    struct SControlRailOwner *mPad;
-    u8 pad_to_mRailInhibit[3692 - 3512];
-    int mRailInhibit;
-    u8 pad_to_mRailType[3780 - 3696];
-    int mRailType;
-    int mOnRail;
-    int mStickToRail;
-    int mLastRailStart;
-    int mCurrentRailStart;
-    int mCurrentRailSegment;
-    int mDistToCurrentRail;
-    struct CVector mRailPos;
-    struct CVector mRailDir;
-    int mDontStickTimer;
-    int mSameRailTimer;
-    int mDontStickRail;
-    u8 pad_to_mInBail[3964 - 3844];
-    int mInBail;
-    u8 pad_to_mPhysicsState[4204 - 3968];
-    EPhysicsStateRailOwner mPhysicsState;
-    u8 pad_to_mFront[4256 - 4208];
-    struct CVector mFront;
-};
-
-typedef char CBruceRailOwner_minimum_size_check[
-    (sizeof(struct CBruceRailOwner) == 4268) ? 1 : -1];
-
-#define CAREER_OWNER_LAYOUT
-#include "CAREER.h"
-#undef CAREER_OWNER_LAYOUT
-#define OB_LAYOUT_ONLY
-#define OB_OWNER_LAYOUT
-#include "OB.h"
-#undef OB_OWNER_LAYOUT
-#undef OB_LAYOUT_ONLY
-#include "TRIG.h"
-#include "MIPS.h"
-
-// === External function declarations ===
-namespace RailVectorAbi
-{
-extern "C" void __pl__FRC7CVectorT0(
-    CVector *, const CVector &, const CVector &);
-}
-#define CVector_AddRefs_rail RailVectorAbi::__pl__FRC7CVectorT0
-#define M3DMATHS_ABI_ONLY
-#define M3DMATHS_DECLARE_VECTOR_SUBTRACT
-#define M3DMATHS_VECTOR_SUBTRACT_DECLARATION \
-    extern void CVector_SubRefs_rail( \
-        CVector *, const CVector &, const CVector &)
-#include "M3DMATHS.h"
-#undef M3DMATHS_ABI_ONLY
-#include "CVECTOROPS.h"
-
-// === Extern "C" gp-relative globals ===
-// GCC 2.x emits a private copy of `CClass::~CClass` beside a private base
-// vtable in every owner that derives from CClass.  `MAIN.SYM` records 25 such
-// `_._6CClass` copies and names no base vtable, so both are file-local here.
-// The address-qualified target spelling is also a legal private C identifier.
-extern "C" {
-static void __DOT__6CClass_80051EDC(CClass *self, int flags);
-}
-
-// C++ forbids taking a destructor's address, so the public vtable slot uses an
-// addressable declaration of the symbol this owner already defines.
-void Rail_DestructorAbi(CRail *self, int flags)
-    asm("_._5CRail");
-
-// Three consecutive eight-byte-aligned small-data words per vtable rather than
-// arrays, so -G8 still yields the target's `addiu $vX, $gp, off` form.
-int __vt_5CRail
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Rail_VTableIndex = 0;
-static void (*Rail_VTableDtor)(CRail *, int) = Rail_DestructorAbi;
-
-static int Rail_BaseVTableWord
-    __attribute__((section(".sdata"), aligned(8))) = 0;
-static int Rail_BaseVTableIndex = 0;
-static void (*Rail_BaseVTableDtor)(CClass *, int) =
-    __DOT__6CClass_80051EDC;
-
-// === External function declarations ===
-// Const-qualified view of the same object.  The lookup-table base read in
-// CRail::CRail must float above the bounding-box stores; through the plain
-// declaration cc1plus keeps a may-alias edge from `this->mBBox*` to the global
-// load and pins it just before its use.  A const object is RTX_UNCHANGING, so
-// the edge disappears and the load lands where the original has it.
-extern short **const OffsetList_c asm("OffsetList")
-    __attribute__((section(".data")));
-#include "MECHLIST.h"
-
-// === Owner-local free function declarations ===
+// Prototypes
 int GetIndexOfNode(unsigned short node);
 void SetupLookup(void);
 
-// === Function implementations (address order) ===
+// Functions
 
 /**
- * Rail_Flags__FUs
+ * Returns a node's rail flag word.
  *
  * Address:   0x8005086C
- * Mangled:   Rail_Flags__FUs
- * Demangled: Rail_Flags(unsigned short)
+ * Rail_Flags(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return The stored rail flags, or zero when the node has no rail definition.
  */
 unsigned short Rail_Flags(unsigned short Node)
 {
     CVector Dummy;
-    // MAIN.SYM records pRailDef as signed because -1 is the absent-rail
-    // sentinel in the payload returned through the canonical unsigned API.
-    short *pRailDef = reinterpret_cast<short *>(
-        Trig_GetPosition(Dummy, Node));
+    // The flag word is three shorts into the node's rail definition; -1 marks
+    // a node without one.
+    short *pRailDef = (short *)Trig_GetPosition(Dummy, Node);
     pRailDef += 3;
     if (*pRailDef == -1)
         return 0;
@@ -244,22 +67,19 @@ unsigned short Rail_Flags(unsigned short Node)
 }
 
 /**
- * Rail_FlagsPointer__FUs
+ * Returns a pointer to a node's rail flag word, so callers can modify it.
  *
  * Address:   0x800508A8
- * Mangled:   Rail_FlagsPointer__FUs
- * Demangled: Rail_FlagsPointer(unsigned short)
+ * Rail_FlagsPointer(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return The mutable rail-flag word, or null when no definition is present.
  */
 unsigned short *Rail_FlagsPointer(unsigned short Node)
 {
     CVector Dummy;
-    // Keep the signed MAIN.SYM view for the -1 sentinel; callers receive the
-    // same storage through this function's unsigned-word interface.
-    short *pRailDef = reinterpret_cast<short *>(
-        Trig_GetPosition(Dummy, Node));
+    // Same lookup as Rail_Flags; -1 marks a node without a rail definition.
+    short *pRailDef = (short *)Trig_GetPosition(Dummy, Node);
     pRailDef += 3;
     if (*pRailDef == -1)
         return 0;
@@ -267,14 +87,12 @@ unsigned short *Rail_FlagsPointer(unsigned short Node)
 }
 
 /**
- * Rail_IsRailNode__FUs
+ * Check whether a node is rail terrain and is enabled for the active players.
  *
  * Address:   0x800508E4
- * Mangled:   Rail_IsRailNode__FUs
- * Demangled: Rail_IsRailNode(unsigned short)
- *            Check whether a node is rail terrain and is enabled for the active players.
+ * Rail_IsRailNode(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return Nonzero when the node is rail terrain enabled for this player count.
  */
 int Rail_IsRailNode(unsigned short Node)
@@ -304,13 +122,12 @@ active_rail:
 }
 
 /**
- * Rail_GetLink__FUss
+ * Returns one of a node's trigger links.
  *
  * Address:   0x80050964
- * Mangled:   Rail_GetLink__FUss
- * Demangled: Rail_GetLink(unsigned short, short)
+ * Rail_GetLink(unsigned short, short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @param Link  Zero-based link index.
  * @return The linked trigger-node identifier.
  */
@@ -321,13 +138,12 @@ unsigned short Rail_GetLink(unsigned short Node, short Link)
 }
 
 /**
- * Rail_NumLinks__FUs
+ * Returns how many trigger links a node has.
  *
  * Address:   0x8005099C
- * Mangled:   Rail_NumLinks__FUs
- * Demangled: Rail_NumLinks(unsigned short)
+ * Rail_NumLinks(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return Number of links stored on the trigger node.
  */
 unsigned short Rail_NumLinks(unsigned short Node)
@@ -337,18 +153,18 @@ unsigned short Rail_NumLinks(unsigned short Node)
 }
 
 /**
- * Rail_NextNode__FUs
+ * Returns the next node along a rail: the last linked node that is an active,
+ * enabled rail node.
  *
  * Address:   0x800509C0
- * Mangled:   Rail_NextNode__FUs
- * Demangled: Rail_NextNode(unsigned short)
+ * Rail_NextNode(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return The last enabled rail link, or zero when none exists.
  */
 unsigned short Rail_NextNode(unsigned short Node)
 {
-    int Links = Rail_NumLinks(Node);
+    unsigned short Links = Rail_NumLinks(Node);
     int Link = 0;
     int NextRailNode;
 
@@ -360,7 +176,7 @@ unsigned short Rail_NextNode(unsigned short Node)
     NextRailNode = 0;
     for (Link = 0; Link < Links; Link++)
     {
-        unsigned short linkedNode = Rail_GetLink(Node, (short)Link);
+        unsigned short linkedNode = Rail_GetLink(Node, Link);
 
         if (Rail_IsRailNode(linkedNode))
         {
@@ -375,13 +191,13 @@ unsigned short Rail_NextNode(unsigned short Node)
 }
 
 /**
- * Rail_PrevNode__FUs
+ * Returns the previous node along a rail by searching every node for one whose
+ * next node is `Node`.
  *
  * Address:   0x80050A74
- * Mangled:   Rail_PrevNode__FUs
- * Demangled: Rail_PrevNode(unsigned short)
+ * Rail_PrevNode(unsigned short)
  *
- * @param Node  Rail / graph node identifier.
+ * @param Node  Index of the trigger node in OffsetList.
  * @return The rail node whose next link reaches `Node`, or zero if absent.
  */
 unsigned short Rail_PrevNode(unsigned short Node)
@@ -389,9 +205,9 @@ unsigned short Rail_PrevNode(unsigned short Node)
     int Prev;
     for (Prev = 1; Prev < NumNodes; Prev++)
     {
-        if (Rail_IsRailNode((unsigned short)Prev))
+        if (Rail_IsRailNode(Prev))
         {
-            if (Rail_NextNode((unsigned short)Prev) == Node)
+            if (Rail_NextNode(Prev) == Node)
             {
                 return (unsigned short)Prev;
             }
@@ -401,13 +217,12 @@ unsigned short Rail_PrevNode(unsigned short Node)
 }
 
 /**
- * Rail_KillRail__Fi
+ * Destroys the first rail that contains the given node.
  *
  * Address:   0x80050AF8
- * Mangled:   Rail_KillRail__Fi
- * Demangled: Rail_KillRail(int)
+ * Rail_KillRail(int)
  *
- * @param node  Rail / graph node identifier.
+ * @param node  Index of the trigger node to search for.
  */
 void Rail_KillRail(int node)
 {
@@ -419,15 +234,14 @@ void Rail_KillRail(int node)
         {
             if (CurrentNode == node)
             {
-                // Retain the source-level null guard visible in the target
-                // control flow around the virtual destructor call.
+                // This rail contains the node: destroy the whole rail.
                 if (pRail != 0)
                 {
-                    Rail_Destroy(pRail);
+                    delete pRail;
                 }
                 return;
             }
-            int NextNode = Rail_NextNode((unsigned short)CurrentNode);
+            int NextNode = Rail_NextNode(CurrentNode);
             if (NextNode == 0)
                 break;
             if (NextNode == pRail->mStartNode)
@@ -442,10 +256,9 @@ void Rail_KillRail(int node)
  * Finds a rail node's 1-based index in RailNodeLookup.
  *
  * Address:   0x80050B98
- * Mangled:   GetIndexOfNode__FUs
- * Demangled: GetIndexOfNode(unsigned short)
+ * GetIndexOfNode(unsigned short)
  *
- * @param node  Rail / graph node identifier.
+ * @param node  Index of the trigger node to find.
  * @return The 1-based lookup index, or 0 when the node is absent.
  */
 int GetIndexOfNode(unsigned short node)
@@ -469,12 +282,10 @@ int GetIndexOfNode(unsigned short node)
 }
 
 /**
- * SetupLookup__Fv
+ * Build the rail-node lookup table and record each rail node's previous index.
  *
  * Address:   0x80050BFC
- * Mangled:   SetupLookup__Fv
- * Demangled: SetupLookup(void)
- *            Build the rail-node lookup table and record each rail node's previous index.
+ * SetupLookup(void)
  */
 void SetupLookup(void)
 {
@@ -483,48 +294,36 @@ void SetupLookup(void)
 
     RailNodeLookup = static_cast<NodeSort *>(
         Mem_New(RAIL_NODE_CAPACITY * sizeof(NodeSort), 1, 1));
-    r = 1;
 
+    // Index zero means that a node has no rail link.
+    r = 1;
     for (n = 0; n < NumNodes; n++)
     {
         if (Rail_IsRailNode(n))
         {
-            int offset = r * sizeof(NodeSort);
+            RailNodeLookup[r].nodeNum = n;
+            RailNodeLookup[r].prevNodeIndex = 0;
             r++;
-            int base = RAIL_LOOKUP_ADDRESS(RailNodeLookup);
-            NodeSort *p = RAIL_LOOKUP_AT_ADDRESS(offset + base);
-            p->nodeNum = n;
-            p->prevNodeIndex = 0;
         }
     }
-
-    int total;
-    RAIL_PUBLISH_NODE_COUNT(r, total);
+    TotalRailNodes = r;
     RailNodeLookup[0].nodeNum = 0;
 
-    r = 1;
-    if (r < total)
+    for (r = 1; r < TotalRailNodes; r++)
     {
-        do
+        int next_r = GetIndexOfNode(Rail_NextNode(RailNodeLookup[r].nodeNum));
+        if (next_r)
         {
-            unsigned short node = RailNodeLookup[r].nodeNum;
-            int next_r = GetIndexOfNode(Rail_NextNode(node));
-            if (next_r)
-            {
-                RailNodeLookup[next_r].prevNodeIndex = r;
-            }
-            r++;
-        } while (r < TotalRailNodes);
+            RailNodeLookup[next_r].prevNodeIndex = r;
+        }
     }
 }
 
 /**
- * Rail_CreateRails__Fv
+ * Normalize rail trigger nodes, build lookup links, and instantiate rail objects.
  *
  * Address:   0x80050CF8
- * Mangled:   Rail_CreateRails__Fv
- * Demangled: Rail_CreateRails(void)
- *            Normalize rail trigger nodes, build lookup links, and instantiate rail objects.
+ * Rail_CreateRails(void)
  */
 void Rail_CreateRails(void)
 {
@@ -550,7 +349,7 @@ void Rail_CreateRails(void)
                 }
             }
             Node++;
-        } while ((int)Node < total);
+        } while (Node < total);
     }
 
     rail_num = 1;
@@ -603,36 +402,32 @@ next_node:
             }
 
             Node++;
-        } while ((int)Node < NumNodes);
+        } while (Node < NumNodes);
     }
 
     Mem_Delete(RailNodeLookup);
 }
 
 /**
- * Rail_Init__Fv
+ * Destroy each CRail instance and clear the global list head.
  *
  * Address:   0x80050EC4
- * Mangled:   Rail_Init__Fv
- * Demangled: Rail_Init(void)
- *            Destroy each CRail instance and clear the global list head.
+ * Rail_Init(void)
  */
 void Rail_Init(void)
 {
     while (RailList != 0)
     {
-        Rail_Destroy(RailList);
+        delete RailList;
     }
     RailList = 0;
 }
 
 /**
- * Rail_DeleteAll__Fv
+ * Destroys every rail on the rail list.
  *
  * Address:   0x80050F0C
- * Mangled:   Rail_DeleteAll__Fv
- * Demangled: Rail_DeleteAll(void)
- *
+ * Rail_DeleteAll(void)
  */
 void Rail_DeleteAll(void)
 {
@@ -642,11 +437,10 @@ void Rail_DeleteAll(void)
         do
         {
             CRail *pNext = pRail->mpNext;
-            // The original loop guards each virtual call independently even
-            // though the enclosing condition already proved this iteration.
+            // pNext was read first because destroying a rail unlinks it.
             if (pRail != 0)
             {
-                Rail_Destroy(pRail);
+                delete pRail;
             }
             pRail = pNext;
         } while (pRail != 0);
@@ -654,46 +448,40 @@ void Rail_DeleteAll(void)
 }
 
 /**
- * Reconstruct a rail from its linked trigger nodes.
+ * Builds a rail by following the linked trigger nodes from its first node.
+ * Links the rail into RailList, records its type and bounding box, marks each
+ * visited node as belonging to a rail, and disables spans that fail the
+ * collision check.
  *
  * Address:   0x80050F60
- * Mangled:   __5CRaili
- * Demangled: CRail::CRail(int)
+ * CRail::CRail(int)
  *
+ * @param node_index  Index of the rail's first trigger node in OffsetList.
  */
 CRail::CRail(int node_index)
 {
     CVector NodePos;
 
-    vtable = &__vt_5CRail;
-
-    // Insert this rail at the head of the global doubly linked list.  Holding
-    // the old head in a local is what lets `mStartNode` be stored before the
-    // link fields without forcing a reload of the global: with a direct
-    // `mpNext = RailList` the store to `this->mStartNode` may alias the global
-    // pointer and GCC re-reads it.
+    // Insert this rail at the head of the global doubly linked list.
     CRail *head = RailList;
     if (head != 0)
         head->mpPrevious = this;
     mStartNode = node_index;
-    RAIL_NEXT_LINK_ALIAS(this) = head;
-    RAIL_PREVIOUS_LINK_ALIAS(this) = 0;
+    mpNext = head;
+    mpPrevious = 0;
     RailList = this;
 
-    // Reading the member back (rather than reusing `node_index`) makes the
-    // zero-extended call argument depend on the `sh` above, so cc1plus emits
-    // the `andi` at the call instead of hoisting it over the list insertion.
-    mType = Rail_Flags((unsigned short)mStartNode) & RAIL_TYPE_MASK;
+    // The rail type is the low four bits of the first node's flags.
+    mType = Rail_Flags(mStartNode) & RAIL_TYPE_MASK;
 
     // Build a bounding box while marking every member node as processed.
     mBBoxMin.vx = mBBoxMin.vy = mBBoxMin.vz = RAIL_COORD_MAX;
     mBBoxMax.vx = mBBoxMax.vy = mBBoxMax.vz = RAIL_COORD_MIN;
 
-    // MAIN.SYM places NodePos outside the traversal and the collision-query
-    // values in the successful-link block below. Those lifetimes also recover
-    // the target's stack slots for every named local and aggregate temporary.
+    // Node type 11 marks a rail node already assigned to a rail; type 10 is
+    // an unassigned one (see Rail_CreateRails).
     int CurrentNode = mStartNode;
-    *OffsetList_c[CurrentNode] = 11;
+    *OffsetList[CurrentNode] = 11;
 
     do
     {
@@ -713,15 +501,15 @@ CRail::CRail(int node_index)
         if (NodePos.vz > mBBoxMax.vz)
             mBBoxMax.vz = NodePos.vz;
 
-        NextNode = Rail_NextNode((unsigned short)CurrentNode);
+        NextNode = Rail_NextNode(CurrentNode);
         if (NextNode == 0)
             return;
 
         {
             /*
-             * The prototype validates each rail span against level collision.
-             * Bad spans are disabled through the high rail-flag bit instead of
-             * being admitted to the traversal loop.
+             * In a generated level each rail span is checked against level
+             * collision; a span that fails has its end node disabled through
+             * the high rail-flag bit, and the rail ends there.
              */
             CVector StartPos;
             CVector EndPos;
@@ -754,19 +542,8 @@ CRail::CRail(int node_index)
 
             if (GenerateLevel)
             {
-                // The first collision probe addresses line_info through its own
-                // pointer, which is invalidated before the retry probes below
-                // so each group re-forms the address the way the original does.
-                //
-                // The pointer belongs to the guarded block, not to the enclosing
-                // one.  Declared outside, its `addiu $s0, $sp, 0x70` joins the
-                // pre-branch block and the scheduler then ranks the `li $v0, 1`
-                // feeding the two collision-check stores above the
-                // `GenerateLevel` load, emitting the constant before the test.
-                // Declared here the address computation belongs to the guarded
-                // block, delayed-branch scheduling pulls it into the `beqz`
-                // delay slot, and the load moves ahead of the constant exactly
-                // as the original has it.
+                // Probe across the span's midpoint, perpendicular to the rail;
+                // if nothing is hit, probe again in the opposite direction.
                 SLineInfo *pLine = &line_info;
                 line_info.StartCoords.vx = MidPos.vx + Stick.vx;
                 line_info.StartCoords.vy = MidPos.vy;
@@ -788,10 +565,6 @@ CRail::CRail(int node_index)
                     M3dColij_InitLineInfo(pLine);
                     M3dZone_LineToItem(pLine, 1);
                 }
-                // Killing the pointer inside the guarded block (rather than
-                // after it) leaves nothing on the `GenerateLevel == 0` path, so
-                // jump threading forwards that edge past both retry blocks the
-                // way the original does.
                 pLine = 0;
             }
 
@@ -866,24 +639,20 @@ CRail::CRail(int node_index)
             CurrentNode = NextNode;
         }
         *OffsetList[CurrentNode] = 11;
-        NextNode = Rail_NextNode((unsigned short)CurrentNode);
+        NextNode = Rail_NextNode(CurrentNode);
     } while (CurrentNode != mStartNode);
 
 }
 
 /**
- * CRail::~CRail()
+ * Unlinks the rail from RailList.
  *
  * Address:   0x80051568
- * Mangled:   _._5CRail
- * Demangled: CRail::~CRail()
- *
+ * CRail::~CRail()
  */
 CRail::~CRail()
 {
-    CClass *base = this;
     CRail *head = RailList;
-    RAIL_VTABLE_ALIAS(this) = &__vt_5CRail;
     if (head == this)
     {
         RailList = mpNext;
@@ -902,18 +671,15 @@ CRail::~CRail()
             next->mpPrevious = mpPrevious;
         }
     }
-    base->vtable = &Rail_BaseVTableWord;
 }
 
 /**
- * Update the closest eligible rail for each active skater.
+ * Finds the closest eligible rail segment for every skater holding the grind
+ * button and records the rail direction, contact point, and ledge side needed
+ * by physics.
  *
  * Address:   0x800515EC
- * Mangled:   Rail_Update__Fv
- * Demangled: Rail_Update(void)
- *
- * Finds the closest eligible rail segment for every active skater and records
- * the rail direction, contact point, and ledge side needed by physics.
+ * Rail_Update(void)
  */
 void Rail_Update(void)
 {
@@ -934,12 +700,12 @@ void Rail_Update(void)
     CVector RailPos;
 
     // Multiple players share MechList, so inspect every skater body.
-    for (CBodyOwner *MLCopy = (CBodyOwner *)MechList; MLCopy != 0;
-         MLCopy = (CBodyOwner *)MLCopy->CItem.mNextItem)
+    for (CBody *MLCopy = MechList; MLCopy != 0;
+         MLCopy = (CBody *)MLCopy->mNextItem)
     {
-        CBruceRailOwner *pSkater = (CBruceRailOwner *)MLCopy;
+        CBruce *pSkater = (CBruce *)MLCopy;
 
-        if (!pSkater->mPad->TrianglePressed)
+        if (!pSkater->mPad->Triangle.Pressed)
         {
             pSkater->mRailInhibit = 0;
             continue;
@@ -951,12 +717,12 @@ void Rail_Update(void)
         if (pSkater->mRailInhibit)
             continue;
 
-        SkaterMin_vx = pSkater->CSuper.CBody.mOldPos.vx;
-        SkaterMin_vy = pSkater->CSuper.CBody.mOldPos.vy;
-        SkaterMin_vz = pSkater->CSuper.CBody.mOldPos.vz;
-        SkaterMax_vx = pSkater->CSuper.CBody.CItem.mPos.vx;
-        SkaterMax_vy = pSkater->CSuper.CBody.CItem.mPos.vy;
-        SkaterMax_vz = pSkater->CSuper.CBody.CItem.mPos.vz;
+        SkaterMin_vx = pSkater->mOldPos.vx;
+        SkaterMin_vy = pSkater->mOldPos.vy;
+        SkaterMin_vz = pSkater->mOldPos.vz;
+        SkaterMax_vx = pSkater->mPos.vx;
+        SkaterMax_vy = pSkater->mPos.vy;
+        SkaterMax_vz = pSkater->mPos.vz;
 
         if (SkaterMin_vx > SkaterMax_vx)
         {
@@ -1009,7 +775,7 @@ void Rail_Update(void)
             for (CurrentNode = pRail->mStartNode;;
                  CurrentNode = NextNode)
             {
-                NextNode = Rail_NextNode((unsigned short)CurrentNode);
+                NextNode = Rail_NextNode(CurrentNode);
                 if (NextNode == 0)
                     break;
 
@@ -1045,24 +811,23 @@ void Rail_Update(void)
                     SkaterMin_vz <= SegMax.vz)
                 {
                     Dist = M3dUtils_LineLineClosestPoints(
-                        (CVector *)&pSkater->CSuper.CBody.mOldPos,
-                        (CVector *)&pSkater->CSuper.CBody.CItem.mPos,
+                        &pSkater->mOldPos,
+                        &pSkater->mPos,
                         &SegFrom, &SegTo, &SkaterPos, &s, &RailPos, &t);
 
                     if (Dist < pSkater->mDistToCurrentRail)
                     {
                         if ((pSkater->mPhysicsState !=
-                                 PHYSICS_ON_GROUND_RAIL_OWNER &&
+                                 PHYSICS_ON_GROUND &&
                              pSkater->mPhysicsState !=
-                                 PHYSICS_ON_INVISIBLE_RAIL_OWNER) ||
-                            RailPos.vy >= pSkater->CSuper.CBody.CItem.mPos.vy)
+                                 PHYSICS_ON_INVISIBLE) ||
+                            RailPos.vy >= pSkater->mPos.vy)
                         {
-                            CVector SegDir;
+                            CVector SegDir = SegTo - SegFrom;
                             CVector SkaterVel;
                             int VelocityDotSegment;
 
-                            CVector_SubRefs_rail(&SegDir, SegTo, SegFrom);
-                            SkaterVel = *(CVector *)&pSkater->CSuper.CBody.mVel;
+                            SkaterVel = pSkater->mVel;
                             M3dUtils_NormaliseVector(&SegDir);
                             VelocityDotSegment =
                                 Mips_CVecDotProd(&SegDir, &SkaterVel);
@@ -1099,9 +864,8 @@ void Rail_Update(void)
 
                             if (!End)
                             {
-                                int ledge_left = 1;
                                 pSkater->mDistToCurrentRail = Dist;
-                                pSkater->mStickToRail = ledge_left;
+                                pSkater->mStickToRail = 1;
                                 pSkater->mCurrentRailStart = pRail->mStartNode;
                                 pSkater->mCurrentRailSegment = CurrentNode;
                                 pSkater->mRailPos = RailPos;
@@ -1115,25 +879,18 @@ void Rail_Update(void)
                                 CVector EndPos;
                                 CVector MidPos;
                                 CVector Stick;
-                                CVector result;
                                 int temp;
-                                SLineInfo line_info;
-                                int leftside;
-                                int rightside;
 
                                 Trig_GetPosition(StartPos, CurrentNode);
                                 Trig_GetPosition(EndPos, NextNode);
-                                int ledge_right = 2;
-                                CVector_AddRefs_rail(&result, StartPos, EndPos);
-                                MidPos = result;
+                                MidPos = StartPos + EndPos;
                                 MidPos /= 2;
                                 MidPos -= StartPos;
                                 MidPos /= 2;
                                 MidPos += StartPos;
                                 MidPos.vy -= RAIL_COLLISION_INSET;
 
-                                CVector_SubRefs_rail(&result, EndPos, StartPos);
-                                Stick = result;
+                                Stick = EndPos - StartPos;
                                 Stick.vy = 0;
                                 M3dUtils_NormaliseVector(&Stick);
                                 temp = Stick.vx;
@@ -1141,8 +898,12 @@ void Rail_Update(void)
                                 Stick.vz = -temp;
                                 Stick *= 10;
 
+                                SLineInfo line_info;
+                                int leftside;
+                                int rightside;
+
                                 line_info.pItem = 0;
-                                BulletCollisionCheck = ledge_left;
+                                BulletCollisionCheck = 1;
                                 Stick.vx *= 2;
                                 Stick.vz *= 2;
 
@@ -1154,7 +915,7 @@ void Rail_Update(void)
                                     MidPos.vy + RAIL_COLLISION_HEIGHT;
                                 line_info.EndCoords.vz = line_info.StartCoords.vz;
                                 M3dColij_InitLineInfo(&line_info);
-                                M3dZone_LineToItem(&line_info, ledge_left);
+                                M3dZone_LineToItem(&line_info, 1);
                                 leftside = line_info.pItem != 0;
 
                                 line_info.StartCoords.vx = MidPos.vx + Stick.vx;
@@ -1165,15 +926,15 @@ void Rail_Update(void)
                                     MidPos.vy + RAIL_COLLISION_HEIGHT;
                                 line_info.EndCoords.vz = line_info.StartCoords.vz;
                                 M3dColij_InitLineInfo(&line_info);
-                                M3dZone_LineToItem(&line_info, ledge_left);
+                                M3dZone_LineToItem(&line_info, 1);
                                 rightside = line_info.pItem != 0;
 
                                 if (leftside | rightside)
                                 {
                                     if (rightside)
-                                        pSkater->mRail_LedgeType = ledge_right;
+                                        pSkater->mRail_LedgeType = 2;
                                     if (leftside)
-                                        pSkater->mRail_LedgeType = ledge_left;
+                                        pSkater->mRail_LedgeType = 1;
                                 }
                                 else
                                 {
@@ -1188,7 +949,7 @@ void Rail_Update(void)
                                         MidPos.vy + RAIL_COLLISION_SHORT_HEIGHT;
                                     line_info.EndCoords.vz = line_info.StartCoords.vz;
                                     M3dColij_InitLineInfo(&line_info);
-                                    M3dZone_LineToItem(&line_info, ledge_left);
+                                    M3dZone_LineToItem(&line_info, 1);
                                     leftside = line_info.pItem != 0;
 
                                     line_info.StartCoords.vx = MidPos.vx + Stick.vx;
@@ -1199,17 +960,17 @@ void Rail_Update(void)
                                         MidPos.vy + RAIL_COLLISION_SHORT_HEIGHT;
                                     line_info.EndCoords.vz = line_info.StartCoords.vz;
                                     M3dColij_InitLineInfo(&line_info);
-                                    M3dZone_LineToItem(&line_info, ledge_left);
+                                    M3dZone_LineToItem(&line_info, 1);
                                     rightside = line_info.pItem != 0;
 
                                     if (leftside != rightside)
                                     {
                                         if (rightside)
                                             pSkater->mRail_LedgeType =
-                                                ledge_right;
+                                                2;
                                         if (leftside)
                                             pSkater->mRail_LedgeType =
-                                                ledge_left;
+                                                1;
                                     }
                                     else
                                     {
@@ -1226,17 +987,4 @@ void Rail_Update(void)
             }
         }
     }
-}
-
-// GCC emitted this private `CClass::~CClass` copy last in the owner's
-// text, so it stays at the end of the translation unit.
-extern "C" {
-static void __DOT__6CClass_80051EDC(CClass *self, int flags)
-{
-    self->vtable = &Rail_BaseVTableWord;
-    if (flags & 1)
-    {
-        CClass::operator delete(self);
-    }
-}
 }

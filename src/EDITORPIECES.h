@@ -1,13 +1,15 @@
 #ifndef EDITORPIECES_H
 #define EDITORPIECES_H
 
+#include "NOTINDEMOPIECE.h"
+
 /** Selects the active theme and rebuilds its special-piece mappings. */
 void EditorPieces_SetTheme(int theme);
 
 /** Reports whether an identifier is one of the configured floor pieces. */
-int IsAFloorPiece(int piece);
+bool IsAFloorPiece(int piece);
 
-/** Converts a runtime piece identifier to its stable save-table index. */
+/** Finds the save slot for a piece represented in the save table. */
 int EditorPieces_TranslatePieceOut(int piece);
 
 /** Converts a stable save-table index into the active theme's piece. */
@@ -20,7 +22,7 @@ unsigned char EditorPieces_GetPieceFlags(int piece_number);
 int GetPoolLink(int piece, int side, int rot);
 
 /** Reports whether two encoded pool-edge links are compatible. */
-int ComparePoolLinks(int link1, int link2);
+bool ComparePoolLinks(int link1, int link2);
 
 enum {
     EditorPieceCount = 151,
@@ -28,6 +30,16 @@ enum {
     EditorThemeMapCount = 4,
     EditorFloorPieceCount = 5,
     EditorPieceUnavailable = 0xFF,
+};
+
+/** Piece flags shared by the editor, generated models and level builder. */
+enum EditorPieceFlag {
+    PieceKeepFaces = 0x01,
+    PieceClearFloor = 0x02,
+    PieceHideRaisedFloor = 0x04,
+    PiecePool = 0x08,
+    PieceUseModelHeight = 0x10,
+    PieceLockedInDemo = 0x80,
 };
 
 /** Metadata and theme mappings for one level-editor piece. */
@@ -45,70 +57,15 @@ struct EditorCategory {
     unsigned char lastUsedPiece;
 };
 
-typedef char EditorPiece_size_must_be_50[
-    (sizeof(EditorPiece) == 50) ? 1 : -1];
-typedef char EditorCategory_size_must_be_34[
-    (sizeof(EditorCategory) == 34) ? 1 : -1];
-
-extern "C" {
-#ifdef EDITORPIECES_OWNER_DECLARATIONS
-#define NOTINDEMOPIECE_OWNER_DECLARATION
-#else
-#define NOTINDEMOPIECE_ABSOLUTE_DECLARATION
-#endif
-#include "NOTINDEMOPIECE.h"
-
-/** Editor piece metadata in stable save-table order. */
-extern EditorPiece PieceMap[];
+/** Editor piece metadata in menu order, preceded by nine unlisted entries. */
+extern EditorPiece PieceMap[EditorPieceCount];
 
 /** Ordered level-editor category metadata. */
-extern EditorCategory CategoryMap[];
+extern EditorCategory CategoryMap[EditorCategoryCount];
 
-/**
- * Active-theme identifiers for the supported floor-piece footprints.
- *
- * LEVELGEN's target object records the complete import sizes. Other consumers
- * retain incomplete declarations so they do not acquire those assembler-only
- * `.extern` size records.
- */
-#ifdef EDITORPIECES_SIZED_FLOOR_DECLARATIONS
-#define EDITOR_FLOOR_PIECE_DECL_BOUND EditorFloorPieceCount
-#else
-#define EDITOR_FLOOR_PIECE_DECL_BOUND
-#endif
-
-extern int Floor1X1Piece[EDITOR_FLOOR_PIECE_DECL_BOUND];
-extern int Floor1X2Piece[EDITOR_FLOOR_PIECE_DECL_BOUND];
-extern int Floor2X2Piece[EDITOR_FLOOR_PIECE_DECL_BOUND];
-
-#undef EDITOR_FLOOR_PIECE_DECL_BOUND
-}
-
-#ifdef EDITORPIECES_OWNER_DECLARATIONS
-
-enum {
-    EditorPoolLinkCount = 6,
-    EditorSaveMapCount = 145,
-    EditorPoolSideCount = 4,
-    EditorSaveMapEnd = 0xFE,
-    EditorPoolSideMask = EditorPoolSideCount - 1,
-    EditorLinkNibbleBits = 4,
-    EditorLinkNibbleMask = 0xF,
-};
-
-/** Rotation-sensitive edge links used only by the editor-piece owner. */
-struct PoolLinks {
-    unsigned char piece;
-    unsigned char link[EditorPoolSideCount];
-};
-
-typedef char PoolLinks_size_must_be_5[
-    (sizeof(PoolLinks) == 5) ? 1 : -1];
-
-extern "C" {
-static int Theme;
-}
-
-#endif // EDITORPIECES_OWNER_DECLARATIONS
+/** Active-theme identifiers for the three floor-piece footprints. */
+extern int Floor1X1Piece[EditorFloorPieceCount];
+extern int Floor1X2Piece[EditorFloorPieceCount];
+extern int Floor2X2Piece[EditorFloorPieceCount];
 
 #endif // EDITORPIECES_H
