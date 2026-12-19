@@ -1,9 +1,9 @@
 # THPS2 Demo Decompilation
 
-This project was started in order to study the animation format of the Big Guns engine games and evolved into a full decompilation. PlayStation demo's animation format. It's still a work in progress,
-but most functions are matched and I have made an effort to clean up a lot of the slop that AI tooling left behind in the process. This does not yet create a byte-identical binary to the original game,
-with a couple functions still being a few instructions different than the original, and the overall layout needs work via the linker. The below readme was AI generated and slightly out of date, as the
-match is now up to 1,644 of 1,646 functions.
+This project was started in order to study the animation format of the Big Guns engine games and evolved into a full decompilation. It's still a work in progress, but most functions are matched and I
+have made an effort to clean up a lot of the slop that AI tooling left behind in the process. This does not yet create a byte-identical binary to the original game, with a couple functions still
+being a few instructions different than the original, and the overall layout needs work via the linker. The below readme was AI generated and slightly out of date, as the match is now up to
+1,644 of 1,646 functions.
 
 ---
 
