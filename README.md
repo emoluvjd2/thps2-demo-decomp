@@ -1,45 +1,20 @@
 # THPS2 Demo Decompilation
 
-I started this project to study the PlayStation demo's animation format.
-It grew into a decompilation of the demo. I'm sharing the work in progress
-while I finish matching the remaining functions and make the code easier to read.
+This project was started in order to study the animation format of the Big Guns engine game and evolved into a full decomplication. PlayStation demo's animation format. It's still a work in progress,
+but most functions are matched and I have made an effort to clean up a lot of the slop that AI tooling left behind in the process. This does not yet create a byte-identical binary to the original game,
+with a couple functions still being a few instructions different than the original, and the overall layout needs work via the linker. The below readme was AI generated and slightly out of date, as the
+match is now up to 1,644 of 1,646 functions.
 
 ---
 
 Source-only work-in-progress reconstruction of the PlayStation THPS2 demo.
 
-This minimal public snapshot contains the recovered C/C++ under `src/` and the
-scripts needed to compile-check every translation unit. It is an unofficial
-research project and is not affiliated with or endorsed by Tony Hawk,
-Neversoft, Activision, Sony, or any other rights holder.
+This minimal public snapshot contains the recovered C/C++ under `src/` and the scripts needed to compile-check every translation unit. It is an unofficial research project and is not affiliated with
+or endorsed by Neversoft, Activision, Sony, or any other rights holder.
 
 ## Status
 
-**1,635 of 1,646 functions reproduce the original object code exactly
-(99.33%).** "Exactly" means every instruction agrees, relocations included —
-not merely equivalent behaviour.
-
-The eleven remaining are `StartGrind`, `DoInAirPhysics` and
-`DoWallRidePhysics` (PHYSICS), `Front_Display` (FRONT), `Redbook_XAPlay`
-(REDBOOK), `Bit_Display` (BIT), `CreateZonePacket` (LEVELGEN), `setData`
-(IMAGE), `ReactToCollision` (CAMERA), `M3dColij_LineToThisItemCached`
-(M3DCOLIJ) and `Wireframe_ProcessPolys` (M3D).
-
-The measurement itself is not reproducible from this repository: verifying it
-requires the target disassembly and debug symbols, which are target-derived and
-deliberately excluded. What is published is the source those results were
-produced from.
-
-### Progress reporting
-
-`build/report.json` is a [decomp.dev](https://decomp.dev) progress report in
-objdiff's report schema, uploaded by `.github/workflows/progress.yml` as the
-`SLUS_900.86_report` artifact.
-
-The report is committed with the source. Reproducing it requires the original
-executable, the Sony PSY-Q SDK headers and ASPSX/PSYLINK. These inputs are
-unavailable on GitHub-hosted runners, so CI checks the report format and
-function totals before uploading it.
+**1,635 of 1,646 functions reproduce the original object code exactly (99.33%).** "Exactly" means every instruction agrees, relocations included — not merely equivalent behavior.
 
 ## Not included
 
