@@ -1,9 +1,7 @@
 // CREATE_TEX.cpp -- Create-a-skater texture specifications and their head,
 // upper-body, and lower-body catalogs.
-// Object: CREATE_TEX.CPP, text 0x8006D0C0-0x8006D86C
 
-#include "globals.h"
-
+#include "TYPES.h"
 #include "CREATE.h"
 
 #include <STRINGS.H>
@@ -268,7 +266,7 @@ CCreateTexSpec LowerBodySpec[5] = {
  * @param list3 Fourth texture-list choice.
  */
 CCreateTexSpec::CCreateTexSpec(
-    char *name, char *frontEndName, int hue,
+    char *name, char *frontEndName, s32 hue,
     _SCreateTexList *list0, _SCreateTexList *list1,
     _SCreateTexList *list2, _SCreateTexList *list3)
 {
@@ -305,7 +303,7 @@ char *CCreateTexSpec::GetFrontEndName() {
  * @param i Texture-list slot in the range 0 through 3.
  * @return The selected texture list, or null when that slot is unused.
  */
-_SCreateTexList *CCreateTexSpec::GetTextureList(int i)
+_SCreateTexList *CCreateTexSpec::GetTextureList(s32 i)
 {
     return mpTextureList[i];
 }
@@ -315,6 +313,6 @@ _SCreateTexList *CCreateTexSpec::GetTextureList(int i)
  *
  * @return Default hue value.
  */
-int CCreateTexSpec::GetDefaultHue() {
+s32 CCreateTexSpec::GetDefaultHue() {
     return mDefaultHue;
 }

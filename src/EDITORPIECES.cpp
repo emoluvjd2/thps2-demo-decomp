@@ -1,7 +1,7 @@
 // EDITORPIECES.cpp -- Level-editor piece tables (piece metadata, categories,
 // save-file order and pool edge links) and the per-theme piece mapping.
-// Object: EDITORPIECES.CPP, text 0x80082A50-0x80082F10
 
+#include "TYPES.h"
 #include "EDITORPIECES.h"
 #include <STDIO.H>
 
@@ -17,14 +17,14 @@ enum {
 
 /** Edge links of one pool piece, one per side before rotation. */
 struct PoolLinks {
-    unsigned char piece;
-    unsigned char link[EditorPoolSideCount];
+    u8 piece;
+    u8 link[EditorPoolSideCount];
 };
 
-static int Theme;
+static s32 Theme;
 
 /** Maps a theme-zero piece identifier into the requested theme. */
-int MapBasePieceToTheme(int piece, int theme);
+s32 MapBasePieceToTheme(s32 piece, s32 theme);
 
 #define EDITOR_PIECE(piece, icon, display_name, piece_flags) \
     {{piece, piece, piece, piece}, icon, display_name, piece_flags}
@@ -228,7 +228,7 @@ EditorCategory CategoryMap[EditorCategoryCount] = {
  * Slots 7, 10 and 11 are unused. The other 141 slots include the
  * placeholder and 20 more locked pieces. Nine locked pieces have no slot.
  */
-unsigned char SaveMap[EditorSaveMapCount] = {
+u8 SaveMap[EditorSaveMapCount] = {
     126, 0, 1, 4, 21, 56, 22, EditorPieceUnavailable,
     24, 25, EditorPieceUnavailable, EditorPieceUnavailable,
     28, 29, 30, 5,
@@ -252,16 +252,16 @@ unsigned char SaveMap[EditorSaveMapCount] = {
 };
 
 /** Runtime-selected floor-piece identifiers for the active theme. */
-int Floor1X1Piece[EditorFloorPieceCount] = {0};
-int Floor1X2Piece[EditorFloorPieceCount] = {0};
-int Floor2X2Piece[EditorFloorPieceCount] = {0};
+s32 Floor1X1Piece[EditorFloorPieceCount] = {0};
+s32 Floor1X2Piece[EditorFloorPieceCount] = {0};
+s32 Floor2X2Piece[EditorFloorPieceCount] = {0};
 
 /**
  * Active-theme identifiers of the riser piece and of the "under construction"
  * piece.
  */
-int RiserPiece = 0;
-int NotInDemoPiece = 0;
+s32 RiserPiece = 0;
+s32 NotInDemoPiece = 0;
 
 #undef EDITOR_PIECE
 
@@ -270,7 +270,7 @@ int NotInDemoPiece = 0;
  *
  * @param theme Theme identifier.
  */
-void EditorPieces_SetTheme(int theme) {
+void EditorPieces_SetTheme(s32 theme) {
     Theme = theme;
 
     Floor1X1Piece[0] = MapBasePieceToTheme(23, theme);
@@ -294,7 +294,7 @@ void EditorPieces_SetTheme(int theme) {
     RiserPiece = MapBasePieceToTheme(44, theme);
     NotInDemoPiece = MapBasePieceToTheme(124, theme);
 
-    int i = 0;
+    s32 i = 0;
     while (CategoryMap[i].firstPiece != EditorPieceUnavailable) {
         CategoryMap[i].lastUsedPiece = CategoryMap[i].firstPiece;
         i++;
@@ -308,8 +308,8 @@ void EditorPieces_SetTheme(int theme) {
  * @param theme Theme map to search.
  * @return PieceMap index, or -1 at the unavailable-piece sentinel.
  */
-int MapPieceToIndex(int piece, int theme) {
-    int i = 0;
+s32 MapPieceToIndex(s32 piece, s32 theme) {
+    s32 i = 0;
     while (PieceMap[i].map[theme] != piece) {
         if (PieceMap[i].map[theme] == EditorPieceUnavailable) {
             return -1;
@@ -326,8 +326,8 @@ int MapPieceToIndex(int piece, int theme) {
  * @param theme Destination theme.
  * @return Corresponding piece identifier in the destination theme.
  */
-int MapBasePieceToTheme(int piece, int theme) {
-    int index = MapPieceToIndex(piece, 0);
+s32 MapBasePieceToTheme(s32 piece, s32 theme) {
+    s32 index = MapPieceToIndex(piece, 0);
     return PieceMap[index].map[theme];
 }
 
@@ -337,17 +337,12 @@ int MapBasePieceToTheme(int piece, int theme) {
  * @param piece Piece identifier to test.
  * @return True for a floor piece, otherwise false.
  */
-bool IsAFloorPiece(int piece) {
-    int i = 0;
-    do {
-        if (Floor1X1Piece[i] == piece) goto is_floor;
-        if (Floor1X2Piece[i] != piece) goto check_large_floor;
-    is_floor:
-        return true;
-    check_large_floor:
-        if (Floor2X2Piece[i] == piece) goto is_floor;
-        i++;
-    } while (i < EditorFloorPieceCount);
+bool IsAFloorPiece(s32 piece) {
+    for (s32 i = 0; i < EditorFloorPieceCount; i++) {
+        if (Floor1X1Piece[i] == piece) return true;
+        if (Floor1X2Piece[i] == piece) return true;
+        if (Floor2X2Piece[i] == piece) return true;
+    }
     return false;
 }
 
@@ -355,14 +350,14 @@ bool IsAFloorPiece(int piece) {
  * Converts a runtime piece identifier to its stable save-table index.
  *
  * @param piece Piece identifier in the active theme.
- * @return Save-table index for a mapped piece. The original binary leaves
- *         the end marker in the return register on a miss. The C++ path
- *         falls through, so callers cannot rely on this for unmapped pieces.
+ * @return Save-table index for a mapped piece. No return statement covers
+ *         a piece the table lacks, so callers cannot rely on the result for
+ *         one.
  */
-int EditorPieces_TranslatePieceOut(int piece) {
-    int index = MapPieceToIndex(piece, Theme);
-    int theme0_piece = PieceMap[index].map[0];
-    int i;
+s32 EditorPieces_TranslatePieceOut(s32 piece) {
+    s32 index = MapPieceToIndex(piece, Theme);
+    s32 theme0_piece = PieceMap[index].map[0];
+    s32 i;
     for (i = 0; SaveMap[i] != EditorSaveMapEnd; i++) {
         if (SaveMap[i] == theme0_piece) {
             return i;
@@ -376,10 +371,10 @@ int EditorPieces_TranslatePieceOut(int piece) {
  * @param save_index Index in SaveMap.
  * @return Active-theme piece identifier, or -1 for an unavailable slot.
  */
-int EditorPieces_TranslatePieceIn(int save_index) {
-    int theme0_piece = SaveMap[save_index];
+s32 EditorPieces_TranslatePieceIn(s32 save_index) {
+    s32 theme0_piece = SaveMap[save_index];
     if (theme0_piece == EditorPieceUnavailable) return -1;
-    int index = MapPieceToIndex(theme0_piece, 0);
+    s32 index = MapPieceToIndex(theme0_piece, 0);
     return PieceMap[index].map[Theme];
 }
 
@@ -389,8 +384,8 @@ int EditorPieces_TranslatePieceIn(int save_index) {
  * @param piece_number Piece identifier in the active theme.
  * @return Piece flags, or 3 when the identifier is absent.
  */
-unsigned char EditorPieces_GetPieceFlags(int piece_number) {
-    int index = MapPieceToIndex(piece_number, Theme);
+u8 EditorPieces_GetPieceFlags(s32 piece_number) {
+    s32 index = MapPieceToIndex(piece_number, Theme);
     if (index == -1) {
         printf("couldn't find piece %d in EditorPieces.cpp\n", piece_number);
         return 3;
@@ -406,10 +401,10 @@ unsigned char EditorPieces_GetPieceFlags(int piece_number) {
  * @param rot Piece rotation.
  * @return Encoded link, or zero when the piece has no pool-link entry.
  */
-int GetPoolLink(int piece, int side, int rot) {
-    int index = MapPieceToIndex(piece, Theme);
-    int theme0_piece = PieceMap[index].map[0];
-    int link_index = 0;
+s32 GetPoolLink(s32 piece, s32 side, s32 rot) {
+    s32 index = MapPieceToIndex(piece, Theme);
+    s32 theme0_piece = PieceMap[index].map[0];
+    s32 link_index = 0;
 
     while (PoolLinkMap[link_index].piece != theme0_piece) {
         if (PoolLinkMap[link_index].piece == EditorPieceUnavailable) {
@@ -418,7 +413,7 @@ int GetPoolLink(int piece, int side, int rot) {
         link_index++;
     }
 
-    int the_side = rot - EditorPoolSideCount;
+    s32 the_side = rot - EditorPoolSideCount;
     the_side = side - the_side;
     the_side &= EditorPoolSideMask;
     return PoolLinkMap[link_index].link[the_side];
@@ -431,7 +426,7 @@ int GetPoolLink(int piece, int side, int rot) {
  * @param link2 Second encoded edge link.
  * @return True when the links are compatible, otherwise false.
  */
-bool ComparePoolLinks(int link1, int link2) {
+bool ComparePoolLinks(s32 link1, s32 link2) {
     if (link1 == 0 || link2 == 0) return true;
     if ((link1 >> EditorLinkNibbleBits) !=
         (link2 & EditorLinkNibbleMask)) return false;

@@ -1,5 +1,7 @@
 // Career progression, persistent preferences, and controller remapping.
 
+#include "TYPES.h"
+#include "globals.h"
 #include "CAREER.h"
 #include "STATS.h"
 #include "PAD.h"
@@ -9,8 +11,6 @@
 // The career save (GCareer) and the skaters whose progress it records.
 #include "MAIN.h"
 #include "GSKATER_STATE.h"
-#include "CVECTOR.h"
-#include "CSVECTOR.h"
 #include "CBRUCE.h"
 
 /** Counts, codes and volume conversions used by the career and option code. */
@@ -24,7 +24,6 @@ enum CareerConstant
     CareerPadCount = 2,
     CareerControllerFunctionCount = 4,
     CareerGoalLevelCount = 8,
-    CareerOrdinaryGoalCount = 5,
     CareerHorseWordUsedLength = 11,
     CareerRandomMedalNone = 0,
     CareerRandomMedalGold = 1,
@@ -35,11 +34,8 @@ enum CareerConstant
     CareerControllerCircle = 2,
     CareerControllerX = 3,
     CareerVersion = 0x60299,
-    CareerPadBindingStride = sizeof(SControl) / sizeof(SButton *),
-    CareerSfxLevelPerVolume = 0x555,
-    CareerMusicLevelPerVolume = 0x15,
-    CareerDefaultSfxVolume = 12,
-    CareerDefaultMusicVolume = 6,
+    CareerDefaultSfxVolume = MaxSavedVolume,
+    CareerDefaultMusicVolume = MaxSavedVolume / 2,
     CareerDefaultSfxLevel =
         CareerDefaultSfxVolume * CareerSfxLevelPerVolume,
     CareerDefaultMusicLevel =
@@ -72,17 +68,15 @@ void Options_RemapControllers(void);
  */
 void Career_Test(void)
 {
-    int i;
-    int j;
+    s32 i;
+    s32 j;
 
-    i = 0;
-    do
+    for (i = 0; i < CareerSkaterCount; i++)
     {
         GCareer.CharacterProgress[i].CareerEarnings = Rnd(400) * 1000;
         GCareer.CharacterProgress[i].Cash =
             (GCareer.CharacterProgress[i].CareerEarnings * Rnd(100)) / 100;
-        j = 0;
-        do
+        for (j = 0; j < CareerMedalSlotCount; j++)
         {
             switch (Rnd(4))
             {
@@ -99,10 +93,8 @@ void Career_Test(void)
                 GCareer.CharacterProgress[i].Medals[j] = MEDAL_BRONZE;
                 break;
             }
-            ++j;
-        } while (j < CareerMedalSlotCount);
-        ++i;
-    } while (i < CareerSkaterCount);
+        }
+    }
 }
 
 /**
@@ -119,12 +111,12 @@ void Career_Init(void)
     static char first_game = 1;
     char *p;
     char **pHighScore;
-    int HighScoreCount;
-    int Level;
-    int Score;
+    s32 HighScoreCount;
+    s32 Level;
+    s32 Score;
 
     {
-        int i;
+        s32 i;
 
         p = (char *)&GCareer;
         for (i = 0; i < sizeof(GCareer); ++i)
@@ -147,12 +139,10 @@ void Career_Init(void)
     // It keeps stepping through PSX memory at the same offset. The last
     // six base scores come from FileType and SLOT_DIR in the card data.
     const unsigned long firstScoreAddress =
-        reinterpret_cast<unsigned long>(&Levels[0].HiScore);
-    Level = 0;
-    do
+        (unsigned long)&Levels[0].HiScore;
+    for (Level = 0; Level < CareerHighScoreLevelCount; Level++)
     {
-        Score = 0;
-        do
+        for (Score = 0; Score < CareerScoresPerLevel; Score++)
         {
             pHighScore = DefaultHighScoreInitials + Rnd(HighScoreCount);
             GCareer.HighScore[Level][Score].Name[0] = (*pHighScore)[0];
@@ -161,18 +151,16 @@ void Career_Init(void)
             const unsigned long scoreAddress =
                 firstScoreAddress + Level * sizeof(SLevel);
             GCareer.HighScore[Level][Score].Score =
-                *reinterpret_cast<const int *>(scoreAddress) +
+                *(const s32 *)scoreAddress +
                 (CareerScoresPerLevel - 1 - Score) * 5000;
             GCareer.HighScore[Level][Score].Skater =
                 Rnd(CareerRandomSkaterCount);
-            ++Score;
-        } while (Score < CareerScoresPerLevel);
-        ++Level;
-    } while (Level < CareerHighScoreLevelCount);
+        }
+    }
 
     Career_Test();
     {
-        int i = 0;
+        s32 i = 0;
 
         GHasCareerLoaded = 0;
         GLoadedCareerIsSaved = 0;
@@ -190,8 +178,8 @@ void Career_Init(void)
  */
 void Options_SetPreferences(void)
 {
-    int padNum = 0;
-    int i;
+    s32 padNum = 0;
+    s32 i;
 
     GCareer.Options.SFXVolume = GPreferences.Options.SFXVolume;
     GCareer.Options.MusicVolume = GPreferences.Options.MusicVolume;
@@ -232,49 +220,36 @@ void Options_SetPreferences(void)
  */
 void Options_RemapControllers(void)
 {
-    int padNum = 0;
-    SControl *firstPad = Pad;
-    SButton **mappedX = &firstPad->pX;
-    SButton **mappedCircle = &firstPad->pCircle;
-    SButton **mappedSquare = &firstPad->pSquare;
-    SButton **mappedTriangle = &firstPad->pTriangle;
-    int *controllerFunctions = &GCareer.Options.ControllerFunction[0][0];
-    SControl *pad = firstPad;
-
-    do
+    for (s32 padNum = 0; padNum < CareerPadCount; padNum++)
     {
-        int i = 0;
-        SButton *button = &pad->Triangle;
-        int *mapping = controllerFunctions;
-        do
+        // The four face buttons are consecutive SButton members at the
+        // start of SControl. Index their bytes inside this controller.
+        u8 *buttons = (u8 *)&Pad[padNum];
+        const s32 *mapping = GCareer.Options.ControllerFunction[padNum];
+
+        for (s32 i = 0; i < CareerControllerFunctionCount; i++)
         {
-            switch (*mapping)
+            const s32 action = mapping[i];
+            SButton *button =
+                (SButton *)(buttons + i * sizeof(SButton));
+
+            switch (action)
             {
             case CareerControllerTriangle:
-                *mappedTriangle = button;
+                Pad[padNum].pTriangle = button;
                 break;
             case CareerControllerSquare:
-                *mappedSquare = button;
+                Pad[padNum].pSquare = button;
                 break;
             case CareerControllerCircle:
-                *mappedCircle = button;
+                Pad[padNum].pCircle = button;
                 break;
             case CareerControllerX:
-                *mappedX = button;
+                Pad[padNum].pX = button;
                 break;
             }
-            ++button;
-            ++i;
-            ++mapping;
-        } while (i < CareerControllerFunctionCount);
-        mappedX += CareerPadBindingStride;
-        mappedCircle += CareerPadBindingStride;
-        mappedSquare += CareerPadBindingStride;
-        mappedTriangle += CareerPadBindingStride;
-        controllerFunctions += CareerControllerFunctionCount;
-        ++padNum;
-        ++pad;
-    } while (padNum < CareerPadCount);
+        }
+    }
 }
 
 /**
@@ -282,7 +257,7 @@ void Options_RemapControllers(void)
  */
 void Options_Init(void)
 {
-    int padNum = 0;
+    s32 padNum = 0;
 
     GPreferences.Options.SFXVolume = CareerDefaultSfxVolume;
     SFXLEVEL = CareerDefaultSfxLevel;
@@ -318,7 +293,7 @@ void Options_Init(void)
  * @param Goal Goal bit to test.
  * @return Nonzero when the goal has already been awarded.
  */
-int Career_Got(int Goal)
+s32 Career_Got(s32 Goal)
 {
     return (GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                 .GoalMask[GLevel] >> Goal) & 1;
@@ -334,17 +309,16 @@ int Career_Got(int Goal)
  * @param Level  Level whose goal mask is updated.
  * @param Goal  Goal bit to award within that level.
  */
-void Career_GiveTape(int Level, int Goal)
+void Career_GiveTape(s32 Level, s32 Goal)
 {
-    int t = 0;
-    int j = 0;
+    s32 t = 0;
+    s32 j = 0;
 
     GCareer.CharacterProgress[GSkater[0]->mSkaterType].GoalMask[Level] |=
         1 << Goal;
     do
     {
-        int i = 0;
-        do
+        for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
         {
             if (Levels[j].isCompetition == 0 &&
                 ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
@@ -352,8 +326,7 @@ void Career_GiveTape(int Level, int Goal)
             {
                 ++t;
             }
-            ++i;
-        } while (i < CareerOrdinaryGoalCount);
+        }
         ++j;
     } while (j < CareerGoalLevelCount);
     GCareer.CharacterProgress[GSkater[0]->mSkaterType].NumTapes = t;
@@ -366,12 +339,12 @@ void Career_GiveTape(int Level, int Goal)
  * @param Level  Level slot to mark with the medal bit.
  * @param medal Medal bit index to award.
  */
-void Career_GiveMedal(int Level, EMedalType medal)
+void Career_GiveMedal(s32 Level, EMedalType medal)
 {
-    int g = 0;
-    int s = 0;
-    int b = 0;
-    int j = 0;
+    s32 g = 0;
+    s32 s = 0;
+    s32 b = 0;
+    s32 j = 0;
 
     GCareer.CharacterProgress[GSkater[0]->mSkaterType].GoalMask[Level] |=
         1 << medal;
@@ -408,18 +381,16 @@ void Career_GiveMedal(int Level, EMedalType medal)
  * @param Level Unused; GLevel selects the level.
  * @return Number of ordinary goals already awarded.
  */
-int Career_LevelTapes(int Level)
+s32 Career_LevelTapes(s32 Level)
 {
-    int t = 0;
-    int i = 0;
-    do
+    s32 t = 0;
+    for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
     {
         if ((GCareer.CharacterProgress[GSkater[0]->mSkaterType]
                  .GoalMask[GLevel] >> i) & 1)
         {
             ++t;
         }
-        ++i;
-    } while (i < CareerOrdinaryGoalCount);
+    }
     return t;
 }

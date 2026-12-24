@@ -1,5 +1,4 @@
 // VECTOR.cpp -- CVector and CSVector arithmetic
-// Object: VECTOR.CPP, text 0x8004EF00-0x8004F784
 //
 // CVector::Length squares its components with the GTE SQR command.
 
@@ -27,7 +26,7 @@
  * @return Length in whole units; the components are shifted down from 12-bit
  *         fixed point before they are squared.
  */
-int CVector::Length() const {
+s32 CVector::Length() const {
     CVector u;
     u.vx = vx >> 12;
     u.vy = vy >> 12;
@@ -44,10 +43,10 @@ int CVector::Length() const {
  * the length again, not to Z divided by the length.
  */
 void CVector::Normalize() {
-    int length = Length();
-    int normalizedY = vy / length;
-    int normalizedX = vx / length;
-    int normalizedZ = normalizedY / length;
+    s32 length = Length();
+    s32 normalizedY = vy / length;
+    s32 normalizedX = vx / length;
+    s32 normalizedZ = normalizedY / length;
     vx = normalizedX;
     vy = normalizedY;
     vz = normalizedZ;
@@ -58,9 +57,9 @@ void CVector::Normalize() {
  * Clears components whose magnitude is at most one half-unit in 12-bit fixed point.
  */
 void CVector::KillSmall() {
-    if ((unsigned)(vx + 0x800) < 4097u) vx = 0;
-    if ((unsigned)(vy + 0x800) < 4097u) vy = 0;
-    if ((unsigned)(vz + 0x800) < 4097u) vz = 0;
+    if (vx >= -0x800 && vx <= 0x800) vx = 0;
+    if (vy >= -0x800 && vy <= 0x800) vy = 0;
+    if (vz >= -0x800 && vz <= 0x800) vz = 0;
 }
 
 
@@ -98,7 +97,7 @@ CVector &CVector::operator-=(const CVector &a) {
  * @param a Scalar multiplier.
  * @return This vector after multiplication.
  */
-CVector &CVector::operator*=(const int &a) {
+CVector &CVector::operator*=(const s32 &a) {
     vx *= a;
     vy *= a;
     vz *= a;
@@ -112,7 +111,7 @@ CVector &CVector::operator*=(const int &a) {
  * @param a Divisor applied to all components.
  * @return This vector after division.
  */
-CVector &CVector::operator/=(const int &a) {
+CVector &CVector::operator/=(const s32 &a) {
     vx /= a;
     vy /= a;
     vz /= a;
@@ -126,7 +125,7 @@ CVector &CVector::operator/=(const int &a) {
  * @param a Number of bits to shift.
  * @return This vector after shifting.
  */
-CVector &CVector::operator>>=(const int &a) {
+CVector &CVector::operator>>=(const s32 &a) {
     vx >>= a;
     vy >>= a;
     vz >>= a;
@@ -140,7 +139,7 @@ CVector &CVector::operator>>=(const int &a) {
  * @param a Number of bits to shift.
  * @return This vector after shifting.
  */
-CVector &CVector::operator<<=(const int &a) {
+CVector &CVector::operator<<=(const s32 &a) {
     vx <<= a;
     vy <<= a;
     vz <<= a;
@@ -196,7 +195,7 @@ CVector operator-(const CVector &a, const CVector &b) {
 
 
 /** Returns a vector with every component multiplied by scalar. */
-CVector operator*(const CVector &a, const int &scalar) {
+CVector operator*(const CVector &a, const s32 &scalar) {
     CVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -206,7 +205,7 @@ CVector operator*(const CVector &a, const int &scalar) {
 
 
 /** Returns a vector with every component multiplied by scalar. */
-CVector operator*(const int &scalar, const CVector &a) {
+CVector operator*(const s32 &scalar, const CVector &a) {
     CVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -216,7 +215,7 @@ CVector operator*(const int &scalar, const CVector &a) {
 
 
 /** Returns a vector with every component divided by scalar. */
-CVector operator/(const CVector &a, const int &scalar) {
+CVector operator/(const CVector &a, const s32 &scalar) {
     CVector ans;
     ans.vx = a.vx / scalar;
     ans.vy = a.vy / scalar;
@@ -226,7 +225,7 @@ CVector operator/(const CVector &a, const int &scalar) {
 
 
 /** Returns a vector with every component shifted right by scalar bits. */
-CVector operator>>(const CVector &a, const int &scalar) {
+CVector operator>>(const CVector &a, const s32 &scalar) {
     CVector ans;
     ans.vx = a.vx >> scalar;
     ans.vy = a.vy >> scalar;
@@ -236,7 +235,7 @@ CVector operator>>(const CVector &a, const int &scalar) {
 
 
 /** Returns a vector with every component shifted left by scalar bits. */
-CVector operator<<(const CVector &a, const int &scalar) {
+CVector operator<<(const CVector &a, const s32 &scalar) {
     CVector ans;
     ans.vx = a.vx << scalar;
     ans.vy = a.vy << scalar;
@@ -259,9 +258,9 @@ CVector CVector::operator-() const {
  * Restricts each angle component to its low 12 bits.
  */
 void CSVector::Mask() {
-    unsigned short x = vx;
-    unsigned short y = vy;
-    unsigned short z = vz;
+    u16 x = vx;
+    u16 y = vy;
+    u16 z = vz;
     vx = x & 0xFFF;
     vy = y & 0xFFF;
     vz = z & 0xFFF;
@@ -272,9 +271,9 @@ void CSVector::Mask() {
  * Clears components in the inclusive range [-1, 1].
  */
 void CSVector::KillSmall() {
-    if ((Uint16)(vx + 1) < 3u) vx = 0;
-    if ((Uint16)(vy + 1) < 3u) vy = 0;
-    if ((Uint16)(vz + 1) < 3u) vz = 0;
+    if (vx >= -1 && vx <= 1) vx = 0;
+    if (vy >= -1 && vy <= 1) vy = 0;
+    if (vz >= -1 && vz <= 1) vz = 0;
 }
 
 
@@ -298,7 +297,7 @@ CSVector &CSVector::operator+=(const CSVector &a) {
  * @param a Divisor applied to all components.
  * @return This vector after division.
  */
-CSVector &CSVector::operator/=(const int &a) {
+CSVector &CSVector::operator/=(const s32 &a) {
     vx /= a;
     vy /= a;
     vz /= a;
@@ -332,7 +331,7 @@ CSVector operator-(const CSVector &a, const CSVector &b) {
 
 
 /** Returns a compact vector with every component multiplied by scalar. */
-CSVector operator*(const int &scalar, const CSVector &a) {
+CSVector operator*(const s32 &scalar, const CSVector &a) {
     CSVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -342,7 +341,7 @@ CSVector operator*(const int &scalar, const CSVector &a) {
 
 
 /** Returns a compact vector with every component shifted right by scalar bits. */
-CSVector operator>>(const CSVector &a, const int &scalar) {
+CSVector operator>>(const CSVector &a, const s32 &scalar) {
     CSVector ans;
     ans.vx = a.vx >> scalar;
     ans.vy = a.vy >> scalar;

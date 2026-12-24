@@ -2,7 +2,14 @@
 #ifndef MAIN_INC_H
 #define MAIN_INC_H
 
+#include "TYPES.h"
 #include "SVIEWPORT.h"
+
+/** Eight-letter score code for the Big Score Competition. */
+extern char Code_String[9];
+
+/** Write the eight-letter score code when a run ends. */
+void CheckSum_Encode(u32 Score, u8 Random, s32 gs);
 
 /** Recomputes the end of the shared polygon buffer after display-list changes. */
 void CalcPolyBufferEnd(void);
@@ -11,10 +18,10 @@ void CalcPolyBufferEnd(void);
 void PollHost(void);
 
 /** Upload one decoded bitmap and its palette into video memory. */
-void DownloadBMP(char *data, int x, int y, int clutX, int clutY);
+void DownloadBMP(char *data, s32 x, s32 y, s32 clutX, s32 clutY);
 
 /** Replace one loaded texture with an image read from disc. */
-void ReplaceTexture(unsigned int checksum, char *filename);
+void ReplaceTexture(u32 checksum, char *filename);
 
 /** Reset the main-loop demo timer. */
 void ResetMainDemoTimer(void);
@@ -26,11 +33,14 @@ void Game_Over(void);
 void CreateSkatersAndCameras(void);
 
 /** Launch gameplay from the high-resolution front end. */
-int LaunchGame(void);
+s32 LaunchGame(void);
 
 struct CPowerUp;
 struct SCareer;
 struct Sprite;
+
+/** Persistent career progress and preferences, defined by MAIN.cpp. */
+extern SCareer GCareer;
 
 /** Reasons the gameplay loop can return to the front end. */
 enum EEndCode
@@ -47,60 +57,93 @@ enum EEndCode
     ENDCODE_LOADVIDEOFAILED = 9,
 };
 
+/** Single-player modes, shared by the shell, gameplay and score menus. */
+enum SinglePlayerMode
+{
+    GAME_CAREER = 1,
+    GAME_FREE_SKATE = 2,
+    GAME_SINGLE_SESSION = 3
+};
+
+/** Multiplayer mode IDs stored by the front end and replay headers. */
+enum MultiplayerMode
+{
+    GAME_TRICK_ATTACK = 5,
+    GAME_HORSE = 7,
+    GAME_GRAFFITI = 8,
+    GAME_TAG = 9,
+    GAME_CONTEST = 10
+};
+
 /** Reason the gameplay loop should return to the front end. */
-extern EEndCode EndCode; // 0x800D961C
-
-/** Freeze flag shared by the main loop, camera, panels, and replay playback. */
-extern int GameFrozen; // 0x800D9638
-
-/** Current water-surface heights shared by rendering and physics. */
-extern int CurrentWaterLevel; // 0x800D962C
-extern int CurrentWaterLevel2; // 0x800D9630
-
-/** Enables the main loop's automated gameplay sequence. */
-extern int GAutoTest; // 0x800D95E4
-
-/** Active game mode selected by the front end. */
-extern int GGame; // 0x800D95DC
-
-/** Loaded trick image. */
-extern short *GTricks; // 0x800D95CC
-
-/** Number of active local skaters. */
-extern int GNumberOfPlayers; // 0x800D95E0
-
-/** Word chosen for the current HORSE round. */
-extern int GHorseWordChosen; // 0x800D9608
-
-/** Second skater selected for multiplayer gameplay. */
-extern int SelectedSkater2; // 0x800D9614
+extern EEndCode EndCode;
 
 /** General-purpose frame timer shared by gameplay and front-end systems. */
-extern int TTime; // 0x800D9620
+extern s32 TTime;
 
-/** Enables oversized heads while loading front-end skater models. */
-extern int Cheat_BigHead; // 0x800D9660
+/** Current water-surface heights shared by rendering and physics. */
+extern s32 CurrentWaterLevel;
+extern s32 CurrentWaterLevel2;
+
+/** Number of active local skaters. */
+extern s32 GNumberOfPlayers;
+
+/** Active game mode selected by the front end. */
+extern s32 GGame;
+
+/** Enables the main loop's automated gameplay sequence. */
+extern s32 GAutoTest;
+
+/** Word chosen for the current HORSE round. */
+extern s32 GHorseWordChosen;
+
+/** Loaded trick image. */
+extern s16 *GTricks;
 
 /** Mirrors horizontal input and presentation around the screen center. */
-extern int Cheat_FlipScreen; // 0x800D95C8
+extern s32 Cheat_FlipScreen;
 
-/** Enables the frame-rate diagnostic and related stat display. */
-extern int Cheat_FPS; // 0x800D9654
+/** Second skater selected for multiplayer gameplay. */
+extern s32 SelectedSkater2;
 
-/** Enables impact blood effects. */
-extern int Cheat_Blood; // 0x800D9658
+/** Freeze flag shared by the main loop, camera, panels, and replay playback. */
+extern s32 GameFrozen;
+
+/** Whether the in-game score panel is enabled. */
+extern s32 Cheat_PanelOn;
 
 /** Cheat flag consumed by rail and manual balance logic. */
-extern int Cheat_L2KillsBaddies; // 0x800D9640
+extern s32 Cheat_L2KillsBaddies;
+
+/** Allow the player to select a restart point from the pause menu. */
+extern s32 Cheat_RestartSkip;
+
+/** Show the in-game diagnostics panel. */
+extern s32 Cheat_GameInfo;
+
+/** Enables the frame-rate diagnostic and related stat display. */
+extern s32 Cheat_FPS;
+
+/** Enables impact blood effects. */
+extern s32 Cheat_Blood;
+
+/** Enables oversized heads while loading front-end skater models. */
+extern s32 Cheat_BigHead;
 
 /** Enables screenshot input handling in gameplay and camera paths. */
-extern int Cheat_ScreenShots; // 0x800D9664
+extern s32 Cheat_ScreenShots;
 
 /** Cheat flag consumed by skater-stat and special-meter logic. */
-extern int Cheat_Fire; // 0x800D9668
+extern s32 Cheat_Fire;
+
+/** Whether replay or movie playback has paused the music stream. */
+extern s32 MusicStopped;
+
+/** Allocation charges for CClass objects. Deletion uses the actual heap delta. */
+extern s32 TotalCClassUsage;
 
 /** Selects the active viewport layout. */
-extern int ViewportMode; // 0x800D968C
+extern s32 ViewportMode;
 
 /*
  * The globals MAIN.cpp defines without initializers, declared in their
@@ -108,147 +151,121 @@ extern int ViewportMode; // 0x800D968C
  */
 
 /** Stack pointer saved while a call runs on the scratchpad stack. */
-extern void *OldSP; // 0x800D97A8
+extern void *OldSP;
 
-#include "CURRENTGAMELEVEL.h" // CurrentGameLevel, 0x800D97AC
+#include "CURRENTGAMELEVEL.h" // CurrentGameLevel
 
 /** Damage value associated with the current water volume. */
-extern int CurrentWaterDamage; // 0x800D97B0
+extern s32 CurrentWaterDamage;
 
 /** Difficulty level of the current game. */
-extern int CurrentDifficultyLevel; // 0x800D97B4
+extern s32 CurrentDifficultyLevel;
 
 /** Main-loop frame counter shared by gameplay and presentation systems. */
-extern int XFrames; // 0x800D97B8
+extern s32 XFrames;
 
 /** Fixed-point simulation time scale shared by animation and physics. */
-extern int TimeScale; // 0x800D97BC
+extern s32 TimeScale;
 
 /** Squared fixed-point time scale used by physics integration. */
-extern int TimeScaleSquared; // 0x800D97C0
+extern s32 TimeScaleSquared;
 
 /** Last byte available to the active polygon command buffer. */
-extern unsigned char *PolyBufferEnd; // 0x800D97C4
+extern u8 *PolyBufferEnd;
 
 /** Current main-loop gameplay state. */
-extern int GState; // 0x800D97C8
+extern s32 GState;
 
 /** Countdown used while transitioning out of gameplay, and its speed. */
-extern int GSpin; // 0x800D97CC
-extern int GSpinSpeed; // 0x800D97D0
+extern s32 GSpin;
+extern s32 GSpinSpeed;
 
 /** Vblank timestamp shared by the main loop and front-end selection screens. */
-extern int GStartTime; // 0x800D97D4
+extern s32 GStartTime;
 
 /** Loaded model regions for the two active skaters. */
-extern int GSkaterRegion[2]; // 0x800D97D8
+extern s32 GSkaterRegion[2];
 
 /** Current HORSE round state shared by gameplay and presentation. */
-extern int GHorsePlayer; // 0x800D97E0
-extern int GHorseMode; // 0x800D97E4
-extern int GHorseScore; // 0x800D97E8
-extern int GHorseDoneStart; // 0x800D97EC
-extern int GHorseRestart; // 0x800D97F0
-extern int GHorseLetters[2]; // 0x800D97F4
-extern int GHorseCursorPos; // 0x800D97FC
-extern int GHorseWaitTime; // 0x800D9800
-extern int GHorseClearInput2; // 0x800D9804
+extern s32 GHorsePlayer;
+extern s32 GHorseMode;
+extern s32 GHorseScore;
+extern s32 GHorseDoneStart;
+extern s32 GHorseRestart;
+extern s32 GHorseLetters[2];
+extern s32 GHorseCursorPos;
+extern s32 GHorseWaitTime;
+extern s32 GHorseClearInput2;
 
 /** Video-mode flags of the current game. */
-extern char GVideoFlags; // 0x800D9808
+extern char GVideoFlags;
 
 /** Byte-offset table views into the loaded trick image. */
-extern short *GTricksKeys; // 0x800D980C
-extern short *GGrindTricksList; // 0x800D9810
-extern short *GBailsList; // 0x800D9814
+extern s16 *GTricksKeys;
+extern s16 *GGrindTricksList;
+extern s16 *GBailsList;
 
-#include "GSKATER_STATE.h" // GSkater, 0x800D9818
+#include "GSKATER_STATE.h" // GSkater
 
 /** Live collectible-letter and secret-tape pickup objects. */
-extern CPowerUp *GPowS; // 0x800D9820
-extern CPowerUp *GPowK; // 0x800D9824
-extern CPowerUp *GPowA; // 0x800D9828
-extern CPowerUp *GPowT; // 0x800D982C
-extern CPowerUp *GPowE; // 0x800D9830
-extern CPowerUp *GPowTape; // 0x800D9834
+extern CPowerUp *GPowS;
+extern CPowerUp *GPowK;
+extern CPowerUp *GPowA;
+extern CPowerUp *GPowT;
+extern CPowerUp *GPowE;
+extern CPowerUp *GPowTape;
 
 /** Per-player clear requests exchanged with the front end. */
-extern int GClear1; // 0x800D9838
-extern int GClear2; // 0x800D983C
+extern s32 GClear1;
+extern s32 GClear2;
 
 /** Per-frame counts of the items rendered by each path. */
-extern int GRenderedInvisible; // 0x800D9840
-extern int GRenderedCulled; // 0x800D9844
-extern int GRenderedFast; // 0x800D9848
-extern int GRenderedNonRotated; // 0x800D984C
-extern int GRenderedRotated; // 0x800D9850
+extern s32 GRenderedInvisible;
+extern s32 GRenderedCulled;
+extern s32 GRenderedFast;
+extern s32 GRenderedNonRotated;
+extern s32 GRenderedRotated;
 
 /** Per-frame counts of the primitives drawn, by type. */
-extern int NumPolyF3; // 0x800D9854
-extern int NumPolyFT3; // 0x800D9858
-extern int NumPolyG3; // 0x800D985C
-extern int NumPolyGT3; // 0x800D9860
-extern int NumPolyF4; // 0x800D9864
-extern int NumPolyFT4; // 0x800D9868
-extern int NumPolyG4; // 0x800D986C
-extern int NumPolyGT4; // 0x800D9870
-extern int NumSetTile; // 0x800D9874
-extern int NumTile1; // 0x800D9878
-extern int NumOther; // 0x800D987C
+extern s32 NumPolyF3;
+extern s32 NumPolyFT3;
+extern s32 NumPolyG3;
+extern s32 NumPolyGT3;
+extern s32 NumPolyF4;
+extern s32 NumPolyFT4;
+extern s32 NumPolyG4;
+extern s32 NumPolyGT4;
+extern s32 NumSetTile;
+extern s32 NumTile1;
+extern s32 NumOther;
 
 /** Toggles the close camera view. */
-extern int CloseCam; // 0x800D9880
+extern s32 CloseCam;
 
 /** Primitives drawn in the current frame. */
-extern int PrimitiveCount; // 0x800D9884
+extern s32 PrimitiveCount;
 
 /** Frame counter scaled by the current time scale. */
-extern int XFramesShifted; // 0x800D9888
+extern s32 XFramesShifted;
 
 /** Frame times of the last three frames, and the vblank count they end at. */
-extern int FPS[3]; // 0x800D988C
-extern int LastXblanks; // 0x800D9898
+extern s32 FPS[3];
+extern s32 LastXblanks;
 
 /** Profiling flag. */
-extern int Profile_Bop; // 0x800D989C
+extern s32 Profile_Bop;
 
 /** HUD sprites loaded by the front end and drawn by the panel. */
-extern Sprite *pScoreSprite; // 0x800D98A0
-extern Sprite *pSpecialSprite; // 0x800D98A4
-extern Sprite *pBarSprite; // 0x800D98A8
+extern Sprite *pScoreSprite;
+extern Sprite *pSpecialSprite;
+extern Sprite *pBarSprite;
 
-#include "PAUSEDSPRITE.h" // pPausedSprite, 0x800D98AC
+#include "PAUSEDSPRITE.h" // pPausedSprite
 
 /** Memory-report loop counter. */
-extern int MemDumpLoop; // 0x800D98B0
+extern s32 MemDumpLoop;
 
 /** Size of the recorded demo. */
-extern int DemoSize; // 0x800D98B4
-
-/** Persistent career progress and preferences, defined by MAIN.cpp. */
-extern SCareer GCareer; // 0x800B7834
-
-struct SControl;
-
-/** One recorded demo step: logic count, time, button and state. */
-struct SDemo {
-    unsigned int Logics;
-    unsigned short Time;
-    unsigned char Button;
-    unsigned char State;
-};
-
-// Globals
-extern SViewport BottomRightBigViewport;     // 0x800B7820
-extern SViewport BottomRightViewport;     // 0x800B77F8
-extern SViewport BottomViewport;     // 0x800B77D0
-extern char HexDigits[17];     // 0x800B774C
-extern SViewport LeftViewport;     // 0x800B7794
-extern SViewport RightViewport;     // 0x800B77A8
-extern SControl TempPad;     // 0x800B81A8
-extern SViewport TopLeftBigViewport;     // 0x800B780C
-extern SViewport TopLeftViewport;     // 0x800B77E4
-extern SViewport TopViewport;     // 0x800B77BC
-extern SDemo pLittleDemo[4];     // 0x800B7760
+extern s32 DemoSize;
 
 #endif // MAIN_INC_H

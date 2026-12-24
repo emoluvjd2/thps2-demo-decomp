@@ -4,26 +4,23 @@
 
 #include "TYPES.h"
 
-// Globals
-#include "REDBOOKSTATE.h"
-
 #include "GAMEFMV.h"
-#include "SPOOLPOS.h"
 #include "SOUNDLEVELS.h"
 
 /** Position in the XA music: group, channel and disc sector. */
 struct SONG_POS {
-    int group;
-    int channel;
-    int sector;
+    s32 group;
+    s32 channel;
+    s32 sector;
 };
 
-#include "PAUSEDSONGPOS.h"
+/** XA playback position saved by the front end while the game is paused. */
+extern SONG_POS Paused_SongPos;
 
 /** State and response storage, defined by REDBOOK.CPP. */
-extern int Redbook_XAEndSector;
-extern int Redbook_XACurrentSector;
-extern Uint8 CdControlComeback[8];
+extern s32 Redbook_XAEndSector;
+extern s32 Redbook_XACurrentSector;
+extern u8 CdControlComeback[8];
 
 // Public redbook/XA interface
 void Redbook_XAAllow(bool allow);

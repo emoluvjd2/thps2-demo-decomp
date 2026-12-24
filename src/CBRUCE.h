@@ -1,6 +1,9 @@
+#include "TYPES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "CSUPER.h"
+#include "PAD.h"
+#include "TRIG.h"
 #include "CPANELDATA.h"
 #include "MECH.h"
 #include "SBUTTONEVENT.h"
@@ -14,10 +17,24 @@
 #ifndef THPS2_CBRUCE_H
 #define THPS2_CBRUCE_H
 
+/**
+ * Stages of a bail in the first game, kept in CBruce::mBailState. The names
+ * describe their use there. The demo's bails run from scripts instead.
+ */
+enum EBailState {
+    BAIL_SLIDE = 1,
+    BAIL_SLIDING = 2,
+    BAIL_SLIDE_STOP = 3,
+    BAIL_GET_UP = 4,
+    BAIL_TUMBLE = 5,
+    BAIL_SLOW = 6,
+    BAIL_ROLL = 7,
+    BAIL_WALL = 8,
+    BAIL_HEAD = 9
+};
+
 struct CCamera;
 struct CCar;
-struct SControl;
-struct SGapTrick;
 struct SLineInfo;
 struct Item;
 
@@ -32,59 +49,59 @@ struct CBruce : CSuper {
     BoardStats *mpBoardStats;
     CCar *mIgnoreCar;
     CBruce *mpOtherPlayer;
-    short *mpTrick;
-    short mTrickPoints;
+    s16 *mpTrick;
+    s16 mTrickPoints;
     char *mpTrickName;
-    int mDoingAScript;
-    short *mpOffTrick;
-    short *mpJumpTrick;
-    int mDebugScript;
-    short mBailNumber;
-    short mRailBailNumber;
-    short mTrickGravity;
-    short *mpReturn;
-    int mActionButton;
-    int mActionButtonEventTime;
+    s32 mDoingAScript;
+    s16 *mpOffTrick;
+    s16 *mpJumpTrick;
+    s32 mDebugScript;
+    s16 mBailNumber;
+    s16 mRailBailNumber;
+    s16 mTrickGravity;
+    s16 *mpReturn;
+    s32 mActionButton;
+    s32 mActionButtonEventTime;
     enum { ButtonEventCount = 32, TrickQueueSize = 10 };
     SButtonEvent mEventQueue[ButtonEventCount];
-    int mEventQueuePos;
-    unsigned char mCurrentButtonState[32];
+    s32 mEventQueuePos;
+    u8 mCurrentButtonState[32];
     STrickQueue mTrickQueue[TrickQueueSize];
-    int mTricksQueued;
-    int mTrickQueueTail;
-    short *mpRailTrickQueued;
-    int mRailTrickTime;
-    int mRail_Parallel;
-    int mRail_Backwards;
-    int mRail_RightOfRail;
-    int mRail_FrontSide;
-    int mRail_SkaterFlipped;
-    int mRail_LedgeType;
-    int mRail_Direction;
-    int mRail_BadLedge;
-    int mRailSparks;
-    int mHeavyFriction;
+    s32 mTricksQueued;
+    s32 mTrickQueueTail;
+    s16 *mpRailTrickQueued;
+    s32 mRailTrickTime;
+    s32 mRail_Parallel;
+    s32 mRail_Backwards;
+    s32 mRail_RightOfRail;
+    s32 mRail_FrontSide;
+    s32 mRail_SkaterFlipped;
+    s32 mRail_LedgeType;
+    s32 mRail_Direction;
+    s32 mRail_BadLedge;
+    s32 mRailSparks;
+    s32 mHeavyFriction;
     Dust mDust;
     Blood mBlood;
-    short mFrozen;
-    int mDoingATrick;
-    int mCanStartNextTrick;
-    int mTrickAwarded;
-    int mDoingWhatTrick;
-    int mFlipAfter;
-    int mRotateAfter;
-    int mNoSpin;
-    int mNoSpinScore;
-    int mFlipNum;
-    int mFlipAngle;
-    int mFlipSpeed;
-    int mRotateSpeed[3];
-    int mRotateCount[3];
-    int mRotateTotal[3];
-    int mNoTweak;
-    int mNoTrick;
-    int mSkaterType;
-    int mIndex;
+    s16 mFrozen;
+    s32 mDoingATrick;
+    s32 mCanStartNextTrick;
+    s32 mTrickAwarded;
+    s32 mDoingWhatTrick;
+    s32 mFlipAfter;
+    s32 mRotateAfter;
+    s32 mNoSpin;
+    s32 mNoSpinScore;
+    s32 mFlipNum;
+    s32 mFlipAngle;
+    s32 mFlipSpeed;
+    s32 mRotateSpeed[3];
+    s32 mRotateCount[3];
+    s32 mRotateTotal[3];
+    s32 mNoTweak;
+    s32 mNoTrick;
+    s32 mSkaterType;
+    s32 mIndex;
     /** The run timer starts half a second above the displayed duration. */
     enum {
         PlayTicksPerSecond = 60,
@@ -92,129 +109,129 @@ struct CBruce : CSuper {
         PlayTimeOffset = PlayTicksPerSecond / 2,
         ReplayDurationTicks = 60 * PlayTicksPerMinute + PlayTimeOffset
     };
-    int mPlayTime;
+    s32 mPlayTime;
     SControl *mPad;
-    int mTags;
-    int mSteals;
+    s32 mTags;
+    s32 mSteals;
     Item *mLastSItem;
-    unsigned int *mLastPSX;
-    int mJustUp;
-    int mAutoTurn;
-    int mTooFast;
-    int mLandedTime;
-    int mTotalAirSnap;
-    int mInAirStickToStart;
-    int mWasAir;
+    u32 *mLastPSX;
+    s32 mJustUp;
+    s32 mAutoTurn;
+    s32 mTooFast;
+    s32 mLandedTime;
+    s32 mTotalAirSnap;
+    s32 mInAirStickToStart;
+    s32 mWasAir;
     CVector mAirGravity;
-    int mIsOnTaggedPoly;
-    int mStickToInvisible;
+    s32 mIsOnTaggedPoly;
+    s32 mStickToInvisible;
     CVector mLastVel;
-    int mMaxKickSpeed;
-    int mSpeedBoost;
-    int mCess;
-    int mManual;
-    int mManIsCrouched;
-    int mManIsJumping;
-    int mJumpPending;
-    int mAirTime;
-    int mJumpStrength;
-    int mLastJumpStrength;
-    int mApplyJumpForce;
-    int mJumpsOffWallRide;
-    int mBrakeMode;
+    s32 mMaxKickSpeed;
+    s32 mSpeedBoost;
+    s32 mCess;
+    s32 mManual;
+    s32 mManIsCrouched;
+    s32 mManIsJumping;
+    s32 mJumpPending;
+    s32 mAirTime;
+    s32 mJumpStrength;
+    s32 mLastJumpStrength;
+    s32 mApplyJumpForce;
+    s32 mJumpsOffWallRide;
+    s32 mBrakeMode;
     CVector mOldPos2;
     CVector mSafePos;
     CVector mLastGroundPos;
-    int mLastTurnDirection;
-    int mLastXFrames;
-    int mRailSlack;
-    int mJumpInhibit;
-    int mRailInhibit;
+    s32 mLastTurnDirection;
+    s32 mLastXFrames;
+    s32 mRailSlack;
+    s32 mJumpInhibit;
+    s32 mRailInhibit;
     MATRIX mOldRotationMatrix;
     MATRIX mRotationMatrix;
-    int mDoingSharpTurn;
-    int mTurning;
-    int mTapTurn;
-    int mPitchAngle;
-    int mNumGrinds;
-    int mRailType;
-    int mOnRail;
-    int mStickToRail;
-    int mLastRailStart;
-    int mCurrentRailStart;
-    int mCurrentRailSegment;
-    int mDistToCurrentRail;
+    s32 mDoingSharpTurn;
+    s32 mTurning;
+    s32 mTapTurn;
+    s32 mPitchAngle;
+    s32 mNumGrinds;
+    s32 mRailType;
+    s32 mOnRail;
+    s32 mStickToRail;
+    s32 mLastRailStart;
+    s32 mCurrentRailStart;
+    s32 mCurrentRailSegment;
+    s32 mDistToCurrentRail;
     CVector mRailPos;
     CVector mRailDir;
-    int mDontStickTimer;
-    int mSameRailTimer;
-    int mDontStickRail;
+    s32 mDontStickTimer;
+    s32 mSameRailTimer;
+    s32 mDontStickRail;
     CVector mGrindStartPos;
-    int mRailFlip;
+    s32 mRailFlip;
     CVector mGrindPos;
-    int mGrindReleasedLR;
-    int mGrindLean;
-    int mGrindLeanDir;
-    int mGrindLeanAcc;
-    int mGrindTime;
-    int mGrindTweak;
+    s32 mGrindReleasedLR;
+    s32 mGrindLean;
+    s32 mGrindLeanDir;
+    s32 mGrindLeanAcc;
+    s32 mGrindTime;
+    s32 mGrindTweak;
     CVector mManualPos;
-    int mManualReleasedLR;
-    int mManualLean;
-    int mManualLeanDir;
-    int mManualLeanAcc;
-    int mManualTime;
-    int mManualCheese;
-    int mGrindTrick;
-    int mKickLockout;
-    int mJumpSpeed;
-    int mJumpFrame;
-    int mWallrideTime;
-    int mHandPlantTweaked;
-    int mBailState;
+    s32 mManualReleasedLR;
+    s32 mManualLean;
+    s32 mManualLeanDir;
+    s32 mManualLeanAcc;
+    s32 mManualTime;
+    s32 mManualCheese;
+    s32 mGrindTrick;
+    s32 mKickLockout;
+    s32 mJumpSpeed;
+    s32 mJumpFrame;
+    s32 mWallrideTime;
+    s32 mHandPlantTweaked;
+    s32 mBailState;
     ELimitBailVel mLimitBailVel;
-    int mInBail;
-    int mHeadHit;
-    int mMagicPoints;
-    int mMagicTime;
-    int mGapChecksum[10];
-    int mGapType[10];
-    int mGaps;
+    s32 mInBail;
+    s32 mHeadHit;
+    s32 mMagicPoints;
+    s32 mMagicTime;
+    s32 mGapChecksum[10];
+    s32 mGapType[10];
+    s32 mGaps;
     SGapTrick *mpGrindGapTrick;
-    int mBails;
-    int mPerpendicularBails;
-    int mTrickBails;
-    int mRailBails;
-    int mJumps;
-    int mWeakJumps;
-    int mAirs;
-    int mTricks;
-    int mRails;
-    int mAirPolys;
-    int mAirPolyBreaks;
-    int mBigAirs;
-    unsigned char mJumpTimer;
-    int mFirstLeftRightPressed;
-    int mTrickTookOff;
-    int mTallyAngles;
-    int mNum180Spins;
-    int mComboCounter;
-    int mPerfectLanding;
-    int mSloppyLanding;
-    int mLastShadowCheckHeight;
-    int mGroundVol;
-    int mGroundPitch;
-    unsigned int mSFXWallride;
-    unsigned int mSFXGrind;
-    unsigned int mSFXGround;
-    unsigned int mSFXAir;
-    unsigned int mSFXPitch;
-    unsigned int mSFXVol;
-    int mTruckSqueak;
-    int mFootSound;
-    int mFootSFX;
-    int mTerrain;
-    int mTerrainSFX;
+    s32 mBails;
+    s32 mPerpendicularBails;
+    s32 mTrickBails;
+    s32 mRailBails;
+    s32 mJumps;
+    s32 mWeakJumps;
+    s32 mAirs;
+    s32 mTricks;
+    s32 mRails;
+    s32 mAirPolys;
+    s32 mAirPolyBreaks;
+    s32 mBigAirs;
+    u8 mJumpTimer;
+    s32 mFirstLeftRightPressed;
+    s32 mTrickTookOff;
+    s32 mTallyAngles;
+    s32 mNum180Spins;
+    s32 mComboCounter;
+    s32 mPerfectLanding;
+    s32 mSloppyLanding;
+    s32 mLastShadowCheckHeight;
+    s32 mGroundVol;
+    s32 mGroundPitch;
+    u32 mSFXWallride;
+    u32 mSFXGrind;
+    u32 mSFXGround;
+    u32 mSFXAir;
+    u32 mSFXPitch;
+    u32 mSFXVol;
+    s32 mTruckSqueak;
+    s32 mFootSound;
+    s32 mFootSFX;
+    s32 mTerrain;
+    s32 mTerrainSFX;
     EPhysicsState mPhysicsState;
     EPhysicsState mOldPhysicsState;
     MATRIX mTempRotationMatrix;
@@ -223,42 +240,42 @@ struct CBruce : CSuper {
     CVector mRight;
     CVector mUp;
     CVector mLastFallLine;
-    int mFallLineAdjustment;
+    s32 mFallLineAdjustment;
     SVECTOR mLastPolyNormal;
-    int mSameNormal;
+    s32 mSameNormal;
     VECTOR mOldNormal;
-    int mLeanAngle;
-    int mAnimLeanAngle;
+    s32 mLeanAngle;
+    s32 mAnimLeanAngle;
     CVector mLastPos;
     CVector mNextPos;
     CSVector mLastAngles;
     CSVector mNextAngles;
-    unsigned char mGlowR;
-    unsigned char mGlowG;
-    unsigned char mGlowB;
-    unsigned char mTargetGlowR;
-    unsigned char mTargetGlowG;
-    unsigned char mTargetGlowB;
-    unsigned char mGlowSpeed;
-    unsigned char mGlowDownSpeed;
-    int mBrightness;
+    u8 mGlowR;
+    u8 mGlowG;
+    u8 mGlowB;
+    u8 mTargetGlowR;
+    u8 mTargetGlowG;
+    u8 mTargetGlowB;
+    u8 mGlowSpeed;
+    u8 mGlowDownSpeed;
+    s32 mBrightness;
     bool mAllowDeathCam;
-    int mIgnoreBruceInputTimer;
-    int mIgnoreBruceInputFreezeTimer;
-    unsigned char mAnalogue;
+    s32 mIgnoreBruceInputTimer;
+    s32 mIgnoreBruceInputFreezeTimer;
+    u8 mAnalogue;
     /** Left/right analogue stick deflection copied from the pad; negated when the screen is flipped. */
-    signed char mAX;
+    s8 mAX;
     /** Forwards/backwards analogue stick deflection copied from the pad. */
-    signed char mAY;
-    unsigned char mAnalogueAimInput;
-    signed char mAnalogueAimForwardsBackwards;
-    signed char mAnalogueAimLeftRight;
-    unsigned char mDPadAimInput;
-    short mAnalogueMotionAngle;
-    short mAnalogueAimAngle;
-    int mSessionTapes;
-    unsigned short mInAirTimer;
-    int mHistoryPos;
+    s8 mAY;
+    u8 mAnalogueAimInput;
+    s8 mAnalogueAimForwardsBackwards;
+    s8 mAnalogueAimLeftRight;
+    u8 mDPadAimInput;
+    s16 mAnalogueMotionAngle;
+    s16 mAnalogueAimAngle;
+    s32 mSessionTapes;
+    u16 mInAirTimer;
+    s32 mHistoryPos;
     SHistory mHistory[100];
 
     /** Construct a skater and attach it to the live mech list. */
@@ -268,21 +285,21 @@ struct CBruce : CSuper {
     /** Refresh the orientation basis vectors from the skater matrix. */
     void FRUVectorsFromRotMatrix();
     /** Count one more performance of a trick; return its new count. */
-    int History_Add(char *name, int spinAndStance);
+    s32 History_Add(char *name, s32 spinAndStance);
     /** Empty this skater's trick history. */
     void History_Reset();
     /** Return a trick's index in the skater's history, or -1. */
-    int History_Find(char *name, int spinAndStance);
+    s32 History_Find(char *name, s32 spinAndStance);
     /** Initialize the inherited item and load this skater's hook packet. */
     void InitItem(char *name);
     /** Fill one displayed-stat slot for this skater. */
-    void GetStats(int skaterSlot);
+    void GetStats(s32 skaterSlot);
     /** Apply dynamic lighting from one collision face. */
-    void CalculateDynamicLighting(unsigned int *face, Item *item);
+    void CalculateDynamicLighting(u32 *face, Item *item);
     /** Flip the skater's orientation to follow current velocity. */
-    int FlipToVelocity();
+    s32 FlipToVelocity();
     /** Emit one blood burst from a skater body hook. */
-    void BloodSplat(int bodyPart, int maxBloodBits);
+    void BloodSplat(s32 bodyPart, s32 maxBloodBits);
     /** Hide this skater's board and wheel subobjects. */
     void BoardOff();
     /** Show this skater's board and wheel subobjects. */
@@ -296,7 +313,7 @@ struct CBruce : CSuper {
     /** Cache the current analogue-stick input. */
     void ReadAnalogueInput();
     /** Read one model-hook position in world space. */
-    void GetHookPosition(CVector &position, Uint8 hook);
+    void GetHookPosition(CVector &position, u8 hook);
     /** Update water contact and emit periodic surface ripples. */
     void HandleWater();
     /** Advance the glow color toward its current target. */
@@ -308,23 +325,23 @@ struct CBruce : CSuper {
     /** Delete the skater's extra resources; does nothing. */
     virtual void DeleteStuff();
     /** Accept a hit without reacting to it; always returns 1. */
-    virtual int Hit(int Damage, const CVector &knock, int whathit);
+    virtual s32 Hit(s32 Damage, const CVector &knock, s32 whathit);
     /** Run this skater's per-frame gameplay update. */
     virtual void AI();
     /** Initialize panel state for this player. */
-    void Trick_PlayerInit(unsigned short playerNumber);
+    void Trick_PlayerInit(u16 playerNumber);
     /** Start a new airborne trick sequence. */
     void Trick_TakeOff();
     /** Clears accumulated trick state after a bail. */
     void Trick_Bail();
     /** Adds one named trick to the active scoring sequence. */
-    void Trick_Trick(char *name, int points, int lock);
+    void Trick_Trick(char *name, s32 points, s32 lock);
     /** Clears the buffered tap-turn state. */
     void ResetTrickBuffers();
     /** End an active manual and score its landing. */
     void EndManual();
     /** Count completed half-turns for the active trick. */
-    int Get180s();
+    s32 Get180s();
     /** Finalize the current trick sequence after landing. */
     void Trick_Land();
     /** Save and temporarily adjust this skater's render transform. */
@@ -332,19 +349,19 @@ struct CBruce : CSuper {
     /** Restore this skater's saved render transform. */
     void TempRestore();
     /** Drive one controller vibration actuator for this skater. */
-    void Vibrate(int time, int motor, int value);
+    void Vibrate(s32 time, s32 motor, s32 value);
     /** Apply deferred orientation flips before starting a new animation. */
     void MaybeFlipAnimationTransition();
     /** Start one animation from its first frame. */
-    void Debug_RunAnim(int x, int line);
+    void Debug_RunAnim(s32 x, s32 line);
     /** Start one animation from a selected frame. */
-    void Debug_RunAnim1(int x, int y, int line);
+    void Debug_RunAnim1(s32 x, s32 y, s32 line);
     /** Play one animation over a selected frame range. */
-    void Debug_RunAnim2(int x, int y, int z, int line);
+    void Debug_RunAnim2(s32 x, s32 y, s32 z, s32 line);
     /** Play one animation over a frame range with a secondary target frame. */
-    void Debug_RunAnim3(int x, int y, int z, int zz, int line);
+    void Debug_RunAnim3(s32 x, s32 y, s32 z, s32 zz, s32 line);
     /** Reset trick and physics state and start a bail script. */
-    void Bail(int bailNumber, ELimitBailVel limitVelocity);
+    void Bail(s32 bailNumber, ELimitBailVel limitVelocity);
     /** Darken the last trick object according to the active combo score. */
     void FrigDarkenObject();
     /** Empty rail-trick hook. */
@@ -356,31 +373,31 @@ struct CBruce : CSuper {
     /** Resolve pending rail adhesion, hand-plants, grinds, and bail state. */
     void HandleStickToRail();
     /** Bail when a landing cannot complete the current trick safely. */
-    void HandleBailOnLanding(int line);
+    void HandleBailOnLanding(s32 line);
     /** Resolve a nearly sideways landing against the surface plane. */
     void HandleBailPerpendicular(SVECTOR normal);
     /** Record a transition in the button-event ring. */
-    void ButtonRecord(unsigned char button, unsigned char pressed);
+    void ButtonRecord(u8 button, u8 pressed);
     /** Find the previous pressed event in a time window. */
-    int GetPreviousPressedEvent(int event, int skip, int time, int top);
+    s32 GetPreviousPressedEvent(s32 event, s32 skip, s32 time, s32 top);
     /** Resolve the current digital and analog direction. */
-    int GetDirection();
+    s32 GetDirection();
     /** Clear the latest matching transition from the button-event ring. */
-    void ButtonRemoveLast(unsigned char button, unsigned char pressed);
+    void ButtonRemoveLast(u8 button, u8 pressed);
     /** Record the current state of every gameplay button. */
     void UpdateButtons();
     /** Add a trick request to the pending trick queue. */
-    void QueueTrick(short *trick, int button, int eventTime);
+    void QueueTrick(s16 *trick, s32 button, s32 eventTime);
     /** Process the oldest pending trick request. */
     void UpdateQueue();
     /** Start the trick script addressed by one trick-table entry. */
-    void TriggerTrick(short *pTrick);
+    void TriggerTrick(s16 *pTrick);
     /** Start the grind trick selected by its table index. */
-    void TriggerTrick(int Trick);
+    void TriggerTrick(s32 Trick);
     /** Report whether the queued action button remains held. */
-    int ActionButtonHeld();
+    s32 ActionButtonHeld();
     /** Resolve one relative or absolute script animation frame. */
-    short GetScriptFrame(int frame);
+    s16 GetScriptFrame(s32 frame);
     /** Advance the active animation script until it requests a wait. */
     void UpdateScript();
     /** Update button history, trick queues, and the active trick script. */
@@ -392,7 +409,7 @@ struct CBruce : CSuper {
     /** Resolve collisions against the other active skater. */
     void HandlePlayerCollisions();
     /** Enter a new physics state, recording the requesting source line. */
-    void StateTransition(EPhysicsState state, int line);
+    void StateTransition(EPhysicsState state, s32 line);
     /** Resolve collisions against the surfaces beside the skater. */
     void CheckSideCollisions();
     /** Clamp and damp the final per-frame velocity. */
@@ -414,7 +431,7 @@ struct CBruce : CSuper {
     /** Resolve an airborne collision against an air polygon. */
     void HitAirPoly(SLineInfo &lineInfo);
     /** Start a manual when the recent input sequence permits it. */
-    void MaybeManual(int time, int fromGround);
+    void MaybeManual(s32 time, s32 fromGround);
     /** Advance airborne movement and collision behavior. */
     void DoInAirPhysics();
     /** Apply the launch velocity and force for a foot plant. */
@@ -450,7 +467,7 @@ struct CBruce : CSuper {
     /** Leave the active rail and enter airborne physics. */
     void LeaveRail();
     /** Continue scoring a held trick. */
-    void Trick_HoldTrick(int points);
+    void Trick_HoldTrick(s32 points);
     /** Rebuild the skater rotation matrix from its orientation basis. */
     void RotMatrixFromFRUVectors();
     /** Copy the current heading matrix into the skater angle vector. */
@@ -458,19 +475,19 @@ struct CBruce : CSuper {
     /** Correct the skater's sideways lean toward world-up. */
     void UprightSideways();
     /** Steer the skater toward the current terrain fall line. */
-    void AlignToFallLine(int amount);
+    void AlignToFallLine(s32 amount);
     /** Probe and resolve a collision along one side of the skater. */
-    int CheckSide(int side, int sideCol, int bounceOff);
+    s32 CheckSide(s32 side, s32 sideCol, s32 bounceOff);
     /** Emit speed-dependent terrain sparks and vibration. */
     void DoTerrainEffects();
     /** Update manual balance and bail state. */
     void DoManualPhysics();
     /** Move the skater origin through collision-safe axis fallbacks. */
-    void MoveOriginTo(int x, int y, int z);
+    void MoveOriginTo(s32 x, s32 y, s32 z);
     /** Rotate the heading and optionally the current velocity. */
-    void RotateHeadingAndVelocity(int turnAngle, int rotateVelocity, int slipAngle);
+    void RotateHeadingAndVelocity(s32 turnAngle, s32 rotateVelocity, s32 slipAngle);
     /** Reflect heading and velocity away from one collision plane. */
-    void ReflectHeadingVelocityInPlane(SVECTOR normal, int angle);
+    void ReflectHeadingVelocityInPlane(SVECTOR normal, s32 angle);
     /** Smooth the riding normal and rebuild the orientation basis. */
     void OrientToNormal();
 };

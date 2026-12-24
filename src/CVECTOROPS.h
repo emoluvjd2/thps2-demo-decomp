@@ -1,6 +1,8 @@
 #ifndef CVECTOROPS_H
 #define CVECTOROPS_H
 
+#include "TYPES.h"
+
 struct CVector;
 struct CSVector;
 
@@ -11,27 +13,27 @@ CVector operator+(const CVector &left, const CVector &right);
 CVector operator-(const CVector &left, const CVector &right);
 
 /** Scale a fixed-point vector by an integer. */
-CVector operator*(const CVector &vector, const int &scale);
+CVector operator*(const CVector &vector, const s32 &scale);
 
 /** Scale a fixed-point vector by an integer with the scalar first. */
-CVector operator*(const int &scale, const CVector &vector);
+CVector operator*(const s32 &scale, const CVector &vector);
 
 /** Divide every fixed-point vector component by an integer. */
-CVector operator/(const CVector &vector, const int &divisor);
+CVector operator/(const CVector &vector, const s32 &divisor);
 
 /** Shift every fixed-point vector component arithmetically right. */
-CVector operator>>(const CVector &vector, const int &shift);
+CVector operator>>(const CVector &vector, const s32 &shift);
 
 /** Shift every fixed-point vector component left. */
-CVector operator<<(const CVector &vector, const int &shift);
+CVector operator<<(const CVector &vector, const s32 &shift);
 
 /** Return the component-wise difference of two packed short vectors. */
 CSVector operator-(const CSVector &left, const CSVector &right);
 
 /** Scale a packed short vector by an integer. */
-CSVector operator*(const int &scale, const CSVector &vector);
+CSVector operator*(const s32 &scale, const CSVector &vector);
 
 /** Shift every packed short-vector component arithmetically right. */
-CSVector operator>>(const CSVector &vector, const int &shift);
+CSVector operator>>(const CSVector &vector, const s32 &shift);
 
 #endif // CVECTOROPS_H

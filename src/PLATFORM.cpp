@@ -1,5 +1,6 @@
 // Scripted and physics-driven environmental platforms.
 
+#include "TYPES.h"
 #include "PLATFORM.h"
 #include "CPLATFORM.h"
 #include "MAIN.h"
@@ -11,11 +12,13 @@
 #include "globals.h"
 #include "CITEM.h"
 #include "CBODY.h"
+#include "M3D.h"
 #include "M3DZONE.h"
 #include "MIPS.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "SMODEL.h"
+#include "MODELBOUNDS.h"
 #include "PSXREGION.h"
 #include "M3DCOLIJ.h"
 
@@ -32,18 +35,21 @@
 #include "M3DMATHS.h"
 #include "CVECTOROPS.h"
 
+/** File-local input snapshot, distinct from the inherited CBaddy member. */
+static u16 mInputFlagsCopy;
+
 /** Return the unsigned magnitude of a signed fixed-angle component. */
-static inline int AngleMagnitude(short angle)
+static inline s32 AngleMagnitude(s16 angle)
 {
-    int value = angle;
-    int sign = value >> 31;
+    s32 value = angle;
+    s32 sign = value >> 31;
     return (value ^ sign) - sign;
 }
 
 /** Return the unsigned magnitude of a signed fixed-point component. */
-static inline int VectorMagnitude(int value)
+static inline s32 VectorMagnitude(s32 value)
 {
-    int sign = value >> 31;
+    s32 sign = value >> 31;
     return (value ^ sign) - sign;
 }
 
@@ -55,7 +61,7 @@ static inline Item *PlatformShatterItem(CItem &item)
 
 /** Align serialized script data to its next 32-bit word boundary. */
 #define PLATFORM_ALIGNED_SCRIPT(type, script)                                \
-    ((type *)(((int)(script) + 3) & ~3))
+    ((type *)(((s32)(script) + 3) & ~3))
 
 /** Script opcodes handled directly by CPlatform. */
 enum PlatformCommand {
@@ -100,16 +106,14 @@ enum PlatformStateFlag {
 
 /** CItem flags manipulated by platform construction and script commands. */
 enum PlatformItemFlag {
-    PlatformItemShattered = 1 << 0,
     PlatformItemCollision = 1 << 3,
-    PlatformItemBounceContact = 1 << 5,
     PlatformItemEnvironmental = 1 << 8,
-    PlatformItemScaleEnabled = 1 << 9,
 };
 
 /** Fixed platform dimensions and initial gameplay values. */
 enum PlatformConstant {
-    PlatformFixedOne = 1 << 12,
+    PlatformFractionBits = 12,
+    PlatformFixedOne = 1 << PlatformFractionBits,
     PlatformHalfTurn = PlatformFixedOne / 2,
     PlatformQuarterTurn = PlatformFixedOne / 4,
     PlatformEighthTurn = PlatformFixedOne / 8,
@@ -118,7 +122,6 @@ enum PlatformConstant {
     PlatformGravityPerFrame = 8 * PlatformFixedOne,
     PlatformSoundVolume = 2 * PlatformFixedOne,
     PlatformVelocityRounding = PlatformFixedOne / 2,
-    PlatformVelocityDeadZone = PlatformFixedOne + 1,
     PlatformTurnNumerator = 2 * PlatformFixedOne - 32,
     PlatformMaxAngularAcceleration = PlatformFixedOne / 16,
     PlatformLowVerticalSpeed = 12 * PlatformFixedOne,
@@ -126,15 +129,12 @@ enum PlatformConstant {
     PlatformStandardBounceVelocity = -64 * PlatformFixedOne,
     PlatformStrongBounceVelocity = -80 * PlatformFixedOne,
     PlatformCollisionMargin = 20 * PlatformFixedOne,
+    PlatformInputSignal = 1 << 0,
     PlatformScriptVariableFlag = 1 << 13,
     PlatformScriptWordMask = (1 << 16) - 1,
     PlatformInitialItemFlags = 0x111,
-    PlatformDefaultMoveSpeed = 0x20,
+    PlatformDefaultMoveSpeed = 32,
 };
-
-// Externals
-
-// Functions
 
 /**
  * Build and initialize a platform from its serialized trigger-node data.
@@ -142,21 +142,20 @@ enum PlatformConstant {
  * @param p_info Cursor into the platform's initialization record.
  * @param node_index Index of the platform's trigger node in OffsetList.
  */
-CPlatform::CPlatform(short *p_info, int node_index)
+CPlatform::CPlatform(s16 *p_info, s32 node_index)
 {
     mpCreatedByPlayer = pCurrentPlayer;
     InitItem(pCurrentObjFile);
     AttachTo(&EnvironmentalObjectList);
-    unsigned short flags = mFlags;
+    u16 flags = mFlags;
     mType = PlatformObjectType;
     flags |= PlatformInitialItemFlags;
-    flags &= 0xFFFD;
+    flags &= ~M3dItem_Super;
     mFlags = flags;
-    short *pos = SquirtPos(p_info);
-    short *angles = SquirtAngles(pos);
-    mpScript = (Uint16 *)angles;
-    mNode =
-        node_index;
+    s16 *pos = SquirtPos(p_info);
+    s16 *angles = SquirtAngles(pos);
+    mpScript = (u16 *)angles;
+    mNode = node_index;
     mLoopingSoundUpdate = -1;
     mBaddyAttributes[0] = PlatformDefaultMoveSpeed;
     mDoScript = 1;
@@ -181,7 +180,7 @@ CPlatform::~CPlatform()
  */
 void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
 {
-    int flags = mSpecificFlags;
+    s32 flags = mSpecificFlags;
     if (!(flags & PlatformBounceEnabled))
         return;
     if (flags & PlatformBouncing)
@@ -189,16 +188,16 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
 
     CVector Dir = Direction;
     Dir.vy = 0;
-    int Speed = Dir.Length();
+    s32 Speed = Dir.Length();
 
     mNumBounces = 0;
     mSpecificFlags |= PlatformBouncing;
-    mFlags |= PlatformItemBounceContact;
+    mFlags |= M3dItem_SkipLineCollision;
     mTargetAngles.vy = Rnd(PlatformFixedOne);
-    int randomAngleX = (Rnd(2) << 11) - PlatformQuarterTurn;
+    s32 randomAngleX = (Rnd(2) << 11) - PlatformQuarterTurn;
     mTargetAngles.vx =
         mAngles.vx + randomAngleX;
-    int randomAngleZ = (Rnd(2) << 11) - PlatformQuarterTurn;
+    s32 randomAngleZ = (Rnd(2) << 11) - PlatformQuarterTurn;
     mTargetAngles.vz =
         mAngles.vz + randomAngleZ;
 
@@ -214,7 +213,7 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
         pSkater->Vibrate(6, 1, 120);
 
         {
-            int Height = Speed < 40
+            s32 Height = Speed < 40
                 ? PlatformSoftBounceVelocity
                 : PlatformStandardBounceVelocity;
             if (Speed < 18)
@@ -230,13 +229,7 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
                      PlatformEighthTurn) & PlatformOrthogonalAngleMask;
             }
 
-            CVector *velocity = &mVel;
-            int a = Direction.vx;
-            int b = Height;
-            int c = Direction.vz;
-            velocity->vx = a;
-            velocity->vy = b;
-            velocity->vz = c;
+            mVel.Set(Direction.vx, Height, Direction.vz);
         }
         return;
 
@@ -246,7 +239,7 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
     {
         if (mType == 2)
         {
-            int sound = GLevel == 0 ? Rnd(2) + 83 : 106;
+            s32 sound = GLevel == 0 ? Rnd(2) + 83 : 106;
             SFX_PlayX(sound, PlatformSoundVolume, 0);
         }
         else if (mType == 4)
@@ -256,14 +249,9 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
         }
 
         pSkater->Vibrate(2, 1, 180);
-        {
-            CVector *velocity = &mVel;
-            int a = Direction.vx;
-            int c = Direction.vz;
-            velocity->vx = a + (a >> 1);
-            velocity->vy = PlatformStrongBounceVelocity;
-            velocity->vz = c + (c >> 1);
-        }
+        mVel.Set(Direction.vx + (Direction.vx >> 1),
+                 PlatformStrongBounceVelocity,
+                 Direction.vz + (Direction.vz >> 1));
 
         if (AngleMagnitude(mTargetAngles.vx) == PlatformHalfTurn &&
             mTargetAngles.vz == 0)
@@ -283,14 +271,7 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
     }
 
     default:
-        {
-            CVector *velocity = &mVel;
-            int a = Direction.vx;
-            int c = Direction.vz;
-            velocity->vx = a;
-            velocity->vy = PlatformStandardBounceVelocity;
-            velocity->vz = c;
-        }
+        mVel.Set(Direction.vx, PlatformStandardBounceVelocity, Direction.vz);
         return;
     }
 }
@@ -307,7 +288,7 @@ void CPlatform::BouncyAI()
     CVector NewPos;
     CVector NewVel;
     CFriction Fric;
-    int ObjectExtent;
+    s32 ObjectExtent;
 
     if (this->mDeathTimer != 0)
     {
@@ -379,9 +360,9 @@ void CPlatform::BouncyAI()
 
     CVector Dir = NewVel;
     Dir.vy = 0;
-    int Speed = Dir.Length();
+    s32 Speed = Dir.Length();
 
-    for (int NumChecks = 0; NumChecks < 3; NumChecks++)
+    for (s32 NumChecks = 0; NumChecks < 3; NumChecks++)
     {
         LInfo.StartCoords.vx =
             this->mPos.vx;
@@ -419,7 +400,7 @@ void CPlatform::BouncyAI()
             }
         }
 
-        unsigned short NumBounces = this->mNumBounces;
+        u16 NumBounces = this->mNumBounces;
         if (NumBounces < 5)
         {
             switch (this->mType)
@@ -440,9 +421,12 @@ void CPlatform::BouncyAI()
                         SFX_PlayX(106, PlatformSoundVolume, 0);
                     else
                         SFX_PlayX(107, PlatformSoundVolume, 0);
-                    break;
                 }
-                goto type_five_sound;
+                else
+                {
+                    SFX_PlayX(Rnd(2) + 83, PlatformSoundVolume, 0);
+                }
+                break;
             case 4:
                 if (Rnd(2) != 0)
                     SFX_PlayX(80, PlatformSoundVolume, 0);
@@ -450,7 +434,6 @@ void CPlatform::BouncyAI()
                     SFX_PlayX(81, PlatformSoundVolume, 0);
                 break;
             case 5:
-            type_five_sound:
                 SFX_PlayX(Rnd(2) + 83, PlatformSoundVolume, 0);
                 break;
             default:
@@ -466,7 +449,7 @@ void CPlatform::BouncyAI()
         Normal.vz = LInfo.Normal.vz;
         this->mNumBounces = NumBounces + 1;
 
-        int dot = Mips_CVecDotProd(&NewVel, &Normal);
+        s32 dot = Mips_CVecDotProd(&NewVel, &Normal);
         NewVel.vx -= Mips_FixMul(Normal.vx, dot) << 1;
         NewVel.vy -= Mips_FixMul(Normal.vy, dot) << 1;
         NewVel.vz -= Mips_FixMul(Normal.vz, dot) << 1;
@@ -484,7 +467,7 @@ void CPlatform::BouncyAI()
             if (this->mNumBounces == 1)
             {
                 this->mTargetAngles.vx +=
-                    (short)((Rnd(2) << 11) - PlatformQuarterTurn);
+                    (s16)((Rnd(2) << 11) - PlatformQuarterTurn);
                 if ((this->mType == 2 || this->mType == 4) &&
                     ((this->mTargetAngles.vx == PlatformHalfTurn &&
                       this->mTargetAngles.vz == 0) ||
@@ -570,33 +553,28 @@ void CPlatform::AI()
     if (mScaleXTimer != 0)
     {
         mScaleXTimer--;
-        mScale.vx +=
-            mScaleXAdjust;
+        mScale.vx += mScaleXAdjust;
     }
     if (mScaleYTimer != 0)
     {
         mScaleYTimer--;
-        mScale.vy +=
-            mScaleYAdjust;
+        mScale.vy += mScaleYAdjust;
     }
     if (mScaleZTimer != 0)
     {
         mScaleZTimer--;
-        mScale.vz +=
-            mScaleZAdjust;
+        mScale.vz += mScaleZAdjust;
     }
 
-    mAcc.vx =
-        mAcc.vy =
-        mAcc.vz = 0;
+    mAcc.vx = mAcc.vy = mAcc.vz = 0;
     if (mTrodUpon == 0)
         mNotTrodUponTimer++;
 
-    unsigned short inputFlags = mInputFlags;
+    u16 inputFlags = mInputFlags;
     mInputFlagsCopy = inputFlags;
-    if ((inputFlags & 1) != 0)
+    if (inputFlags & PlatformInputSignal)
     {
-        mInputFlags = inputFlags & 0xFFFE;
+        mInputFlags = inputFlags & ~PlatformInputSignal;
         mInputSignal++;
     }
 
@@ -621,8 +599,8 @@ void CPlatform::AI()
     if ((mSpecificFlags & PlatformMovingToTarget) != 0)
     {
         CVector distance = mPos - mTargetPos;
-        int distanceToTarget = distance.Length();
-        int reachedTarget = !(
+        s32 distanceToTarget = distance.Length();
+        s32 reachedTarget = !(
             mBaddyAttributes[0] <
             distanceToTarget);
         if (reachedTarget != 0)
@@ -631,15 +609,13 @@ void CPlatform::AI()
                 mTargetPos;
             if (mBaddyAttributes[2] < 2)
             {
-                CVector *velocity =
-                    &mVel;
-                velocity->vx = velocity->vy = velocity->vz = 0;
+                mVel.Clear();
             }
             mSpecificFlags &= ~PlatformMovingToTarget;
         }
         else
         {
-            unsigned short movementMode =
+            u16 movementMode =
                 mBaddyAttributes[2];
             if (movementMode == 0)
             {
@@ -660,7 +636,7 @@ void CPlatform::AI()
                     ideal_angles,
                     mPos,
                     mTargetPos);
-                int ang_acc;
+                s32 ang_acc;
                 {
                     CVector remaining = mTargetPos - mPos;
                     ang_acc = PlatformTurnNumerator /
@@ -687,7 +663,7 @@ void CPlatform::AI()
                     mBaddyAttributes[0],
                     ideal_angles);
 
-                short roll = 0;
+                s16 roll = 0;
                 if ((mSpecificFlags & PlatformBouncing) != 0)
                 {
                     roll = (ideal_angles.vy -
@@ -702,7 +678,7 @@ void CPlatform::AI()
                     roll = -PlatformQuarterTurn;
 
                 roll = (-roll >> 1) & PlatformAngleMask;
-                short rolldiff = roll -
+                s16 rolldiff = roll -
                     mAngles.vz;
                 if (rolldiff < -PlatformHalfTurn)
                     rolldiff = rolldiff + PlatformFixedOne;
@@ -721,7 +697,7 @@ void CPlatform::AI()
                     ideal_angles,
                     mPos,
                     mTargetPos);
-                int ang_acc;
+                s32 ang_acc;
                 {
                     CVector remaining = mTargetPos - mPos;
                     ang_acc = PlatformTurnNumerator /
@@ -752,7 +728,7 @@ void CPlatform::AI()
     }
     else if (mBaddyAttributes[2] == 1)
     {
-        short rolldiff = -mAngles.vz;
+        s16 rolldiff = -mAngles.vz;
         if (rolldiff < -PlatformHalfTurn)
             rolldiff = rolldiff + PlatformFixedOne;
         if (rolldiff > PlatformHalfTurn)
@@ -791,16 +767,16 @@ void CPlatform::AI()
  * @param whathit Hit-category value; platforms ignore it.
  * @return One after processing the hit.
  */
-int CPlatform::Hit(int damage, const CVector &knock, int whathit)
+s32 CPlatform::Hit(s32 damage, const CVector &knock, s32 whathit)
 {
-    Uint8 hitCount = mHit;
-    Uint16 health = mBaddyAttributes[1];
+    u8 hitCount = mHit;
+    u16 health = mBaddyAttributes[1];
     hitCount++;
     mHit = hitCount;
     if (health != 0)
     {
-        Sint16 hp = mHealth;
-        Uint16 hpu = mHealth;
+        s16 hp = mHealth;
+        u16 hpu = mHealth;
         if (hp > 0)
         {
             mHealth = hpu - damage;
@@ -831,22 +807,19 @@ void CPlatform::DoPhysics()
 
     if (mBaddyAttributes[2] == 0)
     {
-        int vx = mVel.vx + mAcc.vx;
-        int vy = mVel.vy + mAcc.vy;
-        int vz = mVel.vz + mAcc.vz;
+        s32 vx = mVel.vx + mAcc.vx;
+        s32 vy = mVel.vy + mAcc.vy;
+        s32 vz = mVel.vz + mAcc.vz;
 
-        if ((Uint32)(vx + PlatformVelocityRounding) <
-            PlatformVelocityDeadZone)
+        if (vx >= -PlatformVelocityRounding && vx <= PlatformVelocityRounding)
         {
             vx = 0;
         }
-        if ((Uint32)(vy + PlatformVelocityRounding) <
-            PlatformVelocityDeadZone)
+        if (vy >= -PlatformVelocityRounding && vy <= PlatformVelocityRounding)
         {
             vy = 0;
         }
-        if ((Uint32)(vz + PlatformVelocityRounding) <
-            PlatformVelocityDeadZone)
+        if (vz >= -PlatformVelocityRounding && vz <= PlatformVelocityRounding)
         {
             vz = 0;
         }
@@ -858,9 +831,9 @@ void CPlatform::DoPhysics()
         mPos.vy += vy;
         mPos.vz += vz;
 
-        short sx = mAngVel.vx;
-        short sy = mAngVel.vy;
-        short sz = mAngVel.vz;
+        s16 sx = mAngVel.vx;
+        s16 sy = mAngVel.vy;
+        s16 sz = mAngVel.vz;
         mAngles.vx =
             (mAngles.vx + sx) & PlatformAngleMask;
         mAngles.vy =
@@ -871,15 +844,15 @@ void CPlatform::DoPhysics()
         sy += mAngAcc.vy;
         sz += mAngAcc.vz;
 
-        if ((Uint16)(sx + 1) < 3)
+        if (sx >= -1 && sx <= 1)
         {
             sx = 0;
         }
-        if ((Uint16)(sy + 1) < 3)
+        if (sy >= -1 && sy <= 1)
         {
             sy = 0;
         }
-        if ((Uint16)(sz + 1) < 3)
+        if (sz >= -1 && sz <= 1)
         {
             sz = 0;
         }
@@ -917,8 +890,7 @@ void CPlatform::MoveTo(CVector &pos)
 {
     if (mTargetPos != pos)
     {
-        mTargetPos =
-            pos;
+        mTargetPos = pos;
         mSpecificFlags |= PlatformMovingToTarget;
     }
 }
@@ -935,33 +907,32 @@ void CPlatform::ProcessPattern()
  * @return One while script execution may continue, or zero after a blocking
  *         wait or destructive command.
  */
-int CPlatform::ExecuteCommand(unsigned short command)
+s32 CPlatform::ExecuteCommand(u16 command)
 {
     switch (command)
     {
     case PlatformCommandSetBounceType:
     {
-        unsigned short *pc = mpScript;
-        unsigned short type = pc[0];
+        u16 *pc = mpScript;
+        u16 type = pc[0];
         mpScript = pc + 1;
         mType = type;
         if (type != 0)
             mSpecificFlags |= PlatformBounceEnabled;
         else
             mSpecificFlags &= ~PlatformBounceEnabled;
-        struct SModel *m =
-            PSXRegion[mRegion].ppModels[mModel];
-        short *pBox = (short *)&m->Box;
-        mWidth = pBox[0] - pBox[1];
-        mHeight = pBox[2] - pBox[3];
-        mDepth = pBox[4] - pBox[5];
+        SModel *m = PSXRegion[mRegion].ppModels[mModel];
+        s16 *pBox = (s16 *)&m->Box;
+        mWidth = pBox[ModelXMax] - pBox[ModelXMin];
+        mHeight = pBox[ModelYMax] - pBox[ModelYMin];
+        mDepth = pBox[ModelZMax] - pBox[ModelZMin];
         break;
     }
 
     case PlatformCommandSetCollision:
     {
-        unsigned short *pc = mpScript;
-        unsigned short on = pc[0];
+        u16 *pc = mpScript;
+        u16 on = pc[0];
         mpScript = pc + 1;
         if (on != 0)
             mFlags |= PlatformItemCollision;
@@ -974,8 +945,8 @@ int CPlatform::ExecuteCommand(unsigned short command)
     {
         if (mLoopingSound != 0)
             SFX_Stop(mLoopingSound);
-        unsigned short *pc = mpScript;
-        unsigned short sound = pc[0];
+        u16 *pc = mpScript;
+        u16 sound = pc[0];
         mpScript = pc + 1;
         mLoopingSound = SFX_PlayX(sound, PlatformSoundVolume, 0);
         mLoopingSoundUpdate = -1;
@@ -986,10 +957,10 @@ int CPlatform::ExecuteCommand(unsigned short command)
     {
         if (mLoopingSound != 0)
             SFX_Stop(mLoopingSound);
-        unsigned short *pc = mpScript;
-        unsigned short sound = *pc++;
+        u16 *pc = mpScript;
+        u16 sound = *pc++;
         mpScript = pc;
-        unsigned short update = *pc++;
+        u16 update = *pc++;
         mpScript = pc;
         mLoopingSoundUpdate = update;
         mLoopingSound = SFX_PlayPos(
@@ -1003,29 +974,28 @@ int CPlatform::ExecuteCommand(unsigned short command)
         mLoopingSound = 0;
         break;
 
+    // Scale arguments are signed percentages. A zero timer applies the full change.
     case PlatformCommandScale:
     {
-        if ((mFlags & PlatformItemScaleEnabled) == 0)
+        if ((mFlags & M3dItem_Scaled) == 0)
         {
-            mFlags |= PlatformItemScaleEnabled;
+            mFlags |= M3dItem_Scaled;
             mScale.vx = mScale.vy = mScale.vz = PlatformFixedOne;
         }
-        unsigned short *pc = mpScript;
-        short p = *pc++;
+        u16 *pc = mpScript;
+        s16 p = *pc++;
         mpScript = pc;
-        mScaleXTimer = mScaleYTimer =
-            mScaleZTimer = *pc++;
+        mScaleXTimer = mScaleYTimer = mScaleZTimer = *pc++;
         mpScript = pc;
         if (mScaleXTimer != 0)
         {
-            mScaleYAdjust = mScaleZAdjust =
-                mScaleXAdjust = (p << 12) /
-                    (int)(mScaleXTimer * 100);
+            mScaleYAdjust = mScaleZAdjust = mScaleXAdjust =
+                p * PlatformFixedOne / (mScaleXTimer * 100);
         }
         else
         {
-            mScaleYAdjust = mScaleZAdjust =
-                mScaleXAdjust = (p << 12) / 100;
+            mScaleYAdjust = mScaleZAdjust = mScaleXAdjust =
+                p * PlatformFixedOne / 100;
         }
         mScale.vx += mScaleXAdjust;
         mScale.vy += mScaleYAdjust;
@@ -1035,70 +1005,67 @@ int CPlatform::ExecuteCommand(unsigned short command)
 
     case PlatformCommandScaleX:
     {
-        if ((mFlags & PlatformItemScaleEnabled) == 0)
+        if ((mFlags & M3dItem_Scaled) == 0)
         {
-            mFlags |= PlatformItemScaleEnabled;
+            mFlags |= M3dItem_Scaled;
             mScale.vx = mScale.vy = mScale.vz = PlatformFixedOne;
         }
-        unsigned short *pc = mpScript;
-        short p = *pc++;
+        u16 *pc = mpScript;
+        s16 p = *pc++;
         mpScript = pc;
         mScaleXTimer = *pc++;
         mpScript = pc;
         if (mScaleXTimer != 0)
-            mScaleXAdjust = (p << 12) /
-                (int)(mScaleXTimer * 100);
+            mScaleXAdjust = p * PlatformFixedOne / (mScaleXTimer * 100);
         else
-            mScaleXAdjust = (p << 12) / 100;
+            mScaleXAdjust = p * PlatformFixedOne / 100;
         mScale.vx += mScaleXAdjust;
         break;
     }
 
     case PlatformCommandScaleY:
     {
-        if ((mFlags & PlatformItemScaleEnabled) == 0)
+        if ((mFlags & M3dItem_Scaled) == 0)
         {
-            mFlags |= PlatformItemScaleEnabled;
+            mFlags |= M3dItem_Scaled;
             mScale.vx = mScale.vy = mScale.vz = PlatformFixedOne;
         }
-        unsigned short *pc = mpScript;
-        short p = *pc++;
+        u16 *pc = mpScript;
+        s16 p = *pc++;
         mpScript = pc;
         mScaleYTimer = *pc++;
         mpScript = pc;
         if (mScaleYTimer != 0)
-            mScaleYAdjust = (p << 12) /
-                (int)(mScaleYTimer * 100);
+            mScaleYAdjust = p * PlatformFixedOne / (mScaleYTimer * 100);
         else
-            mScaleYAdjust = (p << 12) / 100;
+            mScaleYAdjust = p * PlatformFixedOne / 100;
         mScale.vy += mScaleYAdjust;
         break;
     }
 
     case PlatformCommandScaleZ:
     {
-        if ((mFlags & PlatformItemScaleEnabled) == 0)
+        if ((mFlags & M3dItem_Scaled) == 0)
         {
-            mFlags |= PlatformItemScaleEnabled;
+            mFlags |= M3dItem_Scaled;
             mScale.vx = mScale.vy = mScale.vz = PlatformFixedOne;
         }
-        unsigned short *pc = mpScript;
-        short p = *pc++;
+        u16 *pc = mpScript;
+        s16 p = *pc++;
         mpScript = pc;
         mScaleZTimer = *pc++;
         mpScript = pc;
         if (mScaleZTimer != 0)
-            mScaleZAdjust = (p << 12) /
-                (int)(mScaleZTimer * 100);
+            mScaleZAdjust = p * PlatformFixedOne / (mScaleZTimer * 100);
         else
-            mScaleZAdjust = (p << 12) / 100;
+            mScaleZAdjust = p * PlatformFixedOne / 100;
         mScale.vz += mScaleZAdjust;
         break;
     }
 
     case PlatformCommandSetBruceHealthAdjust:
     {
-        unsigned short *pc = mpScript;
+        u16 *pc = mpScript;
         mBruceHealthAdjust = pc[0];
         mpScript = pc + 1;
         break;
@@ -1106,10 +1073,10 @@ int CPlatform::ExecuteCommand(unsigned short command)
 
     case PlatformCommandSetBoundingBox:
     {
-        unsigned int flags = mSpecificFlags;
-        unsigned short x = *mpScript++;
-        unsigned short y = *mpScript++;
-        unsigned short z = *mpScript++;
+        u32 flags = mSpecificFlags;
+        u16 x = *mpScript++;
+        u16 y = *mpScript++;
+        u16 z = *mpScript++;
         mSpecificFlags = flags | PlatformHasBoundingBox;
         mBoundingBox.vx = x << 11;
         mBoundingBox.vy = y << 11;
@@ -1127,23 +1094,22 @@ int CPlatform::ExecuteCommand(unsigned short command)
 
     case PlatformCommandMoveTo:
     {
-        int *p_pos = PLATFORM_ALIGNED_SCRIPT(
-            int, mpScript);
+        s32 *p_pos = PLATFORM_ALIGNED_SCRIPT(
+            s32, mpScript);
         CVector pos;
         pos.vx = *p_pos++;
         pos.vy = *p_pos++;
         pos.vz = *p_pos++;
-        int shift = 12;
-        pos <<= shift;
-        mpScript = (unsigned short *)p_pos;
+        pos <<= PlatformFractionBits;
+        mpScript = (u16 *)p_pos;
         MoveTo(pos);
         break;
     }
 
     case PlatformCommandMoveToNode:
     {
-        unsigned short *pc = mpScript;
-        unsigned short node = pc[0];
+        u16 *pc = mpScript;
+        u16 node = pc[0];
         mpScript = pc + 1;
         if ((node & PlatformScriptVariableFlag) != 0)
         {
@@ -1157,16 +1123,15 @@ int CPlatform::ExecuteCommand(unsigned short command)
 
     case PlatformCommandMoveRelative:
     {
-        int *p_pos = PLATFORM_ALIGNED_SCRIPT(
-            int, mpScript);
+        s32 *p_pos = PLATFORM_ALIGNED_SCRIPT(
+            s32, mpScript);
         CVector pos;
         pos.vx = *p_pos++;
         pos.vy = *p_pos++;
         pos.vz = *p_pos++;
-        int shift = 12;
-        pos <<= shift;
+        pos <<= PlatformFractionBits;
         pos += mPos;
-        mpScript = (unsigned short *)p_pos;
+        mpScript = (u16 *)p_pos;
         MoveTo(pos);
         break;
     }
@@ -1179,11 +1144,9 @@ int CPlatform::ExecuteCommand(unsigned short command)
 
     case PlatformCommandShatter:
     {
-        mFlags |= PlatformItemShattered;
+        mFlags |= M3dItem_HiddenInView1;
         Die();
-        Shatter_Item(
-            (Item *)this,
-            0, 0);
+        Shatter_Item(PlatformShatterItem(*this), 0, 0);
         return 0;
     }
 
@@ -1199,7 +1162,7 @@ int CPlatform::ExecuteCommand(unsigned short command)
  *
  * @param variable Script variable identifier to consume.
  */
-void CPlatform::SetVariable(unsigned short variable)
+void CPlatform::SetVariable(u16 variable)
 {
     variable &= PlatformScriptWordMask;
 
@@ -1207,63 +1170,64 @@ void CPlatform::SetVariable(unsigned short variable)
     {
     case PlatformVariableApplyGravity:
     {
-        Uint16 *script = mpScript;
-        Uint8 value = *script;
+        u16 *script = mpScript;
+        u8 value = *script;
         mpScript = script + 1;
         mApplyGravity = value;
         break;
     }
     case PlatformVariableModelIndex:
     {
-        Uint16 *script = mpScript;
-        Uint16 value = *script;
+        u16 *script = mpScript;
+        u16 value = *script;
         mpScript = script + 1;
         mModel = value;
         break;
     }
     case PlatformVariableModelChecksum:
     {
-        unsigned int *p_checksum = PLATFORM_ALIGNED_SCRIPT(
-            unsigned int, mpScript);
-        unsigned int model = Spool_GetModel(
+        u32 *p_checksum = PLATFORM_ALIGNED_SCRIPT(
+            u32, mpScript);
+        u32 model = Spool_GetModel(
             *p_checksum,
             mRegion);
-        Uint16 flags = mFlags;
+        u16 flags = mFlags;
         mModel = model;
-        mpScript = (Uint16 *)(p_checksum + 1);
-        flags &= 0xFFFE;
+        mpScript = (u16 *)(p_checksum + 1);
+        flags &= ~M3dItem_HiddenInView1;
         mFlags = flags;
         break;
     }
     case PlatformVariableVelocity:
     {
-        Sint16 x = CBaddy::GetScriptValue();
-        Sint16 y = CBaddy::GetScriptValue();
-        Sint16 z = CBaddy::GetScriptValue();
-        mVel.Set(x << 12, y << 12, z << 12);
+        s16 x = CBaddy::GetScriptValue();
+        s16 y = CBaddy::GetScriptValue();
+        s16 z = CBaddy::GetScriptValue();
+        mVel.Set(x << PlatformFractionBits, y << PlatformFractionBits,
+                 z << PlatformFractionBits);
         break;
     }
     case PlatformVariableAngles:
     {
-        Sint16 x = CBaddy::GetScriptValue();
-        Sint16 y = CBaddy::GetScriptValue();
-        Sint16 z = CBaddy::GetScriptValue();
+        s16 x = CBaddy::GetScriptValue();
+        s16 y = CBaddy::GetScriptValue();
+        s16 z = CBaddy::GetScriptValue();
         mAngles.Set(x, y, z);
         break;
     }
     case PlatformVariableAngularVelocity:
     {
-        Sint16 x = CBaddy::GetScriptValue();
-        Sint16 y = CBaddy::GetScriptValue();
-        Sint16 z = CBaddy::GetScriptValue();
+        s16 x = CBaddy::GetScriptValue();
+        s16 y = CBaddy::GetScriptValue();
+        s16 z = CBaddy::GetScriptValue();
         mAngVel.Set(x, y, z);
         break;
     }
     case PlatformVariableAngularAcceleration:
     {
-        Sint16 x = CBaddy::GetScriptValue();
-        Sint16 y = CBaddy::GetScriptValue();
-        Sint16 z = CBaddy::GetScriptValue();
+        s16 x = CBaddy::GetScriptValue();
+        s16 y = CBaddy::GetScriptValue();
+        s16 z = CBaddy::GetScriptValue();
         mAngAcc.Set(x, y, z);
         break;
     }
@@ -1279,7 +1243,7 @@ void CPlatform::SetVariable(unsigned short variable)
  * @param variable Script variable identifier.
  * @return The signed script value.
  */
-short CPlatform::GetVariable(unsigned short variable)
+s16 CPlatform::GetVariable(u16 variable)
 {
     variable &= PlatformScriptWordMask;
     if (variable == PlatformVariableNotTrodUponTimer)
@@ -1290,40 +1254,40 @@ short CPlatform::GetVariable(unsigned short variable)
 }
 
 /**
- * Test the skater's swept bounds against every active bouncing platform; a
- * platform the skater touches is bounced by the first skater.
+ * Test the skater's swept bounds against each active bouncing platform.
+ * Contact triggers a bounce using the first skater and the tested velocity.
  *
  * @param pSkater Skater whose movement is tested.
  */
 void Platform_HandleBounce(CBruce *pSkater)
 {
-    int LP1 = pSkater->mOldPos.vx;
-    int RP1 = pSkater->mPos.vx;
+    s32 LP1 = pSkater->mOldPos.vx;
+    s32 RP1 = pSkater->mPos.vx;
     if (RP1 < LP1)
     {
-        int tmp = LP1;
+        s32 tmp = LP1;
         LP1 = RP1;
         RP1 = tmp;
     }
     LP1 -= PlatformCollisionMargin;
     RP1 += PlatformCollisionMargin;
 
-    int UP1 = pSkater->mOldPos.vy;
-    int DP1 = pSkater->mPos.vy;
+    s32 UP1 = pSkater->mOldPos.vy;
+    s32 DP1 = pSkater->mPos.vy;
     if (DP1 < UP1)
     {
-        int tmp = UP1;
+        s32 tmp = UP1;
         UP1 = DP1;
         DP1 = tmp;
     }
     UP1 -= PlatformCollisionMargin;
     DP1 += PlatformCollisionMargin;
 
-    int FP1 = pSkater->mOldPos.vz;
-    int BP1 = pSkater->mPos.vz;
+    s32 FP1 = pSkater->mOldPos.vz;
+    s32 BP1 = pSkater->mPos.vz;
     if (BP1 < FP1)
     {
-        int tmp = FP1;
+        s32 tmp = FP1;
         FP1 = BP1;
         BP1 = tmp;
     }
@@ -1336,25 +1300,25 @@ void Platform_HandleBounce(CBruce *pSkater)
         if (pItem->mFlags & PlatformItemEnvironmental)
         {
             CPlatform *platform = (CPlatform *)pItem;
-            int tmp = platform->mSpecificFlags;
+            s32 tmp = platform->mSpecificFlags;
             if (tmp & PlatformBounceEnabled)
             {
-                pItem->mFlags |= PlatformItemBounceContact;
+                pItem->mFlags |= M3dItem_SkipLineCollision;
                 if (!(tmp & PlatformBouncing))
                 {
                     SModel *m = PSXRegion[pItem->mRegion].ppModels[pItem->mModel];
-                    short *pBox = (short *)&m->Box;
-                    int x = pItem->mPos.vx;
-                    if (RP1 >= x + (pBox[1] << 12) &&
-                        x + (pBox[0] << 12) >= LP1)
+                    s16 *pBox = (s16 *)&m->Box;
+                    s32 x = pItem->mPos.vx;
+                    if (RP1 >= x + pBox[ModelXMin] * PlatformFixedOne &&
+                        x + pBox[ModelXMax] * PlatformFixedOne >= LP1)
                     {
-                        int z = pItem->mPos.vz;
-                        if (BP1 >= z + (pBox[5] << 12) &&
-                            z + (pBox[4] << 12) >= FP1)
+                        s32 z = pItem->mPos.vz;
+                        if (BP1 >= z + pBox[ModelZMin] * PlatformFixedOne &&
+                            z + pBox[ModelZMax] * PlatformFixedOne >= FP1)
                         {
-                            int y = pItem->mPos.vy;
-                            if (DP1 >= y + (pBox[3] << 12) &&
-                                y + (pBox[2] << 12) >= UP1)
+                            s32 y = pItem->mPos.vy;
+                            if (DP1 >= y + pBox[ModelYMin] * PlatformFixedOne &&
+                                y + pBox[ModelYMax] * PlatformFixedOne >= UP1)
                             {
                                 platform->Bounce(
                                     (CBruce *)MechList,

@@ -1,6 +1,6 @@
 // FRONTEND2.cpp -- The shell's screen loop, level launching and front-end music loop.
-// Object: FRONTEND2.CPP, text 0x80087600-0x80087A08
 
+#include "TYPES.h"
 #include "globals.h"
 #include "PAD.h"
 #include "RFRONT.h"
@@ -8,6 +8,7 @@
 #include "DEMOTIMER.h"
 #include "HIRESMODE.h"
 #include "SFX.h"
+#include "SOUNDLEVELS.h"
 #include "CAREER.h"
 #include "HIRES.h"
 #include "INIT.h"
@@ -16,14 +17,14 @@
 #include "SPOOLER.h"
 #include "LEVELGENERATOR.h"
 #include "PREAPI.h"
-#include "DB.h"
+#include "DBAPI.h"
 #include "FRONTSCREENS.h"
 #include "CREATE.h"
-#include "GENERATELEVEL.h"
 #include "FRONTEND2.h"
 
-struct CBody;
-struct CCamera;
+/** Sound bank entry and volume change per shell update. */
+static const s32 ShellMusicLoop = 157;
+static const s32 ShellFadeStep = 136;
 
 /** Screens the shell loop moves between. */
 enum EWhichScreen {
@@ -42,24 +43,24 @@ enum EWhichScreen {
 // Globals
 
 /** Voice handle for the looping front-end music track. */
-int FrontEnd2_MusicLoopVoice = 0;
+s32 FrontEnd2_MusicLoopVoice = 0;
 /** Front-end screen currently selected by the shell loop. */
 EWhichScreen WhichScreen;
 /** Front-end screen to return to after the active selection flow. */
 EWhichScreen LastScreen;
 /** Game mode selected by the front-end flow. */
-int FrontEnd2_GameMode;
+s32 FrontEnd2_GameMode;
 /** Level selected by the active front-end flow. */
-int FrontEnd2_SelectedLevel;
+s32 FrontEnd2_SelectedLevel;
 /** Whether the active front-end path is selecting a second player. */
 bool FrontEnd2_TwoPlayer;
 /** Current volume of the looping front-end music track. */
-int FrontEnd2_MusicLoopCurrentVol;
+s32 FrontEnd2_MusicLoopCurrentVol;
 /** Requested volume of the looping front-end music track. */
-int FrontEnd2_MusicLoopDesiredVol;
+s32 FrontEnd2_MusicLoopDesiredVol;
 
 // Prototypes
-void LaunchTheDamnGame(int selected_level, int mode);
+void LaunchTheDamnGame(s32 selected_level, s32 mode);
 
 // Functions
 
@@ -74,59 +75,56 @@ void LaunchTheDamnGame(int selected_level, int mode);
  * silence before the level editor runs or a level is launched; the loop is
  * restarted when the editor returns.  A level generated in the editor is
  * launched straight away, and the editor reopens when it ends.
- *
- * Address:   0x80087600
- * FrontEnd2_Main(void)
  */
 void FrontEnd2_Main(void) {
     WhichScreen = MAIN_MENU;
-    FrontEnd2_GameMode = 2;
+    FrontEnd2_GameMode = GAME_FREE_SKATE;
     FrontEnd2_SelectedLevel = 0;
     FrontEnd2_TwoPlayer = false;
     GenerateLevel = 0;
 
     SFX_Init("shell.vab");
     FrontEnd2_MusicLoopCurrentVol = 0;
-    FrontEnd2_MusicLoopDesiredVol = 0x4000;
-    FrontEnd2_MusicLoopVoice = SFX_PlayX(157, FrontEnd2_MusicLoopCurrentVol, 0);
+    FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
+    FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
     PRE_Init();
     Spooler::Init();
     Create_InitSystem();
 
     for (;;) {
-        int choice;
+        s32 choice;
 
         switch (WhichScreen) {
         case MAIN_MENU:
             LastScreen = MAIN_MENU;
             choice = MainMenu_Main();
             switch (choice) {
-            case 0x20:
-                FrontEnd2_GameMode = 2;
+            case MENU_FREE_SKATE:
+                FrontEnd2_GameMode = GAME_FREE_SKATE;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
-            case 0x21:
-                FrontEnd2_GameMode = 1;
+            case MENU_CAREER:
+                FrontEnd2_GameMode = GAME_CAREER;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
-            case 0x22:
+            case MENU_PARK_EDITOR:
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = LEVEL_EDITOR;
                 break;
-            case 0x23:
+            case MENU_CREATE_SKATER:
                 WhichScreen = CREATA_SKATA;
                 break;
-            case 0x26:
+            case MENU_LEVEL_SELECT:
                 WhichScreen = LEVEL_SELECT;
                 break;
-            case 0x27:
+            case MENU_MULTIPLAYER:
                 FrontEnd2_TwoPlayer = true;
                 WhichScreen = MULTI_SELECT;
                 break;
-            case 0x28:
-                FrontEnd2_GameMode = 3;
+            case MENU_SINGLE_SESSION:
+                FrontEnd2_GameMode = GAME_SINGLE_SESSION;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
@@ -167,13 +165,13 @@ void FrontEnd2_Main(void) {
         case LEVEL_EDITOR:
             FrontEnd2_MusicLoopDesiredVol = 0;
             LevelEditor_Main();
-            FrontEnd2_MusicLoopDesiredVol = 0x4000;
+            FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
             if (FrontEnd2_MusicLoopVoice != 0) {
                 SFX_Stop(FrontEnd2_MusicLoopVoice);
             }
-            FrontEnd2_MusicLoopVoice = SFX_PlayX(157, FrontEnd2_MusicLoopCurrentVol, 0);
+            FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
             if (GenerateLevel != 0) {
-                FrontEnd2_GameMode = 3;
+                FrontEnd2_GameMode = GAME_SINGLE_SESSION;
                 FrontEnd2_TwoPlayer = false;
                 FrontEnd2_SelectedLevel = 0;
                 WhichScreen = PLAY_GAME;
@@ -198,7 +196,7 @@ void FrontEnd2_Main(void) {
             if (choice == -1) {
                 WhichScreen = MAIN_MENU;
             } else {
-                if (FrontEnd2_GameMode == 10) {
+                if (FrontEnd2_GameMode == GAME_CONTEST) {
                     WhichScreen = CONTEST_MENU;
                 } else {
                     WhichScreen = SKATER_SELECT;
@@ -223,22 +221,18 @@ void FrontEnd2_Main(void) {
  * unloaded, the display, PRE, spooler and shell sound bank are set up again,
  * and the music loop restarts from silence, fading up.
  *
- * Address:   0x800878CC
- * LaunchTheDamnGame(int, int)
- *
  * @param selected_level  Level to load and launch.
  * @param mode  Game mode assigned to the new session; modes 1 to 3 are
  *              single-player and every other mode sets two players.
  */
-void LaunchTheDamnGame(int selected_level, int mode) {
+void LaunchTheDamnGame(s32 selected_level, s32 mode) {
     PRE_Cleanup();
     Spooler::Cleanup();
 
-    char *pad = (char *)Pad;
-    pad[1] = 0;
-    pad[365] = 0;
-    pad[0] = 0;
-    pad[364] = 0;
+    Pad[0].Triangle.Triggered = 0;
+    Pad[1].Triangle.Triggered = 0;
+    Pad[0].Triangle.Pressed = 0;
+    Pad[1].Triangle.Pressed = 0;
 
     Front_ClearGVideoRestartData();
     ClearSoftReset();
@@ -246,8 +240,8 @@ void LaunchTheDamnGame(int selected_level, int mode) {
 
     DemoTimer = 1000;
     GGame = mode;
-    int players = 2;
-    if ((unsigned int)(mode - 1) < 3)
+    s32 players = 2;
+    if (mode >= GAME_CAREER && mode <= GAME_SINGLE_SESSION)
         players = 1;
     GNumberOfPlayers = players;
     HiresMode = 0;
@@ -264,48 +258,53 @@ void LaunchTheDamnGame(int selected_level, int mode) {
     Spooler::Init();
     SFX_Init("shell.vab");
 
-    unsigned int voice = FrontEnd2_MusicLoopVoice;
+    u32 voice = FrontEnd2_MusicLoopVoice;
     FrontEnd2_MusicLoopCurrentVol = 0;
-    FrontEnd2_MusicLoopDesiredVol = 0x4000;
+    FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
     if (voice != 0)
         SFX_Stop(voice);
 
-    FrontEnd2_MusicLoopVoice = SFX_PlayX(157, FrontEnd2_MusicLoopCurrentVol, 0);
+    FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
 }
 
 /**
- * Gradually moves the music-loop volume toward its requested level, stopping
- * the voice after a completed fade-out.
- *
- * Address:   0x80087A08
- * FrontEnd2_UpdateMusicLoop(void)
+ * Fade the shell music one step at a time. Reaching zero sends a final
+ * silent volume update. The next tick stops the voice if the target is
+ * still zero. A steady nonzero volume needs no update.
  */
-void FrontEnd2_UpdateMusicLoop(void) {
-    int voice = FrontEnd2_MusicLoopVoice;
-    if (voice == 0) return;
-    int cur = FrontEnd2_MusicLoopCurrentVol;
-    int des = FrontEnd2_MusicLoopDesiredVol;
-    if (cur == des) {
-        if (des != 0) return;
-        SFX_Stop(voice);
-        FrontEnd2_MusicLoopVoice = 0;
+void FrontEnd2_UpdateMusicLoop(void)
+{
+    if (!FrontEnd2_MusicLoopVoice)
+        return;
+
+    if (FrontEnd2_MusicLoopCurrentVol == FrontEnd2_MusicLoopDesiredVol)
+    {
+        if (!FrontEnd2_MusicLoopDesiredVol)
+        {
+            SFX_Stop(FrontEnd2_MusicLoopVoice);
+            FrontEnd2_MusicLoopVoice = 0;
+        }
         return;
     }
-    if (cur < des) {
-        int new_cur = cur + 136;
-        FrontEnd2_MusicLoopCurrentVol = new_cur;
-        if (des < new_cur) {
-            FrontEnd2_MusicLoopCurrentVol = des;
-        }
-    } else if (des < cur) {
-        int new_cur = cur - 136;
-        FrontEnd2_MusicLoopCurrentVol = new_cur;
-        if (new_cur < des) {
-            FrontEnd2_MusicLoopCurrentVol = des;
-        }
-    } else {
-        return;
+
+    if (FrontEnd2_MusicLoopCurrentVol < FrontEnd2_MusicLoopDesiredVol)
+    {
+        FrontEnd2_MusicLoopCurrentVol += ShellFadeStep;
+        if (FrontEnd2_MusicLoopCurrentVol > FrontEnd2_MusicLoopDesiredVol)
+            FrontEnd2_MusicLoopCurrentVol = FrontEnd2_MusicLoopDesiredVol;
+
+        SFX_ModifyVol(FrontEnd2_MusicLoopVoice,
+                      FrontEnd2_MusicLoopCurrentVol,
+                      FrontEnd2_MusicLoopCurrentVol);
     }
-    int vol = FrontEnd2_MusicLoopCurrentVol;
-    SFX_ModifyVol(voice, vol, vol);
+    else if (FrontEnd2_MusicLoopCurrentVol > FrontEnd2_MusicLoopDesiredVol)
+    {
+        FrontEnd2_MusicLoopCurrentVol -= ShellFadeStep;
+        if (FrontEnd2_MusicLoopCurrentVol < FrontEnd2_MusicLoopDesiredVol)
+            FrontEnd2_MusicLoopCurrentVol = FrontEnd2_MusicLoopDesiredVol;
+
+        SFX_ModifyVol(FrontEnd2_MusicLoopVoice,
+                      FrontEnd2_MusicLoopCurrentVol,
+                      FrontEnd2_MusicLoopCurrentVol);
+    }
 }

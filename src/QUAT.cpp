@@ -1,6 +1,6 @@
 // QUAT.cpp -- Fixed-point quaternion math.
-// Object: QUAT.CPP, text 0x80078214-0x800790B0
 
+#include "TYPES.h"
 #include "QUAT.h"
 #include "globals.h"
 #include "UTILS.h"
@@ -10,19 +10,17 @@
 #include "SQUAREDLENGTH.h"
 
 /** Return the signed 4.12 sine of a rotation angle. */
-static inline short Sine(int angle) {
+static inline s16 Sine(s32 angle) {
     return SinCosTable[angle & SinCosAngleMask].Sin;
 }
 
 // Cyclic successor of each axis index (x->y->z->x), used by MToQ.
-static int next[3] = { 1, 2, 0 };
+static s32 next[3] = { 1, 2, 0 };
 
 // Functions
 
 /**
  * Compose two fixed-point rotations. The game computes the Hamilton product b * a.
- *
- * Address:   0x80078214
  *
  * @param a Left operand of the operator.
  * @param b Right operand of the operator.
@@ -43,7 +41,7 @@ CQuat operator*(const CQuat &a, const CQuat &b) {
  */
 CQuat QFromV(const CVector &v) {
     // Camera corrections can overflow a signed word even when squaring a single axis.
-    const unsigned int mag = M3dMaths_SquareRoot0(SquaredLength(v.vx, v.vy, v.vz));
+    const u32 mag = M3dMaths_SquareRoot0(SquaredLength(v.vx, v.vy, v.vz));
 
     if (mag == 0) {
         return CQuat();
@@ -53,8 +51,8 @@ CQuat QFromV(const CVector &v) {
     CVector tempv;
     VectorNormal((VECTOR *)&v, (VECTOR *)&tempv);
 
-    int cos2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Cos;
-    int sin2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Sin;
+    s32 cos2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Cos;
+    s32 sin2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Sin;
     return CQuat(sin2 * tempv.vx >> 12, sin2 * tempv.vy >> 12,
                  sin2 * tempv.vz >> 12, cos2);
 }
@@ -65,9 +63,9 @@ CQuat QFromV(const CVector &v) {
  * @param angle Fixed-point rotation angle.
  * @return Quaternion representing the X-axis rotation.
  */
-CQuat QFromXRot(short angle) {
-    int cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    int sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+CQuat QFromXRot(s16 angle) {
+    s32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
+    s32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
     return CQuat(sin2, 0, 0, cos2);
 }
 
@@ -77,9 +75,9 @@ CQuat QFromXRot(short angle) {
  * @param angle Fixed-point rotation angle.
  * @return Quaternion representing the Y-axis rotation.
  */
-CQuat QFromYRot(short angle) {
-    int cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    int sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+CQuat QFromYRot(s16 angle) {
+    s32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
+    s32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
     return CQuat(0, sin2, 0, cos2);
 }
 
@@ -89,9 +87,9 @@ CQuat QFromYRot(short angle) {
  * @param angle Fixed-point rotation angle.
  * @return Quaternion representing the Z-axis rotation.
  */
-CQuat QFromZRot(short angle) {
-    int cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    int sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+CQuat QFromZRot(s16 angle) {
+    s32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
+    s32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
     return CQuat(0, 0, sin2, cos2);
 }
 
@@ -102,7 +100,7 @@ CQuat QFromZRot(short angle) {
  * @param m  Destination rotation matrix.
  */
 void QToM(const CQuat & q, MATRIX & m) {
-    int wx, wy, wz, xx, xy, xz, yy, yz, zz;
+    s32 wx, wy, wz, xx, xy, xz, yy, yz, zz;
     wx = (q.w * q.x) >> 11;
     wy = (q.w * q.y) >> 11;
     wz = (q.w * q.z) >> 11;
@@ -134,8 +132,8 @@ void QToM(const CQuat & q, MATRIX & m) {
  * @param q  Quaternion to write.
  */
 void MToQ(const MATRIX & m, CQuat & q) {
-    int tr = m.m[0][0] + m.m[1][1] + m.m[2][2];
-    int s;
+    s32 tr = m.m[0][0] + m.m[1][1] + m.m[2][2];
+    s32 s;
 
     if (tr > 0) {
         s = SquareRoot0((tr + 0x1000) << 12);
@@ -149,13 +147,13 @@ void MToQ(const MATRIX & m, CQuat & q) {
         q.y = ((m.m[2][0] - m.m[0][2]) * s) >> 12;
         q.z = ((m.m[0][1] - m.m[1][0]) * s) >> 12;
     } else {
-        int i = (m.m[0][0] < m.m[1][1]);
+        s32 i = (m.m[0][0] < m.m[1][1]);
         if (m.m[i][i] < m.m[2][2]) {
             i = 2;
         }
 
-        int j = next[i];
-        int k = next[j];
+        s32 j = next[i];
+        s32 k = next[j];
         s = SquareRoot0((m.m[i][i] - (m.m[j][j] + m.m[k][k]) + 0x1000) << 12);
 
         switch (i) {
@@ -210,8 +208,8 @@ void MToQ(const MATRIX & m, CQuat & q) {
  * @param t  Fixed-point interpolation amount.
  * @param qt Interpolated quaternion.
  */
-void Quat_Slerp(CQuat p, CQuat q, int t, CQuat & qt) {
-    int omega, cosom, sinom, sclp, sclq;
+void Quat_Slerp(CQuat p, CQuat q, s32 t, CQuat & qt) {
+    s32 omega, cosom, sinom, sclp, sclq;
 
     p.Unit();
     q.Unit();
@@ -249,8 +247,8 @@ void Quat_Slerp(CQuat p, CQuat q, int t, CQuat & qt) {
         qt.y = -p.x;
         qt.z = -p.w;
         qt.w = p.z;
-        sclp = Sine(((Uint32)((0x1000 - t) * 3217)) >> 11);
-        sclq = Sine(((Uint32)(t * 3217)) >> 11);
+        sclp = Sine(((u32)((0x1000 - t) * 3217)) >> 11);
+        sclq = Sine(((u32)(t * 3217)) >> 11);
         qt.x = (sclp * p.x + sclq * qt.x) >> 12;
         qt.y = (sclp * p.y + sclq * qt.y) >> 12;
         qt.z = (sclp * p.z + sclq * qt.z) >> 12;

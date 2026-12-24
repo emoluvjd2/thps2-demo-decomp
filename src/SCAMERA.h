@@ -1,6 +1,7 @@
 #ifndef SCAMERA_INC_H
 #define SCAMERA_INC_H
 
+#include "TYPES.h"
 #include <SYS/TYPES.H>
 #include <LIBGTE.H>
 
@@ -11,11 +12,11 @@
  */
 struct SCamera
 {
-    unsigned int Style;
+    u32 Style;
     VECTOR Position;
     VECTOR Focus;
-    int Distance;
-    int Height;
+    s32 Distance;
+    s32 Height;
     SVECTOR Angles;
     MATRIX Transform;
     MATRIX Inverse;

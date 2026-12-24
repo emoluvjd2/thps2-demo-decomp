@@ -2,7 +2,8 @@
 #ifndef PRE_INC_H
 #define PRE_INC_H
 
-#include "globals.h"
+#include "TYPES.h"
+#include "CCLASS.h"
 
 /** Owns up to sixteen loaded PRE archives and their lookup names. */
 struct PREManager : CClass {
@@ -17,8 +18,8 @@ struct PREManager : CClass {
     void spoolPRE(char *pre_name);
     void spoolPREData(char *data, char *pre_name);
     void unloadPRE(char *pre_name);
-    char *getFile(char *filename, int *size);
-    char *parsePRE(char *pre, char *filename, int *size);
+    char *getFile(char *filename, s32 *size);
+    char *parsePRE(char *pre, char *filename, s32 *size);
     /** Report whether the named archive is currently loaded. */
     bool inPRE(char *pre_name);
 };

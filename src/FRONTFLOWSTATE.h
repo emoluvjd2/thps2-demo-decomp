@@ -1,10 +1,12 @@
 #ifndef FRONTFLOWSTATE_INC_H
 #define FRONTFLOWSTATE_INC_H
 
+#include "TYPES.h"
+
 /* Front-end flow flags, defined by FRONT.cpp. */
 
 /** Whether the active game should return to the front end. */
-extern int BackOut;
+extern s32 BackOut;
 
 /** Whether the front end should enter the credits sequence. */
 extern bool GRollCredits;

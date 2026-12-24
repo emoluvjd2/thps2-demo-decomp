@@ -1,6 +1,7 @@
 #ifndef FRONTSPLASH_INC_H
 #define FRONTSPLASH_INC_H
 
+#include "TYPES.h"
 #include "FRONT.h"
 #include "PAD.h"
 #include "UTILS.h"
@@ -15,13 +16,13 @@ static inline void Front_ClearSplashTriggers()
 }
 
 /** Hold the picture for up to the given number of frames or until either player skips it. */
-static inline void Front_ShowTimedScreen(char *name, int frames)
+static inline void Front_ShowTimedScreen(char *name, s32 frames)
 {
     Front_DisplayScreen(name);
     Pad_Update();
     Front_ClearSplashTriggers();
 
-    for (int i = 0; i < frames; ++i)
+    for (s32 i = 0; i < frames; ++i)
     {
         Pause(1);
         Pad_Update();
@@ -36,7 +37,7 @@ static inline void Front_ShowTimedScreen(char *name, int frames)
 
 /** A zero timeout leaves the picture on screen without polling the pads. */
 #define FRONT_SHOW_SPLASH(image, frames)                              \
-    if (const int splashFrames = (frames))                            \
+    if (const s32 splashFrames = (frames))                            \
         Front_ShowTimedScreen((image), splashFrames);                 \
     else                                                              \
         Front_DisplayScreen((image))

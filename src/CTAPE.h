@@ -1,19 +1,12 @@
-#include "CVECTOR.h"
-#include "CBODY.h"
-
 #ifndef THPS2_CTAPE_H
 #define THPS2_CTAPE_H
 
-struct CGlow;
+#include "TYPES.h"
+#include "CVECTOR.h"
+#include "CBODY.h"
+#include "CGLOW.h"
 
-/** One progression message associated with a tape-count milestone. */
-struct STapeMessage
-{
-    int essential;
-    char *Line1;
-    char *Line2;
-    char *Line3;
-};
+struct STapeMessage;
 
 /**
  * Collectable tape pickup: a hovering body that reports career progress. The
@@ -25,9 +18,9 @@ struct CTape : CBody
     static bool mOkayToDisplayContinueButton;
 
     /** Construct one tape pickup and attach it to the power-up list. */
-    CTape(unsigned short PowerupType, const CVector &Pos,
-          const CVector &Pos2, int Size1, int Size2,
-          const CVector &Vel, unsigned int Flags, int Lifetime);
+    CTape(u16 PowerupType, const CVector &Pos,
+          const CVector &Pos2, s32 Size1, s32 Size2,
+          const CVector &Vel, u32 Flags, s32 Lifetime);
     /** Detach this tape and destroy its owned glow state. */
     virtual ~CTape();
     /** Report whether the tape title may be drawn this frame. */
@@ -35,7 +28,7 @@ struct CTape : CBody
     /** Report whether the continue prompt may be drawn this frame. */
     static bool DisplayContinueButton();
     /** Advance tape animation and progression messaging. */
-    void AI(int tape_no);
+    void AI(s32 tape_no);
     /** Hide this tape and release its display state. */
     void DontDisplay();
     /** Destroy the glow effect owned by this tape. */
@@ -46,32 +39,41 @@ struct CTape : CBody
     void DoPhysics();
 
     CGlow *mpGlow;
-    unsigned short mGlowRadiusOrg;
-    unsigned short mGlowRadiusAmp;
+    u16 mGlowRadiusOrg;
+    u16 mGlowRadiusAmp;
     STapeMessage *mMessageTable;
-    int mSessionTapeNum;
-    int mTapeNum;
-    int mTextX;
-    int mTextY;
-    int mSize;
-    int mSize1;
-    int mSize2;
+    s32 mSessionTapeNum;
+    s32 mTapeNum;
+    s32 mTextX;
+    s32 mTextY;
+    s32 mSize;
+    s32 mSize1;
+    s32 mSize2;
     CVector mVec1;
     CVector mVec2;
-    unsigned char mHasNode;
-    unsigned char mIs3d;
-    unsigned char mDropping;
-    unsigned char mDropForever;
-    unsigned char mHoverHeight;
-    unsigned short mNodeIndex;
-    int mGroundY;
+    u8 mHasNode;
+    u8 mIs3d;
+    u8 mDropping;
+    u8 mDropForever;
+    u8 mHoverHeight;
+    u16 mNodeIndex;
+    s32 mGroundY;
     CVector mOrgPos;
-    unsigned short mT;
-    unsigned short mMaxWobbleAmplitude;
-    unsigned short mWobbleAmplitude;
-    unsigned short mWobbleSpeed;
-    unsigned short mLifetime;
-    unsigned int mTimer;
+    u16 mT;
+    u16 mMaxWobbleAmplitude;
+    u16 mWobbleAmplitude;
+    u16 mWobbleSpeed;
+    u16 mLifetime;
+    u32 mTimer;
+};
+
+/** One progression message associated with a tape-count milestone. */
+struct STapeMessage
+{
+    s32 essential;
+    char *Line1;
+    char *Line2;
+    char *Line3;
 };
 
 #endif // THPS2_CTAPE_H

@@ -1,7 +1,7 @@
 // RFRONT.cpp -- Memory-card menus: load/save actions, save-name entry,
 // background restore and up/down pad input
-// Object: RFRONT.CPP, text 0x8002131C-0x80023B14
 
+#include "TYPES.h"
 #include "FRONT.h"
 #include <MEMORY.H>
 #include <STRINGS.H>
@@ -14,14 +14,13 @@
 #include "CARDSTATUS.h"
 
 #include "CARD.h"
+#include "CARDTITLE.h"
 #include "HIRES.h"
 #include "PAD.h"
-#include "SHELLUTILS.h"
 
 #include "globals.h"
 #include "CMENU.h"
-#include "SPRITE.h"
-#include "VERTICALMENU.h"
+#include "SHELLUTILS.h"
 
 #include "LOCALTXT.h"
 
@@ -71,17 +70,17 @@ enum RFrontSaveBlocks
 bool VideoToDisk = false;
 
 /** Whether a career has been loaded into the front end. */
-int GHasCareerLoaded = 0;
+s32 GHasCareerLoaded = 0;
 
 /** Whether the loaded career has already been saved. */
-int GLoadedCareerIsSaved = 0;
+s32 GLoadedCareerIsSaved = 0;
 
 /** Ten-character blank-padded save name and terminating NUL. */
 char SaveGameName[CARD_NAME_SIZE] = "          ";
 
 /** Cursor position and pulse amount used by the name-entry screen. */
-int CursorPos = 0;
-int SizeUp = 0;
+s32 CursorPos = 0;
+s32 SizeUp = 0;
 
 /** Most recently used career and replay names. */
 char LastCareerName[CARD_NAME_SIZE] = "          ";
@@ -89,21 +88,21 @@ char LastVideoName[CARD_NAME_SIZE] = "          ";
 
 /** Active memory-card file menu and its visible-window state. */
 VerticalMenu *pVertMenu = 0;
-int NumVertMenuItems = 0;
-int VertMenuTopIndex = 0;
-int VertMenuTopChanged = 0;
+s32 NumVertMenuItems = 0;
+s32 VertMenuTopIndex = 0;
+s32 VertMenuTopChanged = 0;
 
 /** Index of the skater selected by the front-end. */
-int SelectedSkater = 0;
+s32 SelectedSkater = 0;
 
 /** Cached-background and memory-card display state. */
-int FreeSprite = 0;
+s32 FreeSprite = 0;
 EMemCardState MCState = SVSTATUS_CHECKINGCARDPAUSE;
 EMemCardState OldMCState = SVSTATUS_CHECKINGCARDPAUSE;
-int CheckingCardPause = 0;
+s32 CheckingCardPause = 0;
 
 /** Horizontal resolution used by the memory-card screens. */
-static int MCResolution = RFRONT_STANDARD_WIDTH;
+static s32 MCResolution = RFRONT_STANDARD_WIDTH;
 
 /**
  * Memory-card prompt sprites, save block counts, and the front-end state to
@@ -111,8 +110,8 @@ static int MCResolution = RFRONT_STANDARD_WIDTH;
  */
 static Sprite *Tri1;
 static Sprite *Tri2;
-static int SaveNeedBlocks;
-static int SaveFreeBlocks;
+static s32 SaveNeedBlocks;
+static s32 SaveFreeBlocks;
 static EPausedStatus GReturnToState;
 
 /** Replay restart state, cleared until a replay header is loaded. */
@@ -124,7 +123,7 @@ SVideoRestart GVideoRestart = {0, 0, 0, 0, 0};
  */
 char ASCIIName[CARD_DIRECTORY_ENTRIES][CARD_NAME_SIZE] = {{0}};
 char *VertMenuItem[CARD_DIRECTORY_ENTRIES] = {0};
-int VertMenuItemIndex[CARD_DIRECTORY_ENTRIES] = {0};
+s32 VertMenuItemIndex[CARD_DIRECTORY_ENTRIES] = {0};
 
 /** Whether a cached background has been captured and can be restored. */
 enum ECaptureStatus
@@ -174,16 +173,16 @@ static void RGBGreen(void) {
  *
  * @return -1 for up, 1 for down, or 0 when no repeated step is due.
  */
-int GetUpDown(void)
+s32 GetUpDown(void)
 {
-    int RetVal = 0;
+    s32 RetVal = 0;
 
     if (Pad[0].Up.Pressed != '\0' || Pad[1].Up.Pressed != '\0' ||
         Pad[0].Down.Pressed != '\0' || Pad[1].Down.Pressed != '\0')
     {
         if (LeftRightAutoRepeatTimer == 0 ||
             (LeftRightAutoRepeatTimer > 15 &&
-             (LeftRightAutoRepeatTimer & 3U) == 0))
+             (LeftRightAutoRepeatTimer & 3) == 0))
         {
             if ((Pad[0].Down.Pressed != '\0') || (Pad[1].Down.Pressed != '\0'))
             {
@@ -214,11 +213,11 @@ int GetUpDown(void)
  * @param y      Screen Y of the bottom of the text.
  * @param pText  String to draw; its address identifies the cache entry.
  */
-void Front_DirtyRectText(int x, int y, const char * pText) {
-    int w;
-    int h;
-    int left;
-    int i;
+void Front_DirtyRectText(s32 x, s32 y, const char * pText) {
+    s32 w;
+    s32 h;
+    s32 left;
+    s32 i;
 
     for (i = 0; i < FreeSprite; i++) {
         if (BGCache[i].pCachedText == pText) {
@@ -246,7 +245,7 @@ void Front_DirtyRectText(int x, int y, const char * pText) {
  * Restore every captured menu-text background before the next redraw.
  */
 void Front_RestoreBackground(void) {
-    int i;
+    s32 i;
     for (i = 0; i < FreeSprite; i++) {
         if (BGCache[i].CaptureStatus == IS_CAPTURED) {
             BGCache[i].pSprite->draw(
@@ -259,7 +258,7 @@ void Front_RestoreBackground(void) {
  * Destroy all cached background sprites and reset the cache.
  */
 void Front_FreeBackground(void) {
-    int i;
+    s32 i;
 
     for (i = 0; i < FreeSprite; i++) {
         delete BGCache[i].pSprite;
@@ -276,7 +275,7 @@ void Front_FreeBackground(void) {
  * @param StartState Memory-card screen state to open in.
  * @param ReturnToState Front-end state restored after the operation finishes.
  */
-void Front_InitMemCardMenus(int Resolution, EMemCardState StartState, EPausedStatus ReturnToState) {
+void Front_InitMemCardMenus(s32 Resolution, EMemCardState StartState, EPausedStatus ReturnToState) {
     GReturnToState = ReturnToState;
     FreeSprite = 0;
     MCResolution = Resolution;
@@ -302,15 +301,6 @@ void Front_SetSaveAction(ESaveAction SaveAction) {
     GSaveAction = SaveAction;
 }
 
-/** The name editor supports full-width A through Z and the full-width space. */
-enum RFrontSjis
-{
-    SJIS_LETTER_LEAD = 0x82,
-    SJIS_LETTER_OFFSET = 0x60 - 'A',
-    SJIS_SPACE_LEAD = 0x81,
-    SJIS_SPACE_TRAIL = 0x40,
-};
-
 /**
  * Convert the ten-character memory-card name from Shift-JIS to ASCII.
  *
@@ -318,7 +308,7 @@ enum RFrontSjis
  * @param pASCII  Buffer that receives the ASCII name.
  */
 void Front_ExtractASCIINameFromSJIS(char * pSJIS, char * pASCII) {
-    int i;
+    s32 i;
 
     for (i = 0; i < CARD_NAME_LENGTH; i++) {
         if (*pSJIS == 0) {
@@ -328,7 +318,7 @@ void Front_ExtractASCIINameFromSJIS(char * pSJIS, char * pASCII) {
         if (*pSJIS == SJIS_LETTER_LEAD) {
             *pASCII++ = pSJIS[1] - SJIS_LETTER_OFFSET;
             pSJIS += CARD_TITLE_CHAR_BYTES;
-        } else if (*pSJIS == SJIS_SPACE_LEAD) {
+        } else if (*pSJIS == SJIS_SYMBOL_LEAD) {
             *pASCII++ = ' ';
             pSJIS += CARD_TITLE_CHAR_BYTES;
         }
@@ -343,7 +333,7 @@ void Front_ExtractASCIINameFromSJIS(char * pSJIS, char * pASCII) {
  * @param SJISName Destination card-title buffer.
  */
 void Front_SetSJISName(char * SJISName) {
-    int i;
+    s32 i;
 
     for (i = CARD_NAME_LENGTH - 1; i > 0; i--) {
         if ((SaveGameName[i] != ' ') &&
@@ -370,7 +360,7 @@ void Front_SetSJISName(char * SJISName) {
             *SJISName++ = SJIS_LETTER_LEAD;
             *SJISName++ = SaveGameName[i] + SJIS_LETTER_OFFSET;
         } else if (SaveGameName[i] == ' ') {
-            *SJISName++ = SJIS_SPACE_LEAD;
+            *SJISName++ = SJIS_SYMBOL_LEAD;
             *SJISName++ = SJIS_SPACE_TRAIL;
         }
     }
@@ -399,8 +389,8 @@ void InitEnterName(void) {
  * Draw the low-resolution prompt for the active memory-card state.
  */
 void Front_MemCardDisplay(void) {
-    int i;
-    int XMid = MCResolution >> 1;
+    s32 i;
+    s32 XMid = MCResolution >> 1;
 
     Mess_SetScale(RFRONT_FULL_SCALE);
     Mess_SetTextJustify(0);
@@ -451,7 +441,7 @@ void Front_MemCardDisplay(void) {
 
     case SVSTATUS_FORMATTING:
         RGBGreen();
-        if ((TTime / 10) & 1U)
+        if ((TTime / 10) & 1)
         {
             Mess_DrawText(
                 XMid, 110, GameText.pFormatting,
@@ -661,8 +651,8 @@ void Front_MemCardDisplay(void) {
  * Draw the high-resolution memory-card state and its file-selection menu.
  */
 void Front_MemCardHiResDisplay(void) {
-    int i;
-    int XMid;
+    s32 i;
+    s32 XMid;
 
     Mess_SetScale(RFRONT_HIGH_RES_SCALE);
     XMid = MCResolution >> 1;
@@ -815,8 +805,8 @@ void Front_MemCardHiResDisplay(void) {
         {
             if (((TTime / 20) & 3) != 0)
             {
-                int up;
-                int canScrollBothWays;
+                s32 up;
+                s32 canScrollBothWays;
 
                 RGBGreen();
                 up = VertMenuTopIndex > 0;
@@ -903,8 +893,8 @@ void Front_MemCardHiResDisplay(void) {
  *
  * @return 1 when the name is blank, otherwise 0.
  */
-int NameWasBlank(void) {
-    int i;
+s32 NameWasBlank(void) {
+    s32 i;
 
     for (i = 0; i < CARD_NAME_LENGTH; i++) {
         if (SaveGameName[i] == 0)
@@ -921,8 +911,8 @@ int NameWasBlank(void) {
  */
 void FillInDefaultName(void) {
     /** Rolling suffixes retained between blank-name acceptances. */
-    static int Video = 0;
-    static int Career = 0;
+    static s32 Video = 0;
+    static s32 Career = 0;
     if (GSaveAction == SAVE_VIDEO) {
         SaveGameName[0] = 'V';
         SaveGameName[1] = 'I';
@@ -964,7 +954,7 @@ static EPausedStatus SaveReturnState(void) {
 }
 
 /** Check the same file category when counting and listing card entries. */
-static inline bool DirectoryFileMatches(int slot, const EFileType &wanted)
+static inline bool DirectoryFileMatches(s32 slot, const EFileType &wanted)
 {
     return FileType[slot] == wanted;
 }
@@ -977,12 +967,12 @@ static inline bool DirectoryFileMatches(int slot, const EFileType &wanted)
  */
 EPausedStatus Front_MemCardUpdate(void) {
     // Retry state belongs only to the memory-card state machine.
-    static int Delay;
-    static int Retries;
-    int Activated;
-    int GoBack;
-    int AnyButton;
-    int Start;
+    static s32 Delay;
+    static s32 Retries;
+    s32 Activated;
+    s32 GoBack;
+    s32 AnyButton;
+    s32 Start;
 
     TTime++;
     if ((TTime & 1) != 0)
@@ -1030,7 +1020,7 @@ EPausedStatus Front_MemCardUpdate(void) {
                 }
                 if (GHasCareerLoaded != 0)
                 {
-                    for (int i = 0; i < CARD_NAME_LENGTH; ++i)
+                    for (s32 i = 0; i < CARD_NAME_LENGTH; ++i)
                     {
                         SaveGameName[i] = StoredCareerName[i];
                     }
@@ -1099,7 +1089,7 @@ EPausedStatus Front_MemCardUpdate(void) {
 
     case SVSTATUS_ENTERNAME:
     {
-        int UpDown = GetUpDown();
+        s32 UpDown = GetUpDown();
 
         if (UpDown == -1)
         {
@@ -1202,7 +1192,7 @@ EPausedStatus Front_MemCardUpdate(void) {
                  (GHasCareerLoaded == 0)))
             {
                 MCState = SVSTATUS_OKTOOVERWRITE;
-                int entry = pYesNoMenu->FindEntry(GameText.pNo);
+                s32 entry = pYesNoMenu->FindEntry(GameText.pNo);
                 pYesNoMenu->SetLine(
                     entry);
                 pYesNoMenu->CentreY();
@@ -1272,7 +1262,7 @@ EPausedStatus Front_MemCardUpdate(void) {
         }
         if (AnyButton != 0)
         {
-            unsigned int sound = 145;
+            u32 sound = 145;
             if (GoBack != 0)
             {
                 sound = 147;
@@ -1384,7 +1374,7 @@ EPausedStatus Front_MemCardUpdate(void) {
 
         if (AnyButton != 0)
         {
-            unsigned int sound = 5;
+            u32 sound = 5;
             if (GoBack != 0)
             {
                 sound = 2;
@@ -1396,7 +1386,7 @@ EPausedStatus Front_MemCardUpdate(void) {
 
     case SVSTATUS_SAVING:
     {
-        int WriteError;
+        s32 WriteError;
 
         GSoftResetEnabled = 0;
         if (CardStatus == CARD_STATUS_NO_CARD)
@@ -1444,7 +1434,7 @@ EPausedStatus Front_MemCardUpdate(void) {
             {
                 GHasCareerLoaded = 1;
                 GLoadedCareerIsSaved = 1;
-                for (int i = 0; i < CARD_NAME_LENGTH; i++)
+                for (s32 i = 0; i < CARD_NAME_LENGTH; i++)
                     StoredCareerName[i] = SaveGameName[i];
             }
         }
@@ -1459,7 +1449,7 @@ EPausedStatus Front_MemCardUpdate(void) {
     case SVSTATUS_SAVING2:
     {
         GSoftResetEnabled = 0;
-        unsigned char first = SaveGameName[0];
+        u8 first = SaveGameName[0];
         if (first - 'A' >= 26U)
         {
             SaveGameName[0] = 'A';
@@ -1513,7 +1503,7 @@ EPausedStatus Front_MemCardUpdate(void) {
     case LVSTATUS_FULLCARDWARNING:
         if (AnyButton != 0)
         {
-            unsigned int sound = 145;
+            u32 sound = 145;
             if (GoBack != 0)
             {
                 sound = 147;
@@ -1550,27 +1540,30 @@ EPausedStatus Front_MemCardUpdate(void) {
                 SaveFreeBlocks = Card_GetDirAndFreeBlocks(0, 0);
 
                 EFileType WantedFileType;
+                s32 nameOffset;
                 if (GLoadAction == LOAD_GAME)
                 {
                     WantedFileType = THPS_SAVE_FILE;
+                    nameOffset = CARD_CAREER_NAME_OFFSET;
                 }
                 else
                 {
                     WantedFileType = THPS_VIDEO_FILE;
+                    nameOffset = CARD_REPLAY_NAME_OFFSET;
                 }
 
-                int Vids = 0;
+                s32 Vids = 0;
 
-                for (int i = 0; i < CARD_DIRECTORY_ENTRIES; ++i)
+                for (s32 i = 0; i < CARD_DIRECTORY_ENTRIES; ++i)
                 {
                     Vids += DirectoryFileMatches(i, WantedFileType);
                 }
 
                 if (Vids != 0)
                 {
-                    int m = 0;
+                    s32 m = 0;
 
-                    for (int i = 0; i < CARD_DIRECTORY_ENTRIES; ++i)
+                    for (s32 i = 0; i < CARD_DIRECTORY_ENTRIES; ++i)
                     {
                         if (DirectoryFileMatches(i, WantedFileType))
                         {
@@ -1580,10 +1573,10 @@ EPausedStatus Front_MemCardUpdate(void) {
                             Card_ReadFileHeader(
                                 SLOT_DIR[i].name, &CardHead);
                             p = ASCIIName[m];
-                            int j;
+                            s32 j;
                             for (j = 0; j < CARD_NAME_LENGTH; ++j)
                             {
-                                const int offset = CARD_TITLE_NAME_OFFSET + j * CARD_TITLE_CHAR_BYTES;
+                                const s32 offset = nameOffset + j * CARD_TITLE_CHAR_BYTES;
                                 if (CardHead.Title[offset] == 0)
                                 {
                                     *p++ = '\0';
@@ -1639,7 +1632,7 @@ EPausedStatus Front_MemCardUpdate(void) {
         }
         if (AnyButton != 0)
         {
-            unsigned int sound = 145;
+            u32 sound = 145;
             if (GoBack != 0)
             {
                 sound = 147;
@@ -1652,7 +1645,7 @@ EPausedStatus Front_MemCardUpdate(void) {
     case LVSTATUS_NOFILES:
         if (AnyButton != 0)
         {
-            unsigned int sound = 145;
+            u32 sound = 145;
             if (GoBack != 0)
             {
                 sound = 147;
@@ -1726,7 +1719,7 @@ EPausedStatus Front_MemCardUpdate(void) {
         case LOAD_VIDEO:
         {
             VblankUpdateBar = 1;
-            int loadError = Card_Load(
+            s32 loadError = Card_Load(
                 THPS_VIDEO_FILE, GVInfo1.pBlockStart, 0);
             VblankUpdateBar = 0;
             if (loadError != 0)
@@ -1737,7 +1730,7 @@ EPausedStatus Front_MemCardUpdate(void) {
 
             SVideoHead *VH = Card_VideoHeader(GVInfo1.pBlockStart);
             GVInfo1.NumFrames = VH->NumFrames;
-            for (int i = 0; i < 5; ++i)
+            for (s32 i = 0; i < 5; ++i)
             {
                 GVInfo1.Highlights[i] = VH->Highlights[i];
             }
@@ -1761,7 +1754,7 @@ EPausedStatus Front_MemCardUpdate(void) {
             GVideoRestart.Level = VH->Level;
             GVideoRestart.GGame = VH->GGame;
             GVInfo1.NumFrames = VH->NumFrames;
-            for (int i = 0; i < 5; ++i)
+            for (s32 i = 0; i < 5; ++i)
             {
                 GVInfo1.Highlights[i] = VH->Highlights[i];
             }
@@ -1774,7 +1767,7 @@ EPausedStatus Front_MemCardUpdate(void) {
             /* Read the full file for the checksum. Only the SCareer part
              * of its payload belongs in GCareer. */
             unsigned long *pTmp =
-                static_cast<unsigned long *>(Mem_New(CARD_COMPLETE_FILE_SIZE, 1, 1));
+                (unsigned long *)Mem_New(CARD_COMPLETE_FILE_SIZE, 1, 1);
             EMemCardState nextState;
             if (Card_Load(THPS_SAVE_FILE, pTmp, 0) != 0)
             {
@@ -1785,9 +1778,9 @@ EPausedStatus Front_MemCardUpdate(void) {
                 memcpy(&GCareer, Card_Payload(pTmp), sizeof(GCareer));
                 GHasCareerLoaded = 1;
                 GLoadedCareerIsSaved = 0;
-                SCardHead *head = reinterpret_cast<SCardHead *>(pTmp);
                 Front_ExtractASCIINameFromSJIS(
-                    head->Title + CARD_TITLE_NAME_OFFSET, StoredCareerName);
+                    Card_FileHeader(pTmp)->Title + CARD_CAREER_NAME_OFFSET,
+                    StoredCareerName);
                 nextState = LVSTATUS_LOADCOMPLETED;
             }
             MCState = nextState;
@@ -1803,7 +1796,7 @@ EPausedStatus Front_MemCardUpdate(void) {
     case LVSTATUS_LOADFAILED:
         if (AnyButton != 0)
         {
-            unsigned int sound = 145;
+            u32 sound = 145;
             if (GoBack != 0)
             {
                 sound = 147;

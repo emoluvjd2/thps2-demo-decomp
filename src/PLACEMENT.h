@@ -1,8 +1,10 @@
 #ifndef THPS2_PLACEMENT_H
 #define THPS2_PLACEMENT_H
 
+#include "TYPES.h"
+
 /** Return caller-provided storage for placement construction. */
-inline void *operator new(unsigned int, void *storage)
+inline void *operator new(u32, void *storage)
 {
     return storage;
 }

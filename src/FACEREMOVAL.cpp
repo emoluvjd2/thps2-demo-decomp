@@ -1,22 +1,21 @@
 // Face-clipping and embedded-area helpers used by generated model geometry.
 
+#include "TYPES.h"
 #include "FACEREMOVAL.h"
 #include "MEM.h"
+#include <STDIO.H>
 
 FP *FPBuf;
 FP *CurrentFP;
-int NumUsedFps;
+s32 NumUsedFps;
 
 static FP *GetIntersection(FP *first1, FP *first2);
-static int CrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1);
+static s32 CrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1);
 
 // Functions
 
 /**
  * Allocate the fixed face-point pool and reset its cursor.
- *
- * Address:   0x80051F0C
- * FaceRemoval_Setup(void)
  */
 void FaceRemoval_Setup(void) {
     FPBuf = (FP *)Mem_New(sizeof(FP) * FaceRemovalPoolCapacity, 1, 1);
@@ -26,9 +25,6 @@ void FaceRemoval_Setup(void) {
 
 /**
  * Release the face-point pool and clear its base pointer.
- *
- * Address:   0x80051F38
- * FaceRemoval_Cleanup(void)
  */
 void FaceRemoval_Cleanup(void) {
     Mem_Delete(FPBuf);
@@ -38,9 +34,6 @@ void FaceRemoval_Cleanup(void) {
 
 /**
  * Allocate the next point in the fixed pool, marked inside and unlinked.
- *
- * Address:   0x80051F5C
- * NewFP(void)
  *
  * @return The new point.
  */
@@ -55,44 +48,49 @@ FP *NewFP(void) {
 
 /**
  * Reset the face-point pool cursor and allocation count.
- *
- * Address:   0x80051F94
- * ResetFPList(void)
  */
 void ResetFPList(void) {
     NumUsedFps = 0;
     CurrentFP = FPBuf;
 }
 
+/**
+ * Print a projected point and its marker during face clipping.
+ * The format survives in the demo. The parameter list is inferred.
+ */
+static void PrintPoint(s32 x, s32 y, char marker) {
+    printf("[%d,%d]%c ", x, y, marker);
+}
+
 /** Returns whether two face-removal points occupy the same rounded position. */
-static inline int PointsAreShared(FP *point1, FP *point2) {
-    int diffx;
-    int diffy;
-    int diffz;
+static inline s32 PointsAreShared(FP *point1, FP *point2) {
+    s32 diffx;
+    s32 diffy;
+    s32 diffz;
 
     diffx = point1->pt.vx - point2->pt.vx;
-    if ((unsigned int)(diffx + 3) >= 7) {
+    if (diffx < -3 || diffx > 3) {
         return 0;
     }
 
     diffy = point1->pt.vy - point2->pt.vy;
-    if ((unsigned int)(diffy + 3) >= 7) {
+    if (diffy < -3 || diffy > 3) {
         return 0;
     }
 
     diffz = point1->pt.vz - point2->pt.vz;
-    return (unsigned int)(diffz + 3) < 7;
+    return diffz >= -3 && diffz <= 3;
 }
 
 /** Returns the signed two-dimensional cross product between two point pairs. */
-static inline int FaceCrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
+static inline s32 FaceCrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
     return (a1.vx - a0.vx) * (b1.vy - b0.vy) -
            (a1.vy - a0.vy) * (b1.vx - b0.vx);
 }
 
 /** Returns the two-dimensional dot product between two point-pair directions. */
-static inline int FaceDotProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
-    int dot = (a1.vx - a0.vx) * (b1.vx - b0.vx) +
+static inline s32 FaceDotProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
+    s32 dot = (a1.vx - a0.vx) * (b1.vx - b0.vx) +
               (a1.vy - a0.vy) * (b1.vy - b0.vy);
     return dot;
 }
@@ -106,19 +104,16 @@ static inline int FaceDotProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1)
  * The overlap is then traced from the first inside point, switching lists at
  * the cross-links, and measured with GetArea.  Both lists are modified.
  *
- * Address:   0x80051FA8
- * GetEmbeddedArea(FP *, FP *)
- *
  * @param points1  First circular face-point list.
  * @param points2  Second circular face-point list.
  * @return Area of the overlap, or zero when the lists' first points differ in
  *         z by two or more, no point lies inside the other outline, or the
  *         trace cannot be closed.
  */
-int GetEmbeddedArea(FP *points1, FP *points2) {
+s32 GetEmbeddedArea(FP *points1, FP *points2) {
     FP *points[2];
     FP *start;
-    int other_face;
+    s32 other_face;
     FP *other_first;
     FP *t;
 
@@ -132,8 +127,8 @@ int GetEmbeddedArea(FP *points1, FP *points2) {
 
     start = 0;
     {
-        int face;
-        int other_index;
+        s32 face;
+        s32 other_index;
         FP **face_cursor;
         FP **other_cursor;
 
@@ -154,7 +149,7 @@ int GetEmbeddedArea(FP *points1, FP *points2) {
                     FP *list;
 
                     if (CrossProduct(t2->pt, t2->next->pt, t2->next->pt, t1->pt) < 0) {
-                        int inside = 1;
+                        s32 inside = 1;
                         if (t1->in == inside) {
                             t1->in = 0;
                         }
@@ -251,14 +246,11 @@ shared_point_found:
  * halved before its sign is removed, so when it is odd a list with a negative
  * doubled area comes out one larger than the same list wound the other way.
  *
- * Address:   0x800522C8
- * GetArea(FP *)
- *
  * @param list  Circular polygon point list.
  * @return Absolute area of the polygon.
  */
-int GetArea(FP *list) {
-    int area = 0;
+s32 GetArea(FP *list) {
+    s32 area = 0;
     FP *point = list;
     do {
         area += point->pt.vx * point->next->pt.vy -
@@ -272,10 +264,21 @@ int GetArea(FP *list) {
 
 
 /**
+ * Print each vertex of a circular face outline once, starting at list.
+ * The retail editor retains the traversal without the diagnostic output.
+ */
+static void PrintPoints(FP *list) {
+    FP *point = list;
+    printf("points: ");
+    do {
+        printf("[%d,%d,%d] ", point->pt.vx, point->pt.vy, point->pt.vz);
+        point = point->next;
+    } while (point != list);
+    printf("\n");
+}
+
+/**
  * Computes intersection of two line segments from polygon edge lists
- *
- * Address:   0x8005232C
- * GetIntersection(FP *, FP *)
  *
  * @param first1  First directed polygon edge.
  * @param first2  Second directed polygon edge.
@@ -287,27 +290,27 @@ static FP *GetIntersection(FP *first1, FP *first2) {
     Vector *b = &first1->next->pt;
     Vector *c = &first2->pt;
     Vector *d = &first2->next->pt;
-    int cross1 = FaceCrossProduct(first1->pt, *b, *b, *c);
-    int cross2 = FaceCrossProduct(first1->pt, *b, *b, *d);
-    int cross3 = FaceCrossProduct(*c, *d, *d, first1->pt);
-    int cross4 = FaceCrossProduct(*c, *d, *d, *b);
+    s32 cross1 = FaceCrossProduct(first1->pt, *b, *b, *c);
+    s32 cross2 = FaceCrossProduct(first1->pt, *b, *b, *d);
+    s32 cross3 = FaceCrossProduct(*c, *d, *d, first1->pt);
+    s32 cross4 = FaceCrossProduct(*c, *d, *d, *b);
     char test1;
     char test2;
-    int r_num;
-    int r_dnom;
+    s32 r_num;
+    s32 r_dnom;
 
     add1 = 0;
     add2 = 0;
 
     if (!cross1 && !cross2 && !cross3 && !cross4) {
-        int abc = FaceDotProduct(first1->pt, *b, *b, *c) >= 0;
-        int abd = FaceDotProduct(first1->pt, *b, *b, *d) >= 0;
-        int bac = FaceDotProduct(*b, first1->pt, first1->pt, *c) >= 0;
-        int bad = FaceDotProduct(*b, first1->pt, first1->pt, *d) >= 0;
-        int cda = FaceDotProduct(*c, *d, *d, first1->pt) >= 0;
-        int cdb = FaceDotProduct(*c, *d, *d, *b) >= 0;
-        int dca = FaceDotProduct(*d, *c, *c, first1->pt) >= 0;
-        int dcb = FaceDotProduct(*d, *c, *c, *b) >= 0;
+        s32 abc = FaceDotProduct(first1->pt, *b, *b, *c) >= 0;
+        s32 abd = FaceDotProduct(first1->pt, *b, *b, *d) >= 0;
+        s32 bac = FaceDotProduct(*b, first1->pt, first1->pt, *c) >= 0;
+        s32 bad = FaceDotProduct(*b, first1->pt, first1->pt, *d) >= 0;
+        s32 cda = FaceDotProduct(*c, *d, *d, first1->pt) >= 0;
+        s32 cdb = FaceDotProduct(*c, *d, *d, *b) >= 0;
+        s32 dca = FaceDotProduct(*d, *c, *c, first1->pt) >= 0;
+        s32 dcb = FaceDotProduct(*d, *c, *c, *b) >= 0;
 
         if (abc == abd && bac == bad && cda != cdb && dca != dcb) {
             add1 = NewFP();
@@ -384,15 +387,12 @@ static FP *GetIntersection(FP *first1, FP *first2) {
  * Returns the two-dimensional cross product of the directions a0->a1 and
  * b0->b1: (a1.x-a0.x)*(b1.y-b0.y) - (a1.y-a0.y)*(b1.x-b0.x).
  *
- * Address:   0x80052D28
- * CrossProduct(Vector &, Vector &, Vector &, Vector &)
- *
  * @param a0  First point of the first directed pair.
  * @param a1  Second point of the first directed pair.
  * @param b0  First point of the second directed pair.
  * @param b1  Second point of the second directed pair.
  * @return Signed two-dimensional cross product of the pair directions.
  */
-static int CrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
+static s32 CrossProduct(Vector &a0, Vector &a1, Vector &b0, Vector &b1) {
     return FaceCrossProduct(a0, a1, b0, b1);
 }

@@ -5,42 +5,43 @@
 #ifndef THPS2_M3DASM_H
 #define THPS2_M3DASM_H
 
+#include "TYPES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "globals.h"
+#include "SMODEL.h"
 
 struct SClipLineBuf;
 struct SLineInfo;
-struct SModel;
 struct SProjectedVertex;
 
 #include "M3DASM_FLAT.h"
 
 /** Clip a line through the M3D scratch workspace. */
-int M3dAsm_ClipLine(SClipLineBuf *buffer);
+s32 M3dAsm_ClipLine(SClipLineBuf *buffer);
 
 /** Load the current GTE background colour. */
-void M3dAsm_SetAmbient(int *backColor);
+void M3dAsm_SetAmbient(s32 *backColor);
 
 /** Light a run of model normals with the current GTE state. */
-void M3dAsm_GetDynamicLighting(SVECTOR *normals, int normalCount);
+void M3dAsm_GetDynamicLighting(SVECTOR *normals, s32 normalCount);
 
 /** Build reflection-map coordinates for a model. */
 void M3dAsm_GetReflectionMapping(
-    MATRIX *matrix, long *position, unsigned int *model);
+    MATRIX *matrix, long *position, u32 *model);
 
 /** Prepare one item for a line-collision query. */
 void M3dAsm_LineColijPreprocessItems(
-    Item *item, int dummy, SLineInfo *info, unsigned short inquiry);
+    Item *item, s32 dummy, SLineInfo *info, u16 inquiry);
 
 /** Prepare a zoned item list for a line-collision query. */
 void M3dAsm_LineColijPreprocessItemsZoned(
-    Item **items, int dummy, SLineInfo *info, unsigned short inquiry);
+    Item **items, s32 dummy, SLineInfo *info, u16 inquiry);
 
 /** Transform and outcode a model's line-collision vertices. */
-unsigned short M3dAsm_LineColijProcessVertices(
+u16 M3dAsm_LineColijProcessVertices(
     SModel *model, SProjectedVertex *vertices,
-    int length, VECTOR *relativeStart);
+    s32 length, VECTOR *relativeStart);
 
 /** Test a model's faces against the prepared collision line. */
 void M3dAsm_LineColijProcessFaces(
@@ -52,11 +53,11 @@ void M3dAsm_NewSetRotTransMatrix(SMatrix *matrix);
 
 /** Process a model's projected face packets. */
 void M3dAsm_ProcessPolys(
-    unsigned int *faces, SVECTOR *normals, int faceCount);
+    u32 *faces, SVECTOR *normals, s32 faceCount);
 
 /** Process the fast-path projected face packets. */
 void M3dAsm_ProcessPolysFast(
-    unsigned int *faces, SVECTOR *normals, int faceCount);
+    u32 *faces, SVECTOR *normals, s32 faceCount);
 
 /** Load an articulated-model transform into the GTE. */
 void M3dAsm_SetSuperTransforms(
@@ -72,36 +73,36 @@ void M3dAsm_SetSuperTransformsDewibbled(
 void M3dAsm_SetTransVector(Vector *translation);
 
 /** Transform and outcode background vertices. */
-unsigned int M3dAsm_TransformAndOutcodeBackgroundVertices(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeBackgroundVertices(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode a translated block of vertices. */
-unsigned int M3dAsm_TransformAndOutcodeBlockVertices(
-    SVECTOR *vertices, int count, VECTOR *translation);
+u32 M3dAsm_TransformAndOutcodeBlockVertices(
+    SVECTOR *vertices, s32 count, VECTOR *translation);
 
 /** Transform and outcode an item's vertices. */
-unsigned int M3dAsm_TransformAndOutcodeItemVertices(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeItemVertices(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode articulated-model vertices. */
-unsigned int M3dAsm_TransformAndOutcodeSuperVertices(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeSuperVertices(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode dewibbled articulated-model vertices. */
-unsigned int M3dAsm_TransformAndOutcodeSuperVerticesDewibbled(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeSuperVerticesDewibbled(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode articulated-model vertices through the fast path. */
-unsigned int M3dAsm_TransformAndOutcodeSuperVerticesFast(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeSuperVerticesFast(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode dewibbled vertices through the fast path. */
-unsigned int M3dAsm_TransformAndOutcodeSuperVerticesFastDewibbled(
-    SVECTOR *vertices, int count);
+u32 M3dAsm_TransformAndOutcodeSuperVerticesFastDewibbled(
+    SVECTOR *vertices, s32 count);
 
 /** Transform and outcode translated vertices through the fast path. */
-unsigned int M3dAsm_TransformAndOutcodeVerticesFast(
-    SVECTOR *vertices, int count, VECTOR *translation);
+u32 M3dAsm_TransformAndOutcodeVerticesFast(
+    SVECTOR *vertices, s32 count, VECTOR *translation);
 
 /** Transform a packed vector through animation and model matrices. */
 void M3dAsm_TransformTwice(

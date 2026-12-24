@@ -2,6 +2,7 @@
 #ifndef CCHUNKBIT_INC_H
 #define CCHUNKBIT_INC_H
 
+#include "TYPES.h"
 #include "CBIT.h"
 #include "CSVECTOR.h"
 #include <SYS/TYPES.H>
@@ -18,15 +19,15 @@ struct CChunkBit : CBit {
     struct CVector mWorldPosC;
     struct CVector mWorldPosD;
     struct CSVector mAngles;
-    unsigned int mClutV0U0;
-    unsigned int mTPageV1U1;
-    unsigned short mV2U2;
-    unsigned short mV3U3;
-    unsigned int mB0G0R0;
-    unsigned int mB1G1R1;
-    unsigned int mB2G2R2;
-    unsigned int mB3G3R3;
-    unsigned int mTexWin;
+    u32 mClutV0U0;
+    u32 mTPageV1U1;
+    u16 mV2U2;
+    u16 mV3U3;
+    u32 mB0G0R0;
+    u32 mB1G1R1;
+    u32 mB2G2R2;
+    u32 mB3G3R3;
+    u32 mTexWin;
 
     /** Build a textured chunk from three triangle corners. */
     CChunkBit(const struct CSVector &a, const struct CSVector &b,
@@ -34,12 +35,12 @@ struct CChunkBit : CBit {
     /** Detach and destroy a textured chunk. */
     ~CChunkBit();
     /** Set the packed colours for all four chunk vertices. */
-    void SetRGB(unsigned char r, unsigned char g, unsigned char b);
+    void SetRGB(u8 r, u8 g, u8 b);
     /** Set the chunk texture page, CLUT, and UV coordinates. */
-    void SetUVs(unsigned short clut, unsigned short tpage,
-                unsigned char u0, unsigned char v0,
-                unsigned char u1, unsigned char v1,
-                unsigned char u2, unsigned char v2);
+    void SetUVs(u16 clut, u16 tpage,
+                u8 u0, u8 v0,
+                u8 u1, u8 v1,
+                u8 u2, u8 v2);
     /** Transform the four model-local corners into world space. */
     void CalculateWorldCoords();
 };

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the stock EGCS 1.1.2 binaries for the selected compile check."""
+"""Verify the compiler binaries for the selected compile check."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ import sys
 from pathlib import Path
 
 
-PSYQ_SHA256 = {
-    "psyq-4.5/bin/CC1PLPSX.EXE": "f7f419e98a71f46f1d6ad986ccbc3cbfe67cbedac3a8203c2d8ecdcf5272293a",
-    "wibo": "8a8490a6172aa4f0f6ddcadb144ca96f51da6e90e6648ce9adaf4f6babb6e00b",
+# The decompals build of egcs-2.91.60 (EGCS 1.1.1), the compiler the report uses.
+EGCS_1_1_1_SHA256 = {
+    "cc1plus": "558334b8f5c3f83796033fcda54a7d9e3641564b31148e05ca3e963df05b1f25",
 }
 
-EXPECTED_SHA256 = {
+# The decompals build of egcs-2.91.66 (EGCS 1.1.2), which setup downloads.
+EGCS_1_1_2_SHA256 = {
     "cc1": "dfd5077618c62b4e439d6efdbfec8b9a6a157d5c15a515ca50752f7f76b8e30a",
     "cc1plus": "75d1f249a5c879ca583cbb9ad99e9e88f5b7e8d766f8a792735c6c58e80b0890",
 }
@@ -54,20 +55,21 @@ def sha256_file(path: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", required=True)
-    parser.add_argument("--psyq", action="store_true", help="verify the Psy-Q compiler and runner")
+    parser.add_argument("--egcs-1.1.1", dest="egcs_1_1_1", action="store_true",
+                        help="verify the EGCS 1.1.1 compiler the report uses")
     parser.add_argument("compiler_dir", nargs="?", type=Path, help="alternate compiler directory")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent
-    default = root if args.psyq else root / "gcc-2.91.66-psx"
+    default = root / ("gcc-2.91.60-psx" if args.egcs_1_1_1 else "gcc-2.91.66-psx")
     directory = args.compiler_dir or default
-    hashes = PSYQ_SHA256 if args.psyq else EXPECTED_SHA256
+    hashes = EGCS_1_1_1_SHA256 if args.egcs_1_1_1 else EGCS_1_1_2_SHA256
     try:
         for name, expected in hashes.items():
             path = directory / name
             digest = sha256_file(path)
             if digest != expected:
                 raise VerificationError(f"{path} has SHA-256 {digest}, expected {expected}")
-            if name in ("wibo", "cc1plus") and not os.access(path, os.X_OK):
+            if name == "cc1plus" and not os.access(path, os.X_OK):
                 raise VerificationError(f"{path} needs execute permission")
             print(f"{name} verified ({digest})")
     except VerificationError as error:

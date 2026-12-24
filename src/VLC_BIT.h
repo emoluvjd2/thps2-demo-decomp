@@ -1,6 +1,8 @@
 #ifndef VLC_BIT_INC_H
 #define VLC_BIT_INC_H
 
+#include "TYPES.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -20,7 +22,7 @@ void DecDCTvlcBuild3(void);
  * @param output Destination buffer used when starting a frame.
  * @return Zero when the frame is complete, or one when another call is needed.
  */
-int DecDCTvlc3(const unsigned int *bitstream, unsigned int *output);
+s32 DecDCTvlc3(const u32 *bitstream, u32 *output);
 
 #ifdef __cplusplus
 }

@@ -88,7 +88,7 @@ SStats Stats[SkaterStatsCount] = {
         "hawk2", "hawk2_L", "hawk_fe", 0,
         16, 17, 18, 12, 8,
         3, 7, 7, 4, 0, "Tony Hawk",
-        0x19B1A71FU, 0x59BD3DD8U, 0x52158AD3U,
+        0x19B1A71F, 0x59BD3DD8, 0x52158AD3,
         {
             {"b1hawk02.bmp", "Falcon 2", 0, 0, 0, 0, 0, 0},
             {"b1bird05.bmp", "B Logo", 0, 0, 0, 0, 0, 0},
@@ -107,7 +107,7 @@ SStats Stats[SkaterStatsCount] = {
         "muska2", "muska2_L", "muska_fe", 0x1000,
         16, 17, 18, 15, -5,
         6, 4, 4, 7, 1, "Chad Muska",
-        0x3C18FEE7U, 0xEB2666C5U, 0xF29F6D93U,
+        0x3C18FEE7, 0xEB2666C5, 0xF29F6D93,
         {
             {"b1musk05.bmp", "Large Red", 0, 0, 0, 0, 0, 0},
             {"b1shor02.bmp", "Medium Shortys", 0, 0, 0, 0, 0, 0},
@@ -126,7 +126,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "burnq_fe", 0x3000,
         16, 17, 18, 12, -5,
         5, 6, 6, 4, 4, "Bob Burnquist",
-        0x19CBB6A2U, 0x5EB19FCCU, 0x9989BF40U,
+        0x19CBB6A2, 0x5EB19FCC, 0x9989BF40,
         {
             {"b1burn10.bmp", "Brazil", 0, 0, 0, 0, 0, 0},
             {"b1burn02.bmp", "Stencil Logo", 0, 0, 0, 0, 0, 0},
@@ -145,7 +145,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "steamr_f", 0xD000,
         16, 17, 18, 15, 0,
         6, 4, 5, 6, 1, "Steve Caballero",
-        0x87CAF65CU, 0xDA8162BAU, 0x4D46A154U,
+        0x87CAF65C, 0xDA8162BA, 0x4D46A154,
         {
             {"b1stea02.bmp", "Pushin Up", 0, 0, 0, 0, 0, 0},
             {"b1stea07.bmp", "Monster", 0, 0, 0, 0, 0, 0},
@@ -164,7 +164,7 @@ SStats Stats[SkaterStatsCount] = {
         "sk2mod", "sk2mod", "campb_fe", 0x6000,
         16, 17, 18, 12, -7,
         7, 4, 4, 6, 1, "Kareem Campbell",
-        0x4CB23BA0U, 0x2EB016A9U, 0x48BBE151U,
+        0x4CB23BA0, 0x2EB016A9, 0x48BBE151,
         {
             {"b1camp07.bmp", "Rock", 0, 0, 0, 0, 0, 0},
             {"b1camp02.bmp", "Assassins", 0, 0, 0, 0, 0, 0},
@@ -183,7 +183,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "glif_fe", 0x8000,
         16, 17, 18, 12, -8,
         4, 7, 7, 3, 3, "Rune Glifberg",
-        0x74785085U, 0xBAF82C20U, 0xFBFDD452U,
+        0x74785085, 0xBAF82C20, 0xFBFDD452,
         {
             {"b1glif01.bmp", "Psycho", 0, 0, 0, 0, 0, 0},
             {"b1glif02.bmp", "Flip HKD", 0, 0, 0, 0, 0, 0},
@@ -202,7 +202,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "steamr_f", 0xE000,
         16, 17, 18, 15, 0,
         6, 4, 5, 6, 1, "Eric Koston",
-        0x87CAF65CU, 0xDA8162BAU, 0x4D46A154U,
+        0x87CAF65C, 0xDA8162BA, 0x4D46A154,
         {
             {"b1stea02.bmp", "Pushin Up", 0, 0, 0, 0, 0, 0},
             {"b1stea07.bmp", "Monster", 0, 0, 0, 0, 0, 0},
@@ -221,7 +221,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "lasek_fe", 0x5000,
         16, 17, 18, 12, -6,
         5, 7, 6, 3, 0, "Bucky Lasek",
-        0x27AEA97DU, 0xA85230E0U, 0x08C72375U,
+        0x27AEA97D, 0xA85230E0, 0x08C72375,
         {
             {"b1lase01.bmp", "Bird", 0, 0, 0, 0, 0, 0},
             {"b1bird04.bmp", "B Logo", 0, 0, 0, 0, 0, 0},
@@ -240,7 +240,7 @@ SStats Stats[SkaterStatsCount] = {
         "mullen", "mullen", "burnq_fe", 0x2000,
         16, 17, 18, 12, -5,
         5, 6, 6, 4, 4, "Rodney Mullen",
-        0x19CBB6A2U, 0x5EB19FCCU, 0x9989BF40U,
+        0x19CBB6A2, 0x5EB19FCC, 0x9989BF40,
         {
             {"b1burn10.bmp", "Brazil", 0, 0, 0, 0, 0, 0},
             {"b1burn02.bmp", "Stencil Logo", 0, 0, 0, 0, 0, 0},
@@ -259,7 +259,7 @@ SStats Stats[SkaterStatsCount] = {
         "sk2mod", "sk2mod", "rynld_fe", 0x7000,
         0, 1, 2, 18, 7,
         6, 5, 3, 7, 1, "Andrew Reynolds",
-        0xDB6C5180U, 0x0F557CCAU, 0x46074169U,
+        0xDB6C5180, 0x0F557CCA, 0x46074169,
         {
             {"b1reyn08.bmp", "Monkey", 0, 0, 0, 0, 0, 0},
             {"b1bird11.bmp", "Birdhouse", 0, 0, 0, 0, 0, 0},
@@ -278,7 +278,7 @@ SStats Stats[SkaterStatsCount] = {
         "sk2mod", "sk2mod", "rowley_f", 0x4000,
         16, 17, 18, 12, -13,
         7, 5, 3, 6, 1, "Geoff Rowley",
-        0xE48875C7U, 0xFE601E03U, 0x3FE2DE21U,
+        0xE48875C7, 0xFE601E03, 0x3FE2DE21,
         {
             {"b1rowl01.bmp", "Industrial", 0, 0, 0, 0, 0, 0},
             {"b1rowl02.bmp", "Magic Lamp", 0, 0, 0, 0, 0, 0},
@@ -294,10 +294,10 @@ SStats Stats[SkaterStatsCount] = {
     },
     // Elissa Steamer
     {
-        "sk2mod", "sk2mod", "steamr_f", 0xA000,
+        "sk2mod", "sk2mod", "steamr_f", SteamerComboID,
         16, 17, 18, 15, 0,
         6, 4, 5, 6, 1, "Elissa Steamer",
-        0x87CAF65CU, 0xDA8162BAU, 0x4D46A154U,
+        0x87CAF65C, 0xDA8162BA, 0x4D46A154,
         {
             {"b1stea02.bmp", "Pushin Up", 0, 0, 0, 0, 0, 0},
             {"b1stea07.bmp", "Monster", 0, 0, 0, 0, 0, 0},
@@ -316,7 +316,7 @@ SStats Stats[SkaterStatsCount] = {
         "sk2mod", "sk2mod", "thomas_f", 0x9000,
         16, 17, 18, 12, -5,
         5, 5, 4, 7, 1, "Jamie Thomas",
-        0x19B1A71FU, 0xA197689BU, 0x90B3E1B3U,
+        0x19B1A71F, 0xA197689B, 0x90B3E1B3,
         {
             {"b1thom04.bmp", "Mug Shot", 0, 0, 0, 0, 0, 0},
             {"b1zero02.bmp", "Medium Bold", 0, 0, 0, 0, 0, 0},
@@ -335,7 +335,7 @@ SStats Stats[SkaterStatsCount] = {
         "sk2mod", "sk2mod", "fatcop_f", 0xB000,
         16, 17, 18, 12, -5,
         5, 5, 5, 5, 2, "Created Skater",
-        0xFB7CFA8BU, 0xA1CFA04AU, 0x956362BCU,
+        0xFB7CFA8B, 0xA1CFA04A, 0x956362BC,
         {
             {"b1offi04.bmp", "Got Pork", 0, 0, 0, 0, 0, 0},
             {"b1offi06.bmp", "American Way", 0, 0, 0, 0, 0, 0},
@@ -360,7 +360,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "Marseille", "France", "mar",
         false, false, "SkMar_T",
-        0U, 0U, 0U, "mar.bmp", 229,
+        0, 0, 0, "mar.bmp", MarseillePreview,
         {0, -21}, "s2levl03.bmp",
         0, 0, 5000, 15000, 1,
         {0, 0}, {0, 0}, 0,
@@ -370,7 +370,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "SkateStreet", "Ventura", "ware",
         false, false, "SkSS_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {2638, -8}, "s2levl04.bmp",
         0, 0, 5000, 15000, 0,
         {50000, 50000}, {0, 0}, 0,
@@ -380,7 +380,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "NY City", "New York", "ware",
         false, false, "SkNY_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {3238, -24}, "s2levl05.bmp",
         0, 0, 5000, 15000, 0,
         {0, 0}, {0, 0}, 0,
@@ -390,7 +390,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "School 2", "Southern Cal", "SCHOOL",
         false, false, "SkSl2_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {2668, -6}, "s2levl06.bmp",
         0, 0, 5000, 15000, 0,
         {0, 0}, {0, 0}, 0,
@@ -400,7 +400,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "Philadelphia", "Pennsylvania", "ware",
         false, false, "SkPh_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {3148, -23}, "s2levl08.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -410,7 +410,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "Venice Beach", "California", "SF",
         false, false, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {2668, -6}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -420,7 +420,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "The Hangar", "Tadzhikistan", "SF",
         false, false, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {760, -19}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -430,7 +430,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "The Bullring", "Mexico", "SF",
         false, false, "SkVen_T",
-        0U, 0U, 0U, "levna.bmp", 228,
+        0, 0, 0, "levna.bmp", StaticPreview,
         {2732, -5}, "s2levl09.bmp",
         0, 0, 69, 666, 0,
         {0, 0}, {0, 0}, 0,
@@ -440,7 +440,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "demo park", "", "",
         false, true, "",
-        0U, 0U, 0U, "", 0,
+        0, 0, 0, "", 0,
         {0, 0}, "",
         0, 0, 5000, 0, 0,
         {0, 0}, {0, 0}, 1,
@@ -450,7 +450,7 @@ SLevel Levels[LevelStatsCount] = {
     {
         "", "", "",
         false, true, "",
-        0U, 0U, 0U, "", 0,
+        0, 0, 0, "", 0,
         {0, 0}, "",
         0, 0, 0, 0, 0,
         {0, 0}, {0, 0}, 1,

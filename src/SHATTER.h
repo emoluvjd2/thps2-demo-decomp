@@ -2,14 +2,16 @@
 #ifndef SHATTER_INC_H
 #define SHATTER_INC_H
 
+#include "TYPES.h"
+
 struct Item;
 
 /** Split or shatter one face on an environmental item. */
-int Shatter_Face(Item *pItem, unsigned int *pFace, int numSplits,
-                 int makeFlash, int useFlags, int modifyFlags,
-                 int tryToShatter);
+s32 Shatter_Face(Item *pItem, u32 *pFace, s32 numSplits,
+                 s32 makeFlash, s32 useFlags, s32 modifyFlags,
+                 s32 tryToShatter);
 /** Shatter an environmental item when its model permits it. */
-int Shatter_Item(Item *pItem, int useFlags, int modifyFlags);
+s32 Shatter_Item(Item *pItem, s32 useFlags, s32 modifyFlags);
 /** Play the glass-shatter sound if any glass shattered since the last call. */
 void Shatter_MaybeMakeGlassShatterSound(void);
 

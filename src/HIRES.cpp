@@ -1,13 +1,16 @@
 // HIRES.cpp -- 640x480 front-end shell: ordering-table clear and draw, the
 // title-screen entry point, and launching a level from the front end.
-// Object: HIRES.CPP, text 0x800632BC-0x800633B8
 
+#include "TYPES.h"
 #include "HIRES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 #include "UTILS.h"
 
+#include "SCAMERA.h"
+#include "M3DINIT.h"
+#include "M3DMATHS.h"
 #include "SVIEWPORT.h"
 
 #include "DB.h"
@@ -22,29 +25,48 @@
 #include "FRONTEND2.h"
 #include "MAIN.h"
 #include "RFRONT.h"
-#define STATS_LEVELS_READ_ONLY
-#undef STATS_LEVELS_READ_ONLY
-
-enum {
-    HiresOrderingTableDrawOffset = 4096,
-};
 
 /** Projection used while rendering the high-resolution front end. */
 SViewport HiResViewport = {
     640, 480, 0, 0, 10, 30000, 3413, 0, 0, 0,
 };
 
-/** Region value for each of the 14 skaters, all initially zero. */
-int SkaterRegion[HiresSkaterRegionCount] = {};
+/** One model region per entry in the skater roster. */
+s32 SkaterRegion[SkaterStatsCount] = {};
 
-int GLevel;
+s32 GLevel;
+
+/** The high-resolution menu's input repeat counter, unused in this demo. */
+static s32 AutoRepeatTimer = 0;
+
+/**
+ * Clear the high-resolution display and the last line of video RAM.
+ * Both THPS1 builds call this helper before enabling the display.
+ * Its name is inferred. The demo retains the rectangle but drops the call.
+ */
+void HiRes_ClearScreen(void)
+{
+    enum { Width = 640, Height = 512 };
+
+    SetDispMask(0);
+    RECT r = {0, 0, Width, Height};
+    ClearImage2(&r, 0, 0, 0);
+    DrawSync(0);
+
+    r.y = Height - 1;
+    r.h = 1;
+    ClearImage2(&r, 0, 0, 0);
+    DrawSync(0);
+
+    DoubleBuffer[0].Draw.dfe = 0;
+    DoubleBuffer[0].Draw.isbg = 0;
+    PutDrawEnv(&DoubleBuffer[0].Draw);
+    SetDispMask(1);
+}
 
 /**
  * High-resolution rendering initialization hook, called before the title
  * screen starts; does nothing.
- *
- * Address:   0x800632BC
- * HiRes_Init(bool)
  *
  * @param clear_screen  Whether the caller wants the screen cleared first
  *                      (unused).
@@ -54,10 +76,23 @@ void HiRes_Init(bool clear_screen)
 }
 
 /**
+ * Initialize the skater preview camera and return its viewport.
+ * The name is inferred from the first game. The caller sets the bounds.
+ */
+SViewport *HiRes_SetupPreview(void)
+{
+    HiResViewport.TanHalf = 3413;
+    M3dMaths_SetIdentityRotation(&MikeCamera[0].Transform);
+    MikeCamera[0].Position.vx = 0;
+    MikeCamera[0].Position.vy = 0;
+    MikeCamera[0].Position.vz = -200;
+    TransMatrix(&MikeCamera[0].Transform, &MikeCamera[0].Position);
+    M3dInit_SetFoggingParams(10, M3dDefaultFogMinimum, M3dDefaultFogRange);
+    return &HiResViewport;
+}
+
+/**
  * Clears the current double buffer's panel ordering table.
- *
- * Address:   0x800632C4
- * HiRes_ClearOTag(void)
  */
 void HiRes_ClearOTag(void)
 {
@@ -69,35 +104,22 @@ void HiRes_ClearOTag(void)
  * double buffer, points pPoly at its primitive area, and polls the host.
  *
  * The draw follows a flicker sync and a GPU reset.
- *
- * Address:   0x800632FC
- * HiRes_DrawOTag(void)
  */
 void HiRes_DrawOTag(void)
 {
     FlickerSync();
     ResetGraph(1);
-    SDoubleBuffer *currentBuffer = pDoubleBuffer;
-    DrawOTag((unsigned long *)(currentBuffer->OrderingTable +
-                               HiresOrderingTableDrawOffset));
+    DrawOTag((unsigned long *)(pDoubleBuffer->OrderingTable + DbViewportEntries));
 
-    SDoubleBuffer *newBuffer = DoubleBuffer;
-    currentBuffer = pDoubleBuffer;
-    if (newBuffer == currentBuffer)
-    {
-        newBuffer++;
-    }
-    pPoly = Db_GetDmaPolyAddress(newBuffer);
-    pDoubleBuffer = newBuffer;
+    pDoubleBuffer = pDoubleBuffer == DoubleBuffer
+        ? DoubleBuffer + 1 : DoubleBuffer;
+    pPoly = Db_GetDmaPolyAddress(pDoubleBuffer);
     PollHost();
 }
 
 /**
  * Initializes the front end, resets the demo timer, loads the shell
  * sound bank, and runs the front-end main loop.
- *
- * Address:   0x8006337C
- * HiRes_TitleScreen(void)
  */
 void HiRes_TitleScreen(void)
 {
@@ -113,13 +135,10 @@ void HiRes_TitleScreen(void)
  * Selects the startup level and skater, copies the level trigger filename,
  * clears the restart name, and launches gameplay.
  *
- * Address:   0x800633B8
- * kickIt(int, int)
- *
  * @param Selected  Index into Levels of the level to launch.
  * @param guy       Index of the selected skater.
  */
-void kickIt(int Selected, int guy)
+void kickIt(s32 Selected, s32 guy)
 {
     SelectedSkater = guy;
 

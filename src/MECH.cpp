@@ -1,9 +1,9 @@
 // MECH.cpp -- Skater (CBruce) construction, trick history, glow, lighting,
 // shadow, blood, water and per-frame update
-// Object: MECH.CPP, text 0x800428F4-0x800440E8
 
 // File-local declarations.
 
+#include "TYPES.h"
 #include "MECHLIST.h"
 #include "BIT.h"
 #include "CAMERALIST.h"
@@ -37,6 +37,7 @@
 #include "M3DCOLIJ.h"
 #include "CPANELDATA.h"
 #include "CBRUCE.h"
+#include "SKATERHOOKS.h"
 #include "CBIT.h"
 #include "CSPARK.h"
 #include "SVIDEOINFO.h"
@@ -59,21 +60,19 @@ struct EditorOutModel;
 struct EditorInModel;
 struct LevelGenerator;
 struct CBaddy;
-struct SModel;
-struct SHook;
 
 // Externals
 
 /** Active skater used by script and collision systems. */
 CBruce *pCurrentPlayer = 0;
-int NumMechs = 0;
+s32 NumMechs = 0;
 CBody *MechList = 0;
 
 /** Skater light used on levels built in the level editor (GenerateLevel set). */
 SLight Skater_DefaultLight = {
     {
-        {0, 0x1000, 0},
-        {0, -0x1000, 0},
+        {0, ONE, 0},
+        {0, -ONE, 0},
         {-3857, 0, 1380},
     },
     0,
@@ -89,8 +88,8 @@ SLight Skater_DefaultLight = {
 /** Skater light used on every level not built in the level editor. */
 SLight Skater_MarsLight = {
     {
-        {0, 0x1000, 0},
-        {0, -0x1000, 0},
+        {0, ONE, 0},
+        {0, -ONE, 0},
         {-3857, 0, 1380},
     },
     0,
@@ -103,8 +102,11 @@ SLight Skater_MarsLight = {
     {1664, 1664, 1664},
 };
 
-/** Per-skater hook indices loaded after the skater model is initialized. */
-Sint16 SkaterHooks[14][10] = {
+/**
+ * Hook packets indexed by skater type. Two header shorts precede the head
+ * and vehicle-impact hooks. Each hook holds three offsets and a part index.
+ */
+s16 SkaterHooks[14][10] = {
     {0, 1, 0, 0, 0, 18, 0, 0, 0, 3},
     {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
     {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
@@ -122,14 +124,14 @@ Sint16 SkaterHooks[14][10] = {
 };
 
 /** Animation frame that emits head blood for each skater model. */
-Sint16 HeadBloodAtFrame[14] = {
+s16 HeadBloodAtFrame[14] = {
     19, -1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 0, 0, 0,
 };
 
 /** Branch-free signed magnitude used by the fixed-point helpers. */
-static inline int MechAbs(int value)
+static inline s32 MechAbs(s32 value)
 {
-    int sign = value >> 31;
+    s32 sign = value >> 31;
     return (value ^ sign) - sign;
 }
 
@@ -138,9 +140,6 @@ static inline int MechAbs(int value)
 /**
  * Hide the skateboard by setting the display-mask bits of the board and
  * both wheel sub-objects named in this skater's Stats entry.
- *
- * Address:   0x800428F4
- * CBruce::BoardOff(void)
  */
 void CBruce::BoardOff()
 {
@@ -153,9 +152,6 @@ void CBruce::BoardOff()
 /**
  * Show the skateboard again by clearing the display-mask bits of the board
  * and both wheel sub-objects.
- *
- * Address:   0x80042954
- * CBruce::BoardOn(void)
  */
 void CBruce::BoardOn()
 {
@@ -171,16 +167,13 @@ void CBruce::BoardOn()
  * board, in order, whose tape requirement the skater's career tape count
  * meets; in a two-player game the four bonuses are cleared instead.
  *
- * Address:   0x800429B4
- * CBruce::GetStats(int)
- *
  * @param Skater  Index of the GBoardStats entry to fill.
  */
-void CBruce::GetStats(int Skater)
+void CBruce::GetStats(s32 Skater)
 {
     if (GNumberOfPlayers == 1)
     {
-        int highest_board = 0;
+        s32 highest_board = 0;
         while (highest_board < 7)
         {
             if (GCareer.CharacterProgress[mSkaterType].NumTapes <
@@ -207,9 +200,6 @@ void CBruce::GetStats(int Skater)
 /**
  * Construct a skater and establish its gameplay, orientation, shadow, and
  * controller defaults before attaching it to the live mech list.
- *
- * Address:   0x80042B44
- * CBruce::CBruce(void)
  */
 CBruce::CBruce() : mPanelData(this)
 {
@@ -219,13 +209,13 @@ CBruce::CBruce() : mPanelData(this)
 
     if (Levels[GLevel].isCompetition && GGame == 1)
         mPlayTime = PlayTicksPerMinute + PlayTimeOffset;
-    else if (GGame == 7)
+    else if (GGame == GAME_HORSE)
         mPlayTime = 10 * PlayTicksPerSecond + PlayTimeOffset;
     else
         mPlayTime = 2 * PlayTicksPerMinute + PlayTimeOffset;
 
     mFlags |= M3dItem_Scaled;
-    mScale.Set(0x1000, 0x1000, 0x1000);
+    mScale.Set(ONE, ONE, ONE);
 
     // Until CreateSkatersAndCameras assigns the board, reading the speed
     // bonus at offset 1 from the -1 sentinel accesses address 0 on PSX.
@@ -256,30 +246,30 @@ CBruce::CBruce() : mPanelData(this)
     mLastFallLine.Set(0, 0, 0);
     mFallLineAdjustment = 0;
     mLastPolyNormal.vx = 0;
-    mLastPolyNormal.vy = -0x1000;
+    mLastPolyNormal.vy = -ONE;
     mLastPolyNormal.vz = 0;
     mPitchAngle = 0;
     mLeanAngle = 0;
     mAnimLeanAngle = 0;
     mKickLockout = 0;
 
-    mRotationMatrix.m[0][0] = -0x1000;
+    mRotationMatrix.m[0][0] = -ONE;
     mRotationMatrix.m[1][0] = 0;
     mRotationMatrix.m[2][0] = 0;
     mRotationMatrix.m[0][1] = 0;
-    mRotationMatrix.m[1][1] = -0x1000;
+    mRotationMatrix.m[1][1] = -ONE;
     mRotationMatrix.m[2][1] = 0;
     mRotationMatrix.m[0][2] = 0;
     mRotationMatrix.m[1][2] = 0;
-    mRotationMatrix.m[2][2] = -0x1000;
+    mRotationMatrix.m[2][2] = -ONE;
 
     FRUVectorsFromRotMatrix();
     mOldRotationMatrix = mRotationMatrix;
 
     {
-        int normX = mRotationMatrix.m[0][1];
-        int normY = mRotationMatrix.m[1][1];
-        int normZ = mRotationMatrix.m[2][1];
+        s32 normX = mRotationMatrix.m[0][1];
+        s32 normY = mRotationMatrix.m[1][1];
+        s32 normZ = mRotationMatrix.m[2][1];
 
         mSameNormal = 0;
         mOldNormal.vx = normX;
@@ -291,8 +281,8 @@ CBruce::CBruce() : mPanelData(this)
     }
 
     AttachTo(&MechList);
-    Uint16 bodyFlags = mCBodyFlags & ~SuspendByDistance;
-    int numMechs = ++NumMechs;
+    u16 bodyFlags = mCBodyFlags & ~SuspendByDistance;
+    s32 numMechs = ++NumMechs;
     mCBodyFlags = bodyFlags;
     if (numMechs == 1)
         mPad = &Pad[0];
@@ -302,12 +292,14 @@ CBruce::CBruce() : mPanelData(this)
 
     if (GNumberOfPlayers == 1)
     {
+        // Only the first of four allocated shadow lights is active.
+        enum { ShadowLightCapacity = 4 };
         mShadowLights = 1;
-        mpShadowSource = (SVECTOR *)Mem_New(32, 0, 1);
-        mpShadowRGB = (CVECTOR *)Mem_New(16, 0, 1);
+        mpShadowSource = (SVECTOR *)Mem_New(ShadowLightCapacity * sizeof(*mpShadowSource), 0, 1);
+        mpShadowRGB = (CVECTOR *)Mem_New(ShadowLightCapacity * sizeof(*mpShadowRGB), 0, 1);
 
         mpShadowSource->vx = 0;
-        mpShadowSource->vy = -0x1000;
+        mpShadowSource->vy = -ONE;
         mpShadowSource->vz = 0;
         mpShadowRGB->r = 128;
         mpShadowRGB->g = 128;
@@ -320,9 +312,8 @@ CBruce::CBruce() : mPanelData(this)
     }
 
     SLight *defaultLight = &Skater_DefaultLight;
-    CCamera *camera = (CCamera *)CameraList;
     bool generateLevel = GenerateLevel;
-    camera->mCameraMode = CAMERAMODE_NORMAL;
+    ((CCamera *)CameraList)->SetMode(CAMERAMODE_NORMAL);
     mpLight = defaultLight;
     if (!generateLevel)
         mpLight = &Skater_MarsLight;
@@ -331,9 +322,6 @@ CBruce::CBruce() : mPanelData(this)
 /**
  * Stop the skater's looping sounds, release its shadow buffers and remove it
  * from the live mech list.
- *
- * Address:   0x80042F44
- * CBruce::~CBruce()
  */
 CBruce::~CBruce()
 {
@@ -369,20 +357,18 @@ CBruce::~CBruce()
  * checksum; for each character of the name the checksum is rotated left one
  * bit and the character is XORed in.
  *
- * Address: 0x80043080
- *
  * @param pName  Trick name.
  * @param Spins  Spin and stance value; only its low bit is hashed.
  * @return The checksum.
  */
-int History_Checksum(char *pName, int Spins)
+s32 History_Checksum(char *pName, s32 Spins)
 {
-    int c = Spins & 1;
+    s32 c = Spins & 1;
     if (*pName != '\0')
     {
         do
         {
-            int top_bit = (c & 0x80000000) >> 31;
+            s32 top_bit = (c & 0x80000000) >> 31;
             c = (c << 1) + top_bit;
             c ^= *pName++;
         } while (*pName != '\0');
@@ -394,17 +380,14 @@ int History_Checksum(char *pName, int Spins)
  * Search the skater's trick history for an entry with the checksum of the
  * trick name and the low bit of Spins.
  *
- * Address:   0x800430C8
- * CBruce::History_Find(char *, int)
- *
  * @param pName  Trick name.
  * @param Spins  Spin and stance value; only its low bit is hashed.
  * @return Matching history index, or -1 when absent.
  */
-int CBruce::History_Find(char *pName, int Spins)
+s32 CBruce::History_Find(char *pName, s32 Spins)
 {
-    int c = History_Checksum(pName, Spins);
-    int i = 0;
+    s32 c = History_Checksum(pName, Spins);
+    s32 i = 0;
     while (i < mHistoryPos)
     {
         if (mHistory[i].Checksum == c)
@@ -418,8 +401,6 @@ int CBruce::History_Find(char *pName, int Spins)
 
 /**
  * Empty the skater's trick history.
- *
- * Address: 0x80043134
  */
 void CBruce::History_Reset()
 {
@@ -433,56 +414,40 @@ void CBruce::History_Reset()
  * are in use); the entry's count is then incremented and returned, so the
  * trick panel can depreciate repeated tricks.
  *
- * Address:   0x8004313C
- * CBruce::History_Add(char *, int)
- *
  * @param pName  Trick name.
  * @param Spins  Spin and stance value (spins * 2 + switch stance, from the
  *               trick panel); only its low bit is hashed.
  * @return Updated occurrence count for the history entry.
  */
-int CBruce::History_Add(char *pName, int Spins)
+s32 CBruce::History_Add(char *pName, s32 Spins)
 {
-    int i = this->History_Find(pName, Spins);
-    if (i != -1)
-        goto done;
+    s32 i = History_Find(pName, Spins);
+    if (i == -1)
     {
-        int count = mHistoryPos;
-        if (count < 100)
+        if (mHistoryPos < 100)
         {
-            i = count;
-            mHistoryPos = i + 1;
+            i = mHistoryPos++;
         }
         else
         {
             i = 0;
         }
-        {
-            int checksum = History_Checksum(pName, Spins);
-            mHistory[i].Checksum = checksum;
-            mHistory[i].Count = 0;
-        }
+        mHistory[i].Checksum = History_Checksum(pName, Spins);
+        mHistory[i].Count = 0;
     }
-done:
-{
-    int hitCount = mHistory[i].Count;
-    hitCount++;
-    mHistory[i].Count = hitCount;
+    mHistory[i].Count++;
     return mHistory[i].Count;
-}
 }
 
 /**
  * Move a glow colour component toward its target by at most Speed.
- *
- * Address: 0x800431EC
  *
  * @param A  Current glow component.
  * @param B  Target glow component.
  * @param Speed  Maximum change for this update.
  * @return Component value moved toward the target.
  */
-int GlowTowards(int A, int B, int Speed)
+s32 GlowTowards(s32 A, s32 B, s32 Speed)
 {
     if (A < B)
     {
@@ -508,13 +473,10 @@ int GlowTowards(int A, int B, int Speed)
  * When the target is reached and a fade-down speed is set, the target becomes
  * black and the glow fades at that speed.  While any channel is lit the
  * skater's ellipsoid takes the glow colour; otherwise its colour is cleared.
- *
- * Address:   0x8004322C
- * CBruce::GlowUpdate(void)
  */
 void CBruce::GlowUpdate()
 {
-    int glow = GlowTowards(mGlowR, mTargetGlowR, mGlowSpeed);
+    s32 glow = GlowTowards(mGlowR, mTargetGlowR, mGlowSpeed);
     mGlowR = glow;
     glow = GlowTowards(mGlowG, mTargetGlowG, mGlowSpeed);
     mGlowG = glow;
@@ -524,7 +486,7 @@ void CBruce::GlowUpdate()
         mGlowG == mTargetGlowG &&
         mGlowB == mTargetGlowB)
     {
-        Uint8 cycle = mGlowDownSpeed;
+        u8 cycle = mGlowDownSpeed;
         if (cycle != 0)
         {
             mTargetGlowR = 0;
@@ -536,13 +498,14 @@ void CBruce::GlowUpdate()
     }
     if ((mGlowR | mGlowG | mGlowB) != 0)
     {
-        mEllipsoidScale = 0x2000;
-        Uint32 green = mGlowG;
+        mEllipsoidScale = 2 * ONE;
+        u32 green = mGlowG;
         mEllipsoidOTPushback = 10;
-        Uint32 red = mGlowR;
-        Uint8 blue = mGlowB;
-        Uint32 color = (green << 8) | 0x02000000;
-        Uint32 packed = red | color;
+        u32 red = mGlowR;
+        u8 blue = mGlowB;
+        const u32 semiTransparent = 2 << 24;
+        u32 color = (green << 8) | semiTransparent;
+        u32 packed = red | color;
         packed |= blue << 16;
         mEllipsoidRGB = packed;
     }
@@ -554,8 +517,6 @@ void CBruce::GlowUpdate()
 
 /**
  * Set up lighting for the skater; does nothing.
- *
- * Address: 0x80043330
  */
 void CBruce::DoLightingSetup()
 {
@@ -568,23 +529,20 @@ void CBruce::DoLightingSetup()
  * otherwise the face's packed RGB is averaged.  The average is multiplied by
  * three.
  *
- * Address:   0x80043338
- * CBruce::CalculateDynamicLighting(unsigned int *, Item *)
- *
  * @param p_face  Face whose colour lights the skater.
  * @param p_item  Item the face belongs to; its region holds the colour table.
  */
 void CBruce::CalculateDynamicLighting(
-    unsigned int *p_face, Item *p_item)
+    u32 *p_face, Item *p_item)
 {
     // The face's 16-bit flags lead it; word 2 holds its packed RGB or, for
     // indexed faces, one colour-table index per vertex.
-    unsigned int flags = *(Uint16 *)p_face;
+    u32 flags = *(u16 *)p_face;
 
     if ((flags & 0x800) != 0)
     {
-        unsigned int *pColourTable = PSXRegion[p_item->Region].pColourTable;
-        int vertices = 4;
+        u32 *pColourTable = PSXRegion[p_item->Region].pColourTable;
+        s32 vertices = 4;
         mBrightness = 0;
         if ((flags & 0x10) != 0)
         {
@@ -592,14 +550,14 @@ void CBruce::CalculateDynamicLighting(
         }
         if (vertices != 0)
         {
-            int i = 0;
-            unsigned int mask = 0xffffff;
-            unsigned char *bytePtr = (unsigned char *)(p_face + 2);
+            s32 i = 0;
+            u32 mask = 0xffffff;
+            u8 *bytePtr = (u8 *)(p_face + 2);
             do
             {
-                unsigned int idx = *bytePtr++;
-                unsigned int colour = pColourTable[idx];
-                unsigned int rgb = colour & mask;
+                u32 idx = *bytePtr++;
+                u32 colour = pColourTable[idx];
+                u32 rgb = colour & mask;
                 i++;
                 mBrightness += colour & 0xff;
                 mBrightness += (rgb >> 8) & 0xff;
@@ -610,11 +568,11 @@ void CBruce::CalculateDynamicLighting(
     }
     else
     {
-        unsigned int rgb = p_face[2] & 0xffffff;
-        int sum = (rgb & 0xff) + ((rgb >> 8) & 0xff) + (rgb >> 16);
+        u32 rgb = p_face[2] & 0xffffff;
+        s32 sum = (rgb & 0xff) + ((rgb >> 8) & 0xff) + (rgb >> 16);
         mBrightness = sum / 3;
     }
-    int b = mBrightness;
+    s32 b = mBrightness;
     mBrightness = b * 3;
     DoLightingSetup();
 }
@@ -622,8 +580,6 @@ void CBruce::CalculateDynamicLighting(
 /**
  * Copy the pad's analogue movement stick into mAX and mAY, negating the
  * left/right value while the flip-screen cheat is on.
- *
- * Address: 0x80043474
  */
 void CBruce::ReadAnalogueInput()
 {
@@ -637,20 +593,16 @@ void CBruce::ReadAnalogueInput()
 /**
  * Get the world position of one of the skater's model hooks.
  *
- * Address: 0x800434B4
- *
  * @param pos  Receives the hook's world position.
  * @param hook  Model hook index.
  */
-void CBruce::GetHookPosition(CVector &pos, Uint8 hook)
+void CBruce::GetHookPosition(CVector &pos, u8 hook)
 {
-    M3dUtils_GetHookPosition(reinterpret_cast<VECTOR *>(&pos), this, hook);
+    M3dUtils_GetHookPosition((VECTOR *)&pos, this, hook);
 }
 
 /**
  * Mark the skater dead, unless it already is.
- *
- * Address: 0x800434E0
  */
 void CBruce::Die()
 {
@@ -663,8 +615,6 @@ void CBruce::Die()
 
 /**
  * Delete the skater's extra resources; does nothing.
- *
- * Address: 0x80043524
  */
 void CBruce::DeleteStuff()
 {
@@ -673,22 +623,18 @@ void CBruce::DeleteStuff()
 /**
  * Accept a hit without reacting to it.
  *
- * Address: 0x8004352C
- *
  * @param Damage  Damage the hit would apply.
  * @param knock  Knockback vector supplied by the caller.
  * @param whathit  Kind of hit.
  * @return Always 1.
  */
-int CBruce::Hit(int Damage, const CVector &knock, int whathit)
+s32 CBruce::Hit(s32 Damage, const CVector &knock, s32 whathit)
 {
     return 1;
 }
 
 /**
  * Respond to touching another body; does nothing.
- *
- * Address: 0x80043534
  *
  * @param pOb  Body with which the skater collided.
  */
@@ -703,9 +649,6 @@ void CBruce::CollideWithObject(CBody *pOb)
  * grinding nor hand-planting, the hit position and normal become the
  * shadow's, and in a one-player game the shadow light darkens with the
  * distance; otherwise the shadow lights are switched off.
- *
- * Address:   0x8004353C
- * CBruce::DoShadowCheck(void)
  */
 void CBruce::DoShadowCheck()
 {
@@ -730,7 +673,7 @@ void CBruce::DoShadowCheck()
     }
 
     line_info.EndCoords.vx = line_info.StartCoords.vx;
-    line_info.EndCoords.vy = line_info.StartCoords.vy + 0xFA0000;
+    line_info.EndCoords.vy = line_info.StartCoords.vy + 4000 * ONE;
     line_info.EndCoords.vz = line_info.StartCoords.vz;
     M3dColij_InitLineInfo(&line_info);
     M3dZone_LineToItem(&line_info, 1);
@@ -741,17 +684,17 @@ void CBruce::DoShadowCheck()
         mPhysicsState != PHYSICS_IN_HANDPLANT)
     {
         {
-            int _x = line_info.Position.vx;
-            int _y = line_info.Position.vy;
-            int _z = line_info.Position.vz;
+            s32 _x = line_info.Position.vx;
+            s32 _y = line_info.Position.vy;
+            s32 _z = line_info.Position.vz;
             mShadowPos.vx = _x;
             mShadowPos.vy = _y;
             mShadowPos.vz = _z;
         }
         {
-            int _x = line_info.Normal.vx;
-            int _y = line_info.Normal.vy;
-            int _z = line_info.Normal.vz;
+            s32 _x = line_info.Normal.vx;
+            s32 _y = line_info.Normal.vy;
+            s32 _z = line_info.Normal.vz;
             mShadowNormal.vx = _x;
             mShadowNormal.vy = _y;
             mShadowNormal.vz = _z;
@@ -759,7 +702,7 @@ void CBruce::DoShadowCheck()
 
         if (GNumberOfPlayers == 1)
         {
-            int shade = ((4300 - line_info.Distance) << 7) / 4000;
+            s32 shade = ((4300 - line_info.Distance) << 7) / 4000;
             CVECTOR *rgb = mpShadowRGB;
             mShadowLights = 1;
             rgb->b = shade;
@@ -777,34 +720,29 @@ void CBruce::DoShadowCheck()
  * Initialize the item from its model name, then attach the hook table for
  * this skater type.
  *
- * Address: 0x800436F0
- *
  * @param pName  Name of the skater model.
  */
 void CBruce::InitItem(char *pName)
 {
     CItem::InitItem(pName);
-    int idx = mSkaterType;
+    s32 idx = mSkaterType;
     M3dUtils_ReadHooksPacket(this, SkaterHooks[idx]);
 }
 
 /**
  * Turn the skater around when its front axis points along its velocity
- * (dot product above 0x5000): the front and right axes of the rotation
+ * (dot product above five fixed-point units), the front and right axes of the rotation
  * matrix are negated and the model mirror flag is toggled.
- * Does nothing while animation 0x22 is playing.
- *
- * Address:   0x80043738
- * CBruce::FlipToVelocity(void)
+ * Does nothing while animation 34 is playing.
  *
  * @return 1 when the orientation was flipped, otherwise 0.
  */
-int CBruce::FlipToVelocity()
+s32 CBruce::FlipToVelocity()
 {
     if (mAnim == 34)
         return 0;
 
-    if (Mips_CVecDotProd(&mFront, &mVel) > 0x5000)
+    if (Mips_CVecDotProd(&mFront, &mVel) > 5 * ONE)
     {
         mRotationMatrix.m[0][2] = -mFront.vx;
         mFront.vx = mRotationMatrix.m[0][2];
@@ -833,14 +771,12 @@ int CBruce::FlipToVelocity()
  * skater's velocity and stopping at the floor found by a vertical collision
  * line through the hook.  Spawning stops early when free memory runs low.
  *
- * Address:   0x80043820
- * CBruce::BloodSplat(int, int)
- *
  * @param BodyPart  Hook index used as the emission point.
  * @param MaxBloodBits  Maximum number of spark particles to create.
  */
-void CBruce::BloodSplat(int BodyPart, int MaxBloodBits)
+void CBruce::BloodSplat(s32 BodyPart, s32 MaxBloodBits)
 {
+    const s32 liveBitLimit = 200;
     CSVector v;
     CVector Pos;
     CSVector Cone;
@@ -851,7 +787,7 @@ void CBruce::BloodSplat(int BodyPart, int MaxBloodBits)
 
     Video_BloodSplat(this, BodyPart, MaxBloodBits);
 
-    if (BitCount >= 200)
+    if (BitCount >= liveBitLimit)
         return;
 
     v.vx = -1024;
@@ -861,12 +797,12 @@ void CBruce::BloodSplat(int BodyPart, int MaxBloodBits)
 
     switch (BodyPart)
     {
-    case 1:
+    case SkaterCarHitHook:
         Cone.vx = 1600;
         Cone.vy = 1600;
         Cone.vz = 0;
         break;
-    case 0:
+    case SkaterHeadHook:
     default:
         Cone.vx = 1200;
         Cone.vy = 800;
@@ -881,32 +817,32 @@ void CBruce::BloodSplat(int BodyPart, int MaxBloodBits)
     SparkSemiTrans = false;
     UseCacheForBits = 0;
 
-    int Bits = 200 - BitCount;
+    s32 Bits = liveBitLimit - BitCount;
     if (MaxBloodBits < Bits)
         Bits = MaxBloodBits;
 
     BloodLine.StartCoords.vx = Pos.vx;
-    BloodLine.StartCoords.vy = Pos.vy - 0x28000;
+    BloodLine.StartCoords.vy = Pos.vy - 40 * ONE;
     BloodLine.StartCoords.vz = Pos.vz;
     BloodLine.EndCoords.vx = Pos.vx;
-    BloodLine.EndCoords.vy = Pos.vy + 0x320000;
+    BloodLine.EndCoords.vy = Pos.vy + 800 * ONE;
     BloodLine.EndCoords.vz = Pos.vz;
     M3dColij_InitLineInfo(&BloodLine);
     M3dZone_LineToItem(&BloodLine, 1);
 
-    int FloorY;
+    s32 FloorY;
     if (BloodLine.pItem != 0)
-        FloorY = BloodLine.Position.vy - 0x4000;
+        FloorY = BloodLine.Position.vy - 4 * ONE;
     else
-        FloorY = Pos.vy - 0x4000;
+        FloorY = Pos.vy - 4 * ONE;
 
-    int i;
-    Pos.vy = Pos.vy - 0x1E000;
+    s32 i;
+    Pos.vy = Pos.vy - 30 * ONE;
     i = 0;
 
     if (Bits > 0)
     {
-        int gravity = 0x2800;
+        s32 gravity = 5 * ONE / 2;
         do
         {
             if (Mem_GetFree(1) < 10000)
@@ -928,16 +864,13 @@ void CBruce::BloodSplat(int BodyPart, int MaxBloodBits)
 /**
  * Run the skater's per-frame control, physics, collision, shadow, and debug
  * display updates.
- *
- * Address:   0x80043A74
- * CBruce::AI(void)
  */
 void CBruce::AI()
 {
     if (GamePaused != 0)
         return;
 
-    if (((CCamera *)CameraList)->InCompetitionIntro() != 0)
+    if (((CCamera *)CameraList)->InCompetitionIntro())
     {
         mPlayTime = XFrames + PlayTicksPerMinute + PlayTimeOffset;
         return;
@@ -962,21 +895,21 @@ void CBruce::AI()
 
     switch (VInfo->VideoMode)
     {
-    case 1:
+    case VIDEO_RECORD:
         Video_Record(this);
         break;
-    case 2:
+    case VIDEO_PLAYBACK:
         Video_Playback(this);
         return;
     }
 
     mDistToCurrentRail = 100;
-    mRGB = 0x404040;
+    mRGB = DefaultSkaterRGB;
     this->ReadAnalogueInput();
     this->DoPhysics();
     this->HandleWater();
 
-    if ((((mCollision >> 1) ^ 1) & 1) != 0)
+    if (!((mCollision >> 1) & 1))
         ++mInAirTimer;
     else
         mInAirTimer = 0;
@@ -986,12 +919,12 @@ void CBruce::AI()
 
     CVector nearest;
     CBody *pOb = M3dColij_LineToSphere(
-        mOldPos, mPos, nearest, BaddyList, 0, 0x1000);
+        mOldPos, mPos, nearest, BaddyList, 0, ONE);
     if (pOb != 0)
         this->CollideWithObject(pOb);
 
     pOb = M3dColij_LineToSphere(
-        mOldPos, mPos, nearest, PowerUpList, 0, 0x1000);
+        mOldPos, mPos, nearest, PowerUpList, 0, ONE);
     if (pOb != 0)
         ((CPowerUp *)pOb)->TakeEffect(this);
 
@@ -1023,7 +956,7 @@ void CBruce::AI()
             PHYSICS_EFFECTIVE_STAT(this, Cheat_StatsOverride, Air, air),
             PHYSICS_EFFECTIVE_STAT(this, Cheat_StatsOverride, Balance, balance));
         Font_String(
-            0x1A4, 200, lm, 0x5A, 0x5A, 0x64, 0);
+            420, 200, lm, 90, 90, 100, 0);
     }
 }
 
@@ -1033,16 +966,13 @@ void CBruce::AI()
  * set, with a splash sound on entry, and every fourth frame a ripple is
  * spawned on the surface at a random point 16 to 39 units from the skater.
  * Out of the water the flag is cleared.
- *
- * Address:   0x80043F38
- * CBruce::HandleWater(void)
  */
 void CBruce::HandleWater()
 {
     if (GNumberOfPlayers == 2)
         return;
 
-    int WaterLevel;
+    s32 WaterLevel;
     if (this == MechList)
     {
         WaterLevel = CurrentWaterLevel;
@@ -1052,20 +982,20 @@ void CBruce::HandleWater()
         WaterLevel = CurrentWaterLevel2;
     }
 
-    int bottom = mPos.vy + 0x19000;
+    s32 bottom = mPos.vy + 25 * ONE;
     if (WaterLevel < bottom)
     {
-        int flags = mFlags;
-        int splashSfx = 43;
+        s32 flags = mFlags;
+        const s32 splashSfx = 43;
         if ((flags & 8) == 0)
         {
-            SFX_PlayX(splashSfx, 0x2000, 0);
+            SFX_PlayX(splashSfx, 8192, 0);
             flags = mFlags;
         }
 
-        flags = flags | 8;
+        flags |= 8;
 
-        int timer = TTime;
+        s32 timer = TTime;
         timer &= 3;
         mFlags = flags;
         if (timer != 0)
@@ -1075,19 +1005,18 @@ void CBruce::HandleWater()
         p = mPos;
         p.vy = WaterLevel;
 
-        int offset = Rnd(24) + 16;
-        int angle = Rnd(0x1000) & 0xFFF;
+        s32 offset = Rnd(24) + 16;
+        s32 angle = Rnd(SinCosAngleMask + 1) & SinCosAngleMask;
         p.vx += offset * SinCosTable[angle].Sin;
         p.vz += offset * SinCosTable[angle].Cos;
 
-        // Psy-Q rolls the radius before the number of segments.
+        // The radius is rolled before the number of segments.
         new CFlatRipple(
             p, Rnd(24) + 40, 221, 238, 255, 12, Rnd(3) + 4);
     }
     else
     {
-        mFlags =
-            mFlags & ~8;
+        mFlags &= ~8;
     }
 }
 
@@ -1095,45 +1024,36 @@ void CBruce::HandleWater()
  * Play the sounds for a skater bumping off a wall, car or bouncer.  Terrain
  * types 7 and 9 of the last collision face add an impact sound (type 9 uses
  * a different sample on level 8), then the skater grunts: a fixed sample
- * for the characters whose Stats ComboID is 0xA000 or 0xC000, otherwise one
- * of three random grunts.
- *
- * Address:   0x800440E8
- * SFX_Grunt(CBruce *)
+ * for Elissa Steamer and one unassigned combo ID, otherwise one of three
+ * random grunts.
  *
  * @param pSkater  Skater that bumped into something.
  */
 void SFX_Grunt(CBruce *pSkater)
 {
-    int terrain = Face_Terrain;
-    int sfxId;
+    const s32 terrain = Face_Terrain;
+    const s32 volume = 8192;
+    s32 sfxId;
 
-    if (terrain == 7) goto case_7;
-    if (terrain == 9) goto case_9;
-    goto after_sfx;
-case_7:
-    sfxId = 53;
-    goto do_play1;
-case_9:
-    sfxId = 40;
-    if (GLevel != 8) goto do_play1;
-    sfxId = 137;
-do_play1:
-    SFX_PlayX(sfxId, 0x2000, 0);
+    switch (terrain)
+    {
+    case 7:
+        SFX_PlayX(53, volume, 0);
+        break;
+    case 9:
+        sfxId = 40;
+        if (GLevel == 8)
+            sfxId = 137;
+        SFX_PlayX(sfxId, volume, 0);
+        break;
+    }
 
-after_sfx:;
-    int playerIdx = pSkater->mSkaterType;
-    int field = Stats[playerIdx].ComboID;
-
-    if (field == 0xA000) goto set_1f;
-    if (field != 0xC000) goto rnd_path;
-set_1f:
-    sfxId = 31;
-    goto do_play2;
-rnd_path:
-    sfxId = Rnd(3) + 28;
-do_play2:
-    SFX_PlayX(sfxId, 0x2000, 0);
+    const s32 combo = Stats[pSkater->mSkaterType].ComboID;
+    if (combo == SteamerComboID || combo == UnassignedComboID)
+        sfxId = 31;
+    else
+        sfxId = Rnd(3) + 28;
+    SFX_PlayX(sfxId, volume, 0);
 }
 
 /** Board-stat bonuses for each player, filled by CBruce::GetStats. */

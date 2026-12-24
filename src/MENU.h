@@ -2,65 +2,65 @@
 #ifndef MENU_INC_H
 #define MENU_INC_H
 
-#include "globals.h"
+#include "TYPES.h"
+#include "CCLASS.h"
 #include "FONTTOOLS.h"
-
-struct SlicedImage2;
+#include "IMAGE.h"
 
 /** Base menu item. */
 class MenuItem : public CClass {
 public:
-    MenuItem(int id);
+    MenuItem(s32 id);
     ~MenuItem();
-    virtual void setXY(int x, int y) {}
+    virtual void setXY(s32 x, s32 y) {}
     virtual void draw() {}
     virtual void setHighlightState(bool highlight_state);
-    virtual void setItemState(int state);
-    virtual void processPress(int press);
+    virtual void setItemState(s32 state);
+    virtual void processPress(s32 press);
     virtual void update();
 
-    int ID;
+    s32 ID;
     bool Selectable;
     bool Choosable;
     bool Highlighted;
-    int InternalState;
-    int W;
-    int H;
-    int X;
-    int Y;
+    s32 InternalState;
+    s32 W;
+    s32 H;
+    s32 X;
+    s32 Y;
 };
 
 /** Menu item with horizontal justification. */
 class VMenuItem : public MenuItem {
 public:
-    VMenuItem(int id);
+    VMenuItem(s32 id);
 
-    int JustX;
+    s32 JustX;
 };
 
 /** Base menu container with a fixed item array. */
 class BasicMenu : public CClass {
 public:
     virtual ~BasicMenu() {}
-    virtual void setArrows(SlicedImage2 *left, SlicedImage2 *right, int spacing);
+    virtual void setArrows(SlicedImage2 *left, SlicedImage2 *right, s32 spacing);
     virtual void activate() {}
     virtual void draw() {}
     virtual void update() {}
-    virtual void processPress(int press) {}
+    virtual void processPress(s32 press) {}
     virtual void addItem(VMenuItem *item) {}
-    int getHighlighted();
-    void setHighlighted(int id);
+    s32 getHighlighted();
+    void setHighlighted(s32 id);
 
     SlicedImage2 *LeftArrow;
     SlicedImage2 *RightArrow;
-    int ArrowSpace;
+    s32 ArrowSpace;
     VMenuItem *Item[16];
-    int HighestSlot;
-    int Selected;
-    int X;
-    int Y;
-    int W;
-    int H;
+    s32 HighestSlot;
+    s32 Selected;
+    s32 X;
+    s32 Y;
+    s32 W;
+    s32 H;
 };
 
 /** Font and colour configuration shared by a menu's text items. */
@@ -69,25 +69,25 @@ public:
     TextMenuProperties();
 
     Font TheFont;
-    int BigScale;
-    int NormalScale;
-    int SelectedR;
-    int SelectedG;
-    int SelectedB;
-    int NormalR;
-    int NormalG;
-    int NormalB;
-    int GrayR;
-    int GrayG;
-    int GrayB;
+    s32 BigScale;
+    s32 NormalScale;
+    s32 SelectedR;
+    s32 SelectedG;
+    s32 SelectedB;
+    s32 NormalR;
+    s32 NormalG;
+    s32 NormalB;
+    s32 GrayR;
+    s32 GrayG;
+    s32 GrayB;
 };
 
 /** Text-based menu item. */
 class TextMenuItem : public VMenuItem {
 public:
-    TextMenuItem(int id, const char *text, TextMenuProperties &properties);
+    TextMenuItem(s32 id, const char *text, TextMenuProperties &properties);
     ~TextMenuItem();
-    void setXY(int x, int y);
+    void setXY(s32 x, s32 y);
     void draw();
 
     char Text[32];
@@ -97,7 +97,7 @@ public:
 /** Unselectable title line. */
 class TitleMenuItem : public TextMenuItem {
 public:
-    TitleMenuItem(int id, const char *text, TextMenuProperties &properties);
+    TitleMenuItem(s32 id, const char *text, TextMenuProperties &properties);
     void draw();
 };
 
@@ -105,52 +105,52 @@ public:
 class SelectMenuItem : public VMenuItem {
 public:
     ~SelectMenuItem();
-    void setXY(int x, int y);
+    void setXY(s32 x, s32 y);
     void draw();
-    void processPress(int press);
+    void processPress(s32 press);
 
     bool AmHighlighted;
     char Option[6][32];
-    int NumOptions;
-    int Spacing;
+    s32 NumOptions;
+    s32 Spacing;
     TextMenuProperties *TheProperties;
-    int SmallW;
+    s32 SmallW;
 };
 
 /** Vertical menu layout. */
 class VerticalMenu2 : public BasicMenu {
 public:
-    VerticalMenu2(int x, int y, int width, int height,
-                  int justX, int justY, int spacing);
+    VerticalMenu2(s32 x, s32 y, s32 width, s32 height,
+                  s32 justX, s32 justY, s32 spacing);
     ~VerticalMenu2();
     void activate();
     void draw();
     void update();
-    void processPress(int press);
+    void processPress(s32 press);
     void addItem(VMenuItem *item);
 
-    int JustX;
-    int JustY;
-    int Spacing;
+    s32 JustX;
+    s32 JustY;
+    s32 Spacing;
 };
 
 /** Scrolling menu layout. */
 class ScrollingMenu2 : public BasicMenu {
 public:
-    ScrollingMenu2(int x, int y, int width, int height, int justX,
-                   int slideAmount);
+    ScrollingMenu2(s32 x, s32 y, s32 width, s32 height, s32 justX,
+                   s32 slideAmount);
     ~ScrollingMenu2();
     void activate();
     void draw();
     void update();
-    void processPress(int press);
+    void processPress(s32 press);
     void addItem(VMenuItem *item);
 
-    int JustX;
-    int RY[16];
-    int ArrowSlide;
-    int Top;
-    int Bottom;
+    s32 JustX;
+    s32 RY[16];
+    s32 ArrowSlide;
+    s32 Top;
+    s32 Bottom;
 };
 
 /** Base wrapper that drives one menu from pad input. */
@@ -160,17 +160,17 @@ public:
     virtual void HandleInput() {}
     /** Report whether the menu accepted or cancelled input. */
     virtual bool TestComplete() {}
-    virtual int GetHighlightedId();
+    virtual s32 GetHighlightedId();
 
     BasicMenu *Menu;
-    int HighlightedId;
+    s32 HighlightedId;
 };
 
 /** Complete text menu system. */
 class TextMenuWrapper : public MenuWrapper {
 public:
     /** Build a text menu from parallel label and identifier arrays. */
-    TextMenuWrapper(char *const *strings, int *ids, int count,
+    TextMenuWrapper(char *const *strings, s32 *ids, s32 count,
                     char *fontName, bool useScrollingMenu);
     ~TextMenuWrapper();
     void HandleInput();
@@ -178,7 +178,7 @@ public:
 
     TextMenuProperties Props;
     VMenuItem *ItemList[32];
-    int NumItems;
+    s32 NumItems;
 };
 
 #endif // MENU_INC_H

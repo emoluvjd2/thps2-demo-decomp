@@ -1,7 +1,9 @@
 // MULTISELECT.cpp -- Multiplayer game-mode selection screen.
-// Object: MULTISELECT.CPP, text 0x8008984C-0x8008A2B8
 
+#include "TYPES.h"
+#include "GAMETYPES.h"
 #include "SCREENTOOLS.h"
+#include "FRONTPRE.h"
 #include "PROMPTSCREENELEMENT.h"
 #include "FRONTSCREENS.h"
 #include "MENU.h"
@@ -14,7 +16,7 @@
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 #include "MENUINPUT.h"
-#include "DB.h"
+#include "DBAPI.h"
 #include "FRONTEND2.h"
 
 /** Multiplayer-mode selection screen and its owned menu resources. */
@@ -24,17 +26,17 @@ struct MultiSelectScreen : ScreenElementList {
     /** Release the multiplayer-selection screen's owned resources. */
     ~MultiSelectScreen();
     /** Handle multiplayer-selection confirmation or cancellation input. */
-    int handlePress();
+    s32 handlePress();
     /** Draw the child elements and the background. */
-    void draw(int x, int y);
+    void draw(s32 x, s32 y);
     /** Advance menu input and child screen elements. */
     void update();
     /** Return the currently highlighted multiplayer game mode. */
-    int GetGameMode();
+    s32 GetGameMode();
     /** Begin the preload phase for a completed selection. */
-    void InitEndProcess(int press);
+    void InitEndProcess(s32 press);
     /** Return whether the active preload phase has completed. */
-    int EndProcess();
+    s32 EndProcess();
 
     Sprite2 *mBackground;
     Font mFont1;
@@ -56,9 +58,6 @@ struct MultiSelectScreen : ScreenElementList {
  *
  * Only "trick attack" is selectable; graffiti, tag, contest and horse are
  * listed but cannot be chosen.
- *
- * Address:   0x8008984C
- * MultiSelectScreen::MultiSelectScreen(void)
  */
 MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     {
@@ -93,7 +92,7 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     ScreenElement *item[16];
 
     {
-        int i = 0;
+        s32 i = 0;
         ScreenElement **itemSlot = item;
         do {
             *itemSlot = 0;
@@ -121,15 +120,15 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mProps->BigScale = 0xC00;
     mProps->NormalScale = 0xC00;
 
-    mItem[0] = new TextMenuItem(5, "trick attack", *mProps);
-    mItem[1] = new TextMenuItem(8, "graffiti", *mProps);
+    mItem[0] = new TextMenuItem(GAME_TRICK_ATTACK, "trick attack", *mProps);
+    mItem[1] = new TextMenuItem(GAME_GRAFFITI, "graffiti", *mProps);
     {
-        VMenuItem *menuItem = new TextMenuItem(9, "tag", *mProps);
+        VMenuItem *menuItem = new TextMenuItem(GAME_TAG, "tag", *mProps);
         mItem[2] = menuItem;
         menuItem->Selectable = 0;
     }
-    mItem[3] = new TextMenuItem(10, "contest", *mProps);
-    mItem[4] = new TextMenuItem(7, "horse", *mProps);
+    mItem[3] = new TextMenuItem(GAME_CONTEST, "contest", *mProps);
+    mItem[4] = new TextMenuItem(GAME_HORSE, "horse", *mProps);
 
     mItem[0]->Selectable = 1;
     mItem[1]->Selectable = 0;
@@ -138,7 +137,7 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mItem[4]->Selectable = 0;
 
     {
-        int idx = 0;
+        s32 idx = 0;
         VMenuItem **items = mItem;
         do {
             mMenu->addItem(*items);
@@ -170,9 +169,6 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
 /**
  * Destroys the background, menu, menu properties, arrows and menu items, then
  * the preloader, both fonts and the element list.
- *
- * Address:   0x80089F1C
- * MultiSelectScreen::~MultiSelectScreen()
  */
 MultiSelectScreen::~MultiSelectScreen() {
     delete mBackground;
@@ -181,7 +177,7 @@ MultiSelectScreen::~MultiSelectScreen() {
     delete mpLeftArrow;
     delete mpRightArrow;
     {
-        int i = 0;
+        s32 i = 0;
         VMenuItem **ptr = mItem;
         do {
             VMenuItem *obj = *ptr;
@@ -195,14 +191,11 @@ MultiSelectScreen::~MultiSelectScreen() {
 /**
  * Draws the child elements, then the full-screen background.
  *
- * Address:   0x8008A0A8
- * MultiSelectScreen::draw(int, int)
- *
  * @param x  Horizontal offset applied to the child elements; the background
  *           is always drawn at the screen origin.
  * @param y  Vertical offset applied to the child elements.
  */
-void MultiSelectScreen::draw(int x, int y) {
+void MultiSelectScreen::draw(s32 x, s32 y) {
     ScreenElementList::draw(x, y);
     Sprite2 *background = mBackground;
     background->draw(0, 0, 1);
@@ -211,14 +204,11 @@ void MultiSelectScreen::draw(int x, int y) {
 /**
  * Draws the menu, passes the current Menu_GetPress() result to its
  * processPress, updates it, then updates the child elements.
- *
- * Address:   0x8008A0EC
- * MultiSelectScreen::update(void)
  */
 void MultiSelectScreen::update() {
     VerticalMenu2 *menu = mMenu;
     menu->draw();
-    int press = Menu_GetPress();
+    s32 press = Menu_GetPress();
     menu = mMenu;
     menu->processPress(press);
     menu = mMenu;
@@ -232,12 +222,9 @@ void MultiSelectScreen::update() {
  * Up or Down plays the cursor sound; X plays the accept sound and Triangle
  * the back sound, each consuming its trigger.
  *
- * Address:   0x8008A17C
- * MultiSelectScreen::handlePress(void)
- *
  * @return 1 when X confirms, 2 when Triangle cancels, or 0 otherwise.
  */
-int MultiSelectScreen::handlePress() {
+s32 MultiSelectScreen::handlePress() {
     if (Pad[0].Up.Triggered != 0 || Pad[0].Down.Triggered != 0) {
         SFX_PlayX(146, 0x2000, 0);
     }
@@ -258,12 +245,9 @@ int MultiSelectScreen::handlePress() {
  * Returns the game mode of the highlighted menu entry, which is that item's
  * ID: 5 trick attack, 8 graffiti, 9 tag, 10 contest or 7 horse.
  *
- * Address:   0x8008A224
- * MultiSelectScreen::GetGameMode(void)
- *
  * @return Highlighted game mode, or -1 when no entry is highlighted.
  */
-int MultiSelectScreen::GetGameMode() {
+s32 MultiSelectScreen::GetGameMode() {
     return mMenu->getHighlighted();
 }
 
@@ -271,30 +255,23 @@ int MultiSelectScreen::GetGameMode() {
  * Starts the front-end preload when the selection was confirmed, and marks
  * the screen as finishing.
  *
- * Address:   0x8008A248
- * MultiSelectScreen::InitEndProcess(int)
- *
  * @param press  handlePress result: 1 confirmed, 2 backed out.
  */
-void MultiSelectScreen::InitEndProcess(int press) {
-    int one = 1;
-    if (press == one) {
+void MultiSelectScreen::InitEndProcess(s32 press) {
+    if (press == 1) {
         mFrontPreLoader.BeginLoad(1);
     }
-    mFinishUp = one;
+    mFinishUp = 1;
 }
 
 /**
  * Reports whether the screen has finished closing: false until InitEndProcess
  * has been called, then whether the front-end preloader is done.
  *
- * Address:   0x8008A288
- * MultiSelectScreen::EndProcess(void)
- *
  * @return 0 before InitEndProcess has run; afterwards the preloader's
  *         DoneLoading() result.
  */
-int MultiSelectScreen::EndProcess() {
+s32 MultiSelectScreen::EndProcess() {
     if (mFinishUp == 0) return 0;
     return mFrontPreLoader.DoneLoading();
 }
@@ -306,18 +283,15 @@ int MultiSelectScreen::EndProcess() {
  * The sky is blacked out and the screen's two fonts are loaded for its
  * lifetime, and each frame waits for at least two vertical blanks.
  *
- * Address:   0x8008A2B8
- * MultiSelect_Main(int *)
- *
  * @param pGameMode  Receives the highlighted game mode on accept, or 2 when
  *                   the player backs out.
  * @return `-1` when the player backs out; otherwise `0`.
  */
-int MultiSelect_Main(int *pGameMode) {
-    unsigned int oldSkyColor;
+s32 MultiSelect_Main(s32 *pGameMode) {
+    u32 oldSkyColor;
     MultiSelectScreen *pMultiSelectScreen;
-    int press;
-    int exitPress;
+    s32 press;
+    s32 exitPress;
 
     oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
@@ -371,7 +345,7 @@ int MultiSelect_Main(int *pGameMode) {
         Pause(1);
 
         // Wait until two vertical blanks have passed since the frame started.
-        while (Vblanks < GStartTime + 2u)
+        while (Vblanks < GStartTime + 2)
         {
         }
 

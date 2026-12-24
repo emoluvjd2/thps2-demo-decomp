@@ -1,5 +1,6 @@
 // Smoke-jet construction, positioning, animation, and damage handling.
 
+#include "TYPES.h"
 #include "SMOKE.h"
 #include "CBIT.h"
 #include "CSPECIALDISPLAY.h"
@@ -36,10 +37,6 @@ enum
  * launch direction, start each point's horizontal and width wobble, and fade
  * both color banks toward the tip of the jet.
  *
- * Address:   0x800256FC
- * CSmokeJet::CSmokeJet(const CVector &, const CSVector &, int,
- *            unsigned short, int, int, int, int, unsigned char, unsigned int)
- *
  * @param BasePos World-space base of the jet.
  * @param Angles Direction used to place the ribbon points.
  * @param Length Jet length in fixed-point world units.
@@ -55,14 +52,14 @@ enum
 CSmokeJet::CSmokeJet(
     const CVector &BasePos,
     const CSVector &Angles,
-    int Length,
-    unsigned short Duration,
-    int Damage,
-    int r,
-    int g,
-    int b,
-    unsigned char ScrollSpeed,
-    unsigned int Checksum)
+    s32 Length,
+    u16 Duration,
+    s32 Damage,
+    s32 r,
+    s32 g,
+    s32 b,
+    u8 ScrollSpeed,
+    u32 Checksum)
     : CTexturedRibbon(SMOKE_POINT_COUNT, 0)
 {
     mAngles = Angles;
@@ -80,13 +77,13 @@ CSmokeJet::CSmokeJet(
     SetTexture(Checksum);
 
     {
-        int i;
+        s32 i;
 
         for (i = 0; i < SMOKE_POINT_COUNT; i++) {
-            int scaledr;
-            int scaledg;
-            int scaledb;
-            int *amp;
+            s32 scaledr;
+            s32 scaledg;
+            s32 scaledb;
+            s32 *amp;
 
             amp = &mAmp[i];
             mOrgX[i] = mpPoints[i].Pos.vx;
@@ -130,9 +127,6 @@ CSmokeJet::CSmokeJet(
 
 /**
  * Destroy a smoke jet.
- *
- * Address:   0x80025A60
- * CSmokeJet::~CSmokeJet()
  */
 CSmokeJet::~CSmokeJet()
 {
@@ -140,9 +134,6 @@ CSmokeJet::~CSmokeJet()
 
 /**
  * Reposition all ribbon points from a base position and launch direction.
- *
- * Address:   0x80025AB4
- * CSmokeJet::SetPos(const CVector &)
  *
  * @param Pos World-space base position.
  */
@@ -155,7 +146,7 @@ void CSmokeJet::SetPos(const CVector &Pos)
     Off /= SMOKE_LAST_POINT;
     pos = Pos;
 
-    for (int i = 0; i < SMOKE_POINT_COUNT; i++)
+    for (s32 i = 0; i < SMOKE_POINT_COUNT; i++)
     {
         mpPoints[i].Pos = pos;
         pos += Off;
@@ -166,23 +157,20 @@ void CSmokeJet::SetPos(const CVector &Pos)
  * Advance smoke jet animation, lifetime, and collision-driven damage.  A
  * permanent jet is hidden while it is more than 10000 units from the first
  * skater.
- *
- * Address:   0x80025B74
- * CSmokeJet::Move(void)
  */
 void CSmokeJet::Move()
 {
     if (mLifetime ==
         SMOKE_PERMANENT_LIFETIME) {
-        int dx = (mpPoints[0].Pos.vx -
+        s32 dx = (mpPoints[0].Pos.vx -
                   MechList->mPos.vx) >> 12;
         if (dx < 0) dx = -dx;
 
-        int dz = (mpPoints[0].Pos.vz -
+        s32 dz = (mpPoints[0].Pos.vz -
                   MechList->mPos.vz) >> 12;
         if (dz < 0) dz = -dz;
 
-        int Dist;
+        s32 Dist;
         if (dx < dz) {
             Dist = dz + dx / 2;
         } else {
@@ -203,7 +191,7 @@ void CSmokeJet::Move()
         Smoke_Sine(TTime << 4) / 128;
     mV += mScrollSpeed;
 
-    for (int i = 0; i < SMOKE_POINT_COUNT; i++) {
+    for (s32 i = 0; i < SMOKE_POINT_COUNT; i++) {
         mpPoints[i].Pos.vx =
             mOrgX[i] +
             ((mAmp[i] *
@@ -215,7 +203,7 @@ void CSmokeJet::Move()
     mpPoints[0].WidthB = 60;
     mWidthWobble[0].TargetWidth = Rnd(60) + 20;
 
-    for (int i = 1; i < 10; i++) {
+    for (s32 i = 1; i < 10; i++) {
         mpPoints[i].Width +=
             (mWidthWobble[i].TargetWidth -
              mpPoints[i].Width) / 8;

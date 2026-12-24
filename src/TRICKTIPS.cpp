@@ -1,8 +1,12 @@
 // TRICKTIPS.cpp -- Trick tips: the hint messages shown during career play,
 // chosen from what the skater has been doing.
-// Object: TRICKTIPS.CPP, text 0x80073274-0x80074008
 
+#include "TYPES.h"
 #include "TRICKTIPS.h"
+#include "globals.h"
+#include "DEMOTIMER.h"
+#include "GLEVEL.h"
+#include "VIDEOINFO.h"
 #include "MAIN.h"
 #include "STATS.h"
 
@@ -14,8 +18,71 @@
 #include "PAD.h"
 #include "MECHLIST.h"
 
+/** Scheduling class of a trick-tip descriptor. */
+enum ETipOccurance {
+    START_TIP = 0,
+    BAIL_TIP = 1,
+    ANYTIME_TIP = 2,
+};
+
+/** One trick tip: when it may be shown, and its message lines. */
+struct CTrickTipText {
+    ETipOccurance mOccurance;
+    u8 mLineCount;
+    char *mLine1;
+    char *mLine2;
+    char *mLine3;
+};
+
+/** Persistent counters and display state for the trick-tip system. */
+struct CTrickTipMonitor : CClass {
+    s32 mShowAsNeededQueue[6];
+    s32 mShowAsNeededIndex;
+    s32 mShowAfterBailQueue[6];
+    s32 mShowAfterBailIndex;
+    s32 mShowAtStartQueue[6];
+    s32 mShowAtStartIndex;
+    u32 mTimer;
+    u32 mLastTipTime;
+    u32 mJumpTimer;
+    CBruce *pSkater;
+    char mTipLine1Buf[40];
+    char *mTipLine1;
+    char *mTipLine2;
+    char *mTipLine3;
+    char *mTipLine4;
+    u32 mTipTimer;
+    s32 mOldBails;
+    s32 mOldPerpendicularBails;
+    s32 mOldTrickBails;
+    s32 mOldRailBails;
+    s32 mOldJumps;
+    s32 mOldWeakJumps;
+    s32 mOldAirs;
+    s32 mOldTricks;
+    s32 mOldRails;
+    s32 mOldAirPolys;
+    s32 mOldAirPolyBreaks;
+    s32 mOldBigAirs;
+    s32 mOldGrinds;
+    s32 mBailCounter;
+    s32 mPerpendicularBailCounter;
+    s32 mTrickBailCounter;
+    s32 mRailBailCounter;
+    s32 mJumpCounter;
+    s32 mWeakJumpCounter;
+    s32 mAirCounter;
+    s32 mTrickCounter;
+    s32 mRailCounter;
+    s32 mAirPolyCounter;
+    s32 mAirPolyBreakCounter;
+    s32 mBigAirCounter;
+    s32 mGrindCounter;
+    s32 mHoldingForwardCounter;
+    bool mOkayToShow;
+};
+
 enum TrickTipsConstant {
-    TrickTipsPlaybackVideoMode = 2,
     TrickTipsDescriptorCount = 26,
     TrickTipsPanelX = 20,
     TrickTipsPanelY = 100,
@@ -97,19 +164,16 @@ static CTrickTipMonitor TrickTipMonitor;
 
 /**
  * Draws the active trick-tip text panel and clears it when its timer expires.
- *
- * Address:   0x80073274
- * TrickTips_Display(void)
  */
 void TrickTips_Display(void) {
-    unsigned short xpos = TrickTipsPanelX;
+    u16 xpos = TrickTipsPanelX;
 
     if (TrickTipMonitor.mTipLine1 != 0) {
-        if ((unsigned short)(TrickTipsDisplayFrames -
+        if ((u16)(TrickTipsDisplayFrames -
                              TrickTipMonitor.mTipTimer) <
             TrickTipsSlideFrames) {
             xpos -= (TrickTipsSlideFrames -
-                     (unsigned short)(TrickTipsDisplayFrames -
+                     (u16)(TrickTipsDisplayFrames -
                                       TrickTipMonitor.mTipTimer)) *
                 TrickTipsSlideDistance;
         }
@@ -161,9 +225,6 @@ void TrickTips_Display(void) {
 
 /**
  * Reset the monitor timers, counters, and active text.
- *
- * Address:   0x8007347C
- * TrickTips_Init(void)
  */
 void TrickTips_Init(void) {
     CTrickTipMonitor &monitor = TrickTipMonitor;
@@ -204,7 +265,7 @@ void TrickTips_Init(void) {
 }
 
 /** Returns the career bitfield bank containing a trick-tip index. */
-static inline int TrickTips_GetBank(int tip)
+static inline s32 TrickTips_GetBank(s32 tip)
 {
     if (tip < 32)
     {
@@ -217,22 +278,81 @@ static inline int TrickTips_GetBank(int tip)
 }
 
 /**
+ * Find the first trick tip that is still to be shown.
+ *
+ * @return Its index in TRICKTIP, or -1 when every tip has been used.
+ */
+static inline s32 TrickTips_FirstUnusedTip(void)
+{
+    for (s32 i = 0; i < TrickTipsDescriptorCount; i++)
+    {
+        if (TRICKTIP[i].mOccurance == 0 &&
+            ((GCareer.Options.TrickTipUsed[TrickTips_GetBank(i)] >>
+              (i - TrickTips_GetBank(i) * 32)) & 1) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * Put a trick tip on screen.  Nothing is shown within the reminder delay of
+ * the last tip, with tips switched off, or when the level leaves the tip out.
+ * A tip is shown as a tip the first time and as a reminder the second time;
+ * after that it is not shown again.
+ */
+static inline void TrickTips_ShowTip(CTrickTipMonitor &monitor, s32 tip)
+{
+    if (monitor.mTimer == 0 ||
+        monitor.mLastTipTime + TrickTipsReminderDelay <= monitor.mTimer)
+    {
+        monitor.mLastTipTime = monitor.mTimer;
+
+        s32 bank = TrickTips_GetBank(tip);
+        s32 bit = 1 << (tip - bank * 32);
+        if (GCareer.Options.TrickTipsEnabled &&
+            ((Levels[GLevel].TrickTipMask[bank] >> (tip - bank * 32)) & 1) == 0)
+        {
+            s32 tip_mask = GCareer.Options.TrickTipMask[bank] & bit;
+            s32 tip_used = GCareer.Options.TrickTipUsed[bank] & bit;
+
+            GCareer.Options.TrickTipUsed[bank] |= bit;
+            if (tip_mask == 0)
+            {
+                if (tip_used)
+                {
+                    GCareer.Options.TrickTipMask[bank] |= bit;
+                    monitor.mTipLine1 = TEXT_REMEMBER;
+                }
+                else
+                {
+                    monitor.mTipLine1 = TEXT_TIP;
+                }
+
+                monitor.mTipTimer = TrickTipsDisplayFrames;
+                monitor.mTipLine2 = TRICKTIP[tip].mLine1;
+                monitor.mTipLine3 = TRICKTIP[tip].mLine2;
+                monitor.mTipLine4 = TRICKTIP[tip].mLine3;
+            }
+        }
+    }
+}
+
+/**
  * Updates the trick-tip monitor from the current skater's gameplay counters,
  * chooses enabled tips that have not been suppressed for this level, and
  * fills in the display text drawn by TrickTips_Display.  Nothing happens in a
  * competition, during replay playback, or unless GGame is 1 and DemoTimer is
  * nonzero.
- *
- * Address:   0x80073514
- * TrickTips_Update(void)
  */
 void TrickTips_Update(void)
 {
     CTrickTipMonitor &monitor = TrickTipMonitor;
 
     if (!Levels[GLevel].isCompetition &&
-        GVInfo1.VideoMode != TrickTipsPlaybackVideoMode &&
-        GVInfo2.VideoMode != TrickTipsPlaybackVideoMode &&
+        GVInfo1.VideoMode != VIDEO_PLAYBACK &&
+        GVInfo2.VideoMode != VIDEO_PLAYBACK &&
         DemoTimer &&
         GGame == 1)
     {
@@ -240,33 +360,18 @@ void TrickTips_Update(void)
 
         if (monitor.mTimer == 0)
         {
-            int i;
-            int tip;
+            s32 tip;
 
-            for (i = 0; i < TrickTipsDescriptorCount; i++)
-            {
-                if (TRICKTIP[i].mOccurance == 0)
-                {
-                    if (((GCareer.Options.TrickTipUsed[TrickTips_GetBank(i)] >>
-                          (i - TrickTips_GetBank(i) * 32)) & 1) == 0)
-                    {
-                        tip = i;
-                        goto tip_search_complete;
-                    }
-                }
-            }
+            tip = TrickTips_FirstUnusedTip();
 
-            tip = -1;
-
-        tip_search_complete:
             if (tip >= 0 &&
                 (monitor.mTimer == 0 ||
                  monitor.mLastTipTime + TrickTipsReminderDelay <=
                  monitor.mTimer))
             {
-                int tip_mask;
-                int tip_used;
-                int tip_bank;
+                s32 tip_mask;
+                s32 tip_used;
+                s32 tip_bank;
                 monitor.mLastTipTime = monitor.mTimer;
 
                 if (tip < 32)
@@ -284,7 +389,7 @@ void TrickTips_Update(void)
                 {
                     tip_mask = GCareer.Options.TrickTipMask[tip_bank];
                     tip_used = GCareer.Options.TrickTipUsed[tip_bank];
-                    int bit = 1 << (tip - tip_bank * 32);
+                    s32 bit = 1 << (tip - tip_bank * 32);
                     GCareer.Options.TrickTipUsed[tip_bank] = tip_used | bit;
                     tip_mask &= bit;
                     tip_used &= bit;
@@ -354,35 +459,7 @@ void TrickTips_Update(void)
 
         if (monitor.mHoldingForwardCounter > TrickTipsHoldingForwardFrames)
         {
-            if ((monitor.mTimer == 0 ||
-                 monitor.mLastTipTime + TrickTipsReminderDelay <=
-                 monitor.mTimer) &&
-                (monitor.mLastTipTime = monitor.mTimer,
-                 GCareer.Options.TrickTipsEnabled) &&
-                ((Levels[GLevel].TrickTipMask[0] >> 1) & 1) == 0)
-            {
-                int tip_mask = GCareer.Options.TrickTipMask[0] & (1 << 1);
-                int tip_used = GCareer.Options.TrickTipUsed[0] & (1 << 1);
-
-                GCareer.Options.TrickTipUsed[0] |= 1 << 1;
-                if (tip_mask == 0)
-                {
-                    if (tip_used)
-                    {
-                        GCareer.Options.TrickTipMask[0] |= 1 << 1;
-                        monitor.mTipLine1 = TEXT_REMEMBER;
-                    }
-                    else
-                    {
-                        monitor.mTipLine1 = TEXT_TIP;
-                    }
-
-                    monitor.mTipTimer = TrickTipsDisplayFrames;
-                    monitor.mTipLine2 = TRICKTIP[1].mLine1;
-                    monitor.mTipLine3 = TRICKTIP[1].mLine2;
-                    monitor.mTipLine4 = TRICKTIP[1].mLine3;
-                }
-            }
+            TrickTips_ShowTip(monitor, 1);
 
             monitor.mHoldingForwardCounter = 0;
         }
@@ -398,37 +475,9 @@ void TrickTips_Update(void)
             {
                 monitor.mAirPolyBreakCounter = 0;
 
-                if (monitor.mBigAirCounter < 3 &&
-                    (monitor.mTimer == 0 ||
-                     monitor.mLastTipTime + TrickTipsReminderDelay <=
-                     monitor.mTimer) &&
-                    (monitor.mLastTipTime = monitor.mTimer,
-                     GCareer.Options.TrickTipsEnabled) &&
-                    ((Levels[GLevel].TrickTipMask[0] >> 6) & 1) == 0)
+                if (monitor.mBigAirCounter < 3)
                 {
-                    int tip_mask =
-                        GCareer.Options.TrickTipMask[0] & (1 << 6);
-                    int tip_used =
-                        GCareer.Options.TrickTipUsed[0] & (1 << 6);
-
-                    GCareer.Options.TrickTipUsed[0] |= 1 << 6;
-                    if (tip_mask == 0)
-                    {
-                        if (tip_used)
-                        {
-                            GCareer.Options.TrickTipMask[0] |= 1 << 6;
-                            monitor.mTipLine1 = TEXT_REMEMBER;
-                        }
-                        else
-                        {
-                            monitor.mTipLine1 = TEXT_TIP;
-                        }
-
-                        monitor.mTipTimer = TrickTipsDisplayFrames;
-                        monitor.mTipLine2 = TRICKTIP[6].mLine1;
-                        monitor.mTipLine3 = TRICKTIP[6].mLine2;
-                        monitor.mTipLine4 = TRICKTIP[6].mLine3;
-                    }
+                    TrickTips_ShowTip(monitor, 6);
                 }
             }
         }
@@ -458,37 +507,7 @@ void TrickTips_Update(void)
 
             if (monitor.mWeakJumpCounter >= 5)
             {
-                if ((monitor.mTimer == 0 ||
-                     monitor.mLastTipTime + TrickTipsReminderDelay <=
-                     monitor.mTimer) &&
-                    (monitor.mLastTipTime = monitor.mTimer,
-                     GCareer.Options.TrickTipsEnabled) &&
-                    ((Levels[GLevel].TrickTipMask[0] >> 5) & 1) == 0)
-                {
-                    int tip_mask =
-                        GCareer.Options.TrickTipMask[0] & (1 << 5);
-                    int tip_used =
-                        GCareer.Options.TrickTipUsed[0] & (1 << 5);
-
-                    GCareer.Options.TrickTipUsed[0] |= 1 << 5;
-                    if (tip_mask == 0)
-                    {
-                        if (tip_used)
-                        {
-                            GCareer.Options.TrickTipMask[0] |= 1 << 5;
-                            monitor.mTipLine1 = TEXT_REMEMBER;
-                        }
-                        else
-                        {
-                            monitor.mTipLine1 = TEXT_TIP;
-                        }
-
-                        monitor.mTipTimer = TrickTipsDisplayFrames;
-                        monitor.mTipLine2 = TRICKTIP[5].mLine1;
-                        monitor.mTipLine3 = TRICKTIP[5].mLine2;
-                        monitor.mTipLine4 = TRICKTIP[5].mLine3;
-                    }
-                }
+                TrickTips_ShowTip(monitor, 5);
 
                 monitor.mWeakJumpCounter = 0;
             }
@@ -503,37 +522,7 @@ void TrickTips_Update(void)
 
             if (monitor.mBailCounter >= 3)
             {
-                if ((monitor.mTimer == 0 ||
-                     monitor.mLastTipTime + TrickTipsReminderDelay <=
-                     monitor.mTimer) &&
-                    (monitor.mLastTipTime = monitor.mTimer,
-                     GCareer.Options.TrickTipsEnabled) &&
-                    ((Levels[GLevel].TrickTipMask[0] >> 3) & 1) == 0)
-                {
-                    int tip_mask =
-                        GCareer.Options.TrickTipMask[0] & (1 << 3);
-                    int tip_used =
-                        GCareer.Options.TrickTipUsed[0] & (1 << 3);
-
-                    GCareer.Options.TrickTipUsed[0] |= 1 << 3;
-                    if (tip_mask == 0)
-                    {
-                        if (tip_used)
-                        {
-                            GCareer.Options.TrickTipMask[0] |= 1 << 3;
-                            monitor.mTipLine1 = TEXT_REMEMBER;
-                        }
-                        else
-                        {
-                            monitor.mTipLine1 = TEXT_TIP;
-                        }
-
-                        monitor.mTipTimer = TrickTipsDisplayFrames;
-                        monitor.mTipLine2 = TRICKTIP[3].mLine1;
-                        monitor.mTipLine3 = TRICKTIP[3].mLine2;
-                        monitor.mTipLine4 = TRICKTIP[3].mLine3;
-                    }
-                }
+                TrickTips_ShowTip(monitor, 3);
 
                 monitor.mBailCounter = 0;
             }
@@ -548,37 +537,7 @@ void TrickTips_Update(void)
 
             if (monitor.mPerpendicularBailCounter >= 3)
             {
-                if ((monitor.mTimer == 0 ||
-                     monitor.mLastTipTime + TrickTipsReminderDelay <=
-                     monitor.mTimer) &&
-                    (monitor.mLastTipTime = monitor.mTimer,
-                     GCareer.Options.TrickTipsEnabled) &&
-                    ((Levels[GLevel].TrickTipMask[0] >> 2) & 1) == 0)
-                {
-                    int tip_mask =
-                        GCareer.Options.TrickTipMask[0] & (1 << 2);
-                    int tip_used =
-                        GCareer.Options.TrickTipUsed[0] & (1 << 2);
-
-                    GCareer.Options.TrickTipUsed[0] |= 1 << 2;
-                    if (tip_mask == 0)
-                    {
-                        if (tip_used)
-                        {
-                            GCareer.Options.TrickTipMask[0] |= 1 << 2;
-                            monitor.mTipLine1 = TEXT_REMEMBER;
-                        }
-                        else
-                        {
-                            monitor.mTipLine1 = TEXT_TIP;
-                        }
-
-                        monitor.mTipTimer = TrickTipsDisplayFrames;
-                        monitor.mTipLine2 = TRICKTIP[2].mLine1;
-                        monitor.mTipLine3 = TRICKTIP[2].mLine2;
-                        monitor.mTipLine4 = TRICKTIP[2].mLine3;
-                    }
-                }
+                TrickTips_ShowTip(monitor, 2);
 
                 monitor.mPerpendicularBailCounter = 0;
             }
@@ -593,37 +552,7 @@ void TrickTips_Update(void)
 
             if (monitor.mRailBailCounter >= 3)
             {
-                if ((monitor.mTimer == 0 ||
-                     monitor.mLastTipTime + TrickTipsReminderDelay <=
-                     monitor.mTimer) &&
-                    (monitor.mLastTipTime = monitor.mTimer,
-                     GCareer.Options.TrickTipsEnabled) &&
-                    ((Levels[GLevel].TrickTipMask[0] >> 9) & 1) == 0)
-                {
-                    int tip_mask =
-                        GCareer.Options.TrickTipMask[0] & (1 << 9);
-                    int tip_used =
-                        GCareer.Options.TrickTipUsed[0] & (1 << 9);
-
-                    GCareer.Options.TrickTipUsed[0] |= 1 << 9;
-                    if (tip_mask == 0)
-                    {
-                        if (tip_used)
-                        {
-                            GCareer.Options.TrickTipMask[0] |= 1 << 9;
-                            monitor.mTipLine1 = TEXT_REMEMBER;
-                        }
-                        else
-                        {
-                            monitor.mTipLine1 = TEXT_TIP;
-                        }
-
-                        monitor.mTipTimer = TrickTipsDisplayFrames;
-                        monitor.mTipLine2 = TRICKTIP[9].mLine1;
-                        monitor.mTipLine3 = TRICKTIP[9].mLine2;
-                        monitor.mTipLine4 = TRICKTIP[9].mLine3;
-                    }
-                }
+                TrickTips_ShowTip(monitor, 9);
 
                 monitor.mRailBailCounter = 0;
             }

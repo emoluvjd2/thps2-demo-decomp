@@ -1,5 +1,6 @@
 // Double-buffered display setup and GPU frame submission.
 
+#include "TYPES.h"
 #include "PDOUBLEBUFFER.h"
 #include "POLYBUFFERSIZE.h"
 #include "DOUBLEBUFFER.h"
@@ -17,17 +18,17 @@
 #include "MEM.h"
 
 /** Nonzero while a background image replaces the clear colour. */
-int Db_Background = 0;
-unsigned int Db_SkyColor = 0;
-int POLYBUFFERSIZE = 0;
+s32 Db_Background = 0;
+u32 Db_SkyColor = 0;
+s32 POLYBUFFERSIZE = 0;
 /** Number of entries in the current ordering table. */
-int CurrentOTSize = 0;
+s32 CurrentOTSize = 0;
 SDoubleBuffer *pDoubleBuffer;
 /** The display buffer not being built. */
 SDoubleBuffer *pOtherBuffer;
 /** Global ordering-table pointer. */
-unsigned int *OrderingTable;
-unsigned int *pPoly;
+u32 *OrderingTable;
+u32 *pPoly;
 /** The display buffer Db_WaitRender waits on. */
 SDoubleBuffer *pVB;
 
@@ -49,7 +50,7 @@ SDoubleBuffer DoubleBuffer[DbBufferCount] = {{0}};
  *
  * @return Number of entries in each display ordering table.
  */
-int Db_OTSize(void)
+s32 Db_OTSize(void)
 {
     return CurrentOTSize;
 }
@@ -62,26 +63,17 @@ int Db_OTSize(void)
  */
 void Db_UpdateSky(void)
 {
-    unsigned int skyColor = Db_SkyColor;
-    if (skyColor == -1)
+    if (Db_SkyColor == -1)
     {
-        SDoubleBuffer *buffers = DoubleBuffer;
-        buffers[0].Draw.isbg = 0;
-        buffers[1].Draw.isbg = 0;
+        DoubleBuffer[0].Draw.isbg = 0;
+        DoubleBuffer[1].Draw.isbg = 0;
     }
     else
     {
-        SDoubleBuffer *buffers = DoubleBuffer;
-        buffers[0].Draw.isbg = 1;
-        buffers[0].Draw.r0 = skyColor >> 16;
-        buffers[0].Draw.g0 = skyColor >> 8;
-        buffers[1].Draw.isbg = 1;
-        unsigned char b = Db_SkyColor;
-        SDoubleBuffer *secondBuffer = buffers + 1;
-        secondBuffer->Draw.r0 = skyColor >> 16;
-        secondBuffer->Draw.g0 = skyColor >> 8;
-        buffers->Draw.b0 = b;
-        secondBuffer->Draw.b0 = b;
+        DoubleBuffer[0].Draw.isbg = 1;
+        setRGB0(&DoubleBuffer[0].Draw, Db_SkyColor >> 16, Db_SkyColor >> 8, Db_SkyColor);
+        DoubleBuffer[1].Draw.isbg = 1;
+        setRGB0(&DoubleBuffer[1].Draw, Db_SkyColor >> 16, Db_SkyColor >> 8, Db_SkyColor);
     }
 }
 
@@ -90,8 +82,6 @@ void Db_UpdateSky(void)
  */
 void Db_CallBack(void)
 {
-    int i;
-
     if (DoubleBuffer[0].Rendering == 0 && DoubleBuffer[1].Rendering == 0)
     {
         return;
@@ -103,7 +93,7 @@ void Db_CallBack(void)
         return;
     }
 
-    for (i = 0; i < DbBufferCount; i++)
+    for (s32 i = 0; i < DbBufferCount; i++)
     {
         if (DoubleBuffer[i].Rendering != 0)
         {
@@ -118,41 +108,34 @@ void Db_CallBack(void)
  */
 void Db_Vblank(void)
 {
+    for (s32 i = 0; i < DbBufferCount; i++)
     {
-        int i;
-        for (i = 0; i < DbBufferCount; i++)
+        if (DoubleBuffer[i].FlipNow)
         {
-            if (DoubleBuffer[i].FlipNow)
-            {
-                int &lastVblanks = DoubleBuffer[i].LastVblanks;
-                // The demo reads the interrupt clock on either side of the flip.
-                // Only the second read timestamps the completed display change.
-                (void)Vblanks;
-                PutDispEnv(&DoubleBuffer[1 - i].Disp);
-                const unsigned int currentVblanks = Vblanks;
-                DoubleBuffer[i].FlipNow = 0;
-                DoubleBuffer[i].Visible = 1;
-                DoubleBuffer[1 - i].Visible = 0;
-                lastVblanks = currentVblanks;
-            }
+            s32 &lastVblanks = DoubleBuffer[i].LastVblanks;
+            // The demo reads the interrupt clock on either side of the flip.
+            // Only the second read timestamps the completed display change.
+            (void)Vblanks;
+            PutDispEnv(&DoubleBuffer[1 - i].Disp);
+            DoubleBuffer[i].FlipNow = 0;
+            DoubleBuffer[i].Visible = 1;
+            DoubleBuffer[1 - i].Visible = 0;
+            lastVblanks = Vblanks;
         }
     }
 
+    for (s32 i = 0; i < DbBufferCount; i++)
     {
-        int i;
-        for (i = 0; i < DbBufferCount; i++)
+        if (DoubleBuffer[i].RenderNow &&
+            !DoubleBuffer[i].Rendering &&
+            !DoubleBuffer[1 - i].Rendering &&
+            !DoubleBuffer[i].Visible)
         {
-            if (DoubleBuffer[i].RenderNow &&
-                !DoubleBuffer[i].Rendering &&
-                !DoubleBuffer[1 - i].Rendering &&
-                !DoubleBuffer[i].Visible)
-            {
-                DoubleBuffer[i].RenderNow = 0;
-                DoubleBuffer[i].Rendering = 1;
-                PutDrawEnv(&DoubleBuffer[i].Draw);
-                DrawOTag((unsigned long *)(DoubleBuffer[i].PanelOT +
-                                           Db_OTSize() - 1));
-            }
+            DoubleBuffer[i].RenderNow = 0;
+            DoubleBuffer[i].Rendering = 1;
+            PutDrawEnv(&DoubleBuffer[i].Draw);
+            DrawOTag((unsigned long *)(DoubleBuffer[i].PanelOT +
+                                       Db_OTSize() - 1));
         }
     }
 }
@@ -162,15 +145,10 @@ void Db_Vblank(void)
  */
 void Db_WaitRender(void)
 {
-    int renderNow = pDoubleBuffer->RenderNow;
     pVB = pDoubleBuffer;
-
-    if (renderNow != 0)
+    while (pVB->RenderNow != 0)
     {
-        do
-        {
-            Pause(1);
-        } while (pVB->RenderNow != 0);
+        Pause(1);
     }
 
     if (pDoubleBuffer->Rendering != 0)
@@ -179,9 +157,7 @@ void Db_WaitRender(void)
         Db_CallBack();
     }
 
-    int otsize = Db_OTSize();
-    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT,
-              otsize);
+    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT, Db_OTSize());
 
     pPoly = Db_GetDmaPolyAddress(pDoubleBuffer);
     CalcPolyBufferEnd();
@@ -199,27 +175,15 @@ void Db_Render(void)
 
     SetDrawArea(&pDoubleBuffer->Clip, &pDoubleBuffer->Window);
 
-    {
-        SDoubleBuffer *pDB = pDoubleBuffer;
-        addPrim(&pDB->PanelOT[1], &pDB->Clip);
-    }
+    addPrim(&pDoubleBuffer->PanelOT[1], &pDoubleBuffer->Clip);
 
     CompactOTagR(pDoubleBuffer->PanelOT, Db_OTSize());
 
-    SDoubleBuffer *buffers = DoubleBuffer;
-    SDoubleBuffer *nextBuffer = buffers;
-    SDoubleBuffer *activeBuffer = pDoubleBuffer;
-    activeBuffer->RenderNow = 1;
-    if (activeBuffer == buffers)
-    {
-        nextBuffer = buffers + 1;
-    }
-    pDoubleBuffer = nextBuffer;
-    if (nextBuffer == buffers)
-    {
-        buffers = buffers + 1;
-    }
-    pOtherBuffer = buffers;
+    pDoubleBuffer->RenderNow = 1;
+    pDoubleBuffer = pDoubleBuffer == DoubleBuffer
+        ? DoubleBuffer + 1 : DoubleBuffer;
+    pOtherBuffer = pDoubleBuffer == DoubleBuffer
+        ? DoubleBuffer + 1 : DoubleBuffer;
 }
 
 /**
@@ -257,15 +221,15 @@ void Db_Init(void)
     if (DoubleBuffer[0].Polys == 0)
     {
         DoubleBuffer[0].Polys =
-            (unsigned char *)Mem_New(POLYBUFFERSIZE * 2, 1, 1);
+            (u8 *)Mem_New(POLYBUFFERSIZE * 2, 1, 1);
         DoubleBuffer[1].Polys = DoubleBuffer[0].Polys + POLYBUFFERSIZE;
 
         DoubleBuffer[0].PanelOT =
-            (unsigned int *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+            (u32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
         DoubleBuffer[0].OrderingTable = DoubleBuffer[0].PanelOT + DbPanelEntries;
 
         DoubleBuffer[1].PanelOT =
-            (unsigned int *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+            (u32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
         DoubleBuffer[1].OrderingTable = DoubleBuffer[1].PanelOT + DbPanelEntries;
     }
 
@@ -288,21 +252,18 @@ void Db_Init(void)
     PutDrawEnv(&DoubleBuffer[0].Draw);
     PutDispEnv(&DoubleBuffer[0].Disp);
 
+    for (s32 i = 0; i < DbBufferCount; i++)
     {
-        int i;
-        for (i = 0; i < DbBufferCount; i++)
-        {
-            DoubleBuffer[i].Visible = 0;
-            DoubleBuffer[i].Rendering = 0;
-            DoubleBuffer[i].FlipNow = 0;
-            DoubleBuffer[i].RenderNow = 0;
-            DoubleBuffer[i].Window.x = 0;
-            DoubleBuffer[i].Window.y = DoubleBuffer[i].Top;
-            DoubleBuffer[i].Window.w = DbScreenWidth;
-            DoubleBuffer[i].Window.h = DbScreenHeight;
-            ClearOTagR((unsigned long *)DoubleBuffer[i].PanelOT,
-                       Db_OTSize());
-        }
+        DoubleBuffer[i].Visible = 0;
+        DoubleBuffer[i].Rendering = 0;
+        DoubleBuffer[i].FlipNow = 0;
+        DoubleBuffer[i].RenderNow = 0;
+        DoubleBuffer[i].Window.x = 0;
+        DoubleBuffer[i].Window.y = DoubleBuffer[i].Top;
+        DoubleBuffer[i].Window.w = DbScreenWidth;
+        DoubleBuffer[i].Window.h = DbScreenHeight;
+        ClearOTagR((unsigned long *)DoubleBuffer[i].PanelOT,
+                   Db_OTSize());
     }
 
     pDoubleBuffer = &DoubleBuffer[1];
@@ -329,9 +290,7 @@ void Db_FlipClear(void)
     pOtherBuffer = pDoubleBuffer;
     pDoubleBuffer = pDoubleBuffer == DoubleBuffer
         ? DoubleBuffer + 1 : DoubleBuffer;
-    int size = Db_OTSize();
-    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT,
-              size);
+    ClearOTagR((unsigned long *)pDoubleBuffer->PanelOT, Db_OTSize());
     pPoly = Db_GetDmaPolyAddress(pDoubleBuffer);
     CalcPolyBufferEnd();
 }
@@ -346,22 +305,21 @@ void Db_DisplayDraw(void)
     PutDispEnv(&pDoubleBuffer->Disp);
     PutDrawEnv(&pDoubleBuffer->Draw);
 
-    if (Db_Background != 0)
+    if (Db_Background != 0 && pBMR != 0)
     {
-        if (pBMR != 0)
-        {
-            RECT r;
-            r.x = 0;
-            r.y = pDoubleBuffer->Top;
-            r.w = DbScreenWidth;
-            r.h = DbScreenHeight;
-            LoadImage(&r, (unsigned long *)pBMR);
-            DrawSync(0);
-            goto after_bg;
-        }
+        RECT r;
+        r.x = 0;
+        r.y = pDoubleBuffer->Top;
+        r.w = DbScreenWidth;
+        r.h = DbScreenHeight;
+        LoadImage(&r, (unsigned long *)pBMR);
+        DrawSync(0);
     }
-    Db_Background = 0;
-after_bg:
+    else
+    {
+        Db_Background = 0;
+    }
+
     CompactOTagR(pDoubleBuffer->PanelOT, Db_OTSize());
 
     if (Db_Background != 0)
@@ -369,6 +327,5 @@ after_bg:
         DrawSync(0);
     }
 
-    int otsize2 = Db_OTSize();
-    DrawOTag((unsigned long *)(pDoubleBuffer->PanelOT + otsize2 - 1));
+    DrawOTag((unsigned long *)(pDoubleBuffer->PanelOT + Db_OTSize() - 1));
 }

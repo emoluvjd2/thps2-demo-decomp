@@ -1,7 +1,10 @@
 // Model renderer: render setup, item and articulated-model drawing, texture
 // wibble and colour pulsing.
-// Object: M3D.CPP, text 0x80094AB8-0x80097CD0
 
+#include "TYPES.h"
+#include "M3D.h"
+#include "PROJECTEDVERTICES.h"
+#include "M3DINITSTATE.h"
 #include <STDDEF.H>
 #include <LIMITS.H>
 #include <LIBGTE.H>
@@ -17,10 +20,10 @@
 #include "UTILS.h"
 #include "MAIN.h"
 #include "DB.h"
+#include "PRIMITIVE.h"
 #include "ORDERINGTABLE.h"
 #include "BADDY.h"
 #include "DECOMP.h"
-#include "M3D.h"
 
 #include "SCAMERA.h"
 #include "TRIG.h"
@@ -34,14 +37,13 @@
 #include "SVIEWPORT.h"
 #include "SLIGHT.h"
 #include "TEXTURE.h"
-#include "SANIMFRAME.h"
+#include "SPOOLANIM.h"
 #include "CBRUCE.h"
 #include "M3DSUPER.h"
 #include "PDOUBLEBUFFER.h"
 #include "CAMERASELECTION.h"
 #include "M3DDEFAULTLIGHT.h"
 #include "WIBBLETABLES.h"
-#include "M3DINITSTATE.h"
 
 // Animation-frame lookup table defined in BIT.cpp.
 #include "QUICKANIMLOOKUP.h"
@@ -49,12 +51,19 @@
 #include "M3DMATHS.h"
 #include "SPOOL.h"
 
+/** Rotated screen coordinate with its packed special field. */
+struct SRotatedVertex {
+    s16 x;
+    s16 y;
+    u32 Special;
+};
+
 /** Pulsing-colour keyframe entry. */
 struct SRGBI {
-    Uint8 r;
-    Uint8 g;
-    Uint8 b;
-    Uint8 Interval;
+    u8 r;
+    u8 g;
+    u8 b;
+    u8 Interval;
 };
 
 /** Four texture-wibble vertices attached to one face. */
@@ -67,10 +76,8 @@ struct STexWibFaceInfo {
 
 /** Only the larger gameplay records carry lighting and blend data. */
 static inline const CItem *M3d_GetGameItem(const Item *pItem) {
-    return reinterpret_cast<const CItem *>(pItem);
+    return (const CItem *)pItem;
 }
-
-// Externals
 
 SLight M3d_DefaultLight = {
     {
@@ -80,28 +87,28 @@ SLight M3d_DefaultLight = {
     },
     0,
     {
-        {ONE, 0x0900, 0x0800},
-        {0x0800, 0x0d00, 0x0800},
-        {512, ONE, 0x0800},
+        {ONE, 2304, ONE / 2},
+        {ONE / 2, 3328, ONE / 2},
+        {512, ONE, ONE / 2},
     },
     0,
     {512, 512, 512},
 };
 
 /** M3dInit_InitAtStart sets the two buffer pointers into this workspace. */
-SVertex Vertices[M3dWorkspaceEntries] = {};
+SVertex Vertices[M3dWorkspaceEntries];
 
 /** Texture-wibble offsets: 64 phase entries per amplitude row. */
-Sint16 WibbleTables[WibbleTableSize] = {};
+s16 WibbleTables[WibbleTableSize];
 
 /** Frustum planes rebuilt for the active viewport before rendering. */
-SVECTOR FrustumNormals[10] = {};
+SVECTOR FrustumNormals[10];
 
 /** GTE light matrix: frustum normals 0-2 rotated by the camera transform. */
-MATRIX FrustumMatrix1 = {};
+MATRIX FrustumMatrix1;
 
 /** GTE colour matrix: frustum normals 3-5 rotated by the camera transform. */
-MATRIX FrustumMatrix2 = {};
+MATRIX FrustumMatrix2;
 
 /** Wireframe passes selected by the model renderer. */
 enum M3dWireframeMode {
@@ -112,52 +119,50 @@ enum M3dWireframeMode {
 };
 
 /** Renderer state and work-buffer pointers. */
-int M3d_WireframeMode = M3dWireframeOff;
-int M3d_WireframeLast = M3dWireframeOff;
+s32 M3d_WireframeMode = M3dWireframeOff;
+s32 M3d_WireframeLast = M3dWireframeOff;
 enum EWaterClip { WATER_CLIP_ABOVE = 0, WATER_CLIP_BELOW = 65535 };
 EWaterClip WaterClipValue = WATER_CLIP_BELOW;
 SVECTOR FarColor = {};
-Sint16 M3d_OTPushback = 0;
-Sint16 M3d_OTPushback2 = 0;
-int M3d_Widescreen = 0;
-unsigned int FrameNo = 0;
-unsigned int XblanksThen = 0;
-Sint16 M3d_DefaultLODDistance = 6000;
-int ForceWireFrameColor = 0;
-int GModelVideoDisplayed = 0;
+s16 M3d_OTPushback = 0;
+s16 M3d_OTPushback2 = 0;
+s32 M3d_Widescreen = 0;
+u32 FrameNo = 0;
+u32 XblanksThen = 0;
+s16 M3d_DefaultLODDistance = 6000;
+s32 ForceWireFrameColor = 0;
+s32 GModelVideoDisplayed = 0;
 SProjectedVertex *ProjectedVertices = 0;
 SRotatedVertex *RotatedVertices = 0;
-int DpqMax = 0;
-int DpqMin = 0;
-int DpqShift = 0;
-int DpqInterpTime = 0;
-int DpqInterpDeltaMin = 0;
-int DpqInterpDeltaMax = 0;
-unsigned int M3d_FadeColour = 0;
-unsigned int *pColourTable = 0;
+s32 DpqMax = 0;
+s32 DpqMin = 0;
+s32 DpqShift = 0;
+s32 DpqInterpTime = 0;
+s32 DpqInterpDeltaMin = 0;
+s32 DpqInterpDeltaMax = 0;
+u32 M3d_FadeColour = 0;
+u32 *pColourTable = 0;
 SViewport *pCurrentViewport = 0;
 SCamera *pCurrentCamera = 0;
 SVECTOR WaterNormal = {};
-unsigned int Xres = 0;
-unsigned int Yres = 0;
-int PixelAspectX = 0;
-int PixelAspectY = 0;
+u32 Xres = 0;
+u32 Yres = 0;
+s32 PixelAspectX = 0;
+s32 PixelAspectY = 0;
 SProjectedVertex *FreeStitchVertex = 0;
-unsigned int *CurrentOrderingTable = 0;
-unsigned int RefMapClut = 0;
-unsigned int RefMapTpage = 0;
-unsigned int RefMapU0V0 = 0;
-unsigned int XblanksNow = 0;
-int SubObjectMasked = 0;
-int TestTheWater = 0;
-int Fast = 0;
-int Dewibble = 0;
-int BasePhase = 0;
+u32 *CurrentOrderingTable = 0;
+u32 RefMapClut = 0;
+u32 RefMapTpage = 0;
+u32 RefMapU0V0 = 0;
+u32 XblanksNow = 0;
+s32 SubObjectMasked = 0;
+s32 TestTheWater = 0;
+s32 Fast = 0;
+s32 Dewibble = 0;
+s32 BasePhase = 0;
 
-// Prototypes
-void M3d_Line(int x0, int y0, int x1, int y1, int Color, int z);
-int Wireframe_ProcessPolys(unsigned int *pFaceX, int Num, int color);
-void RenderSuperItem(Item * pItem);
+// Model passes and texture processing used before their definitions.
+void RenderSuperItem(Item *pItem);
 void RenderModel(SModel *pModel);
 void RenderModelFast(SModel *pModel, VECTOR *pPosnRelCam);
 void RenderBackgroundModel(SModel *pModel);
@@ -165,32 +170,8 @@ void RenderModelInSuper(SModel *pModel);
 void RenderModelInSuperFast(SModel *pModel);
 void RenderModelNonRotated(SModel *pModel, VECTOR *pPosnRelCam);
 void RenderBackgroundModelNonRotated(SModel *pModel);
-int uWibble(STexWibVertInfo * pTexWibVertInfo);
-int vWibble(STexWibVertInfo * pTexWibVertInfo);
-void M3d_PreprocessWibblyTextures(int Region);
-void M3d_PreprocessPulsingColours(int Region);
-
-// Functions
-
-/** Construct an SDK primitive and advance the graphics command buffer. */
-template<class Primitive>
-static inline Primitive *BeginPrimitive()
-{
-    Primitive *packet = new (pPoly) Primitive;
-    pPoly += sizeof(Primitive) / sizeof(*pPoly);
-    return packet;
-}
-
-/** Insert a line or a filled polygon at its ordering table index. */
-template<class Primitive>
-static inline void SubmitWireframePrimitive(Primitive *packet, unsigned int index) {
-    addPrim(pDoubleBuffer->OrderingTable + index, packet);
-}
-
-/** Move the packet cursor past the completed draw-area command. */
-static inline void AdvancePastDrawArea(DR_AREA *area) {
-    pPoly = reinterpret_cast<Uint32 *>(area + 1);
-}
+void M3d_PreprocessWibblyTextures(s32 Region);
+void M3d_PreprocessPulsingColours(s32 Region);
 
 /** The wireframe clipper and widescreen borders use the full drawing area. */
 enum {
@@ -202,9 +183,6 @@ enum {
  * Draw a flat-coloured screen-space line.  The line is clipped to the screen
  * [0,512) x [0,240), then added to the ordering table as a LINE_F2 primitive.
  *
- * Address:   0x80094AB8
- * M3d_Line(int, int, int, int, int, int)
- *
  * @param x0  Start X coordinate.
  * @param y0  Start Y coordinate.
  * @param x1  End X coordinate.
@@ -212,8 +190,8 @@ enum {
  * @param Color  GPU command colour for the line.
  * @param z  Ordering-table depth.
  */
-void M3d_Line(int x0, int y0, int x1, int y1, int Color, int z) {
-    int t;
+void M3d_Line(s32 x0, s32 y0, s32 x1, s32 y1, s32 Color, s32 z) {
+    s32 t;
 
     if (x0 == x1 && y0 == y1) return;
 
@@ -260,14 +238,15 @@ void M3d_Line(int x0, int y0, int x1, int y1, int Color, int z) {
     }
 
     LINE_F2 *aline = BeginPrimitive<LINE_F2>();
-    aline->tag = (sizeof(LINE_F2) / sizeof(Uint32) - 1) << 24;
+    aline->tag = (sizeof(LINE_F2) / sizeof(u32) - 1) << 24;
     // setLineF2 uses opcode 0x40 in the high byte of P_CODE.
-    const Uint32 flatLineCommand = 0x40u << 24;
-    const Uint32 command = flatLineCommand + Color;
+    const u32 flatLineCommand = 0x40 << 24;
+    const u32 command = flatLineCommand + Color;
     memcpy(&aline->r0, &command, sizeof(P_CODE));
 
     setXY2(aline, x0, y0, x1, y1);
-    SubmitWireframePrimitive(aline, Db_DepthIndex(z));
+    const u32 index = Db_DepthIndex(z);
+    addPrim(&pDoubleBuffer->OrderingTable[index], aline);
 }
 
 /** Renderer scratchpad slots in the word units used by getScratchAddr. */
@@ -282,25 +261,20 @@ enum M3dScratchSlot {
     M3dScratchRefMapTpage = 221,
     M3dScratchItemColour = 249,
     M3dScratchFaceFlags = 253,
-    M3dScratchStitchVertex = (ScratchpadBytes - sizeof(SProjectedVertex)) / sizeof(Uint32)
+    M3dScratchStitchVertex = (ScratchpadBytes - sizeof(SProjectedVertex)) / sizeof(u32)
 };
 
 /** Access one SDK scratchpad slot at the width used by the polygon renderer. */
 template<class T>
 static inline T &M3dScratch(M3dScratchSlot slot) {
-    return *reinterpret_cast<T *>(getScratchAddr(slot));
+    return *(T *)getScratchAddr(slot);
 }
 
 /** One unit of item pushback corresponds to 32 depth units. */
 enum { M3dPushbackScale = 32 };
 
-/** Keep the low product word for the signed winding comparison. */
-static inline Sint32 WireframeProduct(Uint32 dx, Uint32 dy) {
-    return dx * dy;
-}
-
 /** Choose the edge colour for faces drawn in purple highlight mode. */
-static inline int WireframeEdgeColor(const M3dFaceHeader &header, int color2) {
+static inline s32 WireframeEdgeColor(const M3dFaceHeader &header, s32 color2) {
     if (color2 == M3dWirePurple) {
         if (header.flags & M3dFace_Pushback) color2 = M3dWireGreen;
         if (header.flags & M3dFace_Pushback2) color2 = M3dWireRed;
@@ -312,69 +286,76 @@ static inline int WireframeEdgeColor(const M3dFaceHeader &header, int color2) {
  * Wireframe fills sample the first depth bias for each pushback flag.
  * When both are set, the two contributions add before the byte stores.
  */
-static inline void AddWireframePush(Uint16 flag, int &FaceR, int &FaceG) {
+static inline void AddWireframePush(u16 flag, s32 &FaceR, s32 &FaceG) {
     if (!flag) return;
 
-    int push = M3dScratch<Sint16>(M3dScratchPushback) / M3dPushbackScale;
-    if (push < -255) push = -255;
-    if (push > 255) push = 255;
+    s32 push = M3dScratch<s16>(M3dScratchPushback) / M3dPushbackScale;
+    if (push < -UCHAR_MAX) push = -UCHAR_MAX;
+    if (push > UCHAR_MAX) push = UCHAR_MAX;
     if (push < 0) FaceG -= push;
     else FaceR += push;
 }
 
+/** The winding test reads the signed low word of each product. */
+static inline s32 WireframeProduct(u32 dx, u32 dy) {
+    return dx * dy;
+}
+
 /**
  * Draw model faces as clipped screen-space wireframe primitives.
- *
- * Address:   0x80094C94
- * Wireframe_ProcessPolys(unsigned int *, int, int)
  *
  * @param pFaceX  First packed face record.
  * @param Num Number of packed faces to process.
  * @param color Base RGB value used for each wireframe edge.
  * @return No result is defined. The six direct callers ignore it.
  */
-int Wireframe_ProcessPolys(unsigned int *pFaceX, int Num, int color) {
+s32 Wireframe_ProcessPolys(u32 *pFaceX, s32 Num, s32 color) {
     if (ForceWireFrameColor) {
         color = ForceWireFrameColor;
     }
 
     const SProjectedVertex *pVertices = ProjectedVertices;
-    int FaceR;
-    int FaceG;
-    int FaceB;
+    s32 FaceR;
+    s32 FaceG;
+    s32 FaceB;
 
-    for (int i = 0; i < Num; i++, pFaceX += M3dFace_Words(*pFaceX)) {
+    for (s32 i = 0; i < Num; i++, pFaceX += M3dFace_Words(*pFaceX)) {
         const M3dFaceHeader &header = M3dFace_Header(pFaceX);
-        const Uint8 *pVertexIndex = header.vertexIndices;
+        const u8 *pVertexIndex = header.vertexIndices;
 
-        // Wireframe edges and fills use the first corner's signed depth.
-        int x0 = pVertices[pVertexIndex[0]].X;
-        int y0 = pVertices[pVertexIndex[0]].Y;
-        int z0 = pVertices[pVertexIndex[0]].z;
-        int x1 = pVertices[pVertexIndex[1]].X;
-        int y1 = pVertices[pVertexIndex[1]].Y;
-        int z1 = pVertices[pVertexIndex[0]].z;
-        int x2 = pVertices[pVertexIndex[2]].X;
-        int y2 = pVertices[pVertexIndex[2]].Y;
-        int z2 = pVertices[pVertexIndex[0]].z;
+        // The wireframe renderer appears to take every corner's depth
+        // from vertex zero. This explains why zmax always equals z0 even
+        // when the other vertices are farther from the camera.
+        const s32 x0 = pVertices[pVertexIndex[0]].X;
+        const s32 y0 = pVertices[pVertexIndex[0]].Y;
+        s32 z0 = pVertices[pVertexIndex[0]].z;
 
+        const s32 x1 = pVertices[pVertexIndex[1]].X;
+        const s32 y1 = pVertices[pVertexIndex[1]].Y;
+        s32 z1 = pVertices[pVertexIndex[0]].z;
+
+        const s32 x2 = pVertices[pVertexIndex[2]].X;
+        const s32 y2 = pVertices[pVertexIndex[2]].Y;
+        s32 z2 = pVertices[pVertexIndex[0]].z;
+
+        // Compare the signed products directly. Subtraction can overflow.
         if (WireframeProduct(x1 - x0, y2 - y0) <
-            WireframeProduct(x2 - x0, y1 - y0)) {
-            continue;
-        }
+            WireframeProduct(x2 - x0, y1 - y0)) continue;
 
-        int zmax = z0;
+        s32 zmax = z0;
         if (z1 > zmax) zmax = z1;
         if (z2 > zmax) zmax = z2;
 
-        if (!(header.flags & M3dFace_Triangle) &&
-            (*pFaceX & M3dFace_TransparencyMask)) {
-            int x3 = pVertices[pVertexIndex[3]].X;
-            int y3 = pVertices[pVertexIndex[3]].Y;
-            int z3 = pVertices[pVertexIndex[0]].z;
+        // Both triangles and quads need a transparency flag to draw edges or a fill.
+        if (!(header.flags & M3dFace_Triangle)) {
+            if (!(*pFaceX & M3dFace_TransparencyMask)) continue;
+
+            const s32 x3 = pVertices[pVertexIndex[3]].X;
+            const s32 y3 = pVertices[pVertexIndex[3]].Y;
+            s32 z3 = pVertices[pVertexIndex[0]].z;
             if (z3 > zmax) zmax = z3;
 
-            int color2 = WireframeEdgeColor(header, color);
+            const s32 color2 = WireframeEdgeColor(header, color);
 
             M3d_Line(x0, y0, x1, y1, color2, zmax);
             M3d_Line(x1, y1, x3, y3, color2, zmax);
@@ -394,10 +375,13 @@ int Wireframe_ProcessPolys(unsigned int *pFaceX, int Num, int color) {
                 setPolyF4(p_poly);
                 setXY4(p_poly, x0, y0, x1, y1, x2, y2, x3, y3);
                 setRGB0(p_poly, FaceR, FaceG, FaceB);
-                SubmitWireframePrimitive(p_poly, Db_DepthIndex(zmax));
+                const u32 index = Db_DepthIndex(zmax);
+                addPrim(&pDoubleBuffer->OrderingTable[index], p_poly);
             }
-        } else if (*pFaceX & M3dFace_TransparencyMask) {
-            int color2 = WireframeEdgeColor(header, color);
+        } else {
+            if (!(*pFaceX & M3dFace_TransparencyMask)) continue;
+
+            const s32 color2 = WireframeEdgeColor(header, color);
 
             M3d_Line(x0, y0, x1, y1, color2, zmax);
             M3d_Line(x1, y1, x2, y2, color2, zmax);
@@ -416,7 +400,8 @@ int Wireframe_ProcessPolys(unsigned int *pFaceX, int Num, int color) {
                 setPolyF3(p_poly);
                 setXY3(p_poly, x0, y0, x1, y1, x2, y2);
                 setRGB0(p_poly, FaceR, FaceG, FaceB);
-                SubmitWireframePrimitive(p_poly, Db_DepthIndex(zmax));
+                const u32 index = Db_DepthIndex(zmax);
+                addPrim(&pDoubleBuffer->OrderingTable[index], p_poly);
             }
         }
     }
@@ -426,8 +411,8 @@ int Wireframe_ProcessPolys(unsigned int *pFaceX, int Num, int color) {
  * Draw the selected wireframe pass and keep normal polygons in overlay mode.
  * Recheck the mode after drawing the edges.
  */
-static inline void DrawModelFaces(Uint32 *faces, SVECTOR *normals,
-                                  int faceCount, int edgeColor) {
+static inline void DrawModelFaces(u32 *faces, SVECTOR *normals,
+                                  s32 faceCount, s32 edgeColor) {
     if (M3d_WireframeMode != M3dWireframeOff) {
         Wireframe_ProcessPolys(faces, faceCount, edgeColor);
         if (M3d_WireframeMode != M3dWireframeOff &&
@@ -444,14 +429,11 @@ static inline void DrawModelFaces(Uint32 *faces, SVECTOR *normals,
  * colour pulsing and texture wibble for the active regions, and the water
  * plane.
  *
- * Address:   0x80095220
- * M3d_RenderSetup(SCamera *, SViewport *, unsigned int *)
- *
  * @param pCamera  Camera to render from.
  * @param pVP  Viewport to render into.
  * @param ot Ordering table receiving this frame's primitives.
  */
-void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
+void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, u32 * ot) {
     XblanksThen = XblanksNow;
     XblanksNow = Xblanks;
     if (XblanksThen != XblanksNow) {
@@ -465,17 +447,17 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
 
     RECT Window;
     setRECT(&Window, 0, pDoubleBuffer->Draw.clip.y, Xres, Yres);
-    DR_AREA *pClipArea = reinterpret_cast<DR_AREA *>(pPoly);
+    DR_AREA *pClipArea = (DR_AREA *)pPoly;
     SetDrawArea(pClipArea, &Window);
-    AdvancePastDrawArea(pClipArea);
+    pPoly = (u32 *)(pClipArea + 1);
     addPrim(CurrentOrderingTable, pClipArea);
 
-    Uint32 opp;
-    Uint32 adj;
-    Uint32 hyp;
+    u32 opp;
+    u32 adj;
+    u32 hyp;
 
     pVP->Zoom = (((pVP->xR - pVP->xL) >> 1) << 12) /
-                pVP->TanHalf * 4096 / PixelAspectY;
+                pVP->TanHalf * ONE / PixelAspectY;
     pVP->xC = (pVP->xL + pVP->xR) >> 1;
     pVP->yC = (pVP->yT + pVP->yB) >> 1;
 
@@ -518,8 +500,8 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
     adj = pVP->Zoom;
     hyp = M3dMaths_SquareRoot0(opp * opp + adj * adj);
     FrustumNormals[6].vx = 0;
-    FrustumNormals[6].vy = (adj << 12) / hyp;
-    FrustumNormals[6].vz = (opp << 12) / hyp;
+    FrustumNormals[6].vy = (adj * ONE) / hyp;
+    FrustumNormals[6].vz = (opp * ONE) / hyp;
     FrustumNormals[6].pad = 0;
     FrustumNormals[7].vx = 0;
     FrustumNormals[7].vy = -FrustumNormals[6].vy;
@@ -529,9 +511,9 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
     opp = (pVP->xR - pVP->xL) >> 1;
     adj = pVP->Zoom;
     hyp = M3dMaths_SquareRoot0(opp * opp + adj * adj);
-    FrustumNormals[8].vx = (adj << 12) / hyp;
+    FrustumNormals[8].vx = (adj * ONE) / hyp;
     FrustumNormals[8].vy = 0;
-    FrustumNormals[8].vz = (opp << 12) / hyp;
+    FrustumNormals[8].vz = (opp * ONE) / hyp;
     FrustumNormals[8].pad = 0;
     FrustumNormals[9].vx = -FrustumNormals[8].vx;
     FrustumNormals[9].vy = 0;
@@ -539,7 +521,7 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
     FrustumNormals[9].pad = 0;
 
     gte_SetRotMatrix(&pCamera->Transform);
-    for (int i = 0; i < 3; i++) {
+    for (s32 i = 0; i < 3; i++) {
         gte_ldv0(&FrustumNormals[i]);
         gte_rtv0();
         gte_stsv(&FrustumMatrix1.m[i]);
@@ -551,8 +533,8 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
 
     SetGeomScreen(pVP->Zoom);
     SetGeomOffset(pVP->xC, pVP->yC);
-    M3dMaths_TransposeMat((Uint16 *)&pCamera->Transform, (Uint16 *)&pCamera->Inverse);
-    for (int i = 0; i < 3; i++) {
+    M3dMaths_TransposeMat((u16 *)&pCamera->Transform, (u16 *)&pCamera->Inverse);
+    for (s32 i = 0; i < 3; i++) {
         pCamera->View.m[0][i] = pCamera->Inverse.m[0][i] * PixelAspectY >> 12;
         pCamera->View.m[1][i] = pCamera->Inverse.m[1][i] * PixelAspectX >> 12;
         pCamera->View.m[2][i] = pCamera->Inverse.m[2][i];
@@ -577,24 +559,21 @@ void M3d_RenderSetup(SCamera * pCamera, SViewport * pVP, unsigned int * ot) {
 /**
  * Restore the viewport draw area, less the letterbox bars, and draw the
  * widescreen letterbox bars when widescreen is on.
- *
- * Address:   0x800957FC
- * M3d_RenderCleanup(void)
  */
 void M3d_RenderCleanup(void) {
     RECT Window;
     setRECT(&Window, pCurrentViewport->xL,
             pCurrentViewport->yT + pDoubleBuffer->Draw.clip.y + M3d_Widescreen,
             pCurrentViewport->xR - pCurrentViewport->xL,
-            pCurrentViewport->yB - pCurrentViewport->yT - 2u * M3d_Widescreen);
-    DR_AREA *pClipArea = reinterpret_cast<DR_AREA *>(pPoly);
+            pCurrentViewport->yB - pCurrentViewport->yT - 2 * M3d_Widescreen);
+    DR_AREA *pClipArea = (DR_AREA *)pPoly;
     SetDrawArea(pClipArea, &Window);
 
     addPrim(&CurrentOrderingTable[DbViewportEntries - 1], pClipArea);
-    AdvancePastDrawArea(pClipArea);
+    pPoly = (u32 *)(pClipArea + 1);
     if (M3d_Widescreen != 0) {
-        for (int i = 0; i < 2; i++) {
-            Uint32 *packet = pPoly;
+        for (s32 i = 0; i < 2; i++) {
+            u32 *packet = pPoly;
             POLY_F4 *p_polyF4 = new (packet) POLY_F4;
             pPoly = packet + sizeof(POLY_F4) / sizeof(*packet);
 
@@ -619,20 +598,23 @@ void M3d_RenderCleanup(void) {
 /** Apply the two signed depth overrides used by static model draws. */
 static inline void M3d_ApplyPushback(const Item *pItem) {
     if (pItem->Frame != 0) {
-        const Sint8 push = pItem->Frame;
-        M3dScratch<Sint16>(M3dScratchPushback) = push * M3dPushbackScale;
+        const s8 push = pItem->Frame;
+        M3dScratch<s16>(M3dScratchPushback) = push * M3dPushbackScale;
     }
     if (pItem->Anim != 0) {
-        const Sint8 push = pItem->Anim;
-        M3dScratch<Sint16>(M3dScratchPushback2) = push * M3dPushbackScale;
+        const s8 push = pItem->Anim;
+        M3dScratch<s16>(M3dScratchPushback2) = push * M3dPushbackScale;
     }
 }
 
 /** Restore both ordering-table depth biases from the current defaults. */
 static inline void M3d_ResetPushback() {
-    M3dScratch<Sint16>(M3dScratchPushback) = M3d_OTPushback;
-    M3dScratch<Sint16>(M3dScratchPushback2) = M3d_OTPushback2;
+    M3dScratch<s16>(M3dScratchPushback) = M3d_OTPushback;
+    M3dScratch<s16>(M3dScratchPushback2) = M3d_OTPushback2;
 }
+
+/** Either the model or its item can request reflection coordinates. */
+enum { M3dModelReflectionMapping = 1 };
 
 /**
  * M3dAsm_ProcessPolys keeps the face flags selected by the high halfword
@@ -640,17 +622,17 @@ static inline void M3d_ResetPushback() {
  * select dynamic lighting, the item's RGB, or both.
  */
 enum {
-    PreserveFaceFlags = 0xffff0000u,
-    ForceLighting = 0x04,
+    PreserveFaceFlags = 0xffff0000,
+    ForceLighting = M3dFace_Lit,
     ForceItemColour = 0x08,
     PreserveLighting = ForceLighting << 16,
     PreserveItemColour = ForceItemColour << 16,
     PreserveTexture = M3dFace_Textured << 16,
-    PreserveAnimation = M3dFace_AnimatedTexture << 16
+    PreserveTextureWindow = M3dFace_TextureWindow << 16
 };
 
 /** Store the three colour channels at bits 2, 13 and 24 for the GTE. */
-static inline Uint32 PackItemColour(Uint32 rgb)
+static inline u32 PackItemColour(u32 rgb)
 {
     return ((rgb & 0xff) << 2) |
            ((rgb & 0xff00) << 5) |
@@ -658,7 +640,7 @@ static inline Uint32 PackItemColour(Uint32 rgb)
 }
 
 /** Scale the model's detail distance to the active viewport zoom. */
-static inline int ModelLodDistance(const SModel *model) {
+static inline s32 ModelLodDistance(const SModel *model) {
     return model->zMax * pCurrentViewport->Zoom / 191;
 }
 
@@ -666,8 +648,8 @@ static inline int ModelLodDistance(const SModel *model) {
  * For a negative starting limit the renderer measures distance in 1024ths
  * of DpqMax. It narrows the scaled limit before the multiplication.
  */
-static inline int RelativeLodDistance(const SModel *model) {
-    const Sint16 scaled = ModelLodDistance(model);
+static inline s32 RelativeLodDistance(const SModel *model) {
+    const s16 scaled = ModelLodDistance(model);
     return -((scaled * DpqMax) >> 10);
 }
 
@@ -675,21 +657,18 @@ static inline int RelativeLodDistance(const SModel *model) {
  * Render an item list, drawing each visible item through the model path or,
  * for articulated items, through RenderSuperItem.
  *
- * Address:   0x800959A8
- * M3d_Render(void *)
- *
  * @param p  Head of the Item list to render.
  */
 void M3d_Render(void *p) {
-    Item *pItem = static_cast<Item *>(p);
+    Item *pItem = (Item *)p;
     VECTOR Position;
     VECTOR PosnRelCam;
     MATRIX Transform;
     MATRIX WorldTransform;
     MATRIX TempMatrix;
     SModel *pModel;
-    unsigned int GlobalFaceFlags;
-    unsigned short yon;
+    u32 GlobalFaceFlags;
+    u16 yon;
 
     if (pItem == 0) {
         return;
@@ -711,21 +690,20 @@ void M3d_Render(void *p) {
     }
 
     if (pItem == EnviroList) {
-        const int *regions = EnvRegions;
-        M3d_PreprocessWibblyTextures(regions[0]);
-        M3d_PreprocessWibblyTextures(regions[1]);
+        M3d_PreprocessWibblyTextures(EnvRegions[0]);
+        M3d_PreprocessWibblyTextures(EnvRegions[1]);
     }
 
-    M3dScratch<Uint16>(M3dScratchMirror) = 0;
-    M3dScratch<Sint16>(M3dScratchDpqMin) = DpqMin;
-    M3dScratch<Sint16>(M3dScratchDpqShift) = DpqShift;
+    M3dScratch<u16>(M3dScratchMirror) = 0;
+    M3dScratch<s16>(M3dScratchDpqMin) = DpqMin;
+    M3dScratch<s16>(M3dScratchDpqShift) = DpqShift;
     M3d_ResetPushback();
-    M3dScratch<Uint32>(M3dScratchRefMapClut) = RefMapClut;
-    M3dScratch<Uint32>(M3dScratchRefMapTpage) = RefMapTpage;
-    M3dScratch<Uint32>(M3dScratchFadeColour) = M3d_FadeColour;
+    M3dScratch<u32>(M3dScratchRefMapClut) = RefMapClut;
+    M3dScratch<u32>(M3dScratchRefMapTpage) = RefMapTpage;
+    M3dScratch<u32>(M3dScratchFadeColour) = M3d_FadeColour;
 
     M3d_WireframeLast = M3d_WireframeMode;
-    while (pItem != 0) {
+    for (; pItem != 0; pItem = pItem->NextItem) {
         M3d_WireframeMode = M3d_WireframeLast;
 
         if ((pItem->Flags & M3dItem_Culled) == 0 &&
@@ -741,42 +719,42 @@ void M3d_Render(void *p) {
             } else if ((pItem->Flags & M3dItem_UseRGB) != 0) {
                 GlobalFaceFlags =
                     (PreserveFaceFlags & ~PreserveLighting) | ForceItemColour;
-                M3dScratch<Uint32>(M3dScratchItemColour) = PackItemColour(pItem->RGB);
+                M3dScratch<u32>(M3dScratchItemColour) = PackItemColour(pItem->RGB);
             }
 
             if ((pItem->Flags & M3dItem_ReflectionMapping) != 0) {
                 GlobalFaceFlags |= M3dFace_InlineTexture;
                 GlobalFaceFlags &= ~PreserveTexture;
-                GlobalFaceFlags &= ~PreserveAnimation;
+                GlobalFaceFlags &= ~PreserveTextureWindow;
             } else {
                 GlobalFaceFlags &= ~M3dFace_InlineTexture;
                 GlobalFaceFlags |= PreserveTexture;
-                GlobalFaceFlags |= PreserveAnimation;
+                GlobalFaceFlags |= PreserveTextureWindow;
             }
 
             if ((pItem->Flags & M3dItem_UseTransparency) != 0) {
-                unsigned int globalFaceBits =
+                u32 globalFaceBits =
                     GlobalFaceFlags & ~M3dFace_BlendModeMask;
-                unsigned int itemFaceFlags =
+                u32 itemFaceFlags =
                     (M3d_GetGameItem(pItem)->mTRN & M3dFace_BlendModeMask) |
                     M3dFace_SemiTransparent;
                 GlobalFaceFlags = globalFaceBits | itemFaceFlags;
             }
 
-            M3dScratch<Uint32>(M3dScratchFaceFlags) = GlobalFaceFlags;
+            M3dScratch<u32>(M3dScratchFaceFlags) = GlobalFaceFlags;
             TestTheWater = (pItem->Flags & M3dItem_TestWater) != 0;
 
             if ((pItem->Flags & M3dItem_Super) != 0) {
                 WaterNormal.pad =
-                    (short)(CurrentWaterLevel >> 12) -
+                    (s16)(CurrentWaterLevel >> 12) -
                     pCurrentCamera->Position.vy;
                 RenderSuperItem(pItem);
 
                 if (TestTheWater != 0) {
-                    int tmp = pItem->Flags;
-                    int r;
-                    int g;
-                    int b;
+                    s32 tmp = pItem->Flags;
+                    s32 r;
+                    s32 g;
+                    s32 b;
 
                     pItem->Flags =
                         (tmp | M3dItem_UseRGB) & ~M3dItem_DynamicLighting;
@@ -794,9 +772,9 @@ void M3d_Render(void *p) {
                     GlobalFaceFlags |= ForceItemColour;
                     pItem->RGB = (b << 16) | (g << 8) | r;
                     WaterClipValue = WATER_CLIP_ABOVE;
-                    M3dScratch<Uint32>(M3dScratchItemColour) =
+                    M3dScratch<u32>(M3dScratchItemColour) =
                         PackItemColour(pItem->RGB);
-                    M3dScratch<Uint32>(M3dScratchFaceFlags) = GlobalFaceFlags;
+                    M3dScratch<u32>(M3dScratchFaceFlags) = GlobalFaceFlags;
                     RenderSuperItem(pItem);
                     WaterClipValue = WATER_CLIP_BELOW;
                     pItem->Flags = tmp;
@@ -841,11 +819,11 @@ void M3d_Render(void *p) {
                         if (pModel->zMax < 0) {
                             if (RelativeLodDistance(pModel) < Position.vz &&
                                 pModel->NextLOD == SModel_NoNextLOD) {
-                                goto next_item;
+                                continue;
                             }
                         } else if (ModelLodDistance(pModel) < Position.vz &&
                                    pModel->NextLOD == SModel_NoNextLOD) {
-                            goto next_item;
+                            continue;
                         }
                     } else {
                         while (ModelLodDistance(pModel) < Position.vz &&
@@ -856,7 +834,7 @@ void M3d_Render(void *p) {
                         }
                         if (ModelLodDistance(pModel) < Position.vz &&
                             pModel->NextLOD == SModel_NoNextLOD) {
-                            goto next_item;
+                            continue;
                         }
                     }
 
@@ -897,13 +875,12 @@ void M3d_Render(void *p) {
                     pColourTable =
                         PSXRegion[pItem->Region].pColourTable;
 
-                    if ((pModel->Flags & 1) != 0 ||
+                    if ((pModel->Flags & M3dModelReflectionMapping) != 0 ||
                         (pItem->Flags & M3dItem_ReflectionMapping) != 0) {
                         M3dAsm_GetReflectionMapping(
-                            &WorldTransform,
-                            (long *)&Position,
-                            (Uint32 *)pModel);
-                    } else if ((pModel->Flags & 4) != 0 ||
+                            &WorldTransform, &Position.vx,
+                            (u32 *)pModel);
+                    } else if ((pModel->Flags & SModel_HasLitFaces) != 0 ||
                                (pItem->Flags & M3dItem_DynamicLighting) != 0) {
                         if (pItem->Angles.vx != 0 ||
                             pItem->Angles.vy != 0 ||
@@ -935,8 +912,8 @@ void M3d_Render(void *p) {
 
                     yon = pCurrentViewport->Yon;
                     if ((pItem->Flags & M3dItem_ExtendFarPlane) != 0) {
-                        M3dScratch<Sint16>(M3dScratchDpqMin) = SHRT_MAX;
-                        M3dScratch<Uint16>(M3dScratchMirror) = 0;
+                        M3dScratch<s16>(M3dScratchDpqMin) = SHRT_MAX;
+                        M3dScratch<u16>(M3dScratchMirror) = 0;
                         pCurrentViewport->Yon = SHRT_MAX;
                     }
 
@@ -978,24 +955,21 @@ void M3d_Render(void *p) {
                     }
 
                     if ((pItem->Flags & M3dItem_ExtendFarPlane) != 0) {
-                        M3dScratch<Uint16>(M3dScratchMirror) = 0;
-                        M3dScratch<Sint16>(M3dScratchDpqMin) = DpqMin;
+                        M3dScratch<u16>(M3dScratchMirror) = 0;
+                        M3dScratch<s16>(M3dScratchDpqMin) = DpqMin;
                         pCurrentViewport->Yon = yon;
                     }
                 }
             }
         }
-
-next_item:
-        pItem = pItem->NextItem;
     }
 
     M3d_WireframeMode = M3d_WireframeLast;
 }
 
 /** Read the first two angles of the aligned item as a single word. */
-static inline Uint32 PackedAnglesXY(const Item *item) {
-    Uint32 xy;
+static inline u32 PackedAnglesXY(const Item *item) {
+    u32 xy;
     memcpy(&xy, &item->Angles, sizeof(xy));
     return xy;
 }
@@ -1007,23 +981,23 @@ static inline Uint32 PackedAnglesXY(const Item *item) {
  * @param p  Head of the Item list to render.
  */
 void M3d_RenderBackground(void *p) {
+    Item *pItem = (Item *)p;
     // Position and PosnRelCam are not used by this function.
     VECTOR Position;
     VECTOR PosnRelCam;
     MATRIX Transform;
     MATRIX WorldTransform;
-    Item *pItem = static_cast<Item *>(p);
     SModel *pModel;
-    Uint32 GlobalFaceFlags;
+    u32 GlobalFaceFlags;
 
     if (pItem != 0) {
         GlobalFaceFlags = PreserveFaceFlags;
-        M3dScratch<Sint16>(M3dScratchDpqMin) = SHRT_MAX;
-        M3dScratch<Uint16>(M3dScratchMirror) = 0;
+        M3dScratch<s16>(M3dScratchDpqMin) = SHRT_MAX;
+        M3dScratch<u16>(M3dScratchMirror) = 0;
         do {
             if (((pItem->Flags & (M3dItem_Culled | M3dItem_HiddenInView1)) == 0) &&
                 (PSXRegion[pItem->Region].Usable != 0)) {
-                M3dScratch<Uint32>(M3dScratchFaceFlags) = GlobalFaceFlags;
+                M3dScratch<u32>(M3dScratchFaceFlags) = GlobalFaceFlags;
 
                 gte_SetRotMatrix(&pCurrentCamera->View);
                 if ((PackedAnglesXY(pItem) != 0) ||
@@ -1048,16 +1022,13 @@ void M3d_RenderBackground(void *p) {
             }
             pItem = pItem->NextItem;
         } while (pItem != 0);
-        M3dScratch<Sint16>(M3dScratchDpqMin) = DpqMin;
+        M3dScratch<s16>(M3dScratchDpqMin) = DpqMin;
     }
 }
 
 /**
  * Render one articulated CSuper item, including its animation transforms,
  * lighting/reflection state, optional ellipsoid, and projected shadows.
- *
- * Address:   0x800968D8
- * RenderSuperItem(Item *)
  *
  * @param pItem Character item guaranteed valid by M3d_Render.
  */
@@ -1066,22 +1037,22 @@ void RenderSuperItem(Item *pItem) {
     enum { EllipsoidTextureMask = 0x7f, HideModel = 0x80 };
 
     CSuper &object = *M3d_GetSuper(pItem);
-    unsigned int NumParts;
-    unsigned int Rgb;
+    u32 NumParts;
+    u32 Rgb;
     VECTOR Position;
     SMatrix *pAnimTransform;
     MATRIX Transform;
     MATRIX SuperTransform;
     MATRIX WorldTransform;
     MATRIX SuperLightTransform;
-    int i;
-    int Type;
+    s32 i;
+    s32 Type;
     SModel *pModel;
     SModel **ppModels;
     SAnimFrame *pAnimTex;
-    unsigned short Scale;
-    short OTPushback;
-    unsigned int ItemFlags;
+    u16 Scale;
+    s16 OTPushback;
+    u32 ItemFlags;
     SMatrix *pFirstTransform;
 
     ItemFlags = object.mFlags;
@@ -1095,10 +1066,10 @@ void RenderSuperItem(Item *pItem) {
 
     /* Mirror the model for this draw, then restore the first column. */
     if ((object.mExtraFlags & CSuper::Mirrored) != 0) {
-        M3dScratch<Uint16>(M3dScratchMirror) = 1;
+        M3dScratch<u16>(M3dScratchMirror) = 1;
         M3d_MirrorTransform(&object);
     } else {
-        M3dScratch<Uint16>(M3dScratchMirror) = 0;
+        M3dScratch<u16>(M3dScratchMirror) = 0;
     }
 
     gte_SetRotMatrix(&pCurrentCamera->View);
@@ -1114,7 +1085,7 @@ void RenderSuperItem(Item *pItem) {
     gte_rtir();
     gte_stlvnl(&SuperTransform.t[0]);
 
-    if ((short)SuperTransform.t[2] < 1000) {
+    if ((s16)SuperTransform.t[2] < 1000) {
         Dewibble = 1;
         Position.vx =
             (object.mPos.vx >> 8) -
@@ -1155,7 +1126,7 @@ void RenderSuperItem(Item *pItem) {
 
     Type = object.mEllipsoidRGB >> 24;
     if ((Type & EllipsoidTextureMask) != 0) {
-        int Lookup = (Type - 1) & EllipsoidTextureMask;
+        s32 Lookup = (Type - 1) & EllipsoidTextureMask;
         // The demo checks for a negative index even after masking it.
         if (Lookup < 0) {
             Lookup = 0;
@@ -1164,7 +1135,7 @@ void RenderSuperItem(Item *pItem) {
         Rgb = object.mEllipsoidRGB & 0x00ffffff;
         Scale = object.mEllipsoidScale;
         OTPushback = object.mEllipsoidOTPushback;
-        pAnimTex += FrameNo % (unsigned int)pAnimTex[-1].pTexture;
+        pAnimTex += FrameNo % Spool_AnimHeader(pAnimTex).NumFrames;
     }
 
     // Stitching starts at the last projected vertex in RAM or scratchpad.
@@ -1204,12 +1175,12 @@ void RenderSuperItem(Item *pItem) {
                 &SuperTransform, &SuperLightTransform, pAnimTransform);
         }
 
-        if ((pModel->Flags & 1) != 0 ||
+        if ((pModel->Flags & M3dModelReflectionMapping) != 0 ||
             (object.mFlags & M3dItem_ReflectionMapping) != 0) {
             M3dAsm_GetReflectionMapping(
                 &WorldTransform, &SuperTransform.t[0],
-                (Uint32 *)pModel);
-        } else if ((pModel->Flags & 4) != 0 ||
+                (u32 *)pModel);
+        } else if ((pModel->Flags & SModel_HasLitFaces) != 0 ||
                    (ItemFlags & M3dItem_DynamicLighting) != 0) {
             light = object.mpLight;
             gte_SetColorMatrix(&light->ColorMatrix[0][0]);
@@ -1227,12 +1198,12 @@ void RenderSuperItem(Item *pItem) {
             }
         }
 
-        int DoEllipsoids = Type & EllipsoidTextureMask;
-        int DoShadows = object.mShadowLights != 0;
+        s32 DoEllipsoids = Type & EllipsoidTextureMask;
+        s32 DoShadows = object.mShadowLights != 0;
         if (DoEllipsoids != 0 || DoShadows != 0) {
             gte_ldsv(&pAnimTransform->t[0]);
             M3dMaths_TransformLastVec(
-                (unsigned short *)&object.mTransform);
+                (u16 *)&object.mTransform);
             gte_stlvnl(&WorldTransform.t[0]);
             WorldTransform.t[0] >>= 4;
             WorldTransform.t[1] >>= 4;
@@ -1252,7 +1223,7 @@ void RenderSuperItem(Item *pItem) {
         }
 
         if (DoShadows != 0) {
-            for (int s = 0; s < object.mShadowLights; s++) {
+            for (s32 s = 0; s < object.mShadowLights; s++) {
                 if (SubObjectMasked == 0) {
                     M3dElips_RenderShadow(
                         pModel, &WorldTransform,
@@ -1299,15 +1270,12 @@ enum {
  * from FarColor and the faces that follow the normals are drawn.  In wireframe
  * mode the faces are drawn as lines instead, or as well in mode 3.
  *
- * Address:   0x80097164
- * void RenderModel(SModel *)
- *
  * @param pModel  Model to draw: its vertices, normals and faces.
  */
 void RenderModel(SModel *pModel) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
-    unsigned int Outcode;
+    u32 Num = pModel->NumVertices;
+    u32 Outcode;
 
     Outcode = M3dAsm_TransformAndOutcodeItemVertices(pGeom, Num);
 
@@ -1320,7 +1288,7 @@ void RenderModel(SModel *pModel) {
     if ((Outcode & M3dModelRejectMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     SetFarColor(FarColor.vx, FarColor.vy, FarColor.vz);
 
@@ -1337,31 +1305,27 @@ void RenderModel(SModel *pModel) {
  * transform to populate ProjectedVertices with signed depths. Overlay mode
  * draws both the wireframe and the fast polygons.
  *
- * Address:   0x80097240
- * void RenderModelFast(SModel *, VECTOR *)
- *
  * @param pModel  Model to draw: its vertices, normals and faces.
  * @param pPosnRelCam  Model position relative to the camera.
  */
 void RenderModelFast(SModel *pModel, VECTOR *pPosnRelCam) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int NumVerts = pModel->NumVertices;
-    unsigned int Outcode = M3dAsm_TransformAndOutcodeVerticesFast(
+    u32 NumVerts = pModel->NumVertices;
+    u32 Outcode = M3dAsm_TransformAndOutcodeVerticesFast(
         pGeom, NumVerts, pPosnRelCam);
 
-    SVECTOR *pVertices = pGeom;
     pGeom += NumVerts;
 
     if ((Outcode & (M3dFastScreenMask | M3dFastYon)) != 0) return;
 
-    unsigned int Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 Num = pModel->NumFaces;
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     SetFarColor(FarColor.vx, FarColor.vy, FarColor.vz);
 
     if (M3d_WireframeMode != M3dWireframeOff) {
         M3dAsm_TransformAndOutcodeBlockVertices(
-            pVertices, NumVerts, pPosnRelCam);
+            pModel->Vertices, NumVerts, pPosnRelCam);
         Wireframe_ProcessPolys(pFace, Num, M3dWireGreen);
         if (M3d_WireframeMode != M3dWireframeOff &&
             M3d_WireframeMode != M3dWireframeOverlay) return;
@@ -1379,16 +1343,13 @@ void RenderModelFast(SModel *pModel, VECTOR *pPosnRelCam) {
  * outcode has any of the rejection bits set.  In wireframe mode the faces are drawn
  * as lines instead, or as well in mode 3.
  *
- * Address:   0x80097334
- * void RenderBackgroundModel(SModel *)
- *
  * @param pModel  Model to draw: its vertices, normals and faces.
  */
 void RenderBackgroundModel(SModel *pModel) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
+    u32 Num = pModel->NumVertices;
 
-    unsigned int Outcode =
+    u32 Outcode =
         M3dAsm_TransformAndOutcodeBackgroundVertices(pGeom, Num);
 
     pGeom += Num;
@@ -1396,7 +1357,7 @@ void RenderBackgroundModel(SModel *pModel) {
     if ((Outcode & M3dModelRejectMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     DrawModelFaces(pFace, pGeom, Num, M3dWireGreen);
 }
@@ -1411,15 +1372,12 @@ void RenderBackgroundModel(SModel *pModel) {
  * rejection bits set, is not drawn.  In wireframe mode the faces are drawn as lines
  * instead, or as well in mode 3.
  *
- * Address:   0x800973D8
- * void RenderModelInSuper(SModel *)
- *
  * @param pModel  Part model to draw: its vertices, normals and faces.
  */
 void RenderModelInSuper(SModel *pModel) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
-    unsigned int Outcode;
+    u32 Num = pModel->NumVertices;
+    u32 Outcode;
 
     if (Dewibble) {
         Outcode = M3dAsm_TransformAndOutcodeSuperVerticesDewibbled(pGeom, Num);
@@ -1438,7 +1396,7 @@ void RenderModelInSuper(SModel *pModel) {
     if ((Outcode & M3dModelRejectMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     DrawModelFaces(pFace, pGeom, Num, M3dWirePurple);
 }
@@ -1451,15 +1409,12 @@ void RenderModelInSuper(SModel *pModel) {
  * Skip masked parts and parts wholly outside one edge. The fast polygon
  * renderer checks depth per face.
  *
- * Address:   0x800974D4
- * void RenderModelInSuperFast(SModel *)
- *
  * @param pModel  Part model to draw: its vertices, normals and faces.
  */
 void RenderModelInSuperFast(SModel *pModel) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
-    unsigned int Outcode;
+    u32 Num = pModel->NumVertices;
+    u32 Outcode;
 
     if (Dewibble) {
         Outcode = M3dAsm_TransformAndOutcodeSuperVerticesFastDewibbled(
@@ -1475,7 +1430,7 @@ void RenderModelInSuperFast(SModel *pModel) {
     if ((Outcode & M3dFastScreenMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     M3dAsm_ProcessPolysFast(pFace, pGeom, Num);
 }
@@ -1485,16 +1440,13 @@ void RenderModelInSuperFast(SModel *pModel) {
  * the vertices through the block path from the model's camera-relative
  * position.
  *
- * Address:   0x80097574
- * void RenderModelNonRotated(SModel *, VECTOR *)
- *
  * @param pModel  Model to draw: its vertices, normals and faces.
  * @param pPosnRelCam  Model position relative to the camera.
  */
 void RenderModelNonRotated(SModel *pModel, VECTOR *pPosnRelCam) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
-    unsigned int Outcode;
+    u32 Num = pModel->NumVertices;
+    u32 Outcode;
 
     Outcode = M3dAsm_TransformAndOutcodeBlockVertices(
         pGeom, Num, pPosnRelCam);
@@ -1508,7 +1460,7 @@ void RenderModelNonRotated(SModel *pModel, VECTOR *pPosnRelCam) {
     if ((Outcode & M3dModelRejectMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     SetFarColor(FarColor.vx, FarColor.vy, FarColor.vz);
 
@@ -1519,16 +1471,13 @@ void RenderModelNonRotated(SModel *pModel, VECTOR *pPosnRelCam) {
  * Draw an unrotated background model; the same as RenderBackgroundModel apart
  * from the wireframe colour.
  *
- * Address:   0x80097654
- * void RenderBackgroundModelNonRotated(SModel *)
- *
  * @param pModel  Model to draw: its vertices, normals and faces.
  */
 void RenderBackgroundModelNonRotated(SModel *pModel) {
     SVECTOR *pGeom = pModel->Vertices;
-    unsigned int Num = pModel->NumVertices;
+    u32 Num = pModel->NumVertices;
 
-    unsigned int Outcode =
+    u32 Outcode =
         M3dAsm_TransformAndOutcodeBackgroundVertices(pGeom, Num);
 
     pGeom += Num;
@@ -1536,7 +1485,7 @@ void RenderBackgroundModelNonRotated(SModel *pModel) {
     if ((Outcode & M3dModelRejectMask) != 0) return;
 
     Num = pModel->NumFaces;
-    Uint32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
+    u32 *pFace = M3dFace_First(pGeom, pModel->NumNormals);
 
     DrawModelFaces(pFace, pGeom, Num, M3dWireDarkRed);
 }
@@ -1550,16 +1499,13 @@ void RenderBackgroundModelNonRotated(SModel *pModel) {
  * the rotation comes from the YXZ Euler angles in mAngles. M3dItem_Scaled
  * enables per-axis scaling. The translation uses whole units from mPos.
  *
- * Address:   0x800976FC
- * void M3d_BuildTransform(CSuper *)
- *
  * @param pSuper  Articulated item whose mTransform is rebuilt.
  */
 void M3d_BuildTransform(CSuper *pSuper) {
     if ((pSuper->mExtraFlags & CSuper::UseSkaterRotation) != 0) {
         M3dMaths_CopyMat(
-            (Uint16 *)&((CBruce *)pSuper)->mRotationMatrix,
-            (Uint16 *)&pSuper->mTransform);
+            (u16 *)&((CBruce *)pSuper)->mRotationMatrix,
+            (u16 *)&pSuper->mTransform);
         pSuper->mTransform.m[0][1] = -pSuper->mTransform.m[0][1];
         pSuper->mTransform.m[1][1] = -pSuper->mTransform.m[1][1];
         pSuper->mTransform.m[2][1] = -pSuper->mTransform.m[2][1];
@@ -1577,26 +1523,30 @@ void M3d_BuildTransform(CSuper *pSuper) {
     pSuper->mTransform.t[2] = pSuper->mPos.vz >> 12;
 }
 
+/** Four phase bits select evenly spaced offsets into one wibble cycle. */
+enum {
+    WibblePhaseBits = 4,
+    WibblePhaseCount = 1 << WibblePhaseBits
+};
+static const u32 WibblePhaseStep = WibbleSamplesPerCycle / WibblePhaseCount;
+
 /**
  * Return a vertex's texture-wibble offset for its U coordinate at the current
  * BasePhase.  The upper nibble of uAmpPhase selects the amplitude row of
  * WibbleTables. The lower nibble selects one of 16 phase offsets. An amplitude
  * of zero gives no offset.
  *
- * Address:   0x800977B8
- * uWibble(STexWibVertInfo *)
- *
  * @param pTexWibVertInfo  Vertex wibble amplitude and phase.
  * @return Signed U-coordinate offset from the selected wibble table.
  */
-int uWibble(STexWibVertInfo * pTexWibVertInfo) {
-    Sint16 *pWibbleTable;
-    int Amplitude = pTexWibVertInfo->uAmpPhase >> 4;
-    int Phase = pTexWibVertInfo->uAmpPhase & 0xF;
-    int Index;
+s32 uWibble(STexWibVertInfo * pTexWibVertInfo) {
+    s16 *pWibbleTable;
+    s32 Amplitude = pTexWibVertInfo->uAmpPhase >> WibblePhaseBits;
+    s32 Phase = pTexWibVertInfo->uAmpPhase & (WibblePhaseCount - 1);
+    s32 Index;
 
     if (Amplitude != 0) {
-        Index = (BasePhase + Phase * 4u) & (WibbleSamplesPerCycle - 1);
+        Index = (BasePhase + Phase * WibblePhaseStep) & (WibbleSamplesPerCycle - 1);
         pWibbleTable = WibbleTables + Amplitude * WibbleSamplesPerCycle;
         return pWibbleTable[Index];
     }
@@ -1609,20 +1559,17 @@ int uWibble(STexWibVertInfo * pTexWibVertInfo) {
  * WibbleTables. The lower nibble selects one of 16 phase offsets. An amplitude
  * of zero gives no offset.
  *
- * Address:   0x80097808
- * vWibble(STexWibVertInfo *)
- *
  * @param pTexWibVertInfo  Vertex wibble amplitude and phase.
  * @return Signed V-coordinate offset from the selected wibble table.
  */
-int vWibble(STexWibVertInfo * pTexWibVertInfo) {
-    Sint16 *pWibbleTable;
-    int Amplitude = pTexWibVertInfo->vAmpPhase >> 4;
-    int Phase = pTexWibVertInfo->vAmpPhase & 0xF;
-    int Index;
+s32 vWibble(STexWibVertInfo * pTexWibVertInfo) {
+    s16 *pWibbleTable;
+    s32 Amplitude = pTexWibVertInfo->vAmpPhase >> WibblePhaseBits;
+    s32 Phase = pTexWibVertInfo->vAmpPhase & (WibblePhaseCount - 1);
+    s32 Index;
 
     if (Amplitude != 0) {
-        Index = (BasePhase + Phase * 4u) & (WibbleSamplesPerCycle - 1);
+        Index = (BasePhase + Phase * WibblePhaseStep) & (WibbleSamplesPerCycle - 1);
         pWibbleTable = WibbleTables + Amplitude * WibbleSamplesPerCycle;
         return pWibbleTable[Index];
     }
@@ -1636,12 +1583,9 @@ int vWibble(STexWibVertInfo * pTexWibVertInfo) {
  * four coordinates lie in the same 256-texel range, and write the results back
  * into the face.  Culled items are skipped.
  *
- * Address:   0x80097858
- * M3d_PreprocessWibblyTextures(int)
- *
  * @param Region  PSX region index, or -1 for none.
  */
-void M3d_PreprocessWibblyTextures(int Region) {
+void M3d_PreprocessWibblyTextures(s32 Region) {
     // UV coordinates carry eight fractional bits until the final write.
     enum {
         FractionBits = 8,
@@ -1650,30 +1594,30 @@ void M3d_PreprocessWibblyTextures(int Region) {
         MaxTileShifts = 16
     };
 
-    Uint32 *pData;
-    Uint32 *pPSX;
-    Uint32 *pFace;
+    u32 *pData;
+    u32 *pPSX;
+    u32 *pFace;
     STexWibItemInfo *pTexWibItemInfo;
     STexWibFaceInfo *pTexWibFaceInfo;
     Item *pItem;
     SModel *pModel;
-    int NumFaces;
-    int i;
-    Sint32 uScroll;
-    Sint32 vScroll;
-    Sint32 TileWidth;
-    Sint32 TileHeight;
-    Sint32 u0;
-    Sint32 v0;
-    Sint32 u1;
-    Sint32 v1;
-    Sint32 u2;
-    Sint32 v2;
-    Sint32 u3;
-    Sint32 v3;
-    Sint32 And;
-    Sint32 Or;
-    int Count;
+    s32 NumFaces;
+    s32 i;
+    s32 uScroll;
+    s32 vScroll;
+    s32 TileWidth;
+    s32 TileHeight;
+    s32 u0;
+    s32 v0;
+    s32 u1;
+    s32 v1;
+    s32 u2;
+    s32 v2;
+    s32 u3;
+    s32 v3;
+    s32 And;
+    s32 Or;
+    s32 Count;
 
     if (Region == -1) {
         return;
@@ -1687,32 +1631,31 @@ void M3d_PreprocessWibblyTextures(int Region) {
     pPSX = PSXRegion[Region].pPSX;
     while (*pData != 0) {
         pTexWibItemInfo = (STexWibItemInfo *)pData;
-        pItem = (Item *)((Uint8 *)pPSX + pTexWibItemInfo->ItemOffset);
+        pItem = (Item *)((u8 *)pPSX + pTexWibItemInfo->ItemOffset);
         pTexWibFaceInfo = (STexWibFaceInfo *)(pTexWibItemInfo + 1);
         NumFaces = pTexWibItemInfo->NumFaces;
 
         if ((pItem->Flags & M3dItem_Culled) != 0) {
-            pData = (Uint32 *)(pTexWibFaceInfo + NumFaces);
+            pData = (u32 *)(pTexWibFaceInfo + NumFaces);
             continue;
         }
 
         pModel = PSXRegion[pItem->Region].ppModels[pItem->Model];
-        pFace = reinterpret_cast<Uint32 *>(
-            pModel->Vertices + pModel->NumVertices + pModel->NumNormals);
+        pFace = (u32 *)(pModel->Vertices + pModel->NumVertices + pModel->NumNormals);
 
-        uScroll = (Sint32)(XblanksNow * pTexWibItemInfo->uVel) >> 4;
-        vScroll = (Sint32)(XblanksNow * pTexWibItemInfo->vVel) >> 4;
+        uScroll = (s32)(XblanksNow * pTexWibItemInfo->uVel) >> 4;
+        vScroll = (s32)(XblanksNow * pTexWibItemInfo->vVel) >> 4;
         BasePhase =
-            (Sint32)(XblanksNow * pTexWibItemInfo->Frequency) >> 10;
-        int ZeroUAmplitudes = pTexWibItemInfo->ZeroUAmplitudes;
-        int ZeroVAmplitudes = pTexWibItemInfo->ZeroVAmplitudes;
+            (s32)(XblanksNow * pTexWibItemInfo->Frequency) >> 10;
+        s32 ZeroUAmplitudes = pTexWibItemInfo->ZeroUAmplitudes;
+        s32 ZeroVAmplitudes = pTexWibItemInfo->ZeroVAmplitudes;
 
         for (i = 0; i < NumFaces;
              i++,
              pFace += M3dFace_Words(*pFace),
              pTexWibFaceInfo++) {
             // The window masks use five bits per axis in units of eight texels.
-            const Uint32 window = pFace[M3dFace_TextureWindowWord];
+            const u32 window = pFace[M3dFace_TextureWindowWord];
             TileWidth = ((-(window & 0x001F) << 3) & UCHAR_MAX) << FractionBits;
             TileHeight = ((-(window & 0x03E0) >> 2) & UCHAR_MAX) << FractionBits;
 
@@ -1789,15 +1732,15 @@ void M3d_PreprocessWibblyTextures(int Region) {
             v3 = (v3 & TexelMask) >> FractionBits;
 
             // Keep the CLUT and texture page in the upper halfwords.
-            const Uint32 uv0 = u0 | (v0 << 8);
-            const Uint32 uv1 = u1 | (v1 << 8);
-            memcpy(&pFace[M3dFace_UV0ClutWord], &uv0, sizeof(Uint16));
-            memcpy(&pFace[M3dFace_UV1TPageWord], &uv1, sizeof(Uint16));
+            const u32 uv0 = u0 | (v0 << 8);
+            const u32 uv1 = u1 | (v1 << 8);
+            memcpy(&pFace[M3dFace_UV0ClutWord], &uv0, sizeof(u16));
+            memcpy(&pFace[M3dFace_UV1TPageWord], &uv1, sizeof(u16));
             pFace[M3dFace_UV23Word] =
-                u2 | (v2 << 8) | (u3 << 16) | (Uint32(v3) << 24);
+                u2 | (v2 << 8) | (u3 << 16) | (v3 << 24);
         }
 
-        pData = (Uint32 *)pTexWibFaceInfo;
+        pData = (u32 *)pTexWibFaceInfo;
     }
 }
 
@@ -1806,22 +1749,20 @@ void M3d_PreprocessWibblyTextures(int Region) {
  * last frame, and write each one's colour, interpolated between its current
  * and next keyframes, into the region's colour table.
  *
- * Address:   0x80097CD0
- * M3d_PreprocessPulsingColours(int)
- *
  * @param Region  PSX region index, or -1 for none.
  */
-void M3d_PreprocessPulsingColours(int Region) {
-    Uint32 *pData;
-    Uint32 *pEnd;
-    Uint32 dt;
-    Uint32 ListLen;
-    Uint32 ListPos;
-    Uint32 OldListPos;
-    int t;
-    int rgb0[3];
-    int drgb[3];
+void M3d_PreprocessPulsingColours(s32 Region) {
+    u32 *pData;
+    u32 *pEnd;
+    u32 dt;
+    u32 ListLen;
+    u32 ListPos;
+    u32 OldListPos;
+    s32 t;
+    s32 rgb0[3];
+    s32 drgb[3];
     SRGBI *RGBs;
+    u8 *header;
 
     if (Region == -1) {
         return;
@@ -1832,7 +1773,7 @@ void M3d_PreprocessPulsingColours(int Region) {
         return;
     }
 
-    pEnd = (Uint32 *)((Uint8 *)pData + pData[-1]);
+    pEnd = (u32 *)((u8 *)pData + pData[-1]);
     pColourTable = PSXRegion[Region].pColourTable;
     if (XblanksNow < XblanksThen) {
         dt = 1;
@@ -1843,10 +1784,11 @@ void M3d_PreprocessPulsingColours(int Region) {
     /* Each entry is a header word (vertex colour index, list length, list
      * position, time) followed by its list of SRGBI colours. */
     while (pData < pEnd) {
+        header = (u8 *)pData;
         RGBs = (SRGBI *)(pData + 1);
-        ListLen = ((Uint8 *)pData)[1];
-        ListPos = ((Uint8 *)pData)[2];
-        t = ((Uint8 *)pData)[3];
+        ListLen = header[1];
+        ListPos = header[2];
+        t = header[3];
 
         t += dt;
         while (t >= RGBs[ListPos].Interval) {
@@ -1857,8 +1799,8 @@ void M3d_PreprocessPulsingColours(int Region) {
             }
         }
 
-        ((Uint8 *)pData)[2] = ListPos;
-        ((Uint8 *)pData)[3] = t;
+        header[2] = ListPos;
+        header[3] = t;
 
         rgb0[0] = RGBs[ListPos].r << 4;
         rgb0[1] = RGBs[ListPos].g << 4;
@@ -1879,7 +1821,7 @@ void M3d_PreprocessPulsingColours(int Region) {
         gte_ldlvnl(&rgb0[0]);
         gte_ldlvl(&drgb[0]);
         gte_gpl12();
-        gte_strgb(&pColourTable[*(Uint8 *)pData]);
+        gte_strgb(&pColourTable[header[0]]);
         pData = pData + 2 + ListLen - 1;
     }
 }

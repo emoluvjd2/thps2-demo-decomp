@@ -1,6 +1,8 @@
 #ifndef CAMPT_INC_H
 #define CAMPT_INC_H
 
+#include "TYPES.h"
+
 struct CBruce;
 
 /** Initialize the camera-point table for one level. */
@@ -10,7 +12,7 @@ void CamPt_Init(void);
 void CamPt_Cleanup(void);
 
 /** Append one trigger node to the active camera-point table. */
-void CamPt_New(int node);
+void CamPt_New(s32 node);
 
 /** Select the closest usable camera point for one skater. */
 void CamPt_SetClosestCamera(CBruce *skater);

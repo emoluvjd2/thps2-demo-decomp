@@ -1,7 +1,7 @@
 // OB.cpp -- Base game objects: CItem, CBody and CSuper, body lists, shadows,
 // animation playback and interleaved AI
-// Object: OB.CPP, text 0x800441BC-0x80045704
 
+#include "TYPES.h"
 #include "OB.h"
 #include "M3D.h"
 #include "ANIMFILE.h"
@@ -28,25 +28,6 @@
 #include "CVECTOROPS.h"
 #include "MECHLIST.h"
 
-// Forward declarations
-struct CBody;
-struct CSuper;
-struct EditorOutModel;
-struct EditorInModel;
-struct LevelGenerator;
-struct CBruce;
-struct CBaddy;
-struct SModel;
-struct SHook;
-struct CPowerUp;
-struct SLight;
-
-// Globals
-
-// Externals
-
-// Globals
-
 /** Active and suspended environmental-object list heads. */
 CBody *EnvironmentalObjectList = 0;
 CBody *SuspendedList = 0;
@@ -56,24 +37,22 @@ CVector ZeroVector(0, 0, 0);
 CSVector ZeroSVector(0, 0, 0);
 
 /** Distance beyond which environmental objects may be suspended. */
-unsigned int SuspendDistance = 13000;
+u32 SuspendDistance = 13000;
 
 // Functions
 
 /**
  * Allocate storage for an item and zero it, rounded up to whole words.
  *
- * Address: 0x800441BC
- *
  * @param size  Number of bytes to allocate.
  * @return Newly allocated, zero-filled storage.
  */
-void *CItem::operator new(unsigned int size) throw()
+void *CItem::operator new(u32 size) throw()
 {
     void *pnew = Mem_New(size, 0, 1);
-    unsigned int *p = (unsigned int *)pnew;
-    unsigned int words = (size + 3) >> 2;
-    int i = 0;
+    u32 *p = (u32 *)pnew;
+    u32 words = (size + 3) >> 2;
+    s32 i = 0;
     while (i < words) {
         *p = 0;
         i++;
@@ -85,9 +64,6 @@ void *CItem::operator new(unsigned int size) throw()
 /**
  * Free an item's storage.
  *
- * Address:   0x80044218
- * CItem::operator delete(void *)
- *
  * @param p  Allocation to release.
  */
 void CItem::operator delete(void *p)
@@ -97,23 +73,15 @@ void CItem::operator delete(void *p)
 
 /**
  * Initialize an item with the default scale and light.
- *
- * Address: 0x80044238
  */
 CItem::CItem()
 {
-    CSVector *scale = &mScale;
-    scale->vx = 0x1000;
-    scale->vy = 0x1000;
-    scale->vz = 0x1000;
+    mScale.Set(ONE, ONE, ONE);
     mpLight = &M3d_DefaultLight;
 }
 
 /**
  * Destroy an item; the base owns no resources beyond its storage.
- *
- * Address:   0x80044268
- * CItem::~CItem()
  */
 CItem::~CItem()
 {
@@ -121,8 +89,6 @@ CItem::~CItem()
 
 /**
  * Look up the item's model region by name and select its first model.
- *
- * Address: 0x80044298
  *
  * @param pName  Name of the model region.
  */
@@ -145,15 +111,12 @@ enum {
  * starts at neutral grey and fades toward the colour.  With zero it simply
  * takes the colour.
  *
- * Address:   0x800442C8
- * CItem::Flash(int, unsigned char, unsigned char, unsigned char)
- *
  * @param frames  Flash length in frames; the sign selects the fade direction.
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CItem::Flash(int frames, unsigned char r, unsigned char g, unsigned char b)
+void CItem::Flash(s32 frames, u8 r, u8 g, u8 b)
 {
     if (frames == 0)
     {
@@ -180,7 +143,7 @@ void CItem::Flash(int frames, unsigned char r, unsigned char g, unsigned char b)
     mFlash_dB = (128 - b) / frames;
     if ((mStoredRGB & FlashColorSaved) == 0)
     {
-        const unsigned int saved = (mRGB & 0xffffff) | FlashColorSaved;
+        const u32 saved = (mRGB & 0xffffff) | FlashColorSaved;
         mStoredRGB = saved;
         if ((mFlags & M3dItem_UseRGB) != 0)
         {
@@ -193,9 +156,6 @@ void CItem::Flash(int frames, unsigned char r, unsigned char g, unsigned char b)
 
 /**
  * Advances an active item flash and restores the saved color when it expires.
- *
- * Address:   0x80044408
- * CItem::FlashUpdate(void)
  */
 void CItem::FlashUpdate()
 {
@@ -203,10 +163,10 @@ void CItem::FlashUpdate()
     {
         mFlashTimer--;
 
-        unsigned int color = mRGB;
-        int r = color & 0xff;
-        int g = (color >> 8) & 0xff;
-        int b = (color >> 16) & 0xff;
+        u32 color = mRGB;
+        s32 r = color & 0xff;
+        s32 g = (color >> 8) & 0xff;
+        s32 b = (color >> 16) & 0xff;
         r += mFlash_dR;
         g += mFlash_dG;
         b += mFlash_dB;
@@ -227,9 +187,6 @@ void CItem::FlashUpdate()
 
 /**
  * Initialize CBody's base item and physical defaults.
- *
- * Address:   0x800444B4
- * CBody::(void)
  */
 CBody::CBody() {
     mFric.Set(1, 1, 1);
@@ -244,9 +201,6 @@ CBody::CBody() {
 
 /**
  * Delete the body's shadow quad, if it has one.
- *
- * Address:   0x8004453C
- * CBody::~CBody()
  */
 CBody::~CBody() {
     CQuadBit *shadow = mpShadow;
@@ -257,8 +211,6 @@ CBody::~CBody() {
 
 /**
  * Insert the body at the head of a doubly linked body ppList.
- *
- * Address: 0x800445B4
  *
  * @param ppList  Head pointer of the ppList.
  */
@@ -277,8 +229,6 @@ void CBody::AttachTo(CBody **ppList) {
  * Unlink the body from a doubly linked body list.  A suspended body removed
  * from any list other than SuspendedList is first moved back to the list it
  * was suspended from.
- *
- * Address: 0x800445E0
  *
  * @param ppList  Head pointer of the list.
  */
@@ -305,13 +255,11 @@ void CBody::DeleteFrom(CBody **ppList) {
  * Copy three word-aligned, whole-unit coordinates to both body positions.
  * Unsigned scaling gives the low 32 bits of each 20.12 result.
  *
- * Address: 0x80044684
- *
  * @param p_info  Cursor into the packed object data.
  * @return Cursor immediately after the consumed position words.
  */
-short *CBody::SquirtPos(short *p_info) {
-    const Uint32 *position = reinterpret_cast<const Uint32 *>(p_info);
+s16 *CBody::SquirtPos(s16 *p_info) {
+    const u32 *position = (const u32 *)p_info;
     mPos.vx = mTweenPos.vx = position[0] * ONE;
     mPos.vy = mTweenPos.vy = position[1] * ONE;
     mPos.vz = mTweenPos.vz = position[2] * ONE;
@@ -321,12 +269,10 @@ short *CBody::SquirtPos(short *p_info) {
 /**
  * Read the body's three angles from packed object data.
  *
- * Address: 0x800446C4
- *
  * @param p_info  Cursor into the packed object data.
  * @return Cursor immediately after the consumed angle words.
  */
-short *CBody::SquirtAngles(short *p_info) {
+s16 *CBody::SquirtAngles(s16 *p_info) {
     mAngles.vx = *p_info++;
     mAngles.vy = *p_info++;
     mAngles.vz = *p_info;
@@ -336,8 +282,6 @@ short *CBody::SquirtAngles(short *p_info) {
 /**
  * Suspend the body: delete its extra resources and move it from its list to
  * SuspendedList, remembering the list for UnSuspend.
- *
- * Address: 0x800446EC
  *
  * @param ppOriginalList  Head pointer of the list the body is on.
  */
@@ -352,8 +296,6 @@ void CBody::Suspend(CBody **ppOriginalList) {
 /**
  * Move a suspended body from SuspendedList back to the list it was suspended
  * from.  Does nothing for a body that is not suspended.
- *
- * Address: 0x80044754
  */
 void CBody::UnSuspend() {
     if (((mCBodyFlags ^ Suspended) & Suspended) == 0) {
@@ -366,8 +308,6 @@ void CBody::UnSuspend() {
 
 /**
  * Turn the body's shadow on; UpdateShadow creates the shadow quad.
- *
- * Address: 0x800447B4
  */
 void CBody::ShadowOn() {
     mCBodyFlags |= ShadowEnabled;
@@ -375,8 +315,6 @@ void CBody::ShadowOn() {
 
 /**
  * Turn the body's shadow off and delete its shadow quad.
- *
- * Address: 0x800447C8
  */
 void CBody::KillShadow() {
     mCBodyFlags &= ~ShadowEnabled;
@@ -393,9 +331,6 @@ void CBody::KillShadow() {
  * oriented at the shadow position and normal when the normal points up enough,
  * and made fainter as mShadowDist approaches mShadowThreshold.  With the
  * shadow off the quad is deleted.
- *
- * Address:   0x80044818
- * CBody::UpdateShadow(void)
  */
 void CBody::UpdateShadow() {
     SVECTOR up;
@@ -422,7 +357,7 @@ void CBody::UpdateShadow() {
                 mShadowPos, up,
                 mShadowScale, mShadowScale, 0);
         }
-        int trans = ((mShadowThreshold - mShadowDist) * 128) / mShadowThreshold;
+        s32 trans = ((mShadowThreshold - mShadowDist) * 128) / mShadowThreshold;
         if (trans < 0) {
             trans = 0;
         }
@@ -436,8 +371,6 @@ void CBody::UpdateShadow() {
 
 /**
  * Mark the body dead, unless it already is.
- *
- * Address: 0x80044974
  */
 void CBody::Die() {
     if (!IsDead()) {
@@ -448,34 +381,27 @@ void CBody::Die() {
 /**
  * Report whether the body has been marked dead.
  *
- * Address: 0x800449B0
- *
  * @return 1 when the dead flag is set, otherwise 0.
  */
-int CBody::IsDead() const {
-    const Uint32 dead = mCBodyFlags & MarkedDead;
+s32 CBody::IsDead() const {
+    const u32 dead = mCBodyFlags & MarkedDead;
     return dead != 0;
 }
 
 /**
  * Accept a hit without reacting to it.
  *
- * Address: 0x800449C4
- *
  * @param Damage  Damage amount.
  * @param knock  Impact direction.
  * @param whathit  Kind of hit.
  * @return Always 1.
  */
-int CBody::Hit(int Damage, const CVector &knock, int whathit) {
+s32 CBody::Hit(s32 Damage, const CVector &knock, s32 whathit) {
     return 1;
 }
 
 /**
  * Initialize CSuper's body base and animation defaults.
- *
- * Address:   0x800449CC
- * CSuper::(void)
  */
 CSuper::CSuper() {
     mExtraFlags = 0;
@@ -488,9 +414,6 @@ CSuper::CSuper() {
 
 /**
  * Free the pose, joint, decompressed-frame and calculation-order buffers.
- *
- * Address:   0x80044A28
- * CSuper::~CSuper()
  */
 CSuper::~CSuper() {
     if (mpPoseBuffer != 0) {
@@ -512,16 +435,13 @@ CSuper::~CSuper() {
  * the region's animation count selects animation 46; both frames are clamped
  * to the animation, and the playback direction follows from their order.
  *
- * Address:   0x80044AD8
- * CSuper::RunAnim(int, int, int, int)
- *
  * @param anim  Animation index.
  * @param from  Initial frame, or -1 to select the final frame.
  * @param to  Target frame, or -1 to select the final frame.
  * @param to2  Frame to turn back toward on reaching the target, or 0 or less
  *             to finish there.
  */
-void CSuper::RunAnim(int anim, int from, int to, int to2) {
+void CSuper::RunAnim(s32 anim, s32 from, s32 to, s32 to2) {
     mAnim = anim;
     if (mAnim >= PSXRegion[mRegion].pAnimFile[AnimFile_NumAnims])
         mAnim = 46;
@@ -564,12 +484,10 @@ void CSuper::RunAnim(int anim, int from, int to, int to2) {
  * Starts a cycled animation and caches the frame count from the active
  * region's animation table.
  *
- * Address: 0x80044BF4
- *
  * @param anim  Animation index.
  * @param animdir  Initial playback direction.
  */
-void CSuper::CycleAnim(int anim, signed char animdir) {
+void CSuper::CycleAnim(s32 anim, s8 animdir) {
     mAnim = anim;
     mNumFrames = AnimFile_PlaybackFrames(PSXRegion[mRegion].pAnimFile, mAnim);
     mAnimMode = AnimCycle;
@@ -586,18 +504,15 @@ void CSuper::CycleAnim(int anim, signed char animdir) {
  * and AnimHold keeps the current one. AnimPingPong follows the frame
  * clock between its two endpoints. AnimBounce reverses playback and
  * swaps the start and target frames.
- *
- * Address:   0x80044C40
- * CSuper::UpdateFrame(void)
  */
 void CSuper::UpdateFrame() {
     // Keep the stored target byte when swapping endpoints. Comparisons use signed frames.
-    Uint8 target;
+    u8 target;
     bool beforeTarget;
-    int speed;
-    int AdjustedSpeed;
-    int f;
-    int frame;
+    s32 speed;
+    s32 AdjustedSpeed;
+    s32 f;
+    s32 frame;
 
     if (mAnimMode == AnimRunToTarget || mAnimMode == AnimHold) {
         if ((mAnimDir == 1 &&
@@ -618,21 +533,21 @@ void CSuper::UpdateFrame() {
 
     // Scale the 16.16 playback rate with the signed low word of the product.
     speed = mAnimSpeed;
-    const Sint32 scaled = Uint32(speed) * TimeScale;
+    const s32 scaled = speed * TimeScale;
     AdjustedSpeed = scaled >> 8;
-    const unsigned int mode = mAnimMode;
-    const Uint8 rawDirection = mAnimDir;
+    const u32 mode = mAnimMode;
+    const u8 rawDirection = mAnimDir;
     if (mode == AnimHold || mode == AnimPingPong) {
         AdjustedSpeed = 0;
     }
 
-    const int dir = Sint8(rawDirection);
-    f = (Uint32(mFrame) << 16) | mFrameFrac;
+    const s32 dir = s8(rawDirection);
+    f = (mFrame << 16) | mFrameFrac;
     if (dir == 1) {
-        f = Uint32(f) + AdjustedSpeed;
+        f = f + AdjustedSpeed;
     }
     if (dir == -1) {
-        f = Uint32(f) - AdjustedSpeed;
+        f = f - AdjustedSpeed;
     }
 
     frame = f >> 16;
@@ -653,7 +568,7 @@ void CSuper::UpdateFrame() {
                 return;
             }
         }
-        mFrame = Sint8(target);
+        mFrame = s8(target);
         return;
 
     case AnimBounce:
@@ -670,20 +585,20 @@ void CSuper::UpdateFrame() {
             }
         }
         {
-            Uint8 oldDirection = mAnimDir;
-            Uint8 oldStart = mStartFrame;
-            mFrame = Sint8(target);
-            mStartFrame = Sint8(target);
+            u8 oldDirection = mAnimDir;
+            u8 oldStart = mStartFrame;
+            mFrame = s8(target);
+            mStartFrame = s8(target);
             mAnimDir = -oldDirection;
             mTargetFrame = oldStart;
         }
         return;
 
     case AnimPingPong: {
-        int dif = mPingPongEnd - mPingPongStart;
+        s32 dif = mPingPongEnd - mPingPongStart;
         if (dif > 0) {
-            int width = dif * 2;
-            int x =
+            s32 width = dif * 2;
+            s32 x =
                 ((XFrames - mPingPongFrame) /
                  (2 * AnimationFrameUnit / speed)) % width;
             if (dif < x) {
@@ -691,8 +606,8 @@ void CSuper::UpdateFrame() {
             }
             mFrame = mPingPongStart + x;
         } else {
-            int width;
-            int x;
+            s32 width;
+            s32 x;
             dif = -dif;
             width = dif * 2;
             x = ((XFrames - mPingPongFrame) /
@@ -720,12 +635,10 @@ void CSuper::UpdateFrame() {
  * Map one model part to an animation part and make the object use its
  * animation order.
  *
- * Address: 0x80044F24
- *
  * @param modelId  Index of the part in the model hierarchy.
  * @param animOrder  Index of the same-named part in the animation hierarchy.
  */
-void CSuper::SetAnimOrder(Uint8 modelId, Uint8 animOrder) {
+void CSuper::SetAnimOrder(u8 modelId, u8 animOrder) {
     mAnimOrder[modelId] = animOrder;
     mUseAnimOrder = 1;
 }
@@ -734,21 +647,18 @@ void CSuper::SetAnimOrder(Uint8 modelId, Uint8 animOrder) {
  * Build the animation-order table: each model part is mapped, with
  * SetAnimOrder, to the first animation part of the same name.
  *
- * Address:   0x80044F3C
- * CSuper::CalculateAnimOrder(char **, int, char **, int)
- *
  * @param pAnimHierarchy  Animation hierarchy names.
  * @param animPartCount  Number of animation hierarchy names.
  * @param pModelHierarchy  Model hierarchy names.
  * @param modelPartCount  Number of model hierarchy names.
  */
 void CSuper::CalculateAnimOrder(
-    char **pAnimHierarchy, int animPartCount,
-    char **pModelHierarchy, int modelPartCount) {
-    int i;
+    char **pAnimHierarchy, s32 animPartCount,
+    char **pModelHierarchy, s32 modelPartCount) {
+    s32 i;
 
     for (i = 0; i < modelPartCount; i++) {
-        int j;
+        s32 j;
 
         for (j = 0; j < animPartCount; j++) {
             if (strcmp(pModelHierarchy[i], pAnimHierarchy[j]) == 0) {
@@ -765,20 +675,15 @@ void CSuper::CalculateAnimOrder(
  * every mAIFrequency frames, starting from where its previous AI step left
  * it, and on the frames in between moves its position and angles evenly
  * toward the result.
- *
- * Address:   0x80045014
- * CBody::InterleaveAI(void)
  */
 void CBody::InterleaveAI() {
-    if ((mFlags & 2) != 0) {
+    if ((mFlags & M3dItem_Super) != 0) {
         ((CSuper *)this)->UpdateFrame();
         EveryFrame();
         if (mAIFrequency < 2) {
-            ((CSuper *)this)->mNewFrame = ((CSuper *)this)->mFrame;
+            ((CSuper *)this)->SaveNewFrame();
             AI();
-            ((CSuper *)this)->mOldFrame = ((CSuper *)this)->mFrame;
-            ((CSuper *)this)->mOldAnim = ((CSuper *)this)->mAnim;
-            ((CSuper *)this)->mOldAnimDir = ((CSuper *)this)->mAnimDir;
+            ((CSuper *)this)->SaveOldFrame();
             return;
         }
     } else {
@@ -789,21 +694,19 @@ void CBody::InterleaveAI() {
         }
     }
 
-    int cnt = mAICount + 1;
+    s32 cnt = mAICount + 1;
     mAICount = cnt;
-    if ((Uint8)cnt >= mAIFrequency) {
+    if ((u8)cnt >= mAIFrequency) {
         mAICount = 0;
         mPos = mNewPos;
         mOldPos = mPos;
         mAngles = mNewAngles;
         mOldAngles = mAngles;
 
-        if ((mFlags & 2) != 0) {
-            ((CSuper *)this)->mNewFrame = ((CSuper *)this)->mFrame;
+        if ((mFlags & M3dItem_Super) != 0) {
+            ((CSuper *)this)->SaveNewFrame();
             AI();
-            ((CSuper *)this)->mOldFrame = ((CSuper *)this)->mFrame;
-            ((CSuper *)this)->mOldAnim = ((CSuper *)this)->mAnim;
-            ((CSuper *)this)->mOldAnimDir = ((CSuper *)this)->mAnimDir;
+            ((CSuper *)this)->SaveOldFrame();
         } else {
             AI();
         }
@@ -835,8 +738,6 @@ void CBody::InterleaveAI() {
 /**
  * Clear every input flag except bit 0 on each body in a list.
  *
- * Address: 0x80045394
- *
  * @param pBody  First body in the list, or null.
  */
 void Ob_ClearInputFlags(CBody *pBody) {
@@ -858,9 +759,6 @@ void Ob_ClearInputFlags(CBody *pBody) {
  * away than SuspendDistance is suspended, and any other body runs InterleaveAI
  * and updates its shadow when the shadow is on.
  *
- * Address:   0x800453CC
- * Ob_AI(CBody **)
- *
  * @param ppBody  Head pointer of the list; suspended bodies are removed from it.
  */
 void Ob_AI(CBody ** ppBody) {
@@ -873,7 +771,7 @@ void Ob_AI(CBody ** ppBody) {
             pBody->FlashUpdate();
         }
 
-        unsigned short flags = pBody->mCBodyFlags;
+        u16 flags = pBody->mCBodyFlags;
         if ((flags & CBody::MarkedDead) != 0) {
             if ((flags & CBody::PendingDeletion) != 0) {
                 delete pBody;
@@ -883,11 +781,11 @@ void Ob_AI(CBody ** ppBody) {
             }
         }
         else {
-            unsigned int dist = Utils_CrapDist(
+            u32 dist = Utils_CrapDist(
                 ((CBody *)GSkater[0])->mPos, pBody->mPos);
 
             if (GNumberOfPlayers == 2) {
-                unsigned int dist2 = Utils_CrapDist(
+                u32 dist2 = Utils_CrapDist(
                     ((CBody *)GSkater[1])->mPos, pBody->mPos);
                 if (dist2 < dist) {
                     dist = dist2;
@@ -915,39 +813,29 @@ void Ob_AI(CBody ** ppBody) {
  * interleave handling Ob_AI performs. A dead body is marked on one pass and
  * deleted on the next.
  *
- * Address:   0x80045540
- * Ob_QuickAI(CBody **)
- *
  * @param ppBody  List head pointer to process.
  */
 void Ob_QuickAI(CBody ** ppBody) {
     CBody *pBody = *ppBody;
     CBody *pNext;
-    unsigned short flags;
 
-    if (!pBody) goto end;
-    pNext = (CBody *)pBody->mNextItem;
+    if (pBody) pNext = (CBody *)pBody->mNextItem;
+    while (pBody) {
+        u16 flags = pBody->mCBodyFlags;
 
-top:
-    flags = pBody->mCBodyFlags;
-
-    if (flags & CBody::MarkedDead) {
-        if (flags & CBody::PendingDeletion) {
-            delete pBody;
+        if (flags & CBody::MarkedDead) {
+            if (flags & CBody::PendingDeletion) {
+                delete pBody;
+            } else {
+                pBody->mCBodyFlags = flags | CBody::PendingDeletion;
+            }
         } else {
-            pBody->mCBodyFlags = flags | CBody::PendingDeletion;
+            pBody->AI();
         }
-    } else {
-        pBody->AI();
+
+        pBody = pNext;
+        if (pBody) pNext = (CBody *)pBody->mNextItem;
     }
-
-    pBody = pNext;
-    if (!pNext) goto end;
-    pNext = (CBody *)pNext->mNextItem;
-    goto top;
-
-end:
-    ;
 }
 
 /**
@@ -955,9 +843,6 @@ end:
  * Each suspended body that allows distance-based suspension is reactivated
  * once it is within SuspendDistance of a skater (either skater in a
  * two-player game).
- *
- * Address:   0x800455EC
- * Ob_MaybeUnSuspendOrCull(void)
  */
 void Ob_MaybeUnSuspendOrCull(void)
 {
@@ -966,9 +851,9 @@ void Ob_MaybeUnSuspendOrCull(void)
     CBody *pNext = (CBody *)pBody->mNextItem;
     for (;;) {
         if ((pBody->mCBodyFlags & CBody::SuspendByDistance) != 0) {
-            unsigned int dist = Utils_CrapDist(MechList->mPos, pBody->mPos);
+            u32 dist = Utils_CrapDist(MechList->mPos, pBody->mPos);
             if (GNumberOfPlayers == 2) {
-                unsigned int dist2 = Utils_CrapDist(
+                u32 dist2 = Utils_CrapDist(
                     (MechList->mNextItem)->mPos, pBody->mPos);
                 if (dist2 < dist) {
                     dist = dist2;

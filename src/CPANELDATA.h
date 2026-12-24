@@ -2,6 +2,7 @@
 #ifndef CPANELDATA_INC_H
 #define CPANELDATA_INC_H
 
+#include "TYPES.h"
 #include "MESS.h"
 #include "CTRICK.h"
 #include "FONTTOOLS.h"
@@ -21,19 +22,19 @@ struct CPanelData {
     /** Rebuild the three-line message for the current trick chain. */
     void TrickMessageRefresh();
     /** Return the spin multiplier displayed at the start of one trick run. */
-    int TQ_SpinDisplay(int index);
+    s32 TQ_SpinDisplay(s32 index);
     /** Accumulate the spin multiplier for the run containing one trick. */
-    int TQ_SpinMultiplier(int index);
+    s32 TQ_SpinMultiplier(s32 index);
     /** Calculate the depreciated score for the active trick queue. */
-    int TotalTrickScore();
+    s32 TotalTrickScore();
     /** Calculate the current trick-chain score and combo multiplier. */
-    int TotalScore();
+    s32 TotalScore();
     /** Draw and advance the active trick-message effect. */
-    void DisplayTrick(CBruce *player, unsigned short x, unsigned short y);
+    void DisplayTrick(CBruce *player, u16 x, u16 y);
     /** Start the active trick-message effect. */
     void TrickMessage();
     /** Queue a trick and update its spin, stance, and lock state. */
-    void Trick(char *name, int points, int lock, int depreciate);
+    void Trick(char *name, s32 points, s32 lock, s32 depreciate);
     /** Apply the current bail penalty and clear the trick queue. */
     void Bail();
     /** Apply the current landed combo to the panel totals. */
@@ -42,24 +43,24 @@ struct CPanelData {
     void OutOfBounds();
 
     CBruce *mpBruce;
-    unsigned int mTotalScore;
-    unsigned short mPlayerNum;
-    unsigned short mNumTricksLanded;
-    unsigned short mNumBails;
-    unsigned short mNumTricksInCombo;
-    unsigned int mBestComboScore;
+    u32 mTotalScore;
+    u16 mPlayerNum;
+    u16 mNumTricksLanded;
+    u16 mNumBails;
+    u16 mNumTricksInCombo;
+    u32 mBestComboScore;
     char mBestComboName[100];
     char mBestComboName2[100];
     char mBestComboName3[100];
-    unsigned int mLandedTotal;
-    unsigned int mLandedScore;
-    unsigned int mLandedMultiplier;
-    int mFallingEnabled;
-    int mWantToFall;
-    int mLastHoldingScore;
-    int mLastMult;
-    int mBailFlag;
-    int mOutOfBounds;
+    u32 mLandedTotal;
+    u32 mLandedScore;
+    u32 mLandedMultiplier;
+    s32 mFallingEnabled;
+    s32 mWantToFall;
+    s32 mLastHoldingScore;
+    s32 mLastMult;
+    s32 mBailFlag;
+    s32 mOutOfBounds;
     Font mTimerFont;
     Font mTrickFont;
     Font mScoreFont;
@@ -68,19 +69,19 @@ struct CPanelData {
     TextEffect *mpTextEffect;
     FallingTextEffect mOutOfBoundsText;
     CTrick mTQ[20];
-    int mTQStack;
+    s32 mTQStack;
     char mTrickName[100];
     char mTrickName2[100];
     char mTrickName3[100];
-    int old_180spins;
-    unsigned int prev_xblanks;
+    s32 old_180spins;
+    u32 prev_xblanks;
     Message *mTrickMessage;
     bool SKATE[5];
-    int Goals;
-    int mHoldingTankMultiplier;
-    int mHoldingTankMultiplierTimer;
-    int mHoldingTankScore;
-    int mHoldingTankFlashTimer;
+    s32 Goals;
+    s32 mHoldingTankMultiplier;
+    s32 mHoldingTankMultiplierTimer;
+    s32 mHoldingTankScore;
+    s32 mHoldingTankFlashTimer;
 };
 
 #endif // CPANELDATA_INC_H

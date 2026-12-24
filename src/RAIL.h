@@ -2,6 +2,7 @@
 #ifndef RAIL_INC_H
 #define RAIL_INC_H
 
+#include "TYPES.h"
 #include "globals.h"
 
 // Level-generation flag and trigger-node tables
@@ -9,22 +10,22 @@
 #include "TRIGSTATE.h"
 
 /** Return whether one trigger node carries rail data. */
-int Rail_IsRailNode(unsigned short node);
+s32 Rail_IsRailNode(u16 node);
 
 /** Return one indexed link from a rail node. */
-unsigned short Rail_GetLink(unsigned short node, short link);
+u16 Rail_GetLink(u16 node, s16 link);
 
 /** Return the number of links stored on one rail node. */
-unsigned short Rail_NumLinks(unsigned short node);
+u16 Rail_NumLinks(u16 node);
 
 /** Return the last enabled rail link, or zero when none exists. */
-unsigned short Rail_NextNode(unsigned short node);
+u16 Rail_NextNode(u16 node);
 
 /** Return the rail node whose next link reaches the requested node. */
-unsigned short Rail_PrevNode(unsigned short node);
+u16 Rail_PrevNode(u16 node);
 
 /** Destroy the first rail that contains the requested node. */
-void Rail_KillRail(int node);
+void Rail_KillRail(s32 node);
 
 /** Normalize rail nodes, build lookup links, and instantiate rail objects. */
 void Rail_CreateRails(void);
@@ -40,14 +41,14 @@ void Rail_Update(void);
 
 /** Rail-node lookup entry: a node number and the lookup index of its predecessor. */
 struct NodeSort {
-    unsigned short nodeNum;
-    unsigned short prevNodeIndex;
+    u16 nodeNum;
+    u16 prevNodeIndex;
 };
 
 /** One rail: its first trigger node, type, world-space bounds and list links. */
 struct CRail : CClass {
-    short mStartNode;
-    unsigned short mType;
+    s16 mStartNode;
+    u16 mType;
     struct CVector mBBoxMin;
     struct CVector mBBoxMax;
     struct CRail *mpPrevious;
@@ -55,15 +56,15 @@ struct CRail : CClass {
 
 #ifdef __cplusplus
     /** Build a rail by following the links from its first trigger node. */
-    CRail(int node_index);
+    CRail(s32 node_index);
     /** Unlink this rail from the rail list. */
     ~CRail();
 #endif
 };
 
 // Rail list and node lookup
-extern CRail *RailList;              // 0x800DA524
-extern NodeSort *RailNodeLookup;     // 0x800DA548
-extern int TotalRailNodes;           // 0x800DA54C
+extern CRail *RailList;
+extern NodeSort *RailNodeLookup;
+extern s32 TotalRailNodes;
 
 #endif // RAIL_INC_H

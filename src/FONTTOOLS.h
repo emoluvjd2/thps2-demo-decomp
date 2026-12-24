@@ -2,72 +2,73 @@
 #ifndef FONTTOOLS_INC_H
 #define FONTTOOLS_INC_H
 
-#include "globals.h"
+#include "TYPES.h"
+#include "CCLASS.h"
+#include "IMAGE.h"
 
 struct Font;
-struct SlicedImage2;
 struct TextEffect;
 
 /** Registry for the eight resident fonts. */
 struct FontManager {
     static Font *LoadFont(char *filename);
-    static Font *LoadFont(unsigned char *pData, char *fontname);
+    static Font *LoadFont(u8 *pData, char *fontname);
     static Font *GetFont(char *fontname);
     static void UnloadFont(char *fontname);
 
 private:
-    static char FontName[8][16];
     static Font *FontTab[8];
-    static int dumb;
+    static char FontName[8][16];
+    static s32 dumb;
 };
 
 /** Metrics and image storage for one font glyph. */
 struct FontCharacter {
     SlicedImage2 *Image;
-    int W;
-    int H;
-    int Baseline;
+    s32 W;
+    s32 H;
+    s32 Baseline;
 };
 
 /** Stateful renderer for one loaded bitmap font. */
 struct Font : CClass {
-    int JustX;
-    int JustY;
-    int SpaceX;
-    int SpaceY;
-    int R;
-    int G;
-    int B;
+    s32 JustX;
+    s32 JustY;
+    s32 SpaceX;
+    s32 SpaceY;
+    s32 R;
+    s32 G;
+    s32 B;
     bool Aliased;
     bool Shadow;
-    int ShadowDx;
-    int ShadowDy;
-    int CharMap;
-    int FixedWidth;
-    int Scale;
+    s32 ShadowDx;
+    s32 ShadowDy;
+    s32 CharMap;
+    s32 FixedWidth;
+    s32 Scale;
     FontCharacter *CharTab;
-    int NumChars;
-    int Clut;
+    s32 NumChars;
+    s32 Clut;
     TextEffect *CurrentTextEffect;
-    unsigned char OldR;
-    unsigned char OldG;
-    unsigned char OldB;
+    u8 OldR;
+    u8 OldG;
+    u8 OldB;
 
     Font();
-    Font(unsigned char *buf);
+    Font(u8 *buf);
     virtual ~Font();
 
-    virtual void draw(int x, int y, char *str, int drawFirst);
-    int width(char *str);
-    int height(char *str);
-    int heightAboveBaseline(char *str);
-    int heightBelowBaseline(char *str);
-    int getCharIndex(char asc);
-    int isEscapeChar(char asc);
+    virtual void draw(s32 x, s32 y, char *str, s32 drawFirst);
+    s32 width(char *str);
+    s32 height(char *str);
+    s32 heightAboveBaseline(char *str);
+    s32 heightBelowBaseline(char *str);
+    s32 getCharIndex(char asc);
+    s32 isEscapeChar(char asc);
     void handleEscapeChar(char asc);
-    int fixedWidth(char *pString);
-    int fixedCharWidth(char asc);
-    void setRGB(int r, int g, int b);
+    s32 fixedWidth(char *pString);
+    s32 fixedCharWidth(char asc);
+    void setRGB(s32 r, s32 g, s32 b);
     void SetTextEffect(TextEffect *pEffect);
     void unload();
 };

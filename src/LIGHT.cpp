@@ -1,6 +1,6 @@
 // LIGHT.cpp -- Level lights that spawn a wobbly glow near the skater.
-// Object: LIGHT.CPP, text 0x8002F7F0-0x8002F964
 
+#include "TYPES.h"
 #include "globals.h"
 
 #include "CBIT.h"
@@ -26,8 +26,6 @@
  * Create a switched-on light with its glow radii, wobble amplitude, and
  * centre and fringe colours. The glow itself is spawned later by Move.
  *
- * Address:   0x8002F7F0
- *
  * @param Pos  World position of the light.
  * @param Node  Index of the trigger node that placed the light; stored in
  *              mLifetime.
@@ -42,10 +40,10 @@
  * @param g1  Fringe colour green.
  * @param b1  Fringe colour blue.
  */
-CLight::CLight(const CVector &Pos, int Node, int ClipDist,
-               int InnerRadius, int FringeRadius, int Amp,
-               unsigned char r0, unsigned char g0, unsigned char b0,
-               unsigned char r1, unsigned char g1, unsigned char b1)
+CLight::CLight(const CVector &Pos, s32 Node, s32 ClipDist,
+               s32 InnerRadius, s32 FringeRadius, s32 Amp,
+               u8 r0, u8 g0, u8 b0,
+               u8 r1, u8 g1, u8 b1)
 {
     mPos = Pos;
     mClipDist = ClipDist;
@@ -65,8 +63,6 @@ CLight::CLight(const CVector &Pos, int Node, int ClipDist,
 
 /**
  * Delete the light's glow, if it has one.
- *
- * Address:   0x8002F8F0
  */
 CLight::~CLight()
 {
@@ -81,23 +77,18 @@ CLight::~CLight()
  * protected wobbly glow is spawned if there is none and its angle is set from
  * the distance; out of range, or with the light switched off, the glow is
  * deleted.
- *
- * Address:   0x8002F964
  */
 void CLight::Move()
 {
-    if (mOn == 0)
-        goto cleanup;
+    if (mOn)
     {
-        int dx = (mPos.vx -
-                  MechList->mPos.vx) >> 12;
+        s32 dx = (mPos.vx - MechList->mPos.vx) >> 12;
         if (dx < 0)
             dx = -dx;
-        int dz = (mPos.vz -
-                  MechList->mPos.vz) >> 12;
+        s32 dz = (mPos.vz - MechList->mPos.vz) >> 12;
         if (dz < 0)
             dz = -dz;
-        int Dist;
+        s32 Dist;
         if (dx < dz)
         {
             Dist = dz + dx / 2;
@@ -106,29 +97,25 @@ void CLight::Move()
         {
             Dist = dx + dz / 2;
         }
-        if (Dist >= mClipDist)
-            goto cleanup;
-        if (mpGlow == 0)
+        if (Dist < mClipDist)
         {
-            UseCacheForBits = 0;
-            CWobblyGlow *obj = new CWobblyGlow(
-                mPos, mInnerRadius, mFringeRadius, mAmp,
-                mr0, mg0, mb0, mr1, mg1, mb1);
-            mpGlow = obj;
-            UseCacheForBits = 1;
-            obj->mProtected = 1;
+            if (mpGlow == 0)
+            {
+                UseCacheForBits = 0;
+                mpGlow = new CWobblyGlow(
+                    mPos, mInnerRadius, mFringeRadius, mAmp,
+                    mr0, mg0, mb0, mr1, mg1, mb1);
+                UseCacheForBits = 1;
+                mpGlow->mProtected = 1;
+            }
+            mpGlow->mAngle = Dist * 10 / 16;
+            return;
         }
-        mpGlow->mAngle = Dist * 10 / 16;
     }
-    return;
 
-cleanup:
+    if (mpGlow != 0)
     {
-        if (mpGlow != 0)
-        {
-            delete mpGlow;
-            mpGlow = 0;
-        }
+        delete mpGlow;
+        mpGlow = 0;
     }
-    return;
 }

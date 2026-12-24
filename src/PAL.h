@@ -1,76 +1,82 @@
 #ifndef PAL_INC_H
 #define PAL_INC_H
 
+#include "TYPES.h"
+
+/** Palette records, including one allocator word per record. */
+extern s32 TotalPaletteUsage;
+
+typedef struct tag_S_Pal S_Pal;
+
 /** One linked palette allocation record. */
 struct tag_S_Pal {
-    unsigned short Clut;
-    unsigned char slot;
-    unsigned char flags;
-    unsigned short Usage;
-    unsigned char InVRAM;
-    unsigned char RemapIndex;
-    unsigned int Checksum;
+    u16 Clut;
+    u8 slot;
+    u8 flags;
+    u16 Usage;
+    u8 InVRAM;
+    u8 RemapIndex;
+    u32 Checksum;
     struct tag_S_Pal *pNext;
     struct tag_S_Pal *pPrevious;
 };
 
 /** Head of the linked list of allocated palettes. */
-extern tag_S_Pal *pPaletteList;
+extern S_Pal *pPaletteList;
 
 /** X coordinate of the shared 16-colour palette allocation area. */
-extern int Pal16X; // 0x800DA37C
+extern s32 Pal16X;
 
 /** Y coordinate of the shared 16-colour palette allocation area. */
-extern int Pal16Y; // 0x800DA380
+extern s32 Pal16Y;
 
 /** Initialize the palette allocator and its VRAM slot tables. */
 void Pal_Init(void);
 
 /** Find a palette allocation record by its asset checksum. */
-tag_S_Pal *Pal_FindPaletteEntry(unsigned int checksum);
+S_Pal *Pal_FindPaletteEntry(u32 checksum);
 
 /** Releases palette entries whose usage count reached zero. */
 void Pal_RemoveUnusedPalettes(void);
 
 /** Reserve and return the first available 16-colour palette slot. */
-int GetFree16Slot(void);
+s32 GetFree16Slot(void);
 
 /** Release a 16-colour palette slot identified by its CLUT value. */
-void Free16Slot(unsigned short clut);
+void Free16Slot(u16 clut);
 
 /** Reserve and return the first available 256-colour palette slot index. */
-int GetFree256Slot(void);
+s32 GetFree256Slot(void);
 
 /** Release a 256-colour palette slot identified by its CLUT value. */
-void Free256Slot(unsigned short clut);
+void Free256Slot(u16 clut);
 
 /** Return the 256-colour palette slot index corresponding to a CLUT value. */
-int Get256SlotNumber(unsigned short clut);
+s32 Get256SlotNumber(u16 clut);
 
 /** Load one palette into VRAM and return its allocation record. */
-tag_S_Pal *Pal_LoadPalette(
-    unsigned int checksum, unsigned int *pData,
-    unsigned char flags, int Remap);
+S_Pal *Pal_LoadPalette(
+    u32 checksum, u32 *pData,
+    u8 flags, s32 Remap);
 
 /** Copy one palette's VRAM contents into caller-owned memory. */
-void Pal_CopyToMemory(tag_S_Pal *palette, void *buffer);
+void Pal_CopyToMemory(S_Pal *palette, void *buffer);
 
 /** Upload caller-owned palette data into an existing VRAM allocation. */
-void Pal_StoreFromMemory(tag_S_Pal *palette, void *buffer);
+void Pal_StoreFromMemory(S_Pal *palette, void *buffer);
 
-/** Palette capacities, record flags, and allocator accounting constants. */
+/** Palette capacities and record flags. */
 enum PaletteConstants {
     Palette16SlotCount = 256,
     Palette256SlotCount = 75,
     Palette16ColourCount = 16,
     Palette256ColourCount = 256,
-    PaletteAllocationOverhead = 4,
     PaletteFlag16Colour = 1,
     PaletteFlag256Colour = 2
 };
 
 /** Address of colour `index` in a palette's 16-bit colour array. */
 #define PAL_COLOUR_AT_INDEX(data, index) \
-    ((unsigned short *)((int)(index) * sizeof(unsigned short) + (int)(data)))
+    ((u16 *)((s32)(index) * sizeof(u16) + (s32)(data)))
 
 #endif // PAL_INC_H

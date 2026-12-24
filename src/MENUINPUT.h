@@ -1,7 +1,9 @@
 #ifndef MENUINPUT_H
 #define MENUINPUT_H
 
+#include "TYPES.h"
+
 /** Return the current front-end menu button action. */
-int Menu_GetPress(void);
+s32 Menu_GetPress(void);
 
 #endif // MENUINPUT_H

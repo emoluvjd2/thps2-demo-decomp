@@ -1,10 +1,10 @@
 // CAMERA.cpp -- The gameplay follow camera: tracking the skater, avoiding
 // walls, shaking, zoom, the competition intro and the debug tweak menu.
-// Object: CAMERA.CPP, text 0x800793D0-0x8007E614
 
+#include "TYPES.h"
+#include "globals.h"
 #include "CAMERA.h"
-#include "CSVECTOR.h"
-#include "CFRICTION.h"
+#include "RANDOMPARAMS.h"
 #include "CAMERASELECTION.h"
 #include "CAMERATUNING.h"
 #include "BODYLISTS.h"
@@ -56,20 +56,6 @@ inline void Camera_RebuildOldOffset(
     camera.old_offset.vz = (positionZ << 12) - camera.mTripodPos.vz;
 }
 
-// Labels for the camera pose and orientation displays.
-static char CameraFollowText[];
-static char CameraFixedText[];
-static char CameraQuaternionText[];
-static char CameraTripodText[];
-static char CameraXText[];
-static char CameraYText[];
-static char CameraZText[];
-static char CameraStickOrientationText[];
-static char CameraStickLengthText[];
-static char CameraStickOffsetText[];
-static char CameraPoseAText[];
-static char CameraPoseBText[];
-
 /** Rear steering uses this fixed angle even when the probe setting changes. */
 enum { DefaultRearAngle = 1384 };
 
@@ -110,33 +96,33 @@ enum {
 };
 
 /** Trailing-camera distance, pitch and height offset. */
-int camDist = 658;
-int camPitch = 54;
-int camYOffset = -220;
+s32 camDist = 658;
+s32 camPitch = 54;
+s32 camYOffset = -220;
 
 /*
  * Camera distance, angle and offset adjustment state.  MAIN.SYM records all
  * sixteen statics from camXZDistDelta to camZOffsetDeltaTimer, but no function
  * in this file refers to any of them; Mick_CameraTweak is the one in use.
  */
-static int camXZDistDelta;
-static int camXZDistDeltaTimer = 0;
-static int camYDist = -212;
-static int camYDistDelta;
-static int camYDistDeltaTimer = 0;
-static int camAngleDelta;
-static int camAngleDeltaTimer;
-static int camAngleTarget;
-static int camXOffset = 0;
-static int camXOffsetDelta;
-static int camXOffsetDeltaTimer = 0;
-static int camYOffsetDelta;
-static int camYOffsetDeltaTimer = 0;
-static int camZOffset = 0;
-static int camZOffsetDelta;
-static int camZOffsetDeltaTimer = 0;
-static int Mick_CameraTweak = 0;
-int Camera_Preset = 2;
+static s32 camXZDistDelta;
+static s32 camXZDistDeltaTimer = 0;
+static s32 camYDist = -212;
+static s32 camYDistDelta;
+static s32 camYDistDeltaTimer = 0;
+static s32 camAngleDelta;
+static s32 camAngleDeltaTimer;
+static s32 camAngleTarget;
+static s32 camXOffset = 0;
+static s32 camXOffsetDelta;
+static s32 camXOffsetDeltaTimer = 0;
+static s32 camYOffsetDelta;
+static s32 camYOffsetDeltaTimer = 0;
+static s32 camZOffset = 0;
+static s32 camZOffsetDelta;
+static s32 camZOffsetDeltaTimer = 0;
+static s32 Mick_CameraTweak = 0;
+s32 Camera_Preset = 2;
 
 // Camera positions and focus points in 20.12 world coordinates.
 static CVector LoosePosition(0, -400 * ONE, 0);
@@ -179,9 +165,17 @@ SCamera MikeCamera[2] = {};
 MATRIX tm = {};
 
 /** State of the camera's random number generator. */
-static int RandSeed;
-static int RandA;
-static int RandB;
+static s32 RandSeed;
+static s32 RandA;
+static s32 RandB;
+
+/** Initial camera pose and camera-list state. */
+s32 Camera_CamPitch = 54;
+s32 Camera_CamDist = 850;
+CVector Camera_CamOffset;
+s32 NumCameras = 0;
+CBody *CameraList = 0;
+u32 Camera_CurrentMikeCamera = 0;
 
 // Functions
 
@@ -189,20 +183,17 @@ static int RandB;
  * Seeds the random number generator and resets its two mixing terms to
  * their starting constants.
  *
- * Address:   0x800793D0
- * Camera_InitialRand(int)
- *
  * @param a Initial seed.
  */
-void Camera_InitialRand(int a) {
+void Camera_InitialRand(s32 a) {
     RandSeed = a;
-    RandA = 0x12b9b0a1;
-    RandB = 0x0aa2fb3f;
+    RandA = RandInitialMultiplier;
+    RandB = RandInitialIncrement;
 }
 
 /** Access skater-specific state when the camera is following a player. */
 static inline CBruce &Camera_Skater(CBody *tripod) {
-    return static_cast<CBruce &>(*tripod);
+    return (CBruce &)*tripod;
 }
 
 /**
@@ -211,7 +202,7 @@ static inline CBruce &Camera_Skater(CBody *tripod) {
  * @param tripod Body whose position and controller drive the camera.
  * @param mike_index Initial rendered-camera slot; corrected from the tripod's pad.
  */
-CCamera::CCamera(struct CBody *tripod, Uint16 mike_index)
+CCamera::CCamera(struct CBody *tripod, u16 mike_index)
     : mMikeIndex(mike_index),
       mTripod(tripod),
       mCalcTripod(true),
@@ -281,9 +272,6 @@ CCamera::CCamera(struct CBody *tripod, Uint16 mike_index)
 
 /**
  * Detach this camera from the camera list and release its slot.
- *
- * Address:   0x800796CC
- * CCamera::~CCamera()
  */
 CCamera::~CCamera() {
     DeleteFrom(&CameraList);
@@ -295,12 +283,9 @@ CCamera::~CCamera() {
  * camera probes to its left and right for walls.  Level trigger commands
  * call this.
  *
- * Address:   0x80079794
- * CCamera::SetCollisionRayLR(int)
- *
  * @param r  Side collision ray setting; zero turns the side probes off.
  */
-void CCamera::SetCollisionRayLR(int r) {
+void CCamera::SetCollisionRayLR(s32 r) {
     mCollisionRayLR = r;
 }
 
@@ -308,12 +293,9 @@ void CCamera::SetCollisionRayLR(int r) {
  * Stores the camera's rear collision ray setting.  Level trigger commands
  * call this.
  *
- * Address:   0x8007979C
- * CCamera::SetCollisionRayBack(int)
- *
  * @param r  Rear collision ray setting.
  */
-void CCamera::SetCollisionRayBack(int r) {
+void CCamera::SetCollisionRayBack(s32 r) {
     mCollisionRayBack = r;
 }
 
@@ -321,12 +303,9 @@ void CCamera::SetCollisionRayBack(int r) {
  * Sets the angle that scales how far the camera turns away from a wall hit
  * by a side collision ray.  Level trigger commands call this.
  *
- * Address:   0x800797A4
- * CCamera::SetCollisionAngLR(short)
- *
  * @param a Left/right collision response angle.
  */
-void CCamera::SetCollisionAngLR(Sint16 a) {
+void CCamera::SetCollisionAngLR(s16 a) {
     mCollisionAngLR = a;
 }
 
@@ -334,21 +313,15 @@ void CCamera::SetCollisionAngLR(Sint16 a) {
  * Stores the camera's rear collision response angle.  Level trigger commands
  * call this.
  *
- * Address:   0x800797AC
- * CCamera::SetCollisionAngBack(short)
- *
  * @param a Rear collision response angle.
  */
-void CCamera::SetCollisionAngBack(Sint16 a) {
+void CCamera::SetCollisionAngBack(s16 a) {
     mCollisionAngBack = a;
 }
 
 /**
  * Tells every body in a list about a camera shake by setting input flag 2
  * on each one.  The position and magnitude are not examined.
- *
- * Address:   0x800797B4
- * SendShake(const CVector &, CBody *, EShakeType)
  *
  * @param pos  Position of the shake; not read.
  * @param pOb  First body in the list.
@@ -386,9 +359,6 @@ static inline void Camera_SetShake(CCamera &camera, EShakeType magnitude) {
  * Start a landing shake and notify both object lists. Unrecognized
  * magnitudes leave the camera unchanged and still reach both lists.
  *
- * Address:   0x800797E4
- * CCamera::Shake(const CVector &, EShakeType)
- *
  * @param pos  World-space source of the shake.
  * @param ShakeMagnitude Requested camera-shake envelope.
  */
@@ -402,12 +372,9 @@ void CCamera::Shake(
 /**
  * Selects a complex camera mode; not implemented, so this does nothing.
  *
- * Address:   0x80079908
- * CCamera::SetComplexMode(unsigned short)
- *
  * @param mode Requested complex camera mode.
  */
-void CCamera::SetComplexMode(Uint16 mode) {
+void CCamera::SetComplexMode(u16 mode) {
 }
 
 /**
@@ -419,9 +386,6 @@ void CCamera::SetComplexMode(Uint16 mode) {
  * and the orientation are remembered.  The focus point (focus position plus
  * Camera_CamOffset) and the transform matrix built from the orientation and
  * position are written as well.
- *
- * Address:   0x80079910
- * CCamera::LoadIntoMikeCamera(void)
  */
 void CCamera::LoadIntoMikeCamera() {
     VECTOR v;
@@ -470,14 +434,11 @@ void CCamera::LoadIntoMikeCamera() {
 /**
  * Rebuilds the camera's forward/up state from the followed body, resets the
  * position history, and pushes the refreshed orientation into MikeCamera.
- *
- * Address:   0x80079B94
- * CCamera::ResetOrientation(void)
  */
 void CCamera::ResetOrientation() {
     VECTOR vtemp1;
     VECTOR vtemp2;
-    CBruce *pBruce = static_cast<CBruce *>(mTripod);
+    CBruce *pBruce = (CBruce *)mTripod;
 
     setVector(&vtemp1, 0, 0, -ONE);
     ApplyMatrixLV(
@@ -507,34 +468,33 @@ void CCamera::ResetOrientation() {
  * these camera tests evaluates the same fixed-point dot product three times.
  * Pass vector names so each call reads the same pair.
  */
-#define CAMERA_ABS_DOT(a, b)                               \
-    Sint32(Uint32(Mips_CVecDotProd(&(a), &(b)) ^           \
-                  (Mips_CVecDotProd(&(a), &(b)) >> 31)) -  \
-           (Mips_CVecDotProd(&(a), &(b)) >> 31))
+#define CAMERA_ABS_DOT(a, b)                                                      \
+    ((Mips_CVecDotProd(&(a), &(b)) ^ (Mips_CVecDotProd(&(a), &(b)) >> 31)) -     \
+     (Mips_CVecDotProd(&(a), &(b)) >> 31))
 
 /** Aim the left probe two camera distances along the negative local X axis. */
 #define CAMERA_SET_LEFT_RAY(vector, distance)                               \
     do {                                                                    \
-        (vector).vx = 0u - 2u * (distance) * ONE;                           \
+        (vector).vx = 0 - 2 * (distance) * ONE;                           \
         (vector).vy = (vector).vz = 0;                                      \
     } while (0)
 
 /** Reverse the side ray, including the most negative coordinate. */
 static inline void Camera_OppositeRay(VECTOR &right, const VECTOR &left) {
-    setVector(&right, 0u - left.vx, 0u - left.vy, 0u - left.vz);
+    setVector(&right, 0 - left.vx, 0 - left.vy, 0 - left.vz);
 }
 
 /** Convert a trailing distance to a negative local Z coordinate in 20.12. */
-static inline int Camera_BackOffset(Uint32 distance) {
-    return 0u - distance * ONE;
+static inline s32 Camera_BackOffset(u32 distance) {
+    return 0 - distance * ONE;
 }
 
 /**
  * Offset the midpoint of the camera and tripod along one axis.
  * Both additions wrap at 32 bits. The signed shift rounds down.
  */
-static inline int Camera_SideEnd(Uint32 camera, Uint32 tripod, Uint32 offset) {
-    const Sint32 sum = camera + tripod;
+static inline s32 Camera_SideEnd(u32 camera, u32 tripod, u32 offset) {
+    const s32 sum = camera + tripod;
     return (sum >> 1) + offset;
 }
 
@@ -542,8 +502,8 @@ static inline int Camera_SideEnd(Uint32 camera, Uint32 tripod, Uint32 offset) {
  * Return the obstructed fraction of a ray in 20.12 fixed point.
  * The unsigned distance lets the numerator wrap before signed division.
  */
-static inline int Camera_CollisionRatio(int length, Uint32 distance) {
-    const Sint32 blocked = (length - distance) * ONE;
+static inline s32 Camera_CollisionRatio(s32 length, u32 distance) {
+    const s32 blocked = (length - distance) * ONE;
     return blocked / length;
 }
 
@@ -557,14 +517,11 @@ static inline void Camera_CheckCollision(SLineInfo &line_info) {
 /**
  * Probe the camera's collision rays and apply orientation corrections.
  * The camera's desired orientation and collision history are updated.
- *
- * Address:   0x80079D3C
- * CCamera::ReactToCollision(void)
  */
 void CCamera::ReactToCollision() {
     enum { RatioShift = 12 };
     enum { DownClearance = 120 };
-    const Uint32 DownProbeLength = 3000 * ONE;
+    const u32 DownProbeLength = 3000 * ONE;
     enum { RearSpread = 100 * ONE };
     // Square in an unsigned word to preserve 32-bit wraparound. Shift
     // the result as signed except for the two rear probes. A hit at the origin
@@ -609,9 +566,9 @@ void CCamera::ReactToCollision() {
         SaveCollisionAngle<DownRay>();
         // Both ends of the downward probe start at the same position.
         {
-            int _x = mPos.vx;
-            int _y = mPos.vy;
-            int _z = mPos.vz;
+            s32 _x = mPos.vx;
+            s32 _y = mPos.vy;
+            s32 _z = mPos.vz;
             setVector(&line_info.StartCoords, _x, _y, _z);
             setVector(&line_info.EndCoords, _x, _y, _z);
         }
@@ -623,11 +580,11 @@ void CCamera::ReactToCollision() {
         if (line_info.pItem != 0) {
             mDownDist = line_info.Distance;
             if (line_info.Distance < DownClearance) {
-                const Uint32 distance = line_info.Distance;
-                const Sint32 blocked = (DownClearance - distance) * ONE;
-                int ratio = blocked / DownClearance;
-                const Uint32 obstruction = ratio;
-                int ang = obstruction * obstruction;
+                const u32 distance = line_info.Distance;
+                const s32 blocked = (DownClearance - distance) * ONE;
+                s32 ratio = blocked / DownClearance;
+                const u32 obstruction = ratio;
+                s32 ang = obstruction * obstruction;
                 ang >>= DownAngleShift;
                 mColAngBuffer[DownRay] = ang;
             } else {
@@ -644,12 +601,12 @@ void CCamera::ReactToCollision() {
 
         if (Camera_Skater(mTripod).mPhysicsState ==
             PHYSICS_ON_INVISIBLE) {
-            setVector(&vTemp, 0, 2u * Camera_CamDist * ONE, 0);
+            setVector(&vTemp, 0, 2 * Camera_CamDist * ONE, 0);
             ApplyMatrixLV(&m, &vTemp, &vBack);
 
-            const Uint32 startX = mPos.vx;
-            const Uint32 startY = mPos.vy;
-            const Uint32 startZ = mPos.vz;
+            const u32 startX = mPos.vx;
+            const u32 startY = mPos.vy;
+            const u32 startZ = mPos.vz;
             setVector(&line_info.StartCoords, startX, startY, startZ);
             setVector(&line_info.EndCoords,
                 startX + vBack.vx, startY + vBack.vy, startZ + vBack.vz);
@@ -662,11 +619,11 @@ void CCamera::ReactToCollision() {
                 if (line_info.Length == 0) {
                     line_info.Length = 1;
                 }
-                const Uint32 obstruction = Camera_CollisionRatio(
+                const u32 obstruction = Camera_CollisionRatio(
                     line_info.Length, line_info.Distance);
-                int ratio = obstruction * obstruction;
-                const Uint32 weight = ratio >> RatioShift;
-                int ang = InvisibleDownAngle;
+                s32 ratio = obstruction * obstruction;
+                const u32 weight = ratio >> RatioShift;
+                s32 ang = InvisibleDownAngle;
                 ang *= weight;
                 ang >>= RatioShift;
                 mColAngBuffer[DownRay] += ang;
@@ -687,9 +644,9 @@ void CCamera::ReactToCollision() {
         if (mColCheckIndex == LeftRay) {
             SaveCollisionAngle<LeftRay>();
             if ((mColCheckCycleCounter & 1) != 0) {
-                const Uint32 startX = mPos.vx;
-                const Uint32 startY = mPos.vy;
-                const Uint32 startZ = mPos.vz;
+                const u32 startX = mPos.vx;
+                const u32 startY = mPos.vy;
+                const u32 startZ = mPos.vz;
                 setVector(&line_info.StartCoords, startX, startY, startZ);
                 setVector(&line_info.EndCoords,
                     startX + vLeft.vx, startY + vLeft.vy, startZ + vLeft.vz);
@@ -708,11 +665,11 @@ void CCamera::ReactToCollision() {
                 if (line_info.Length == 0) {
                     line_info.Length = 1;
                 }
-                const Uint32 obstruction = Camera_CollisionRatio(
+                const u32 obstruction = Camera_CollisionRatio(
                     line_info.Length, line_info.Distance);
-                int ratio = obstruction * obstruction;
-                const Uint32 weight = ratio >> RatioShift;
-                int ang = mCollisionAngLR * weight;
+                s32 ratio = obstruction * obstruction;
+                const u32 weight = ratio >> RatioShift;
+                s32 ang = mCollisionAngLR * weight;
                 ang >>= RatioShift;
                 mColAngBuffer[LeftRay] = ang;
             }
@@ -721,9 +678,9 @@ void CCamera::ReactToCollision() {
         if (mColCheckIndex == RightRay) {
             SaveCollisionAngle<RightRay>();
             if ((mColCheckCycleCounter & 1) != 0) {
-                const Uint32 startX = mPos.vx;
-                const Uint32 startY = mPos.vy;
-                const Uint32 startZ = mPos.vz;
+                const u32 startX = mPos.vx;
+                const u32 startY = mPos.vy;
+                const u32 startZ = mPos.vz;
                 setVector(&line_info.StartCoords, startX, startY, startZ);
                 setVector(&line_info.EndCoords,
                     startX + vRight.vx, startY + vRight.vy, startZ + vRight.vz);
@@ -742,11 +699,11 @@ void CCamera::ReactToCollision() {
                 if (line_info.Length == 0) {
                     line_info.Length = 1;
                 }
-                const Uint32 obstruction = Camera_CollisionRatio(
+                const u32 obstruction = Camera_CollisionRatio(
                     line_info.Length, line_info.Distance);
-                int ratio = obstruction * obstruction;
-                const Uint32 weight = ratio >> RatioShift;
-                int ang = mCollisionAngLR * weight;
+                s32 ratio = obstruction * obstruction;
+                const u32 weight = ratio >> RatioShift;
+                s32 ang = mCollisionAngLR * weight;
                 ang >>= RatioShift;
                 mColAngBuffer[RightRay] = -ang;
             }
@@ -767,23 +724,23 @@ void CCamera::ReactToCollision() {
         if (Camera_Skater(mTripod).mPhysicsState !=
                 PHYSICS_ON_INVISIBLE &&
             mCollisionBack != 0) {
-            Uint32 ratioL;
-            Uint32 ratioR = 0;
-            int ang;
+            u32 ratioL;
+            u32 ratioR = 0;
+            s32 ang;
             SaveCollisionAngle<BackRay>();
 
             {
-                const Uint32 tripodX = mTripodPos.vx;
-                const Uint32 tripodY = mTripodPos.vy;
-                const Uint32 tripodZ = mTripodPos.vz;
+                const u32 tripodX = mTripodPos.vx;
+                const u32 tripodY = mTripodPos.vy;
+                const u32 tripodZ = mTripodPos.vz;
                 setVector(&line_info.StartCoords,
                     tripodX + (vOffset.vx >> 1),
                     tripodY + (vOffset.vy >> 1),
                     tripodZ + (vOffset.vz >> 1));
                 setVector(&line_info.EndCoords,
-                    tripodX - vOffset.vx + 2u * vBack.vx,
-                    tripodY - vOffset.vy + 2u * vBack.vy,
-                    tripodZ - vOffset.vz + 2u * vBack.vz);
+                    tripodX - vOffset.vx + 2 * vBack.vx,
+                    tripodY - vOffset.vy + 2 * vBack.vy,
+                    tripodZ - vOffset.vz + 2 * vBack.vz);
                 M3dColij_InitLineInfo(&line_info);
                 line_info.RecordTriggerZoneHits = 0;
                 Camera_CheckCollision(line_info);
@@ -801,17 +758,17 @@ void CCamera::ReactToCollision() {
             }
 
             {
-                const Uint32 tripodX = mTripodPos.vx;
-                const Uint32 tripodY = mTripodPos.vy;
-                const Uint32 tripodZ = mTripodPos.vz;
+                const u32 tripodX = mTripodPos.vx;
+                const u32 tripodY = mTripodPos.vy;
+                const u32 tripodZ = mTripodPos.vz;
                 setVector(&line_info.StartCoords,
                     tripodX - (vOffset.vx >> 1),
                     tripodY - (vOffset.vy >> 1),
                     tripodZ - (vOffset.vz >> 1));
                 setVector(&line_info.EndCoords,
-                    tripodX + vOffset.vx + 2u * vBack.vx,
-                    tripodY + vOffset.vy + 2u * vBack.vy,
-                    tripodZ + vOffset.vz + 2u * vBack.vz);
+                    tripodX + vOffset.vx + 2 * vBack.vx,
+                    tripodY + vOffset.vy + 2 * vBack.vy,
+                    tripodZ + vOffset.vz + 2 * vBack.vz);
                 M3dColij_InitLineInfo(&line_info);
                 line_info.RecordTriggerZoneHits = 0;
                 Camera_CheckCollision(line_info);
@@ -869,11 +826,11 @@ void CCamera::ReactToCollision() {
     if (mColCheckIndex == VelocityRay) {
         SaveCollisionAngle<VelocityRay>();
         vVel *= Camera_CamDist;
-        const Uint32 startX = mPos.vx;
+        const u32 startX = mPos.vx;
         line_info.EndCoords.vx = startX + vVel.vx;
-        const Uint32 startY = mPos.vy;
+        const u32 startY = mPos.vy;
         line_info.EndCoords.vy = startY + vVel.vy;
-        const Uint32 startZ = mPos.vz;
+        const u32 startZ = mPos.vz;
         line_info.EndCoords.vz = startZ + vVel.vz;
         copyVector(&line_info.StartCoords, &mPos);
         M3dColij_InitLineInfo(&line_info);
@@ -887,10 +844,10 @@ void CCamera::ReactToCollision() {
             if (line_info.Length == 0) {
                 line_info.Length = 1;
             }
-            const Uint32 obstruction = Camera_CollisionRatio(
+            const u32 obstruction = Camera_CollisionRatio(
                 line_info.Length, line_info.Distance);
-            int ratio = obstruction * obstruction;
-            int ang = ratio >> VelocityAngleShift;
+            s32 ratio = obstruction * obstruction;
+            s32 ang = ratio >> VelocityAngleShift;
             mColAngBuffer[VelocityRay] = ang;
         }
     }
@@ -914,7 +871,7 @@ void CCamera::ReactToCollision() {
         gte_ldopv2(&vStick);
         gte_op0();
         gte_stlvnl(&vColCheck);
-        const Uint32 velocityAngle = mColAngBuffer[VelocityRay];
+        const u32 velocityAngle = mColAngBuffer[VelocityRay];
         vColCheck.vx *= velocityAngle;
         vColCheck.vy *= velocityAngle;
         vColCheck.vz *= velocityAngle;
@@ -943,7 +900,7 @@ void CCamera::ReactToCollision() {
         ApplyMatrixLV(&mstop, &v_temp, &v_temp2);
         copyVector(&vstop, &v_temp2);
 
-        int dot_stop = CAMERA_ABS_DOT(vdown, vstop);
+        s32 dot_stop = CAMERA_ABS_DOT(vdown, vstop);
         // The camera also checks world down but discards that result.
         (void)CAMERA_ABS_DOT(vworlddown, vstop);
         if (mDownDist < 0 || dot_stop > StoppedDotLimit) {
@@ -1002,19 +959,24 @@ void CCamera::ReactToCollision() {
 /**
  * Move the camera toward its collision-adjusted desired position.
  *
- * Address:   0x8007B284
- * CCamera::MoveToDesiredPos(unsigned int)
- *
  * @param normal_slerp  Orientation interpolation used outside special modes.
  */
-void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
+void CCamera::MoveToDesiredPos(u32 normal_slerp) {
+    // The mode names survive without the on-screen camera diagnostics.
+    const char *const BigAirOverText = "big air over";
+    const char *const BigAirText = "big air";
+    const char *const ResettingText = "reseting";
+    const char *const RampingText = "ramping";
+    const char *const NormalText = "normal";
+    const char *const LooseText = "loose cam";
+
     mPrevO = mO;
 
     if (mTripod == 0) {
         CVector U;
         CVector V;
         CVector N;
-        int dot;
+        s32 dot;
 
         Utils_CalcUnit(N, mFocusPos - mTripodPos);
 
@@ -1083,13 +1045,13 @@ void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
 
     CVector old_pos;
     CVector Dist;
-    int Spd;
-    int Frames;
-    int mph;
+    s32 Spd;
+    s32 Frames;
+    s32 mph;
     VECTOR v1;
     VECTOR v2;
-    int speed_lag_dist;
-    int temptime;
+    s32 speed_lag_dist;
+    s32 temptime;
 
     old_pos = mPos;
     Dist = mTripod->mVel;
@@ -1098,19 +1060,19 @@ void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
             PHYSICS_ON_GROUND ||
         Camera_Skater(mTripod).mPhysicsState ==
             PHYSICS_ON_RAIL) {
-        for (int i = 5; i > 0; i--) {
+        for (s32 i = 5; i > 0; i--) {
             mSpeedBuffer[i] = mSpeedBuffer[i - 1];
         }
         // Only the magnitude enters the speed history.
-        const int MaxSpeed = 100;
+        const s32 MaxSpeed = 100;
         if (Dist.Length() > MaxSpeed) {
             setVector(&Dist, MaxSpeed * ONE, 0, 0);
         }
-        mSpeedBuffer[0] = FixedVectorLength(Dist);
+        mSpeedBuffer[0] = FIXED_SQRT(Mips_CVecDotProd(&Dist, &Dist));
     }
 
     Spd = 0;
-    for (int i = 0; i < 6; i++) {
+    for (s32 i = 0; i < 6; i++) {
         Spd += mSpeedBuffer[i];
     }
 
@@ -1189,28 +1151,28 @@ void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
             }
             temptime = temptime * temptime;
             --big_air_end_timer;
-            int camera_lift = big_air_mph * 8000;
+            s32 camera_lift = big_air_mph * 8000;
             Camera_CamOffset.vy +=
                 (temptime * camera_lift) / 30;
-            int scaled_time = temptime * 75;
+            s32 scaled_time = temptime * 75;
             v1.vz += (big_air_mph * 8) * scaled_time;
         } else {
             big_air_end_timer = 0;
             if (big_air_timer >= 7) {
                 temptime = 49;
-                int camera_lift = big_air_mph * 8000;
+                s32 camera_lift = big_air_mph * 8000;
                 Camera_CamOffset.vy +=
                     (temptime * camera_lift) / 30;
-                int scaled_time = temptime * 600;
+                s32 scaled_time = temptime * 600;
                 v1.vz += scaled_time * big_air_mph;
                 ++new_hang_time;
             } else if (big_air_timer >= 0) {
                 new_hang_time = 0;
                 temptime = big_air_timer * big_air_timer;
-                int camera_lift = big_air_mph * 8000;
+                s32 camera_lift = big_air_mph * 8000;
                 Camera_CamOffset.vy +=
                     (temptime * camera_lift) / 30;
-                int scaled_time = temptime * 75;
+                s32 scaled_time = temptime * 75;
                 v1.vz += (big_air_mph * 8) * scaled_time;
             }
         }
@@ -1245,7 +1207,7 @@ void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
                 mPrevO, mDesiredO, FollowBlend, mO);
         } else {
             if (loosen_up) {
-                int loosen_slerp =
+                s32 loosen_slerp =
                     (20 - loose_cam_timer) * 13 + 51;
                 Quat_Slerp(
                     mPrevO, mDesiredO, loosen_slerp, mO);
@@ -1279,90 +1241,69 @@ void CCamera::MoveToDesiredPos(unsigned int normal_slerp) {
  * Turns the camera to a Y angle over a number of frames; not implemented, so
  * this does nothing.
  *
- * Address:   0x8007BFAC
- * CCamera::SetCamAngle(short, unsigned short)
- *
  * @param y  Requested Y-axis camera angle.
  * @param frames  Number of frames over which to turn.
  */
-void CCamera::SetCamAngle(Sint16 y, Uint16 frames) {
+void CCamera::SetCamAngle(s16 y, u16 frames) {
 }
 
 /**
  * Moves the camera to a horizontal distance over a number of frames; not
  * implemented, so this does nothing.
  *
- * Address:   0x8007BFB4
- * CCamera::SetCamXZDistance(unsigned short, unsigned short)
- *
  * @param dist Requested horizontal camera distance.
  * @param frames  Frame count.
  */
-void CCamera::SetCamXZDistance(Uint16 dist, Uint16 frames) {
+void CCamera::SetCamXZDistance(u16 dist, u16 frames) {
 }
 
 /**
  * Moves the camera to a vertical distance over a number of frames; not
  * implemented, so this does nothing.
  *
- * Address:   0x8007BFBC
- * CCamera::SetCamYDistance(short, unsigned short)
- *
  * @param dist Requested vertical camera distance.
  * @param frames  Frame count.
  */
-void CCamera::SetCamYDistance(Sint16 dist, Uint16 frames) {
+void CCamera::SetCamYDistance(s16 dist, u16 frames) {
 }
 
 /**
  * Slides the camera to a horizontal offset over a number of frames; not
  * implemented, so this does nothing.
  *
- * Address:   0x8007BFC4
- * CCamera::SetCamXOffset(short, unsigned short)
- *
  * @param offset Requested horizontal camera offset.
  * @param frames  Frame count.
  */
-void CCamera::SetCamXOffset(Sint16 offset, Uint16 frames) {
+void CCamera::SetCamXOffset(s16 offset, u16 frames) {
 }
 
 /**
  * Slides the camera to a vertical offset over a number of frames; not
  * implemented, so this does nothing.
  *
- * Address:   0x8007BFCC
- * CCamera::SetCamYOffset(short, unsigned short)
- *
  * @param offset Requested vertical camera offset.
  * @param frames  Frame count.
  */
-void CCamera::SetCamYOffset(Sint16 offset, Uint16 frames) {
+void CCamera::SetCamYOffset(s16 offset, u16 frames) {
 }
 
 /**
  * Slides the camera to a depth offset over a number of frames; not
  * implemented, so this does nothing.
  *
- * Address:   0x8007BFD4
- * CCamera::SetCamZOffset(short, unsigned short)
- *
  * @param offset Requested depth camera offset.
  * @param frames  Frame count.
  */
-void CCamera::SetCamZOffset(Sint16 offset, Uint16 frames) {
+void CCamera::SetCamZOffset(s16 offset, u16 frames) {
 }
 
 /**
  * Store a new zoom target immediately, or compute a per-frame zoom delta.
  *
- * Address:   0x8007BFDC
- * CCamera::SetZoom(unsigned short, unsigned short)
- *
  * @param zoom Target fixed-point projection zoom.
  * @param time Number of frames over which to interpolate.
  */
-void CCamera::SetZoom(Uint16 zoom, Uint16 time) {
+void CCamera::SetZoom(u16 zoom, u16 time) {
     mZoomTime = time;
     if (mZoomTime != 0) {
         mZoomIncrement = (zoom - mZoom) / mZoomTime;
@@ -1374,14 +1315,17 @@ void CCamera::SetZoom(Uint16 zoom, Uint16 time) {
 /**
  * Returns the camera's current projection zoom.
  *
- * Address:   0x8007C014
- * CCamera::GetZoom(void)
- *
  * @return Current fixed-point projection zoom.
  */
-int CCamera::GetZoom() {
+s32 CCamera::GetZoom() {
     return mZoom;
 }
+
+/** Nonzero while the camera tweak controls are enabled. */
+s32 CCamera::Tweaking = 0;
+/** Row and column of the tweak-menu cursor. */
+u16 CCamera::TweakRow = 0;
+u16 CCamera::TweakCol = 0;
 
 /** The tweak menu uses the same row order for input, labels and both poses. */
 enum {
@@ -1397,20 +1341,17 @@ enum {
  * the stick orientation row, Triangle/X, Square/Circle and R1/R2 turn the
  * selected pose's stick about X, Y and Z. On the stick length row, Triangle
  * shortens it and X lengthens it.
- *
- * Address:   0x8007C020
- * CCamera::TweakMenu(void)
  */
 void CCamera::TweakMenu() {
     enum { PoseA, PoseB };
     enum { LabelsX = 100, PoseAX = 200, PoseBX = 300, TitleY = 40, ValuesY = 50 };
     enum { StickAngleStep = 10, StickLengthStep = 10 };
-    const Uint8 gray = 200;
+    const u8 gray = 200;
 
     CamPos::DisplayLabels(LabelsX, ValuesY, gray, gray, gray);
-    Font_String(PoseAX, TitleY, CameraPoseAText, gray, gray, gray, 0);
+    Font_String(PoseAX, TitleY, "Pos A", gray, gray, gray, 0);
     mPosA.Display(PoseAX, ValuesY, 80, 0, 0);
-    Font_String(PoseBX, TitleY, CameraPoseBText, gray, gray, gray, 0);
+    Font_String(PoseBX, TitleY, "Pos B", gray, gray, gray, 0);
     mPosB.Display(PoseBX, ValuesY, 80, 0, 0);
 
     // Move between poses with the second pad.
@@ -1513,64 +1454,28 @@ void CCamera::TweakMenu() {
     }
 }
 
-// Globals
-
-/*
- * Initial camera pitch, distance and offset, and camera-list state.
- */
-int Camera_CamPitch = 54;
-int Camera_CamDist = 850;
-CVector Camera_CamOffset;
-int NumCameras = 0;
-CBody *CameraList = 0;
-unsigned int Camera_CurrentMikeCamera = 0;
-
-/** Camera-mode diagnostic labels. */
-static char CameraBigAirOverText[] = "big air over";
-static char CameraBigAirText[] = "big air";
-static char CameraResettingText[] = "reseting";
-static char CameraRampingText[] = "ramping";
-static char CameraNormalText[] = "normal";
-static char CameraLooseText[] = "loose cam";
-
-/** Nonzero while the camera tweak controls are enabled. */
-int CCamera::Tweaking = 0;
-/** Row and column of the tweak-menu cursor. */
-unsigned short CCamera::TweakRow = 0;
-unsigned short CCamera::TweakCol = 0;
-
-/** Headings used by CCamera and CamPos's debug displays. */
-static char CameraPoseAText[] = "Pos A";
-static char CameraPoseBText[] = "Pos B";
-
-/* State of CCamera::AI's debug camera tweak. */
-namespace {
-static int Released = 1;
-static int Mick_DisplayCameraValues = 1;
-static int old_GlobalZoom = UnitZoom;
-static int Mick_Select_Triggered = 0;
-static int Mick_Select_Released = 0;
-}
-
 /** Camera angles wrap after one turn of the 4096-entry sine table. */
 enum { CameraAngleMask = 4096 - 1 };
 
 /** Convert one axis of camera shake to a rotation at the current tick. */
-static inline int Camera_ShakeAngle(Sint16 amplitude, Sint16 speed, Uint32 ticks) {
-    const Uint32 phase = speed * ticks;
+static inline s32 Camera_ShakeAngle(s16 amplitude, s16 speed, u32 ticks) {
+    const u32 phase = speed * ticks;
     return amplitude * SinCosTable[phase & CameraAngleMask].Sin / ONE;
 }
 
 /**
  * Update the active camera's tracking, tweak controls, and shake response.
- *
- * Address:   0x8007C6C4
- * CCamera::AI(void)
  */
 void CCamera::AI() {
-    static int old_camYOffset;
-    static int old_camDist;
-    static int old_camPitch;
+    static s32 Released = 1;
+    static s32 Mick_DisplayCameraValues = 1;
+    static s32 old_GlobalZoom = UnitZoom;
+    static s32 Mick_Select_Triggered = 0;
+    static s32 Mick_Select_Released = 0;
+
+    static s32 old_camYOffset;
+    static s32 old_camDist;
+    static s32 old_camPitch;
 
     Camera_CurrentMikeCamera = mMikeIndex;
 
@@ -1669,7 +1574,7 @@ void CCamera::AI() {
 
     Camera_CamDist = camDist;
     Camera_CamPitch = camPitch;
-    setVector(&Camera_CamOffset, 0, Sint32(Uint32(camYOffset) * ONE), 0);
+    setVector(&Camera_CamOffset, 0, camYOffset * ONE, 0);
 
     if (GamePaused != 0) {
         if (Mick_CameraTweak == 0) {
@@ -1692,7 +1597,7 @@ void CCamera::AI() {
     if (Camera_Skater(mTripod).mInAirTimer != 0 &&
         mTripodPosYDamper != 0) {
         // The executable retains this diagnostic label with no code references.
-        static const char jumpCompensation[] = "jump compensation";
+        const char *const jumpCompensation = "jump compensation";
 
         if (mTripod->mVel.vy < 0) {
             ++jump_uptimer;
@@ -1805,16 +1710,13 @@ void CCamera::AI() {
  * frames it is taken from the first skater's facing vector.  The orientation
  * is built from the direction and the skater's up vector, then turned by
  * extra_YRot.
- *
- * Address:   0x8007D138
- * CCamera::CM_Normal(void)
  */
 void CCamera::CM_Normal() {
     CVector vUp;
     CVector vRight;
     CSVector ang1;
-    int dot_up;
-    int dot_front;
+    s32 dot_up;
+    s32 dot_front;
     CVector temp_vel = mTripodPos - mOldTripodPos;
 
     vUp = Camera_Skater(mTripod).mUp;
@@ -1920,9 +1822,6 @@ void CCamera::CM_Normal() {
 /**
  * Starts the competition intro: resets the intro timer, switches the camera
  * into competition-intro mode, and resets the competition marquee.
- *
- * Address:   0x8007D708
- * CCamera::StartCompetitionIntro(void)
  */
 void CCamera::StartCompetitionIntro() {
     mCompIntroTimer = 0;
@@ -1933,16 +1832,13 @@ void CCamera::StartCompetitionIntro() {
 /**
  * Advance the competition-intro camera and, when the intro ends, start
  * recording the run.
- *
- * Address:   0x8007D730
- * CCamera::CM_CompetitionIntro(void)
  */
 void CCamera::CM_CompetitionIntro() {
 
     if (mCompIntroTimer == 0) {
         VECTOR v1;
         VECTOR v2;
-        int speed_lag_dist;
+        s32 speed_lag_dist;
         MATRIX m;
 
         mCameraMode = CAMERAMODE_NORMAL;
@@ -1950,7 +1846,7 @@ void CCamera::CM_CompetitionIntro() {
         GSkater[0]->mVel.vy = GSkater[0]->mFront.vy * 20;
         GSkater[0]->mVel.vz = GSkater[0]->mFront.vz * 20;
 
-        int i = 0;
+        s32 i = 0;
         do {
             ++i;
             Ob_AI(&CameraList);
@@ -1993,8 +1889,8 @@ void CCamera::CM_CompetitionIntro() {
             * QFromXRot(Levels[GLevel].IntroStartAngX)
             * QFromZRot(Levels[GLevel].IntroStartAngZ);
 
-    int slerp_time =
-        (int)((mCompIntroTimer << 12) / 130u);
+    s32 slerp_time =
+        (s32)((mCompIntroTimer << 12) / 130u);
     Quat_Slerp(begin_o, end_o, slerp_time, mO);
 
     if (mCompIntroTimer >= 131u) {
@@ -2022,7 +1918,7 @@ void CCamera::CM_CompetitionIntro() {
     mPos.vy = mCompIntroEndPos.vy + offset.vy;
     mPos.vz = mCompIntroEndPos.vz + offset.vz;
 
-    int activated = 0;
+    s32 activated = 0;
     if (Pad[0].X.Pressed != 0 || Pad[1].X.Pressed != 0) {
         activated = 1;
     }
@@ -2040,9 +1936,6 @@ void CCamera::CM_CompetitionIntro() {
 /**
  * Reports whether the camera is playing the competition intro.
  *
- * Address:   0x8007DC78
- * CCamera::InCompetitionIntro(void)
- *
  * @return Nonzero while competition-intro mode is active.
  */
 bool CCamera::InCompetitionIntro() {
@@ -2056,15 +1949,12 @@ bool CCamera::InCompetitionIntro() {
  * averaged with last frame's while the tripod moves.  The orientation is
  * built from that direction and the tripod body's up vector (world up when
  * there is no tripod body), then turned by extra_YRot.
- *
- * Address:   0x8007DC8C
- * CCamera::CM_NoBigAir(void)
  */
 void CCamera::CM_NoBigAir() {
     CVector vUp;
     CVector vRight;
     CSVector ang1;
-    int dot_front;
+    s32 dot_front;
     CVector temp_vel = mTripodPos - mOldTripodPos;
 
     if (mTripod == 0) {
@@ -2076,7 +1966,7 @@ void CCamera::CM_NoBigAir() {
     CVector Down(0, ONE, 0);
     CVector Zero(0, 0, 0);
 
-    int dot_up = CAMERA_ABS_DOT(Down, vUp) >> 12;
+    s32 dot_up = CAMERA_ABS_DOT(Down, vUp) >> 12;
 
     Utils_CalcAim(ang1, Zero, temp_vel);
     CVector temp_front;
@@ -2144,17 +2034,11 @@ void CCamera::CM_NoBigAir() {
 
 /**
  * Construct a camera-pose record and its embedded quaternion values.
- *
- * Address:   0x8007E0E8
- * CamPos::(void)
  */
 CamPos::CamPos() {}
 
 /**
  * Destroy a camera-pose record and its embedded quaternion values.
- *
- * Address:   0x8007E148
- * CamPos::~CamPos()
  */
 CamPos::~CamPos() {}
 
@@ -2172,14 +2056,13 @@ enum {
     PoseOffsetZRow = TweakOffsetZ * PoseRowHeight
 };
 
+s16 yangle = 0;
+
 /**
  * Draw this camera-pose record's tracked tripod and stick values.
  * The heading reads "Follow" with the tripod body's position when the pose
  * tracks a body, or "Fixed" with its stored tripod position otherwise,
  * followed by the word "quaternion", the stick length and the stick offset.
- *
- * Address:   0x8007E18C
- * CamPos::Display(unsigned short, unsigned short, unsigned char, unsigned char, unsigned char)
  *
  * @param x  X coordinate.
  * @param y  Y coordinate of the first line.
@@ -2187,10 +2070,10 @@ enum {
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CamPos::Display(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b) {
+void CamPos::Display(u16 x, u16 y, u8 r, u8 g, u8 b) {
     if (calc_mTripod != 0) {
         Font_String(
-            x, y, CameraFollowText, r, g, b, 0);
+            x, y, "Follow", r, g, b, 0);
         Font_Number(
             x, y + PoseTripodXRow, mTripod->mPos.vx >> 12,
             r, g, b, 0);
@@ -2202,7 +2085,7 @@ void CamPos::Display(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b) {
             r, g, b, 0);
     } else {
         Font_String(
-            x, y, CameraFixedText, r, g, b, 0);
+            x, y, "Fixed", r, g, b, 0);
         Font_Number(
             x, y + PoseTripodXRow, mTripodPos.vx >> 12, r, g, b, 0);
         Font_Number(
@@ -2211,7 +2094,7 @@ void CamPos::Display(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b) {
             x, y + PoseTripodZRow, mTripodPos.vz >> 12, r, g, b, 0);
     }
     Font_String(
-        x, y + PoseOrientationRow, CameraQuaternionText, r, g, b, 0);
+        x, y + PoseOrientationRow, "quaternion", r, g, b, 0);
     Font_Number(
         x, y + PoseStickLengthRow, mStickLength, r, g, b, 0);
     Font_Number(
@@ -2226,41 +2109,24 @@ void CamPos::Display(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b) {
  * Draw the static headings for the camera position debug readout;
  * CamPos::Display prints the matching numeric values.
  *
- * Address:   0x8007E3E8
- * CamPos::DisplayLabels(unsigned short, unsigned short, unsigned char, unsigned char, unsigned char)
- *
  * @param x  X coordinate.
  * @param y  Y coordinate.
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CamPos::DisplayLabels(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b) {
-    Font_String(x, y, CameraTripodText, r, g, b, 0);
-    const Uint16 x2 = x + 20;
-    Font_String(x2, y + PoseTripodXRow, CameraXText, r, g, b, 0);
-    Font_String(x2, y + PoseTripodYRow, CameraYText, r, g, b, 0);
-    Font_String(x2, y + PoseTripodZRow, CameraZText, r, g, b, 0);
-    Font_String(x, y + PoseOrientationRow, CameraStickOrientationText, r, g, b, 0);
-    Font_String(x, y + PoseStickLengthRow, CameraStickLengthText, r, g, b, 0);
-    Font_String(x, y + PoseStickOffsetRow, CameraStickOffsetText, r, g, b, 0);
-    Font_String(x2, y + PoseOffsetXRow, CameraXText, r, g, b, 0);
-    Font_String(x2, y + PoseOffsetYRow, CameraYText, r, g, b, 0);
-    Font_String(x2, y + PoseOffsetZRow, CameraZText, r, g, b, 0);
+void CamPos::DisplayLabels(u16 x, u16 y, u8 r, u8 g, u8 b) {
+    Font_String(x, y, "Tripod", r, g, b, 0);
+    const u16 x2 = x + 20;
+    Font_String(x2, y + PoseTripodXRow, "x", r, g, b, 0);
+    Font_String(x2, y + PoseTripodYRow, "y", r, g, b, 0);
+    Font_String(x2, y + PoseTripodZRow, "z", r, g, b, 0);
+    Font_String(x, y + PoseOrientationRow, "Stick O", r, g, b, 0);
+    Font_String(x, y + PoseStickLengthRow, "Stick Length", r, g, b, 0);
+    Font_String(x, y + PoseStickOffsetRow, "Stick Offset", r, g, b, 0);
+    Font_String(x2, y + PoseOffsetXRow, "x", r, g, b, 0);
+    Font_String(x2, y + PoseOffsetYRow, "y", r, g, b, 0);
+    Font_String(x2, y + PoseOffsetZRow, "z", r, g, b, 0);
 }
 
-short yangle = 0;
-
-static char CameraFollowText[] = "Follow";
-static char CameraFixedText[] = "Fixed";
-static char CameraQuaternionText[] = "quaternion";
-static char CameraTripodText[] = "Tripod";
-static char CameraXText[] = "x";
-static char CameraYText[] = "y";
-static char CameraZText[] = "z";
-static char CameraStickOrientationText[] = "Stick O";
-static char CameraStickLengthText[] = "Stick Length";
-static char CameraStickOffsetText[] = "Stick Offset";
-
 // Destroys the file's static objects.
-// Address:   0x8007E5EC

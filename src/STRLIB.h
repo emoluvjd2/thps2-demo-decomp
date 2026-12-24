@@ -1,6 +1,8 @@
 #ifndef STRLIB_H
 #define STRLIB_H
 
+#include "TYPES.h"
+
 /** Finds the first occurrence of a substring, or null when it is absent. */
 char *strstr(char *pHay, char *pNeedle);
 
@@ -8,6 +10,6 @@ char *strstr(char *pHay, char *pNeedle);
 void LowerCase(char *p);
 
 /** Reports whether the current character is a space or horizontal tab. */
-int WhiteSpace(char *p);
+s32 WhiteSpace(char *p);
 
 #endif // STRLIB_H

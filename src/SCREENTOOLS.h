@@ -3,48 +3,47 @@
 #ifndef SCREENTOOLS_INC_H
 #define SCREENTOOLS_INC_H
 
-#include "globals.h"
+#include "TYPES.h"
+#include "CCLASS.h"
 #include "FONTTOOLS.h"
-#include "FRONTPRE.h"
-
-struct Sprite2;
+#include "IMAGE.h"
 
 /** Base drawable of the front-end screen hierarchy. */
 struct ScreenElement : CClass {
-    ScreenElement(int homeX, int homeY, int screenX, int screenY);
+    ScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~ScreenElement();
     /** Advance this element toward its home position. */
     virtual void update();
     /** Draw this element at the supplied parent offset. */
-    virtual void draw(int x, int y) = 0;
+    virtual void draw(s32 x, s32 y) = 0;
     /** Return this element's drawable width. */
-    virtual int width();
+    virtual s32 width();
     /** Notify this element that its displayed content changed. */
     virtual void refresh();
     /** Return the current screen-space X coordinate. */
-    int GetScreenX();
+    s32 GetScreenX();
     /** Return the current screen-space Y coordinate. */
-    int GetScreenY();
+    s32 GetScreenY();
     /** Move the screen-space X coordinate directly to its home position. */
     void SnapToHomeX();
 
-    int mHomeX;
-    int mHomeY;
-    int mDrawFirst;
-    int mHide;
-    int mDelay;
+    s32 mHomeX;
+    s32 mHomeY;
+    s32 mDrawFirst;
+    s32 mHide;
+    s32 mDelay;
     bool mAtHome;
-    int mScreenX;
-    int mScreenY;
+    s32 mScreenX;
+    s32 mScreenY;
 };
 
 /** Text-bearing screen element. */
 struct TextScreenElement : ScreenElement {
     TextScreenElement(char *text, Font *font,
-                      int homeX, int homeY, int screenX, int screenY);
+                      s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~TextScreenElement();
-    void draw(int x, int y);
-    int width();
+    void draw(s32 x, s32 y);
+    s32 width();
     /** Replace the owned display string with a copy of the supplied text. */
     void setString(char *text);
 
@@ -54,26 +53,26 @@ struct TextScreenElement : ScreenElement {
 
 /** Sprite-bearing screen element. */
 struct SpriteScreenElement : ScreenElement {
-    SpriteScreenElement(char *fileName, int homeX, int homeY,
-                        int screenX, int screenY, int justY, int justX);
+    SpriteScreenElement(char *fileName, s32 homeX, s32 homeY,
+                        s32 screenX, s32 screenY, s32 justY, s32 justX);
     ~SpriteScreenElement();
-    void draw(int x, int y);
-    int width();
+    void draw(s32 x, s32 y);
+    s32 width();
 
     Sprite2 *mSprite;
 };
 
 /** Fixed-capacity element list used by composite front-end screens. */
 struct ScreenElementList : ScreenElement {
-    ScreenElementList(int homeX, int homeY, int screenX, int screenY);
+    ScreenElementList(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~ScreenElementList();
     void update();
-    void draw(int x, int y);
+    void draw(s32 x, s32 y);
     /** Add one element to the first unused list slot. */
     void addItem(ScreenElement *element);
 
     ScreenElement *mpItem[16];
-    int mCount;
+    s32 mCount;
 };
 
 #endif // SCREENTOOLS_INC_H

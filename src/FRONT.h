@@ -2,12 +2,14 @@
 #ifndef FRONT_INC_H
 #define FRONT_INC_H
 
+#include "TYPES.h"
+
 struct SLevel;
 struct SPreferences;
 struct SSaveGame;
 
 /** Whether gameplay is currently paused by the front end. */
-extern int GamePaused; // 0x800D8C94
+extern s32 GamePaused;
 
 /** Memory-card payload selected by the front end. */
 enum ELoadAction
@@ -124,7 +126,7 @@ enum EMemCardState
 void Front_PrintDemo(void);
 
 /** Show a full-screen image briefly; the int result is never set. */
-int Front_DisplayScreen(char *name);
+s32 Front_DisplayScreen(char *name);
 
 /** Clear video memory to black. */
 void Front_ClearScreen(void);
@@ -172,8 +174,8 @@ void Front_SaveGameState(void);
 void Front_LoadGame(SSaveGame *game);
 
 /** Decode the shared front-end button actions for one frame. */
-void Front_GetButtons(int &activated, int &goBack, int &anyButton,
-                      int &start);
+void Front_GetButtons(s32 &activated, s32 &goBack, s32 &anyButton,
+                      s32 &start);
 
 /** Select which payload the memory-card loader should read. */
 void Front_SetLoadAction(ELoadAction LoadAction);
@@ -188,7 +190,7 @@ void Front_SetSJISName(char *SJISName);
 EPausedStatus Front_MemCardUpdate(void);
 
 /** Initialize the memory-card menus for one save or load operation. */
-void Front_InitMemCardMenus(int Resolution, EMemCardState StartState,
+void Front_InitMemCardMenus(s32 Resolution, EMemCardState StartState,
                             EPausedStatus ReturnToState);
 
 /** Draw the active low-resolution memory-card menu. */
@@ -201,7 +203,7 @@ void Front_ClearGVideoRestartData(void);
 void ClearSoftReset(void);
 
 /** Tell the loading screen which level is about to load; does nothing. */
-void LoadingScreen_SetCurrentLevel(int level, int mode, int unused);
+void LoadingScreen_SetCurrentLevel(s32 level, s32 mode, s32 unused);
 
 /** Run the loading screen; does nothing. */
 void LoadingScreen_Main(void);
@@ -210,7 +212,7 @@ void LoadingScreen_Main(void);
 void Horse_Reset(void);
 
 /** Draw both players' HORSE words with the letter counts in pNumLetters. */
-void Horse_DisplayWords(int *pNumLetters);
+void Horse_DisplayWords(s32 *pNumLetters);
 
 /** Return true during a single-player competition. */
 bool InCompetition(void);

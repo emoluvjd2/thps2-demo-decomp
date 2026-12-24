@@ -2,12 +2,14 @@
 #ifndef POWERUP_INC_H
 #define POWERUP_INC_H
 
+#include "TYPES.h"
+
 struct CPowerUp;
 struct CBody;
 struct CVector;
 
 /** Head of the intrusive list containing every active power-up body. */
-extern CBody *PowerUpList; // 0x800D94DC
+extern CBody *PowerUpList;
 
 /** Flags accepted by the CPowerUp constructor. */
 enum PowerUpCreationFlag {
@@ -18,7 +20,7 @@ enum PowerUpCreationFlag {
 
 /** Allocate and construct one world power-up. */
 CPowerUp *PowerUp_Create(
-    unsigned short Type, const CVector &Pos, unsigned int Flags,
-    int LifeTime, CVector &Vel);
+    u16 Type, const CVector &Pos, u32 Flags,
+    s32 LifeTime, CVector &Vel);
 
 #endif // POWERUP_INC_H

@@ -16,10 +16,22 @@
 #define gte_ldmac2(value) __asm__ volatile ("mtc2 %0, $26" : : "r"(value))
 #define gte_ldmac3(value) __asm__ volatile ("mtc2 %0, $27" : : "r"(value))
 
-// The MAC registers retain the full results before IR saturation.
-#define gte_stmac1(value) __asm__ volatile ("mfc2 %0, $25" : "=r"(value))
-#define gte_stmac2(value) __asm__ volatile ("mfc2 %0, $26" : "=r"(value))
-#define gte_stmac3(value) __asm__ volatile ("mfc2 %0, $27" : "=r"(value))
+/**
+ * Store the low halves of MAC1-3 in a short vector. This follows the SDK's
+ * gte_stsv, which stores IR1-3 and so saturates. The demo's only use reads
+ * through $8-$10, and the compiler keeps its own values out of them.
+ */
+#define gte_stmacsv(r0) \
+    __asm__ volatile ( \
+        "mfc2 $8, $25;" \
+        "mfc2 $9, $26;" \
+        "mfc2 $10, $27;" \
+        "sh $8, 0(%0);" \
+        "sh $9, 2(%0);" \
+        "sh $10, 4(%0)" \
+        : \
+        : "r"(r0) \
+        : "$8", "$9", "$10", "memory")
 
 #define gte_ldlvnl(v) \
     __asm__ volatile ( \

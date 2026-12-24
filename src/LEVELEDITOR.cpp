@@ -1,11 +1,12 @@
 // LEVELEDITOR.cpp -- Level editor: main loop, LevelEditor, piece SelectManager,
 // EditorCamera and placement Cursor
-// Object: LEVELEDITOR.CPP, text 0x80082F4C-0x80087600
 
+#include "TYPES.h"
+#include "globals.h"
 #include "CITEM.h"
 #include "CBODY.h"
 #include "SFX.h"
-#include "LEVELGEN.h"
+#include "SOUNDLEVELS.h"
 #include "MAIN.h"
 #include "M3D.h"
 #include "EDITORPIECES.h"
@@ -13,6 +14,8 @@
 #include "PAD.h"
 #include "PSXREGION.h"
 #include "PSXFILE.h"
+#include "M3DFACE.h"
+#include "MODELBOUNDS.h"
 #include "SCREENTOOLS.h"
 #include "PROMPTSCREENELEMENT.h"
 #include <STDDEF.H>
@@ -41,84 +44,14 @@
 #include "RCOSSIN.h"
 #include "FRONTEND2.h"
 
-// Types
-
-class SelectManager;
-
-/**
- * The level-editor cursor: the piece models being placed, the model sort
- * list, grid position and footprint, and screen/camera interpolation state.
- */
-struct Cursor : CClass {
-    struct CursorModel Models[4];
-    EditorOutModel *SortList[1200];
-    int LatestModel;
-    signed char CameraDirX;
-    signed char CameraDirZ;
-    bool ResortGrid;
-    int Piece;
-    int Rot;
-    int XRot;
-    int YRot;
-    int ZRot;
-    int WRot;
-    int HRot;
-    int LRot;
-    int X;
-    int Y;
-    int Z;
-    int W;
-    int H;
-    int L;
-    int StartAngle;
-    int TargetAngle;
-    int StartScreenX;
-    int StartScreenZ;
-    int TargetScreenX;
-    int TargetScreenZ;
-    int Gradient;
-    bool NewLocation;
-    int CameraX;
-    int CameraZ;
-    int StartCameraX;
-    int StartCameraZ;
-    int TargetCameraX;
-    int TargetCameraZ;
-    int Angle;
-    int ScreenX;
-    int ScreenY;
-    int ScreenZ;
-    struct LevelGenerator *Ed;
-    SVector CamVect;
-
-    Cursor(struct LevelGenerator &ed);
-    ~Cursor();
-    bool SetPiece(int piece);
-    void Rotate(int dir);
-    bool Move(int x, int y, int z);
-    bool Move(int dir);
-    void SetPosition();
-    void Update();
-    void Draw();
-    bool Stamp();
-    bool Remove();
-    void WireframeCollidingPieces(bool);
-    void PushbackPieces(bool);
-    void AddSortModel(struct EditorOutModel *new_model);
-    void SortModels();
-    void SetCameraTargetVector(SVector camera);
-};
-
-// Externals
-
 #define EditorSine(angle) \
-    (SinCosTable[(angle) & 0xfff].Sin)
+    (SinCosTable[(angle) & SinCosAngleMask].Sin)
 #define EditorCosine(angle) \
-    (SinCosTable[(angle) & 0xfff].Cos)
+    (SinCosTable[(angle) & SinCosAngleMask].Cos)
 /** Active theme index used while rebuilding a generated level. */
-int GenerateThemeNumber = 0;
+s32 GenerateThemeNumber = 0;
 bool GenerateLevel;
-int PiecesRemaining;
+s32 PiecesRemaining;
 
 /**
  * A new demo park starts with 48 points. Large pieces cost two points
@@ -129,15 +62,10 @@ enum {
     DoubleCostMinFaces = 37
 };
 
-// Functions
-
 /**
  * Runs the park editor from the front end: creates a LevelEditor, then each
  * frame keeps the front-end music loop going and draws and updates the
  * editor until Update reports that the player has left, and destroys it.
- *
- * Address:   0x80082F4C
- * LevelEditor_Main(void)
  */
 void LevelEditor_Main(void)
 {
@@ -152,9 +80,6 @@ void LevelEditor_Main(void)
 
 /**
  * Construct a level-editor session and its owned editor subsystems.
- *
- * Address:   0x80082FC8
- * LevelEditor::LevelEditor(void)
  */
 LevelEditor::LevelEditor()
 {
@@ -175,39 +100,26 @@ LevelEditor::LevelEditor()
     }
     GenerateLevel = 0;
 
-    void *obj;
-    obj = new SelectManager;
-    {
-        int theme = GenerateThemeNumber;
-        this->PieceManager = (SelectManager *)obj;
-        this->PieceManager->SetTheme(theme);
-    }
+    this->PieceManager = new SelectManager;
+    this->PieceManager->SetTheme(GenerateThemeNumber);
 
-    obj = new LevelGenerator(false);
-    int theme = GenerateThemeNumber;
-    this->Gen = (LevelGenerator *)obj;
-    sprintf(theme_name, "SkEd%d", theme + 1);
+    this->Gen = new LevelGenerator(false);
+    sprintf(theme_name, "SkEd%d", GenerateThemeNumber + 1);
     this->Gen->LoadModels(theme_name);
     this->Gen->CreatePSX(&this->mRegion, true);
-    int region = this->mRegion;
-    this->pItemList = PSXFile_Items(PSXRegion[region].pPSX);
-    printf("mRegion is %d\n", region);
+    this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
+    printf("mRegion is %d\n", this->mRegion);
 
-    obj = new EditorCamera;
-    this->mCamera = (EditorCamera *)obj;
+    this->mCamera = new EditorCamera;
 
-    obj = new Cursor(*this->Gen);
-    this->mCursor = (Cursor *)obj;
+    this->mCursor = new Cursor(*this->Gen);
 
-    {
-        int pidx = this->PieceManager->GetPieceIndex();
-        this->mCursor->SetPiece(pidx);
-    }
+    this->mCursor->SetPiece(this->PieceManager->GetPieceIndex());
     this->mCursor->SetCameraTargetVector(
         this->mCamera->GetCameraTargetVector());
 
-    this->mViewPort.xR = 512;
-    this->mViewPort.yB = 240;
+    this->mViewPort.xR = DbScreenWidth;
+    this->mViewPort.yB = DbScreenHeight;
     this->mViewPort.xL = 0;
     this->mViewPort.yT = 0;
     this->mViewPort.Hither = 10;
@@ -221,37 +133,14 @@ LevelEditor::LevelEditor()
 /**
  * Tear down the editor's camera, cursor, level generator and piece selector,
  * unload editor resources, and reset the viewport and pushback state.
- *
- * Address:   0x800831D4
- * LevelEditor::~LevelEditor()
  */
 LevelEditor::~LevelEditor()
 {
-    ::CClass *obj = this->mCamera;
-    if (obj != 0)
-    {
-        delete obj;
-    }
-
-    obj = this->mCursor;
-    if (obj != 0)
-    {
-        delete obj;
-    }
-
+    delete this->mCamera;
+    delete this->mCursor;
     LevelGenerator::UnloadOutPSX(true);
-
-    obj = this->Gen;
-    if (obj != 0)
-    {
-        delete obj;
-    }
-
-    obj = this->PieceManager;
-    if (obj != 0)
-    {
-        delete obj;
-    }
+    delete this->Gen;
+    delete this->PieceManager;
 
     FontManager::UnloadFont("ingame1.fnt");
     M3d_OTPushback = 0;
@@ -261,9 +150,6 @@ LevelEditor::~LevelEditor()
 
 /**
  * Draw the level editor and its active menu, cursor, and scene.
- *
- * Address:   0x800832E8
- * LevelEditor::Draw(void)
  */
 void LevelEditor::Draw()
 {
@@ -311,14 +197,11 @@ void LevelEditor::Draw()
  * updated, the frame waits for drawing to finish and for two vblanks since
  * the last frame, and the controllers are read.
  *
- * Address:   0x8008342C
- * LevelEditor::Update(void)
- *
  * @return One when the editor is leaving, otherwise zero.
  */
 bool LevelEditor::Update()
 {
-    int new_time;
+    s32 new_time;
 
     this->UpdateMenu();
     if (this->MenuState == DONE)
@@ -394,9 +277,6 @@ bool LevelEditor::Update()
 /**
  * Handle the editor controller buttons, piece/category selection, placement,
  * removal, and directional cursor movement.
- *
- * Address:   0x80083634
- * LevelEditor::HandleInput(void)
  */
 void LevelEditor::HandleInput()
 {
@@ -426,12 +306,12 @@ void LevelEditor::HandleInput()
         Pad[0].X.Triggered = 0;
         if (this->mCursor->Stamp() != 0)
         {
-            SFX_PlayX(234, 0x2000, 0);
+            SFX_PlayX(234, MenuSoundVolume, 0);
             this->Gen->CreatePSX(&this->mRegion, false);
         }
         else
         {
-            SFX_PlayX(146, 0x2000, 0);
+            SFX_PlayX(146, MenuSoundVolume, 0);
         }
         this->mCursor->ResortGrid = true;
         this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
@@ -442,12 +322,12 @@ void LevelEditor::HandleInput()
         Pad[0].Triangle.Triggered = 0;
         if (this->mCursor->Remove() != 0)
         {
-            SFX_PlayX(147, 0x2000, 0);
+            SFX_PlayX(147, MenuSoundVolume, 0);
             this->Gen->CreatePSX(&this->mRegion, false);
         }
         else
         {
-            SFX_PlayX(146, 0x2000, 0);
+            SFX_PlayX(146, MenuSoundVolume, 0);
         }
         this->mCursor->ResortGrid = true;
         this->pItemList = PSXFile_Items(PSXRegion[this->mRegion].pPSX);
@@ -485,7 +365,7 @@ void LevelEditor::HandleInput()
             this->PieceManager->GetPieceIndex());
     }
 
-    int press = -1;
+    s32 press = -1;
     if ((Pad[0].Left.Pressed != 0 && this->mPadWait == 0) ||
         Pad[0].Left.Triggered != 0)
     {
@@ -539,9 +419,6 @@ void LevelEditor::HandleInput()
 
 /**
  * Clear the level editor's menu state.
- *
- * Address:   0x80083A58
- * LevelEditor::CreateMenu(void)
  */
 void LevelEditor::CreateMenu()
 {
@@ -555,217 +432,182 @@ void LevelEditor::CreateMenu()
  * The demo makes Save, Load and the last two themes unselectable.
  * The load handler still accepts park0.prk through park9.prk. Confirming
  * a save returns to the editor without writing the file.
- *
- * Address:   0x80083A68
- * LevelEditor::UpdateMenu(void)
  */
 void LevelEditor::UpdateMenu()
 {
-    LevelEditor *editor = this;
-    switch (editor->MenuState)
+    // The wrapper returns command IDs, independent of their displayed order
+    // and of the editor's EnumMenuState values.
+    enum { CmdQuit, CmdSave, CmdContinue, CmdLoad, CmdPlay, CmdTheme };
+    enum { Prompt = -1, Yes, No };
+    enum { ParkSlots = 10 };
+    switch (MenuState)
     {
     case NOTHING:
         if (Pad[0].Start.Triggered != 0)
         {
             Pad[0].Start.Triggered = 0;
-            editor->LastMenuState = NOTHING;
-            editor->MenuState = MAIN;
+            LastMenuState = NOTHING;
+            MenuState = MAIN;
         }
-        goto update_menu;
+        break;
 
     case MAIN:
-    {
-        if (editor->Wrapper == 0)
+        if (Wrapper == 0)
         {
             char *names[6] = {
                 "CONTINUE", "PLAY", "SET THEME", "SAVE", "LOAD", "QUIT"
             };
-            int ids[6] = {2, 4, 5, 1, 3, 0};
+            s32 ids[6] = {
+                CmdContinue, CmdPlay, CmdTheme, CmdSave, CmdLoad, CmdQuit
+            };
 
-            TextMenuWrapper *wrapper = new TextMenuWrapper(
+            Wrapper = new TextMenuWrapper(
                 names, ids, 6,
                 "ingame1.fnt", false);
-            editor->Wrapper = wrapper;
-            editor->Wrapper->ItemList[3]->Selectable = 0;
-            editor->Wrapper->ItemList[4]->Selectable = 0;
-            goto update_menu;
+            Wrapper->ItemList[3]->Selectable = 0;
+            Wrapper->ItemList[4]->Selectable = 0;
         }
-
-        if (editor->Wrapper->TestComplete() == 0)
+        else if (Wrapper->TestComplete() != 0)
         {
-            goto update_menu;
+            LastMenuState = MAIN;
+            switch (Wrapper->GetHighlightedId())
+            {
+            case CmdQuit:
+                MenuState = VERIFY_CHOICE;
+                break;
+            case CmdSave:
+                MenuState = SAVE;
+                break;
+            case CmdLoad:
+                MenuState = LOAD;
+                break;
+            case CmdContinue:
+            default:
+                MenuState = NOTHING;
+                break;
+            case CmdPlay:
+                MenuState = DONE;
+                GenerateLevel = true;
+                break;
+            case CmdTheme:
+                MenuState = SET_THEME;
+                break;
+            }
+            delete Wrapper;
+            Wrapper = 0;
         }
-
-        editor->LastMenuState = MAIN;
-        EnumMenuState next_state;
-        switch (editor->Wrapper->GetHighlightedId())
-        {
-        case 0:
-            next_state = VERIFY_CHOICE;
-            break;
-        case 1:
-            next_state = SAVE;
-            break;
-        case 3:
-            next_state = LOAD;
-            break;
-        case 4:
-            editor->MenuState = DONE;
-            GenerateLevel = true;
-            goto destroy_main_menu;
-        case 5:
-            next_state = SET_THEME;
-            break;
-        default:
-            editor->MenuState = NOTHING;
-            goto destroy_main_menu;
-        }
-        editor->MenuState = next_state;
-destroy_main_menu:
-        if (editor->Wrapper != 0)
-        {
-            TextMenuWrapper *wrapper = editor->Wrapper;
-            delete wrapper;
-        }
-        editor->Wrapper = 0;
         break;
-    }
 
     case SAVE:
-        if (editor->Wrapper == 0)
+        if (Wrapper == 0)
         {
-            char names[10][2];
-            char *name_ptrs[10];
-            int ids[10];
+            char names[ParkSlots][2];
+            char *name_ptrs[ParkSlots];
+            s32 ids[ParkSlots];
 
-            for (int i = 0; i < 10; i++)
+            for (s32 i = 0; i < ParkSlots; i++)
             {
                 sprintf(names[i], "%d", i);
                 name_ptrs[i] = names[i];
                 ids[i] = i;
             }
 
-            TextMenuWrapper *wrapper = new TextMenuWrapper(
-                name_ptrs, ids, 10,
+            Wrapper = new TextMenuWrapper(
+                name_ptrs, ids, ParkSlots,
                 "ingame1.fnt", true);
-            editor->Wrapper = wrapper;
         }
-        else if (editor->Wrapper->TestComplete() != 0)
+        else if (Wrapper->TestComplete() != 0)
         {
-            editor->LastMenuState = SAVE;
-            int id = editor->Wrapper->GetHighlightedId();
-            if (id >= 0 && id < 10)
+            LastMenuState = SAVE;
+            s32 id = Wrapper->GetHighlightedId();
+            if (id >= 0 && id < ParkSlots)
             {
-                sprintf(editor->SaveName, "park%d.prk", id);
-                editor->MenuState = VERIFY_CHOICE;
+                sprintf(SaveName, "park%d.prk", id);
+                MenuState = VERIFY_CHOICE;
             }
             else
             {
-                editor->MenuState = MAIN;
+                MenuState = MAIN;
             }
-            if (editor->Wrapper != 0)
-            {
-                TextMenuWrapper *wrapper = editor->Wrapper;
-                delete wrapper;
-            }
-            editor->Wrapper = 0;
+            delete Wrapper;
+            Wrapper = 0;
         }
         break;
 
     case LOAD:
-        if (editor->Wrapper == 0)
+        if (Wrapper == 0)
         {
-            char names[10][2];
-            char *name_ptrs[10];
-            int ids[10];
+            char names[ParkSlots][2];
+            char *name_ptrs[ParkSlots];
+            s32 ids[ParkSlots];
 
-            for (int i = 0; i < 10; i++)
+            for (s32 i = 0; i < ParkSlots; i++)
             {
                 sprintf(names[i], "%d", i);
                 name_ptrs[i] = names[i];
                 ids[i] = i;
             }
 
-            TextMenuWrapper *wrapper = new TextMenuWrapper(
-                name_ptrs, ids, 10,
+            Wrapper = new TextMenuWrapper(
+                name_ptrs, ids, ParkSlots,
                 "ingame1.fnt", true);
-            editor->Wrapper = wrapper;
-            goto update_menu;
         }
-
-        if (editor->Wrapper->TestComplete() == 0)
+        else if (Wrapper->TestComplete() != 0)
         {
-            goto update_menu;
-        }
-
-        editor->LastMenuState = LOAD;
-        {
-            int id = editor->Wrapper->GetHighlightedId();
-            if (id >= 0 && id < 10)
+            LastMenuState = LOAD;
+            s32 id = Wrapper->GetHighlightedId();
+            if (id >= 0 && id < ParkSlots)
             {
                 char load_name[14];
                 sprintf(load_name, "park%d.prk", id);
                 LevelGenerator::LoadMap(load_name);
-                editor->MenuState = NOTHING;
-                editor->DidLoad = true;
+                MenuState = NOTHING;
+                DidLoad = true;
             }
             else
             {
-                editor->MenuState = MAIN;
+                MenuState = MAIN;
             }
+            delete Wrapper;
+            Wrapper = 0;
         }
-        if (editor->Wrapper != 0)
-        {
-            TextMenuWrapper *wrapper = editor->Wrapper;
-            delete wrapper;
-        }
-        editor->Wrapper = 0;
         break;
 
     case DONE:
-        goto update_menu;
+        break;
 
     case SET_THEME:
-        if (editor->Wrapper == 0)
+        if (Wrapper == 0)
         {
             char *names[4] = {
                 "THEME ONE", "THEME TWO", "THEME THREE", "THEME FOUR"
             };
-            int ids[4] = {0, 1, 2, 3};
+            s32 ids[4] = {0, 1, 2, 3};
 
-            TextMenuWrapper *wrapper = new TextMenuWrapper(
+            Wrapper = new TextMenuWrapper(
                 names, ids, 4,
                 "ingame1.fnt", false);
-            editor->Wrapper = wrapper;
-            editor->Wrapper->ItemList[2]->Selectable = 0;
-            editor->Wrapper->ItemList[3]->Selectable = 0;
-            goto update_menu;
+            Wrapper->ItemList[2]->Selectable = 0;
+            Wrapper->ItemList[3]->Selectable = 0;
         }
-
-        if (editor->Wrapper->TestComplete() == 0)
+        else if (Wrapper->TestComplete() != 0)
         {
-            goto update_menu;
+            LastMenuState = SET_THEME;
+            NewTheme = Wrapper->GetHighlightedId();
+            MenuState = NOTHING;
+            delete Wrapper;
+            Wrapper = 0;
         }
-
-        editor->LastMenuState = SET_THEME;
-        editor->NewTheme = editor->Wrapper->GetHighlightedId();
-        editor->MenuState = NOTHING;
-        if (editor->Wrapper != 0)
-        {
-            TextMenuWrapper *wrapper = editor->Wrapper;
-            delete wrapper;
-        }
-        editor->Wrapper = 0;
         break;
 
     case VERIFY_CHOICE:
-        if (editor->Wrapper == 0)
+        if (Wrapper == 0)
         {
             char *names[3] = {"", "YES", "NO"};
-            int ids[3] = {-1, 0, 1};
+            s32 ids[3] = {Prompt, Yes, No};
             char title[30];
 
-            if (editor->LastMenuState == SAVE)
+            if (LastMenuState == SAVE)
             {
                 sprintf(title, "save over this file?");
             }
@@ -775,69 +617,53 @@ destroy_main_menu:
             }
             names[0] = title;
 
-            TextMenuWrapper *wrapper = new TextMenuWrapper(
+            Wrapper = new TextMenuWrapper(
                 names, ids, 3,
                 "ingame1.fnt", false);
-            editor->Wrapper = wrapper;
-            editor->Wrapper->Menu->setHighlighted(1);
+            Wrapper->Menu->setHighlighted(1);
 
-            editor->Wrapper->Menu->activate();
-            goto update_menu;
+            Wrapper->Menu->activate();
         }
-
-        if (editor->Wrapper->TestComplete() == 0)
+        else if (Wrapper->TestComplete() != 0)
         {
-            goto update_menu;
-        }
-
-        {
-            int id = editor->Wrapper->GetHighlightedId();
-            if (id == 1 || id == -1)
+            s32 id = Wrapper->GetHighlightedId();
+            if (id == No || id == Prompt)
             {
-                editor->MenuState = NOTHING;
+                MenuState = NOTHING;
             }
             else
             {
-                if (editor->LastMenuState != MAIN)
+                if (LastMenuState != MAIN)
                 {
-                    if (editor->LastMenuState == SAVE)
+                    if (LastMenuState == SAVE)
                     {
-                        editor->MenuState = NOTHING;
+                        MenuState = NOTHING;
                     }
                 }
                 else
                 {
-                    editor->MenuState = DONE;
+                    MenuState = DONE;
                 }
             }
+            delete Wrapper;
+            Wrapper = 0;
         }
-        if (editor->Wrapper != 0)
-        {
-            TextMenuWrapper *wrapper = editor->Wrapper;
-            delete wrapper;
-        }
-        editor->Wrapper = 0;
         break;
     }
 
-update_menu:
-    if (editor->Wrapper != 0)
+    if (Wrapper != 0)
     {
-        TextMenuWrapper *wrapper = editor->Wrapper;
-        wrapper->HandleInput();
+        Wrapper->HandleInput();
     }
 }
 
 /**
  * Builds the editor's category/piece selector, loads its fonts and arrows,
  * and creates the four controller-prompt elements.
- *
- * Address:   0x80084144
- * SelectManager::SelectManager(void)
  */
 SelectManager::SelectManager()
 {
-    int i = 0;
+    s32 i = 0;
     while (PieceMap[i].map[0] != EditorPieceUnavailable)
     {
         i++;
@@ -913,47 +739,22 @@ SelectManager::SelectManager()
 /**
  * Unloads the selector's font and deletes its arrow buttons and controller
  * prompts.
- *
- * Address:   0x800844CC
- * SelectManager::~SelectManager()
  */
 SelectManager::~SelectManager()
 {
     FontManager::UnloadFont("s2park1.fnt");
 
-    CClass *obj = LeftButton;
-    if (obj != 0)
+    delete LeftButton;
+    delete RightButton;
+    for (s32 i = 0; i < 4; ++i)
     {
-        delete obj;
+        delete PromptItem[i];
     }
-
-    obj = RightButton;
-    if (obj != 0)
-    {
-        delete obj;
-    }
-
-    int i = 0;
-    ScreenElement **slot = PromptItem;
-    do
-    {
-        CClass *item = *slot;
-        if (item != 0)
-        {
-            delete item;
-        }
-        i++;
-        slot++;
-    } while (i < 4);
-
 }
 
 /**
  * Draws the category and piece labels, the scrolling window background, its
  * navigation buttons, and the four controller prompts.
- *
- * Address:   0x800845DC
- * SelectManager::Draw(void)
  */
 void SelectManager::Draw()
 {
@@ -994,23 +795,23 @@ void SelectManager::Draw()
     }
 
     POLY_F4 *Poly = (POLY_F4 *)pPoly;
-    pPoly = (unsigned int *)(Poly + 1);
+    pPoly += sizeof(*Poly) / sizeof(*pPoly);
     setPolyF4(Poly);
     setRGB0(Poly, 60, 60, 60);
     setXY4(Poly,
            0, this->WindowTop,
-           512, this->WindowTop,
+           DbScreenWidth, this->WindowTop,
            0, this->WindowTop + this->WindowHeight,
-           512, this->WindowTop + this->WindowHeight);
+           DbScreenWidth, this->WindowTop + this->WindowHeight);
     setSemiTrans(Poly, 1);
 
-    int tpage = GetTPage(2, 2, 0, 0);
+    s32 tpage = GetTPage(2, 2, 0, 0);
     DR_MODE *dr = (DR_MODE *)pPoly;
-    pPoly = (unsigned int *)(dr + 1);
+    pPoly += sizeof(*dr) / sizeof(*pPoly);
     SetDrawMode(dr, 0, 1, tpage, 0);
     addPrim(pDoubleBuffer->PanelOT, dr);
 
-    for (int i = 0; i < 4; i++)
+    for (s32 i = 0; i < 4; i++)
     {
         this->PromptItem[i]->draw(0, 0);
     }
@@ -1022,35 +823,32 @@ void SelectManager::Draw()
  * controller prompts, and restarts the blink cycle while the window is
  * moving.  When PiecesRemaining changes, the "demo pieces left" line is
  * reformatted and placed below the piece name.
- *
- * Address:   0x800848A4
- * SelectManager::Update(void)
  */
 void SelectManager::Update()
 {
-    int top = this->WindowTop;
-    int target = this->WindowTarget;
-    int diffY = target - top;
+    s32 top = this->WindowTop;
+    s32 target = this->WindowTarget;
+    s32 diffY = target - top;
 
-    if ((unsigned int)(diffY + 1) < 3)
+    if (diffY >= -1 && diffY <= 1)
     {
         this->WindowTop = target;
         top = target;
     }
-    int change = diffY >> 2;
+    s32 change = diffY >> 2;
     if (change == 0)
     {
         change = diffY >> 1;
     }
     this->WindowTop = top + change;
 
-    unsigned char count = this->UnpackCount;
+    u8 count = this->UnpackCount;
     if (count != 0)
     {
         this->UnpackCount = count - 1;
     }
 
-    int i = 0;
+    s32 i = 0;
     ScreenElement **prompt = this->PromptItem;
     do
     {
@@ -1065,16 +863,16 @@ void SelectManager::Update()
         this->Blink = 1;
     }
 
-    int pieces = PiecesRemaining;
+    s32 pieces = PiecesRemaining;
     if (pieces != this->OldPiecesRemaining)
     {
         char *pieceString = this->PieceString[2];
         this->OldPiecesRemaining = pieces;
         sprintf(pieceString, "demo pieces left: %d", pieces);
-        int width = this->TheFont.width(pieceString);
-        int x = this->RightX - width - 6;
+        s32 width = this->TheFont.width(pieceString);
+        s32 x = this->RightX - width - 6;
         this->PieceStringX[2] = x;
-        int height = this->TheFont.height(
+        s32 height = this->TheFont.height(
             this->PieceString[1]);
         this->PieceStringY[2] = this->WindowMidpoint + height + 3;
     }
@@ -1084,30 +882,25 @@ void SelectManager::Update()
  * Selects a piece, refreshes its labels, and positions the piece/demo prompts.
  * Does nothing while the previous piece is still being unpacked.
  *
- * Address:   0x800849D0
- * SelectManager::SetPiece(int)
- *
  * @param piece  Index of the piece to select.
  */
-void SelectManager::SetPiece(int piece)
+void SelectManager::SetPiece(s32 piece)
 {
-    int pieceReg = piece;
-
     if (this->UnpackCount != 0)
     {
         return;
     }
 
-    int current = this->Piece;
+    s32 current = this->Piece;
     if (current != -1)
     {
         this->PieceToUnpack = current;
         this->UnpackCount = 2;
     }
 
-    this->Piece = pieceReg;
+    this->Piece = piece;
     CategoryMap[this->Category].lastUsedPiece =
-        PieceMap[pieceReg].map[this->Theme];
+        PieceMap[piece].map[this->Theme];
 
     char *pieceCountString = this->PieceString[0];
     sprintf(pieceCountString, "Piece %d of %d:",
@@ -1119,13 +912,13 @@ void SelectManager::SetPiece(int piece)
             PieceMap[this->Piece].name);
 
     Font *font = &this->TheFont;
-    int width = font->width(pieceCountString);
+    s32 width = font->width(pieceCountString);
     this->PieceStringX[0] = this->RightX - width - 6;
 
     width = font->width(pieceNameString);
     this->PieceStringX[1] = this->RightX - width - 6;
 
-    int height = font->height(pieceCountString);
+    s32 height = font->height(pieceCountString);
     this->PieceStringY[0] = this->WindowMidpoint - height - 1;
     this->PieceStringY[1] = this->WindowMidpoint + 1;
 
@@ -1152,15 +945,12 @@ void SelectManager::SetPiece(int piece)
  * Steps the selected piece within the current category, wrapping round, and
  * selects it.
  *
- * Address:   0x80084BCC
- * SelectManager::ChangePiece(int)
- *
  * @param dir  Signed step added to the current piece.
  */
-void SelectManager::ChangePiece(int dir)
+void SelectManager::ChangePiece(s32 dir)
 {
-    int piece = this->Piece + dir;
-    int diff = piece - this->FirstPieceInCategory;
+    s32 piece = this->Piece + dir;
+    s32 diff = piece - this->FirstPieceInCategory;
     if (diff < 0)
     {
         piece = this->FirstPieceInCategory +
@@ -1177,14 +967,11 @@ void SelectManager::ChangePiece(int dir)
  * Chooses the active editor category, finds its first/default piece, refreshes
  * the displayed category strings, and recenters their screen positions.
  *
- * Address:   0x80084C28
- * SelectManager::SetCategory(int)
- *
  * @param category Category index to activate.
  */
-void SelectManager::SetCategory(int category)
+void SelectManager::SetCategory(s32 category)
 {
-    int last_used_piece;
+    s32 last_used_piece;
 
     if (UnpackCount != 0)
     {
@@ -1192,7 +979,7 @@ void SelectManager::SetCategory(int category)
     }
 
     last_used_piece = -1;
-    int i = 0;
+    s32 i = 0;
     while (i < NumPieces + 1)
     {
         if (PieceMap[i].map[Theme] ==
@@ -1224,11 +1011,11 @@ void SelectManager::SetCategory(int category)
     sprintf(CatString[1], "%s",
             CategoryMap[Category].name);
 
-    int y = LeftX + 6;
+    s32 y = LeftX + 6;
     CatStringX[0] = y;
     CatStringX[1] = y;
 
-    int stringHeight = TheFont.height(CatString[0]);
+    s32 stringHeight = TheFont.height(CatString[0]);
     CatStringY[0] = WindowMidpoint - stringHeight - 1;
     CatStringY[1] = WindowMidpoint + 1;
 }
@@ -1236,14 +1023,11 @@ void SelectManager::SetCategory(int category)
 /**
  * Steps the selected category, wrapping round, and selects it.
  *
- * Address:   0x80084DB8
- * SelectManager::ChangeCategory(int)
- *
  * @param dir  Signed step added to the current category.
  */
-void SelectManager::ChangeCategory(int dir)
+void SelectManager::ChangeCategory(s32 dir)
 {
-    int cat = this->Category + dir;
+    s32 cat = this->Category + dir;
     if (cat < 0)
     {
         cat = this->NumCategories - 1;
@@ -1263,9 +1047,6 @@ void SelectManager::ChangeCategory(int dir)
  * demo" message; turning it off targets the window above the screen, moves
  * the prompts below it, and moves the message off screen.
  *
- * Address:   0x80084E08
- * SelectManager::SetMenuState(bool)
- *
  * @param turn_on  Nonzero to open the selector menu; zero to hide it.
  */
 void SelectManager::SetMenuState(bool turn_on)
@@ -1273,8 +1054,8 @@ void SelectManager::SetMenuState(bool turn_on)
     if (turn_on)
     {
         this->WindowTarget = 0;
-        int i = 0;
-        int val = 215;
+        s32 i = 0;
+        s32 val = 215;
         ScreenElement **items = this->PromptItem;
         do
         {
@@ -1285,9 +1066,9 @@ void SelectManager::SetMenuState(bool turn_on)
     }
     else
     {
-        int i = 0;
-        int val = 251;
-        int neg = this->WindowHeight;
+        s32 i = 0;
+        s32 val = 251;
+        s32 neg = this->WindowHeight;
         ScreenElement **items = this->PromptItem;
         this->WindowTarget = -neg;
         do
@@ -1300,9 +1081,9 @@ void SelectManager::SetMenuState(bool turn_on)
 
     if (turn_on)
     {
-        int h = this->TheFont.height(
+        s32 h = this->TheFont.height(
             this->PieceString[3]);
-        int v = 120 - (h >> 1);
+        s32 v = 120 - (h >> 1);
         this->PieceStringY[3] = v;
     }
     else
@@ -1314,34 +1095,28 @@ void SelectManager::SetMenuState(bool turn_on)
 /**
  * Return the selected piece's identifier in the current theme.
  *
- * Address:   0x80084EB8
- * SelectManager::GetPieceIndex(void)
- *
  * @return PieceMap[Piece].map[Theme].
  */
-int SelectManager::GetPieceIndex()
+s32 SelectManager::GetPieceIndex()
 {
-    int theme = this->Theme;
-    int category = this->Piece;
+    s32 theme = this->Theme;
+    s32 category = this->Piece;
     return PieceMap[category].map[theme];
 }
 
 /**
  * Store the active theme index.
  *
- * Address:   0x80084EF0
- * SelectManager::SetTheme(int)
- *
  * @param theme  Theme identifier.
  */
-void SelectManager::SetTheme(int theme)
+void SelectManager::SetTheme(s32 theme)
 {
     this->Theme = theme;
 }
 
 /** Camera rotations use a full turn of 4096. Positions have 12 fractional bits. */
 enum {
-    FullTurn = 4096,
+    FullTurn = SinCosAngleMask + 1,
     QuarterTurn = FullTurn / 4,
     DefaultHeading = 3 * QuarterTurn,
     IsometricAngle = 340,
@@ -1355,41 +1130,26 @@ enum {
 /**
  * Construct the editor camera and its tripod, camera, and target bodies.
  *
- * Address:   0x80084EF8
- * EditorCamera::EditorCamera(void)
- *
  */
 EditorCamera::EditorCamera()
 {
-    CBody *body1 = new CBody();
-    this->CamTri = body1;
-    this->CamTri->mPos.vx = 0;
-    this->CamTri->mPos.vy = 0;
-    this->CamTri->mPos.vz = 0;
+    CamTri = new CBody();
+    CamTri->mPos.vx = 0;
+    CamTri->mPos.vy = 0;
+    CamTri->mPos.vz = 0;
 
-    CCamera *cam = new CCamera(this->CamTri, 0);
-    this->Camera = cam;
-    cam->mCameraMode = CAMERAMODE_NO_BIG_AIR;
-    CCamera *c1 = this->Camera;
-    this->Tripod.vx = 0;
-    this->Tripod.vy = -OverheadHeight;
-    this->Tripod.vz = 0;
-    c1->mCalcTripod = false;
-    c1->mTripodPos = this->Tripod;
-    c1->mTripod = 0;
-    c1->new_focus = true;
+    Camera = new CCamera(CamTri, 0);
+    Camera->SetMode(CAMERAMODE_NO_BIG_AIR);
+    Tripod.vx = 0;
+    Tripod.vy = -OverheadHeight;
+    Tripod.vz = 0;
+    Camera->SetTripodPosition(Tripod);
 
-    CBody *body2 = new CBody();
-    this->Target = body2;
-    this->Target->mPos.vx = 0;
-    this->Target->mPos.vy = 0;
-    this->Target->mPos.vz = 0;
-
-    CCamera *camPtr = this->Camera;
-    CBody *focus = this->Target;
-    camPtr->mCalcFocus = true;
-    camPtr->mFocus = focus;
-    camPtr->new_focus = true;
+    Target = new CBody();
+    Target->mPos.vx = 0;
+    Target->mPos.vy = 0;
+    Target->mPos.vz = 0;
+    Camera->SetFocus(Target);
     this->Type = ISOMETRIC;
     this->Rot = DefaultHeading;
     this->TargetRot = DefaultHeading;
@@ -1399,9 +1159,6 @@ EditorCamera::EditorCamera()
 /**
  * Destroys the editor camera together with its tripod body, CCamera, and
  * target body.
- *
- * Address:   0x80085028
- * EditorCamera::~EditorCamera()
  *
  */
 EditorCamera::~EditorCamera()
@@ -1414,14 +1171,11 @@ EditorCamera::~EditorCamera()
 /**
  * Store x, y, and z in the target body's position.
  *
- * Address:   0x800850E4
- * EditorCamera::SetTarget(int, int, int)
- *
  * @param x  X coordinate.
  * @param y  Y coordinate.
  * @param z  Z coordinate.
  */
-void EditorCamera::SetTarget(int x, int y, int z)
+void EditorCamera::SetTarget(s32 x, s32 y, s32 z)
 {
     this->Target->mPos.vx = x;
     this->Target->mPos.vy = y;
@@ -1431,26 +1185,20 @@ void EditorCamera::SetTarget(int x, int y, int z)
 /**
  * Advances to the next of the four camera view types, wrapping round.
  *
- * Address:   0x80085108
- * EditorCamera::SwitchType(void)
- *
  */
 void EditorCamera::SwitchType()
 {
-    int type = this->Type + 1;
+    s32 type = this->Type + 1;
     if (type > HIGH_ABOVE)
     {
         type = ABOVE;
     }
-    this->Type = static_cast<ViewType>(type);
+    this->Type = (ViewType)type;
 }
 
 /**
  * Start the next quarter-turn when no turn is active.
  * Begin a quarter turn in eight equal steps.
- *
- * Address:   0x8008512C
- * EditorCamera::Rotate(void)
  *
  */
 void EditorCamera::Rotate()
@@ -1465,19 +1213,16 @@ void EditorCamera::Rotate()
 /**
  * Advances an in-progress camera rotation, derives the editor tripod from the
  * selected view mode, clamps it to the buildable grid, and updates CCamera.
- *
- * Address:   0x80085154
- * EditorCamera::Update(void)
  */
 void EditorCamera::Update()
 {
-    int wall;
-    int diffx;
-    int diffz;
+    s32 wall;
+    s32 diffx;
+    s32 diffz;
 
     if (this->Change != 0)
     {
-        int start_sector = this->Rot >> 10;
+        s32 start_sector = this->Rot >> 10;
         this->Rot += this->Change;
         if ((this->Rot >> 10) != start_sector)
         {
@@ -1560,36 +1305,21 @@ void EditorCamera::Update()
         this->Tripod.vz = -WallSnapPosition;
     }
 
-    {
-        CCamera *camera = this->Camera;
-        camera->mCalcTripod = false;
-        camera->mTripodPos = this->Tripod;
-        camera->mTripod = 0;
-        camera->new_focus = true;
-    }
-    {
-        CCamera *camera = this->Camera;
-        CBody *focus = this->Target;
-        camera->mCalcFocus = true;
-        camera->mFocus = focus;
-        camera->new_focus = true;
-    }
+    this->Camera->SetTripodPosition(this->Tripod);
+    this->Camera->SetFocus(this->Target);
     this->Camera->AI();
 }
 
 /**
  * Maps d-pad direction based on the camera rotation.
  *
- * Address:   0x800853F4
- * EditorCamera::TranslatePress(int)
- *
  * @param press  Button press code.
  * @return The press code rotated into camera-relative direction space.
  */
-int EditorCamera::TranslatePress(int press)
+s32 EditorCamera::TranslatePress(s32 press)
 {
     // Centre each sector on a quarter turn. Unsigned subtraction wraps at zero.
-    const Uint32 offset = this->Rot - QuarterTurn / 2u;
+    const u32 offset = this->Rot - QuarterTurn / 2;
     if (offset >= 3 * QuarterTurn)
     {
         return (press + 1) & 3;
@@ -1610,9 +1340,6 @@ int EditorCamera::TranslatePress(int press)
  * shifted down by 12 bits.
  * ISOMETRIC and PERSPECTIVE place the point 2000 units along TargetRot.
  * ISOMETRIC adds 340 angle units. Both overhead views offset only Y.
- *
- * Address:   0x80085448
- * EditorCamera::GetCameraTargetVector(void)
  *
  * @return Target position minus the offset point, each component >> 12.
  */
@@ -1655,9 +1382,6 @@ SVector EditorCamera::GetCameraTargetVector()
 /**
  * Construct a cursor bound to the supplied level generator.
  *
- * Address:   0x80085604
- * Cursor::Cursor(LevelGenerator &)
- *
  * @param ed Level generator whose model tables the cursor edits.
  */
 Cursor::Cursor(struct LevelGenerator &ed)
@@ -1680,9 +1404,6 @@ Cursor::Cursor(struct LevelGenerator &ed)
 
 /**
  * Destroy the cursor; it owns no resources of its own.
- *
- * Address:   0x80085688
- * Cursor::~Cursor()
  */
 Cursor::~Cursor()
 {
@@ -1697,21 +1418,18 @@ Cursor::~Cursor()
  * footprint becomes the models' bounding box, turned for the current
  * rotation, and the cursor snaps to its grid position.
  *
- * Address:   0x800856B8
- * Cursor::SetPiece(int)
- *
  * @param piece  Source model index of the piece to place.
  * @return Always 1.
  */
-bool Cursor::SetPiece(int piece)
+bool Cursor::SetPiece(s32 piece)
 {
     Item *pSourceItem;
-    int min_x;
-    int max_x;
-    int min_y;
-    int max_y;
-    int min_z;
-    int max_z;
+    s32 min_x;
+    s32 max_x;
+    s32 min_y;
+    s32 max_y;
+    s32 min_z;
+    s32 max_z;
 
     if ((Ed->SourceModelTab[piece].flags & PieceLockedInDemo) != 0)
     {
@@ -1720,7 +1438,7 @@ bool Cursor::SetPiece(int piece)
 
     WireframeCollidingPieces(false);
 
-    for (int i = 0; i < 4; i++)
+    for (s32 i = 0; i < 4; i++)
     {
         Models[i].index = -1;
         Models[i].rot = Rot;
@@ -1778,7 +1496,7 @@ bool Cursor::SetPiece(int piece)
     max_z = -1;
     pSourceItem = PSXFile_Items(PSXRegion[Ed->SourceRegion].pPSX);
 
-    for (int i = 0; i < 4; i++)
+    for (s32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -1848,30 +1566,19 @@ bool Cursor::SetPiece(int piece)
  * Rotate the cursor by quarter turns, swapping the footprint's width and length
  * on odd rotations, and start the turn from the previous angle.
  *
- * Address:   0x80085BA0
- * Cursor::Rotate(int)
- *
  * @param dir  Quarter turns to add to the rotation.
  */
-void Cursor::Rotate(int dir)
+void Cursor::Rotate(s32 dir)
 {
-    int deltaReg = dir;
     WireframeCollidingPieces(false);
 
-    int rot = Rot;
-    int scale = rot << 10;
-    scale += 0x1000;
-    rot += deltaReg;
-    StartAngle = scale;
-    scale = rot << 10;
-    scale += 0x1000;
-    Rot = rot;
-    rot += 4;
-    rot &= 3;
-    TargetAngle = scale;
-    Rot = rot;
+    // Use the unwrapped angle so crossing zero takes the short quarter turn.
+    StartAngle = FullTurn + Rot * QuarterTurn;
+    Rot += dir;
+    TargetAngle = FullTurn + Rot * QuarterTurn;
+    Rot = (Rot + 4) & 3;
 
-    switch (rot)
+    switch (Rot)
     {
     case 0:
     case 2:
@@ -1893,25 +1600,19 @@ void Cursor::Rotate(int dir)
  * Moves the cursor to a grid position: stores it, restarts the move
  * interpolation at the current rotation's angle, and repositions the cursor.
  *
- * Address:   0x80085C70
- * Cursor::Move(int, int, int)
- *
  * @param x  Grid X coordinate.
  * @param y  Grid slot.
  * @param z  Grid Z coordinate.
  * @return Always one after starting the move.
  */
-bool Cursor::Move(int x, int y, int z)
+bool Cursor::Move(s32 x, s32 y, s32 z)
 {
     WireframeCollidingPieces(false);
-    int scale = Rot;
     X = x;
     Y = y;
     Z = z;
     Gradient = 0;
-    scale = (scale << 10) + 0x1000;
-    TargetAngle = scale;
-    StartAngle = scale;
+    StartAngle = TargetAngle = FullTurn + Rot * QuarterTurn;
     SetPosition();
     return 1;
 }
@@ -1921,18 +1622,15 @@ bool Cursor::Move(int x, int y, int z)
  * pool pieces, which sit on the coarse two-cell grid.  The new position is
  * applied through Move(int, int, int).
  *
- * Address:   0x80085CEC
- * Cursor::Move(int)
- *
  * @param dir  Grid direction: 0 is +X, 1 is -Z, 2 is -X and 3 is +Z.
  * @return Always 1.
  */
-bool Cursor::Move(int dir)
+bool Cursor::Move(s32 dir)
 {
-    int index = Models[0].index;
+    s32 index = Models[0].index;
     LevelGenerator *modelBase = Ed;
-    int flags = modelBase->SourceModelTab[index].flags;
-    int inc = 1;
+    s32 flags = modelBase->SourceModelTab[index].flags;
+    s32 inc = 1;
     if (flags & PiecePool)
     {
         inc = 2;
@@ -1962,18 +1660,15 @@ bool Cursor::Move(int dir)
  * screen and camera targets, and rotates each visible model into its placed
  * footprint.  The source-model flags also enforce the two-cell alignment used
  * by pieces that occupy the editor's coarse grid.
- *
- * Address:   0x80085DD4
- * Cursor::SetPosition(void)
  */
 void Cursor::SetPosition()
 {
-    static int last_x = XRot;
-    static int last_z = ZRot;
+    static s32 last_x = XRot;
+    static s32 last_z = ZRot;
 
-    int rot_adjust = 0;
-    int lowest_slot;
-    int last_model;
+    s32 rot_adjust = 0;
+    s32 lowest_slot;
+    s32 last_model;
 
     if ((WRot & 1) != (LRot & 1))
     {
@@ -2041,12 +1736,12 @@ void Cursor::SetPosition()
         }
     }
 
-    int screen_x = ((-GridSize >> 1) + XRot) * LevelGenerator::GridCellWidth;
-    int screen_w = WRot * LevelGenerator::GridCellWidth;
-    int screen_z = ((GridSize >> 1) - ZRot) * LevelGenerator::GridCellWidth;
-    int screen_l = LRot * LevelGenerator::GridCellWidth;
-    int camera_x = ((-GridSize >> 1) + X) * LevelGenerator::GridCellWidth;
-    int camera_z = ((GridSize >> 1) - Z) * LevelGenerator::GridCellWidth;
+    s32 screen_x = ((-GridSize >> 1) + XRot) * LevelGenerator::GridCellWidth;
+    s32 screen_w = WRot * LevelGenerator::GridCellWidth;
+    s32 screen_z = ((GridSize >> 1) - ZRot) * LevelGenerator::GridCellWidth;
+    s32 screen_l = LRot * LevelGenerator::GridCellWidth;
+    s32 camera_x = ((-GridSize >> 1) + X) * LevelGenerator::GridCellWidth;
+    s32 camera_z = ((GridSize >> 1) - Z) * LevelGenerator::GridCellWidth;
 
     StartScreenX = ScreenX;
     StartScreenZ = ScreenZ;
@@ -2067,11 +1762,11 @@ void Cursor::SetPosition()
     ScreenY <<= 12;
 
     lowest_slot = 0;
-    for (int j = 0; j < LRot; j++)
+    for (s32 j = 0; j < LRot; j++)
     {
-        for (int i = 0; i < WRot; i++)
+        for (s32 i = 0; i < WRot; i++)
         {
-            int temp =
+            s32 temp =
                 LevelGenerator::GridTab[ZRot + j][XRot + i].numUsedSlots - 1;
             if (lowest_slot < temp)
             {
@@ -2081,7 +1776,7 @@ void Cursor::SetPosition()
     }
 
     last_model = -1;
-    for (int i = 0; i < 4; i++)
+    for (s32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -2126,7 +1821,7 @@ void Cursor::SetPosition()
             Models[i].HRot = Models[i].H;
             Models[i].ScreenY =
                 (-lowest_slot - Models[i].YRot) *
-                LevelGenerator::GridCellHeight * 0x1000;
+                LevelGenerator::GridCellHeight * ONE;
             Models[i].item.Model = Models[i].index;
 
             if (last_model >= 0)
@@ -2144,14 +1839,11 @@ void Cursor::SetPosition()
 /**
  * Interpolates the cursor and editor-camera positions, advances an active
  * move, and transforms each visible cursor model into world space.
- *
- * Address:   0x800864D0
- * Cursor::Update(void)
  */
 void Cursor::Update()
 {
     Angle = (StartAngle + (((TargetAngle - StartAngle) * Gradient) >> 2)) &
-            0xfff;
+            SinCosAngleMask;
     ScreenX = StartScreenX +
               (((TargetScreenX - StartScreenX) * Gradient) >> 2);
     ScreenZ = StartScreenZ +
@@ -2177,7 +1869,7 @@ void Cursor::Update()
         }
     }
 
-    for (int i = 0; i < 4; i++)
+    for (s32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -2195,7 +1887,7 @@ void Cursor::Update()
             Models[i].item.Position.vx = Models[i].ScreenX;
             Models[i].item.Position.vy = Models[i].ScreenY;
             Models[i].item.Position.vz = Models[i].ScreenZ;
-            Models[i].item.Angles.vy = 0x1000 - Angle;
+            Models[i].item.Angles.vy = FullTurn - Angle;
         }
     }
 }
@@ -2203,15 +1895,12 @@ void Cursor::Update()
 /**
  * Draws the cursor's first piece model; a pool piece (source flag 8) is drawn
  * semi-transparent.
- *
- * Address:   0x8008673C
- * Cursor::Draw(void)
  */
 void Cursor::Draw()
 {
-    int idx = Models[0].index;
-    unsigned int flags = Ed->SourceModelTab[idx].flags;
-    const int isPool = (flags & PiecePool) != 0;
+    s32 idx = Models[0].index;
+    u32 flags = Ed->SourceModelTab[idx].flags;
+    const s32 isPool = (flags & PiecePool) != 0;
     if (isPool)
         Ed->SourceModelTab[idx].SetTransparency(true);
     M3d_Render(&Models[0]);
@@ -2229,19 +1918,16 @@ void Cursor::Draw()
  * pieces.  On success the model is added, the grid cell heights are raised
  * (every footprint cell for a piece using its full model height), and the cost is deducted.
  *
- * Address:   0x800867D4
- * Cursor::Stamp(void)
- *
  * @return 1 when the piece was placed, or 0 when placement is invalid.
  */
 bool Cursor::Stamp()
 {
-    int num_faces;
-    int cost;
-    int slot;
-    int top_slot;
-    int this_slot;
-    int link1;
+    s32 num_faces;
+    s32 cost;
+    s32 slot;
+    s32 top_slot;
+    s32 this_slot;
+    s32 link1;
     EditorOutModel *mod;
 
     num_faces = Ed->SourceModelTab[Models[0].index].mModel->NumFaces;
@@ -2276,9 +1962,9 @@ bool Cursor::Stamp()
         return 0;
     }
 
-    for (int z = ZRot; z < ZRot + LRot; z++)
+    for (s32 z = ZRot; z < ZRot + LRot; z++)
     {
-        for (int x = XRot; x < XRot + WRot; x++)
+        for (s32 x = XRot; x < XRot + WRot; x++)
         {
             if (LevelGenerator::GridTab[z][x].numUsedSlots - 1 != slot)
             {
@@ -2372,13 +2058,13 @@ bool Cursor::Stamp()
 
     if ((Ed->SourceModelTab[Models[0].index].flags & PieceUseModelHeight) != 0)
     {
-        for (int z = ZRot; z < ZRot + LRot; z++)
+        for (s32 z = ZRot; z < ZRot + LRot; z++)
         {
-            for (int x = XRot; x < XRot + WRot; x++)
+            for (s32 x = XRot; x < XRot + WRot; x++)
             {
                 LevelGenerator::GridTab[z][x].numUsedSlots =
                     Models[0].H + this_slot + 1;
-                for (int s = 1; s < Models[0].H + 1; s++)
+                for (s32 s = 1; s < Models[0].H + 1; s++)
                 {
                     LevelGenerator::GridTab[z][x].modelIndex[this_slot + s] = -1;
                 }
@@ -2394,53 +2080,40 @@ bool Cursor::Stamp()
 /**
  * Removes models under the cursor footprint and refunds their demo-piece cost.
  *
- * Address:   0x80086DCC
- * Cursor::Remove(void)
- *
  * @return 1 when at least one model was removed, otherwise 0.
  */
 bool Cursor::Remove()
 {
     bool successful_remove = 0;
-    int lowest_removal_slot = 0;
+    s32 lowest_removal_slot = 0;
     struct EditorInModel *in_model;
 
-    int cursor_z = ZRot;
-    if (cursor_z < cursor_z + LRot)
+    for (s32 cursor_z = ZRot; cursor_z < ZRot + LRot; cursor_z++)
     {
-        do
+        for (s32 cursor_x = XRot; cursor_x < XRot + WRot; cursor_x++)
         {
-            int cursor_x = XRot;
-            if (cursor_x < cursor_x + WRot)
+            bool result = Ed->RemoveModelFromMap(
+                cursor_x, cursor_z, &lowest_removal_slot,
+                &in_model);
+            if (result != 0)
             {
-                do
-                {
-                    bool result = Ed->RemoveModelFromMap(
-                        cursor_x, cursor_z, &lowest_removal_slot,
-                        &in_model);
-                    if (result != 0)
-                    {
-                        successful_remove = 1;
-                    }
-
-                    int cost = 1;
-                    int source_index = in_model->mIndex;
-                    LevelGenerator *generator = Ed;
-                    int num_faces = generator->SourceModelTab[source_index]
-                                        .mModel->NumFaces;
-                    if (num_faces >= DoubleCostMinFaces)
-                    {
-                        cost = 2;
-                    }
-                    if (result != 0)
-                    {
-                        PiecesRemaining += cost;
-                    }
-                    cursor_x++;
-                } while (cursor_x < XRot + WRot);
+                successful_remove = 1;
             }
-            cursor_z++;
-        } while (cursor_z < ZRot + LRot);
+
+            s32 cost = 1;
+            s32 source_index = in_model->mIndex;
+            LevelGenerator *generator = Ed;
+            s32 num_faces = generator->SourceModelTab[source_index]
+                                .mModel->NumFaces;
+            if (num_faces >= DoubleCostMinFaces)
+            {
+                cost = 2;
+            }
+            if (result != 0)
+            {
+                PiecesRemaining += cost;
+            }
+        }
     }
 
     Move(X, Y, Z);
@@ -2451,39 +2124,36 @@ bool Cursor::Remove()
  * Applies or removes wireframe visibility on every placed model beneath the
  * cursor footprint, including models stacked in higher occupancy slots.
  *
- * Address:   0x80086F10
- * Cursor::WireframeCollidingPieces(bool)
- *
  * @param wireframe_on Whether intersecting models should be wireframed.
  */
 void Cursor::WireframeCollidingPieces(bool wireframe_on)
 {
-    int ztop = ZRot;
+    s32 ztop = ZRot;
     if (ztop < 0)
     {
         ztop = 0;
     }
 
-    int zbottom = (ZRot + LRot > GridSize)
+    s32 zbottom = (ZRot + LRot > GridSize)
                       ? GridSize
                       : ZRot + LRot;
 
-    int xleft = XRot;
+    s32 xleft = XRot;
     if (xleft < 0)
     {
         xleft = 0;
     }
 
-    int xright = (XRot + WRot > GridSize)
+    s32 xright = (XRot + WRot > GridSize)
                      ? GridSize
                      : XRot + WRot;
 
-    int highest_slot = 0;
-    for (int z = ztop; z < zbottom; z++)
+    s32 highest_slot = 0;
+    for (s32 z = ztop; z < zbottom; z++)
     {
-        for (int x = xleft; x < xright; x++)
+        for (s32 x = xleft; x < xright; x++)
         {
-            int cell_highest = LevelGenerator::GridTab[z][x].numUsedSlots - 1;
+            s32 cell_highest = LevelGenerator::GridTab[z][x].numUsedSlots - 1;
             if (highest_slot < cell_highest)
             {
                 highest_slot = cell_highest;
@@ -2491,11 +2161,11 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
         }
     }
 
-    for (int slot = 0; slot < highest_slot + 1; slot++)
+    for (s32 slot = 0; slot < highest_slot + 1; slot++)
     {
-        for (int z = ztop; z < zbottom; z++)
+        for (s32 z = ztop; z < zbottom; z++)
         {
-            for (int x = xleft; x < xright; x++)
+            for (s32 x = xleft; x < xright; x++)
             {
                 EditorOutModel *das_model =
                     Ed->OutModelMap[z][x].modelInSlot[slot];
@@ -2507,12 +2177,12 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
 
                     if (wireframe_on)
                     {
-                        das_model->TargetModel->Flags |= 0x400;
+                        das_model->TargetModel->Flags |= SModel_Wireframe;
                     }
                     else
                     {
                         das_model->TargetModel->Flags &=
-                            ~0x420;
+                            ~(SModel_Wireframe | SModel_Hidden);
                     }
 
                     Ed->UnhideFloor(das_model, wireframe_on);
@@ -2530,9 +2200,6 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
  * the rest hidden when draw_back is true; when it is false the choice is
  * reversed and the level's walls are hidden as well.
  *
- * Address:   0x800871AC
- * Cursor::PushbackPieces(bool)
- *
  * @param draw_back Selects which of the two groups of models is shown.
  */
 void Cursor::PushbackPieces(bool draw_back)
@@ -2544,46 +2211,41 @@ void Cursor::PushbackPieces(bool draw_back)
     }
 
     {
-        int i = 0;
-        int last_blocked = 0;
-        if (LatestModel > 0)
+        s32 i;
+        s32 last_blocked = 0;
+        for (i = 0; i < LatestModel; i++)
         {
-            do
+            EditorOutModel *model = SortList[i];
+            bool behind = true;
+            if (CameraDirX < 0 &&
+                XRot + WRot <= model->XCell)
             {
-                EditorOutModel *model = SortList[i];
-                bool behind = true;
-                if (CameraDirX < 0 &&
-                    XRot + WRot <= model->XCell)
-                {
-                    behind = false;
-                }
-                else if (CameraDirX > 0 &&
-                         model->XCell + model->WCell <= XRot)
-                {
-                    behind = false;
-                }
-                if (CameraDirZ < 0 &&
-                    ZRot + LRot <= model->ZCell)
-                {
-                    behind = false;
-                }
-                else if (CameraDirZ > 0 &&
-                         model->ZCell + model->LCell <= ZRot)
-                {
-                    behind = false;
-                }
+                behind = false;
+            }
+            else if (CameraDirX > 0 &&
+                     model->XCell + model->WCell <= XRot)
+            {
+                behind = false;
+            }
+            if (CameraDirZ < 0 &&
+                ZRot + LRot <= model->ZCell)
+            {
+                behind = false;
+            }
+            else if (CameraDirZ > 0 &&
+                     model->ZCell + model->LCell <= ZRot)
+            {
+                behind = false;
+            }
 
-                if (behind && IsAFloorPiece(model->SourceModel->mIndex) == 0)
-                {
-                    last_blocked = i;
-                }
-
-                i++;
-            } while (i < LatestModel);
+            if (behind && IsAFloorPiece(model->SourceModel->mIndex) == 0)
+            {
+                last_blocked = i;
+            }
         }
 
         {
-            int i = 0;
+            s32 i = 0;
             bool reversePushback = !draw_back;
             if (LatestModel > 0)
             {
@@ -2621,15 +2283,12 @@ void Cursor::PushbackPieces(bool draw_back)
  * in front of the first entry that does not lie wholly beyond it, and the
  * later entries each move down one place.
  *
- * Address:   0x80087390
- * Cursor::AddSortModel(EditorOutModel *)
- *
  * @param new_model  Model to insert into the camera-relative sort order.
  */
 void Cursor::AddSortModel(struct EditorOutModel *new_model)
 {
     EditorOutModel *temp;
-    int i;
+    s32 i;
 
     for (i = 0; i < LatestModel; i++)
     {
@@ -2676,13 +2335,10 @@ void Cursor::AddSortModel(struct EditorOutModel *new_model)
 /**
  * Build the cursor's sorted model list from the two editor model chains.
  *
- * Address:   0x800874D8
- * Cursor::SortModels(void)
- *
  */
 void Cursor::SortModels()
 {
-    int val1 = CamVect.vx;
+    s32 val1 = CamVect.vx;
     CameraDirX = 0;
     if (val1 < 0)
     {
@@ -2693,7 +2349,7 @@ void Cursor::SortModels()
         CameraDirX = 1;
     }
 
-    int val2 = CamVect.vz;
+    s32 val2 = CamVect.vz;
     CameraDirZ = 0;
     if (val2 < 0)
     {
@@ -2706,7 +2362,7 @@ void Cursor::SortModels()
 
     LatestModel = 0;
 
-    int list;
+    s32 list;
     for (list = 0; list < 2; list++)
     {
         LevelGenerator *generator = Ed;
@@ -2731,9 +2387,6 @@ void Cursor::SortModels()
  * Records the editor camera's viewing vector.  SortModels takes the camera's
  * grid direction from it when ordering the placed models.
  *
- * Address:   0x800875A8
- * Cursor::SetCameraTargetVector(SVector)
- *
  * @param camera  New camera-target direction vector.
  */
 void Cursor::SetCameraTargetVector(SVector camera)
@@ -2741,28 +2394,86 @@ void Cursor::SetCameraTargetVector(SVector camera)
     CamVect = camera;
 }
 
-/** Unused PSX model verification messages found in the demo. */
-static const char verifyPsx[] = "\nVERIFYING PSX\n\n";
-static const char itemCount[] = "number of items: %d\n";
-static const char itemAddress[] =
-    "Item %d at: %x, next at %x, diff is %d\n";
-static const char modelCount[] = "\nnumber of models: %d\n";
-static const char modelAddress[] =
-    "model %d: supposedly at %x, actually at %x\n";
-static const char modelDimensions[] =
-    "   NumVertices %d, NumNormals %d, NumFaces %d\n";
-static const char modelBox[] =
-    "   Box: [%d,%d],[%d,%d],[%d,%d]\n";
-static const char zonesOkay[] = "Zones packet seems OK\n";
-static const char zonesIncorrect[] = "Zones packet incorrect\n";
-static const char terminatorOkay[] = "Terminator packet seems OK\n";
-static const char terminatorIncorrect[] =
-    "Terminator packet incorrect\n";
+/**
+ * Print the generated park's item links, packed models and trailing packets.
+ * The May PS1 editor checks only the first 16 models and 16 faces per model.
+ * It advances by the faces inspected, even if the model contains more.
+ * Use only with trusted, freshly generated park data.
+ *
+ * March retains the messages alone. The helper name and inline status are inferred.
+ */
+static inline void CheckGeneratedPSX(u32 *psx)
+{
+    const s32 displayLimit = 16;
+    printf("\nVERIFYING PSX\n\n");
+    printf("version: %x\n", psx[PSXFile_Version]);
+    s32 itemCount = PSXFile_ItemCount(psx);
+    printf("number of items: %d\n", itemCount);
+    SItem *items = PSXFile_Items(psx);
+    for (s32 i = 0; i < itemCount; ++i)
+    {
+        printf("Item %d at: %x, next at %x, diff is %d\n",
+               i, &items[i],
+               items[i].NextItem, sizeof(SItem));
+    }
 
-/** The editor retains these face labels in small data. The diagnostic code is absent. */
-static char versionFormat[] = "version: %x\n";
-static char faceFormat[] = "      face %d: ";
-static char texturedLabel[] = "textured ";
-static char litLabel[] = "lit ";
-static char tiledLabel[] = "tiled ";
-static char endOfLine[] = "\n";
+    // The generated model table starts with its count right after the items.
+    const u32 *modelCount = PSXFile_ModelCountWord(items, itemCount);
+    s32 numModels = *modelCount;
+    printf("\nnumber of models: %d\n", numModels);
+    const u32 *models = modelCount + 1;
+    const u8 *cursor = (const u8 *)(models + numModels);
+    for (s32 i = 0; i < numModels && i < displayLimit; ++i)
+    {
+        printf("model %d: supposedly at %x, actually at %x\n",
+               i, models[i], cursor);
+        const SModel *model = (const SModel *)cursor;
+        printf("   NumVertices %d, NumNormals %d, NumFaces %d\n",
+               model->NumVertices, model->NumNormals, model->NumFaces);
+        const ModelBounds &box = (const ModelBounds &)model->Box;
+        printf("   Box: [%d,%d],[%d,%d],[%d,%d]\n",
+               box.xmax, box.xmin,
+               box.ymax, box.ymin,
+               box.zmax, box.zmin);
+
+        s32 modelSize = ModelFaceOffset(model->NumVertices, model->NumNormals);
+        const u8 *face = cursor + modelSize;
+        for (s32 f = 0; f < model->NumFaces && f < displayLimit; ++f)
+        {
+            u16 flags = M3dFace_Header(face).flags;
+            printf("      face %d: ", f);
+            s32 bytes = sizeof(M3dFaceHeader);
+            if (flags & M3dFace_Textured)
+            {
+                bytes = sizeof(M3dTexturedFace);
+                printf("textured ");
+            }
+            if ((flags & M3dFace_GouraudLighting) == M3dFace_GouraudLighting)
+            {
+                bytes += 2 * sizeof(u32);
+                printf("lit ");
+            }
+            if (flags & M3dFace_TextureWindow)
+            {
+                bytes += sizeof(u32);
+                printf("tiled ");
+            }
+            printf("\n");
+            modelSize += bytes;
+            face += bytes;
+        }
+        cursor += modelSize;
+    }
+
+    // The check follows the inspected faces and ignores the header's packet offset.
+    const u32 *packet = (const u32 *)cursor;
+    if (packet[PSXPacket_Type] == PSXPacket_Zone)
+        printf("Zones packet seems OK\n");
+    else
+        printf("Zones packet incorrect\n");
+    packet += PSXPacket_HeaderWords + packet[PSXPacket_NumBytes] / sizeof(u32);
+    if (packet[PSXPacket_Type] == PSXPacket_End)
+        printf("Terminator packet seems OK\n");
+    else
+        printf("Terminator packet incorrect\n");
+}

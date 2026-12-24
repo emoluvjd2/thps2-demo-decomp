@@ -1,14 +1,15 @@
 #ifndef HIRES_H
 #define HIRES_H
 
-enum {
-    HiresSkaterRegionCount = 14,
-};
+#include "TYPES.h"
 
 struct SViewport;
 
 /** High-resolution rendering initialization hook; does nothing. */
 void HiRes_Init(bool clear_screen);
+
+/** Set up the camera for a rotating skater preview. */
+SViewport *HiRes_SetupPreview(void);
 
 /** Clears the current double buffer's panel ordering table. */
 void HiRes_ClearOTag(void);
@@ -20,6 +21,6 @@ void HiRes_DrawOTag(void);
 void HiRes_TitleScreen(void);
 
 /** Selects the requested level and skater, then launches gameplay. */
-void kickIt(int Selected, int guy);
+void kickIt(s32 Selected, s32 guy);
 
 #endif // HIRES_H

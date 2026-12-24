@@ -2,18 +2,14 @@
 #ifndef BIT_INC_H
 #define BIT_INC_H
 
+#include "TYPES.h"
 #include "globals.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-struct SAnimFrame;
-struct SDoubleBuffer;
-struct SViewport;
 struct Texture;
-struct CBit;
 struct CChunkBit;
-struct CFT4Bit;
 struct CFlatBit;
 struct CGLine;
 struct CGPolyLine;
@@ -25,10 +21,7 @@ struct CNonRenderedBit;
 struct CPixel;
 struct CPolyLine;
 struct CQuadBit;
-struct CSVector;
 struct CSpecialDisplay;
-struct CVector;
-struct CWobblyGlow;
 
 /** Empty every effect list and look up the shared effect animations. */
 void Bit_Init(void);
@@ -45,9 +38,6 @@ void Bit_Display(void);
 /** Delete every unprotected bit in all transient-effect lists. */
 void Bit_DeleteAll(void);
 
-/** Select whether new transient bits may use the shared effect cache. */
-extern int UseCacheForBits;
-
 /** Set the shared spark emitter's base trajectory angles. */
 void Bit_SetSparkTrajectory(const CSVector &trajectory);
 
@@ -55,50 +45,45 @@ void Bit_SetSparkTrajectory(const CSVector &trajectory);
 void Bit_SetSparkTrajectoryCone(const CSVector &cone);
 
 /** Convert a magnitude into a randomized velocity using the spark settings. */
-void Bit_CalculateSparkVelocity(CVector &velocity, int magnitude);
+void Bit_CalculateSparkVelocity(CVector &velocity, s32 magnitude);
 
 /** Set the size assigned to subsequently constructed sparks. */
-void Bit_SetSparkSize(unsigned int size);
+void Bit_SetSparkSize(u32 size);
 
 /** Set the initial colour assigned to subsequently constructed sparks. */
 void Bit_SetSparkRGB(
-    unsigned char r, unsigned char g, unsigned char b);
+    u8 r, u8 g, u8 b);
 
 /** Set the per-frame colour fade assigned to new sparks. */
 void Bit_SetSparkFadeRGB(
-    unsigned char r, unsigned char g, unsigned char b);
+    u8 r, u8 g, u8 b);
 
-// Effect-list heads and spark state, in BIT.cpp's data order.
-/** Number of live transient bit effects. */
-extern int BitCount;
-/** Head of the non-rendered transient-bit list. */
+/** Heads of the transient-effect lists traversed by the bit system. */
 extern CNonRenderedBit *NonRenderedBitList;
-extern CFlatBit *FlatBitList;                   // 0x800D9ABC
-extern CLinked2EndedBit *Linked2EndedBitList;   // 0x800D9AC0
-extern CPixel *PixelList;                       // 0x800D9AC4
-extern CQuadBit *QuadBitList;                   // 0x800D9AC8
-extern CGenPoly *GenPolyList;                   // 0x800D9ACC
-extern CChunkBit *ChunkBitList;                 // 0x800D9AD0
-extern CGlow *GlowList;                         // 0x800D9AD4
-extern CGlassBit *GlassList;                    // 0x800D9AD8
-extern CSpecialDisplay *SpecialDisplayList;     // 0x800D9ADC
-/** Head of the flat polyline-effect list. */
+extern CFlatBit *FlatBitList;
+extern CLinked2EndedBit *Linked2EndedBitList;
+extern CPixel *PixelList;
+extern CQuadBit *QuadBitList;
+extern CGenPoly *GenPolyList;
+extern CChunkBit *ChunkBitList;
+extern CGlow *GlowList;
+extern CGlassBit *GlassList;
+extern CSpecialDisplay *SpecialDisplayList;
 extern CPolyLine *PolyLineList;
-/** Head of the Gouraud polyline-effect list. */
 extern CGPolyLine *GPolyLineList;
-/** Head of the Gouraud line-effect list. */
 extern CGLine *GLineList;
-extern DR_TPAGE StoredTPagePrim;     // 0x800D9AEC
-extern CVECTOR SparkFadeRGB;         // 0x800D996C
-extern CVECTOR SparkRGB;             // 0x800D9968
-/** Nonzero when newly constructed sparks use semi-transparency. */
-extern bool SparkSemiTrans;
-extern unsigned int SparkSize;       // 0x800D9960
-extern CSVector SparkTrajectory;     // 0x800D9950
-extern CSVector SparkTrajectoryCone; // 0x800D9958
-/** Heap bytes currently allocated to transient bit effects. */
-extern int TotalBitUsage;
+
+/** Number of live transient bit effects. */
+extern s32 BitCount;
+
 /** Texture used by projected blob shadows. */
 extern Texture *pShadowTexture;
+
+/** Cache selection and heap use across all transient effects. */
+extern s32 UseCacheForBits;
+extern s32 TotalBitUsage;
+
+/** Nonzero when newly constructed sparks use semi-transparency. */
+extern bool SparkSemiTrans;
 
 #endif // BIT_INC_H

@@ -2,11 +2,13 @@
 // collected, the tape's hover motion, and creating a tape in front of the
 // camera.
 
+#include "TYPES.h"
 #include "TAPES.h"
 #include "MAIN.h"
 #include "OB.h"
 #include "M3D.h"
 #include "POWERUP.h"
+#include "PICKUPS.h"
 #include "TRIG.h"
 #include "CAREER.h"
 #include "SPOOL.h"
@@ -32,30 +34,12 @@
 
 /** Read one packed 32-bit word for a scalar GTE transfer macro. */
 #define TAPES_PACKED_WORD(value, index) \
-    ((const int *)&(value))[index]
-
-/** Power-up type values handled by CTape. */
-enum TapePowerUpType
-{
-    TapePowerUpLetterK = 4,
-    TapePowerUpLetterS = 5,
-    TapePowerUpLetterA = 6,
-    TapePowerUpLetterE = 10,
-    TapePowerUpLetterT = 15,
-    TapePowerUpSecretTape = 16,
-    TapePowerUpSpecial18 = 18,
-    TapePowerUpMedalA = 0x664,
-    TapePowerUpMedalB = 0x665,
-    TapePowerUpMedalC = 0x666
-};
+    ((const s32 *)&(value))[index]
 
 enum TapeConstant
 {
-    TapeInfiniteLifetime = 0xFFFF,
     TapeFixedFractionBits = 12
 };
-
-// Externals
 
 // Globals
 bool CTape::mOkayToDisplayContinueButton;
@@ -134,20 +118,16 @@ bool CTape::DisplayContinueButton()
  * @param Lifetime Initial lifetime counter.
  */
 CTape::CTape(
-    unsigned short PowerupType, const CVector &Pos, const CVector &Pos2,
-    int Size1, int Size2, const CVector &Vel, unsigned int Flags,
-    int Lifetime)
+    u16 PowerupType, const CVector &Pos, const CVector &Pos2,
+    s32 Size1, s32 Size2, const CVector &Vel, u32 Flags,
+    s32 Lifetime)
 {
     mSize = Size1;
     mSize1 = Size1;
-    short Scale = Size1;
     mSize2 = Size2;
     mVec1 = Pos;
     mVec2 = Pos2;
-    CSVector *scale = &mScale;
-    scale->vx = Scale;
-    scale->vy = Scale;
-    scale->vz = Scale;
+    mScale.Set(Size1, Size1, Size1);
     mTimer = 0;
     mType = PowerupType;
     mLifetime = Lifetime;
@@ -168,29 +148,29 @@ CTape::CTape(
 
     switch (mType)
     {
-    case TapePowerUpMedalA:
+    case PowerUpMedalGold:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(0x54636518, CurrentMedalsFileRegion);
+            Spool_GetModel(GoldMedalModelChecksum, CurrentMedalsFileRegion);
         break;
 
-    case TapePowerUpMedalB:
+    case PowerUpMedalSilver:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(0xba6d0434, CurrentMedalsFileRegion);
+            Spool_GetModel(SilverMedalModelChecksum, CurrentMedalsFileRegion);
         break;
 
-    case TapePowerUpMedalC:
+    case PowerUpMedalBronze:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(0x2364558e, CurrentMedalsFileRegion);
+            Spool_GetModel(BronzeMedalModelChecksum, CurrentMedalsFileRegion);
         break;
 
-    case TapePowerUpSecretTape:
-    case TapePowerUpSpecial18:
+    case PowerUpSecretTape:
+    case PowerUpSpecial18:
         mMessageTable = TapeMessage;
         mAngVel.vy = 150;
         mIs3d = 1;
@@ -203,12 +183,12 @@ CTape::CTape(
     {
         switch (mType)
         {
-        case TapePowerUpLetterK:
-        case TapePowerUpLetterS:
-        case TapePowerUpLetterA:
-        case TapePowerUpLetterE:
-        case TapePowerUpLetterT:
-        case TapePowerUpSecretTape:
+        case PowerUpLetterK:
+        case PowerUpLetterS:
+        case PowerUpLetterA:
+        case PowerUpLetterE:
+        case PowerUpLetterT:
+        case PowerUpSecretTape:
             mLifetime = 1;
             break;
         }
@@ -217,16 +197,16 @@ CTape::CTape(
     {
         switch (mType)
         {
-        case TapePowerUpLetterK:
-        case TapePowerUpLetterS:
-        case TapePowerUpLetterA:
-        case TapePowerUpLetterE:
-        case TapePowerUpLetterT:
+        case PowerUpLetterK:
+        case PowerUpLetterS:
+        case PowerUpLetterA:
+        case PowerUpLetterE:
+        case PowerUpLetterT:
             if (Career_Got(2) != 0)
                 mLifetime = 1;
             break;
 
-        case TapePowerUpSecretTape:
+        case PowerUpSecretTape:
             if (Career_Got(3) != 0)
                 mLifetime = 1;
             break;
@@ -248,7 +228,7 @@ CTape::~CTape()
 /** Hides a tape from both players and deletes its glow. */
 void CTape::DontDisplay()
 {
-    Uint16 flags = mFlags;
+    u16 flags = mFlags;
     flags |= M3dItem_HiddenInBothViews;
     mFlags = flags;
     DeleteStuff();
@@ -286,7 +266,7 @@ void CTape::DoPhysics()
  *
  * @param tape_no Tape index; unused.
  */
-void CTape::AI(int tape_no)
+void CTape::AI(s32 tape_no)
 {
 
     mTimer++;
@@ -302,11 +282,11 @@ void CTape::AI(int tape_no)
 
     if (mTimer > 60)
     {
-        int temptime = mTimer - 60;
+        s32 temptime = mTimer - 60;
         CVector pos_offset =
             ((mVec2 - mVec1) * temptime) / 20;
 
-        int size_offset = (mSize2 - mSize1) * temptime / 20;
+        s32 size_offset = (mSize2 - mSize1) * temptime / 20;
         if (temptime < 20)
         {
             mOrgPos = pos_offset + mVec1;
@@ -323,27 +303,23 @@ void CTape::AI(int tape_no)
         }
     }
 
-    int message_count = 0;
-    STapeMessage *messages[5];
+    s32 message_count = 0;
+    STapeMessage *messages[CareerOrdinaryGoalCount];
     messages[0] = 0;
     messages[1] = 0;
     messages[2] = 0;
     messages[3] = 0;
     messages[4] = 0;
 
-    short Scale = mSize;
-    CSVector &scale = mScale;
-    scale.vx = Scale;
-    scale.vy = Scale;
-    scale.vz = Scale;
+    mScale.Set(mSize, mSize, mSize);
 
-    for (int i = 0; i < 5; i++)
+    for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
     {
         if (GTape[i] != 0)
         {
-            if (i == 4)
+            if (i == CareerOrdinaryGoalCount - 1)
             {
-                messages[4] = &mMessageTable[GTape[4]->mTapeNum];
+                messages[i] = &mMessageTable[GTape[i]->mTapeNum];
             }
             else if (mMessageTable[GTape[i]->mTapeNum].essential == 1)
             {
@@ -357,14 +333,14 @@ void CTape::AI(int tape_no)
         }
     }
 
-    for (int i = 0; i < 5; i++)
+    for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
     {
         if (messages[i] != 0)
             message_count++;
     }
 
-    int message_no = 0;
-    for (int i = 0; i < mSessionTapeNum; i++)
+    s32 message_no = 0;
+    for (s32 i = 0; i < mSessionTapeNum; i++)
     {
         if (messages[i] != 0)
             message_no++;
@@ -518,7 +494,7 @@ void CTape::AI(int tape_no)
  * @param Size2 Final interpolation scale.
  * @return Newly created tape pickup.
  */
-CTape *Tape_Create(int x, int y, int z, int Size, int x2, int y2, int z2, int Size2)
+CTape *Tape_Create(s32 x, s32 y, s32 z, s32 Size, s32 x2, s32 y2, s32 z2, s32 Size2)
 {
     SVECTOR vec;
     VECTOR vec2;
@@ -571,12 +547,12 @@ CTape *Tape_Create(int x, int y, int z, int Size, int x2, int y2, int z2, int Si
         (pCurrentCamera->Position.vz << TapeFixedFractionBits);
 
     CTape *Tape = new CTape(
-        TapePowerUpSpecial18, TapePos, TapePos2, Size, Size2,
-        ZeroVector, 0, TapeInfiniteLifetime);
+        PowerUpSpecial18, TapePos, TapePos2, Size, Size2,
+        ZeroVector, 0, PowerUpInfiniteLifetime);
 
     Tape->mWobbleAmplitude = 10;
     Tape->mMaxWobbleAmplitude = 10;
-    Tape->mWobbleSpeed = 80;
+    Tape->mWobbleSpeed = PickupWobbleSpeed;
     Tape->mFlags |= M3dItem_Scaled;
     return Tape;
 }

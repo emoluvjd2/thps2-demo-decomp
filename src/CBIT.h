@@ -2,6 +2,7 @@
 #ifndef THPS2_CBIT_H
 #define THPS2_CBIT_H
 
+#include "TYPES.h"
 #include "CVECTOR.h"
 #include "CFRICTION.h"
 
@@ -12,22 +13,22 @@
 struct CBit {
     struct CBit *mPrevious;
     struct CBit *mNext;
-    short mAge;
-    unsigned short mLifetime;
+    s16 mAge;
+    u16 mLifetime;
     struct CVector mTweenPos;
     struct CVector mPos;
     struct CVector mVel;
     struct CVector mAcc;
     struct CFriction mFric;
-    unsigned char mDead;
-    unsigned short mFrigDeltaZ;
-    unsigned char mProtected;
-    unsigned char mType;
+    u8 mDead;
+    u16 mFrigDeltaZ;
+    u8 mProtected;
+    u8 mType;
 
     /** Construct the base transient-bit state. */
     CBit();
     /** Allocate zero-initialized storage from the transient-bit heap. */
-    static void *operator new(unsigned int size) throw();
+    static void *operator new(u32 size) throw();
     /** Destroy the dynamic particle type through the owning allocator. */
     virtual ~CBit();
     /** Insert this bit at the head of a transient-bit list. */

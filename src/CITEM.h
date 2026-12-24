@@ -1,10 +1,10 @@
 #ifndef CITEM_INC_H
 #define CITEM_INC_H
 
+#include "TYPES.h"
 #include "CVECTOR.h"
 #include "CSVECTOR.h"
-
-struct SLight;
+#include "SLIGHT.h"
 
 /**
  * Base class of every renderable gameplay item; the methods are implemented
@@ -13,43 +13,43 @@ struct SLight;
 class CItem
 {
 public:
-    unsigned short mFlags;
-    unsigned short mInquiry;
+    u16 mFlags;
+    u16 mInquiry;
     CVector mPos;
     CSVector mAngles;
-    unsigned short mModel;
-    signed char mDummyFrame;
-    unsigned char mTintIndex;
-    unsigned char mDummyAnim;
-    unsigned char mRegion;
+    u16 mModel;
+    s8 mDummyFrame;
+    u8 mTintIndex;
+    u8 mDummyAnim;
+    u8 mRegion;
     CItem *mNextItem;
-    unsigned int mRGB;
+    u32 mRGB;
     CSVector mScale;
-    unsigned int mTRN;
+    u32 mTRN;
     CItem *mPreviousItem;
-    unsigned int mStoredRGB;
-    unsigned char mPredatorEffectType;
-    unsigned char mPredatorEffectFade;
-    unsigned short mType;
+    u32 mStoredRGB;
+    u8 mPredatorEffectType;
+    u8 mPredatorEffectFade;
+    u16 mType;
     SLight *mpLight;
-    unsigned short mFlashTimer;
-    short mFlash_dR;
-    short mFlash_dG;
-    short mFlash_dB;
+    u16 mFlashTimer;
+    s16 mFlash_dR;
+    s16 mFlash_dG;
+    s16 mFlash_dB;
 
     /** Initialize an empty gameplay item. */
     CItem();
     /** Destroy an item through its dynamic type. */
     virtual ~CItem();
     /** Start an RGB flash for the requested duration. */
-    void Flash(int frames, unsigned char r, unsigned char g,
-               unsigned char b);
+    void Flash(s32 frames, u8 r, u8 g,
+               u8 b);
     /** Advance or finish the active RGB flash. */
     void FlashUpdate();
     /** Resolve and store the model region for an item asset. */
     void InitItem(char *name);
     /** Allocate and zero-fill gameplay-item storage; null when exhausted. */
-    static void *operator new(unsigned int size) throw();
+    static void *operator new(u32 size) throw();
     /** Release gameplay-item storage. */
     static void operator delete(void *storage);
 };

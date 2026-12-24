@@ -1,6 +1,7 @@
 #ifndef SVIDEOINFO_INC_H
 #define SVIDEOINFO_INC_H
 
+#include "TYPES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "globals.h"
@@ -19,31 +20,31 @@ struct SVideoInfo {
     unsigned long *pStreamEnd;
     unsigned long *pStream;
     unsigned long Bits;
-    int BitsLeft;
+    s32 BitsLeft;
     unsigned long NumFrames;
     unsigned long FramesLeft;
-    int CurCameraIndex;
+    s32 CurCameraIndex;
     struct CVector CamPos;
-    int CamMode;
-    int CamXblanks;
-    int TabuCam;
-    int NoLOS;
-    int OldCameraIndex;
-    int TrailingCameraType;
-    int ReplayHighlight;
+    s32 CamMode;
+    s32 CamXblanks;
+    s32 TabuCam;
+    s32 NoLOS;
+    s32 OldCameraIndex;
+    s32 TrailingCameraType;
+    s32 ReplayHighlight;
     struct SHighlight Highlights[5];
     enum EPhysicsState OldPhysicsState;
-    int OldAnim;
-    int OldFrame;
+    s32 OldAnim;
+    s32 OldFrame;
     struct SVECTOR Euler;
     struct SVECTOR OldEuler;
     struct CVector OldPos;
     struct CVector OldPos2;
-    int OldFlipAngle;
-    int FlipAngleDelta;
-    int OldXblanks;
-    int Yblanks;
-    int PlaybackFrozen;
+    s32 OldFlipAngle;
+    s32 FlipAngleDelta;
+    s32 OldXblanks;
+    s32 Yblanks;
+    s32 PlaybackFrozen;
 };
 
 #endif // SVIDEOINFO_INC_H

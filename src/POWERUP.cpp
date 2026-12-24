@@ -1,17 +1,14 @@
 // POWERUP.cpp -- Power-ups: the SKATE letters, secret tapes, medals and bonus
 // pickups lying about a level, and what they do when a skater collects them.
-// Object: POWERUP.CPP, text 0x8002FB00-0x80030F28
 
+#include "TYPES.h"
 #include "POWERUP.h"
+#include "PICKUPS.h"
 #include "M3D.h"
 
 #include "globals.h"
-
-// Globals
 #include "BIT.h"
-
 #include "MAIN.h"
-#include "globals.h"
 #include "CITEM.h"
 #include "CBIT.h"
 #include "CGLOW.h"
@@ -32,42 +29,12 @@ struct CQuadBit;
 struct SLight;
 struct CBit;
 
-/** Power-up type values. */
-enum PowerUpType {
-    PowerUpLetterK = 4,
-    PowerUpLetterS = 5,
-    PowerUpLetterA = 6,
-    PowerUpLetterE = 10,
-    PowerUpSpecial14 = 14,
-    PowerUpLetterT = 15,
-    PowerUpSecretTape = 16,
-    PowerUpSpecial18 = 18,
-    PowerUpTypeBonus100 = 21,
-    PowerUpTypeBonus200 = 22,
-    PowerUpTypeBonus500 = 23,
-    PowerUpTypeBonus20Spot = 24,
-    PowerUpTypeBonusFifty = 25,
-    PowerUpTypeBonusRich = 26,
-    PowerUpTypeBonusRollAgain = 27,
-    PowerUpTypeBonusHead = 28,
-    PowerUpTypeBonusShoes = 29,
-    PowerUpTypeBonusFly = 30,
-    PowerUpTypeBonusPants = 31,
-    PowerUpTypeBonusBoard = 32,
-    PowerUpMedalA = 0x664,
-    PowerUpMedalB = 0x665,
-    PowerUpMedalC = 0x666
-};
-
 enum PowerUpConstant {
     PowerUpPickupVolume = 0x2000,
     PowerUpLetterSound = 0x14,
     PowerUpBonusSound = 0x12,
-    PowerUpInfiniteLifetime = 0xFFFF,
     PowerUpDisplayDistance = 8000
 };
-
-// Externals
 
 // Globals
 CBody *PowerUpList = 0;
@@ -78,8 +45,6 @@ CBody *PowerUpList = 0;
  * Initialize a world power-up, select its model, and add it to the active
  * power-up list.
  *
- * Address:   0x8002FB00
- *
  * @param PowerupType Power-up type; selects the model and item region.
  * @param Pos World position the power-up starts at.
  * @param Vel Initial velocity, unless Flags requests the drop velocity.
@@ -87,8 +52,8 @@ CBody *PowerUpList = 0;
  *              ground).
  * @param Lifetime Frames the power-up stays alive.
  */
-CPowerUp::CPowerUp(unsigned short PowerupType, const CVector &Pos, const CVector &Vel,
-                   unsigned int Flags, int Lifetime)
+CPowerUp::CPowerUp(u16 PowerupType, const CVector &Pos, const CVector &Vel,
+                   u32 Flags, s32 Lifetime)
 {
     mTimer = 0;
     mType = PowerupType;
@@ -128,20 +93,20 @@ CPowerUp::CPowerUp(unsigned short PowerupType, const CVector &Pos, const CVector
 
     switch (mType)
     {
-    case PowerUpMedalA:
+    case PowerUpMedalGold:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(0x54636518, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(GoldMedalModelChecksum, CurrentMedalsFileRegion);
         break;
-    case PowerUpMedalB:
+    case PowerUpMedalSilver:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(0xBA6D0434, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(SilverMedalModelChecksum, CurrentMedalsFileRegion);
         break;
-    case PowerUpMedalC:
+    case PowerUpMedalBronze:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(0x2364558E, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(BronzeMedalModelChecksum, CurrentMedalsFileRegion);
         break;
     case PowerUpLetterS:
         mIs3d = 1;
@@ -267,9 +232,6 @@ CPowerUp::CPowerUp(unsigned short PowerupType, const CVector &Pos, const CVector
 /**
  * Remove this power-up from the active list and release its display
  * resources.
- *
- * Address:   0x8003018C
- * CPowerUp::~CPowerUp()
  */
 CPowerUp::~CPowerUp()
 {
@@ -279,13 +241,10 @@ CPowerUp::~CPowerUp()
 
 /**
  * Mark this power-up unavailable and release its display resources.
- *
- * Address:   0x800301F4
- * CPowerUp::DontDisplay(void)
  */
 void CPowerUp::DontDisplay()
 {
-    Uint16 flags = mFlags;
+    u16 flags = mFlags;
     flags |= M3dItem_HiddenInBothViews;
     mFlags = flags;
     DeleteStuff();
@@ -294,13 +253,10 @@ void CPowerUp::DontDisplay()
 /**
  * Set the vertical acceleration and damping shift.
  *
- * Address:   0x8003022C
- * CPowerUp::SetGravity(int, int)
- *
  * @param g  Vertical acceleration in world fixed-point units.
  * @param fric  Vertical velocity damping shift.
  */
-void CPowerUp::SetGravity(int g, int fric)
+void CPowerUp::SetGravity(s32 g, s32 fric)
 {
     this->mAcc.vy = g;
     this->mFric.vy = fric;
@@ -308,9 +264,6 @@ void CPowerUp::SetGravity(int g, int fric)
 
 /**
  * Request deferred creation of power-up particle effects.
- *
- * Address:   0x80030238
- * CPowerUp::CreateBit(void)
  */
 void CPowerUp::CreateBit()
 {
@@ -319,9 +272,6 @@ void CPowerUp::CreateBit()
 
 /**
  * Release the shadow and glow owned by this power-up.
- *
- * Address:   0x8003024C
- * CPowerUp::DeleteStuff(void)
  */
 void CPowerUp::DeleteStuff()
 {
@@ -337,12 +287,9 @@ void CPowerUp::DeleteStuff()
 /**
  * Associate the power-up with a trigger node.
  *
- * Address:   0x8003029C
- * CPowerUp::SetNode(int)
- *
  * @param NodeIndex  Index of the trigger node in OffsetList.
  */
-void CPowerUp::SetNode(int NodeIndex)
+void CPowerUp::SetNode(s32 NodeIndex)
 {
     mNodeIndex = NodeIndex;
     mHasNode = 1;
@@ -350,9 +297,6 @@ void CPowerUp::SetNode(int NodeIndex)
 
 /**
  * Mark the body dead and hide its display resources once.
- *
- * Address:   0x800302AC
- * CPowerUp::Die(void)
  */
 void CPowerUp::Die()
 {
@@ -366,9 +310,6 @@ void CPowerUp::Die()
 /**
  * Advances rotation, falling and hover motion, then updates the power-up's
  * shadow position, distance, and scale.
- *
- * Address:   0x800302EC
- * CPowerUp::DoPhysics(void)
  */
 void CPowerUp::DoPhysics()
 {
@@ -381,7 +322,7 @@ void CPowerUp::DoPhysics()
         {
             if (TTime & 1)
             {
-                int ground = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
+                s32 ground = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
                 if (ground == -1)
                 {
                     mGroundY--;
@@ -431,9 +372,6 @@ void CPowerUp::DoPhysics()
 
 /**
  * Age the pickup, animate its expiry blink, and destroy it at zero lifetime.
- *
- * Address:   0x80030530
- * CPowerUp::CheckAge(void)
  */
 void CPowerUp::CheckAge()
 {
@@ -474,24 +412,21 @@ void CPowerUp::CheckAge()
  * Applies a letter, tape or bonus pickup to a skater, then pulses any linked
  * trigger and consumes the pickup if it had an effect.
  *
- * Address:   0x8003068C
- * CPowerUp::TakeEffect(CBruce *)
- *
  * @param pMech  Skater collecting the pickup.
  */
 void CPowerUp::TakeEffect(CBruce *pMech)
 {
-    unsigned short unavailable;
+    u16 unavailable;
     if (GNumberOfPlayers != 1 && pMech == MechList)
         unavailable = mFlags & M3dItem_HiddenInView2;
     else
         unavailable = mFlags & M3dItem_HiddenInView1;
 
-    int HadEffect = 0;
+    s32 HadEffect = 0;
     if (unavailable)
         return;
 
-    int sound = 0;
+    s32 sound = 0;
     switch (mType)
     {
     case PowerUpLetterK:
@@ -564,7 +499,7 @@ void CPowerUp::TakeEffect(CBruce *pMech)
         if (pMech->mPhysicsState == 0)
             pMech->Trick_TakeOff();
 
-        int Pong = SFX_PlayX(PowerUpBonusSound, PowerUpPickupVolume, 0);
+        s32 Pong = SFX_PlayX(PowerUpBonusSound, PowerUpPickupVolume, 0);
         switch (mType)
         {
         case PowerUpTypeBonus100:
@@ -639,9 +574,6 @@ void CPowerUp::TakeEffect(CBruce *pMech)
  * Ages the pickup and, while it is available and within range of a skater,
  * runs its physics, creates its glow on demand, and animates the glow's
  * fringe width; out of range it releases its shadow and glow instead.
- *
- * Address:   0x80030AAC
- * CPowerUp::AI(void)
  */
 void CPowerUp::AI()
 {
@@ -690,7 +622,7 @@ void CPowerUp::AI()
         switch (mType)
         {
         case PowerUpSpecial18:
-            for (int i = 0; i < mpGlow->mNumSections; i++)
+            for (s32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 96, 96, 0);
@@ -708,7 +640,7 @@ void CPowerUp::AI()
         case PowerUpLetterA:
         case PowerUpLetterE:
         case PowerUpLetterT:
-            for (int i = 0; i < mpGlow->mNumSections; i++)
+            for (s32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 0, 0, 96);
@@ -722,7 +654,7 @@ void CPowerUp::AI()
             break;
 
         case PowerUpSecretTape:
-            for (int i = 0; i < mpGlow->mNumSections; i++)
+            for (s32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 96, 96, 0);
@@ -764,8 +696,8 @@ void CPowerUp::AI()
     }
 
     mpGlow->SetPos(mPos);
-    int m = TTime * 150;
-    int width = mGlowRadiusOrg +
+    s32 m = TTime * 150;
+    s32 width = mGlowRadiusOrg +
                 mGlowRadiusAmp * SinCosTable[m & SinCosAngleMask].Sin / ONE;
     mpGlow->SetFringeWidth(0, width);
     mpGlow->SetFringeWidth(1, width);
@@ -774,9 +706,6 @@ void CPowerUp::AI()
 /**
  * Allocate and construct one world power-up.
  *
- * Address:   0x80030F28
- * PowerUp_Create(unsigned short, const CVector &, unsigned int, int, CVector &)
- *
  * @param Type  Power-up type.
  * @param Pos  World position the power-up starts at.
  * @param Flags  PowerUp* behaviour flags.
@@ -784,8 +713,8 @@ void CPowerUp::AI()
  * @param Vel  Initial velocity for a moving pickup.
  * @return The constructed power-up, or null when allocation fails.
  */
-CPowerUp *PowerUp_Create(unsigned short Type, const CVector &Pos,
-                         unsigned int Flags, int LifeTime, CVector &Vel)
+CPowerUp *PowerUp_Create(u16 Type, const CVector &Pos,
+                         u32 Flags, s32 LifeTime, CVector &Vel)
 {
     return new CPowerUp(Type, Pos, Vel, Flags, LifeTime);
 }

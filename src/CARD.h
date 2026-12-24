@@ -2,6 +2,7 @@
 #define CARD_H
 
 /* DIRENTRY, the card directory record, comes from the kernel header. */
+#include "TYPES.h"
 #include <KERNEL.H>
 #include "CAREER.h"
 
@@ -27,7 +28,7 @@ struct SCardHead
 {
     // The three 16x16 frames share a 16-colour palette. Each byte packs two pixels.
     enum {
-        IconPaletteBytes = 16 * sizeof(unsigned short),
+        IconPaletteBytes = 16 * sizeof(u16),
         IconFrameBytes = 16 * 16 / 2,
     };
 
@@ -51,10 +52,7 @@ struct SCardHead
  */
 enum ECardFileLayout
 {
-    // The player name replaces the title prefix's two-byte terminator.
-    CARD_TITLE_PREFIX_SIZE = 30,
-    CARD_TITLE_CHAR_BYTES = sizeof(unsigned short),
-    CARD_TITLE_NAME_OFFSET = CARD_TITLE_PREFIX_SIZE - CARD_TITLE_CHAR_BYTES,
+    CARD_TITLE_CHAR_BYTES = sizeof(u16),
     // One transfer unit follows the card header for the video metadata.
     CARD_TRANSFER_SIZE = 128,
     CARD_HEADER_SIZE = sizeof(SCardHead) + CARD_TRANSFER_SIZE,
@@ -78,8 +76,14 @@ struct SVideoHead;
 template <class T>
 static inline T *Card_StreamAt(unsigned long *stream, unsigned long offset)
 {
-    const unsigned long base = reinterpret_cast<unsigned long>(stream);
-    return reinterpret_cast<T *>(base + offset);
+    const unsigned long base = (unsigned long)stream;
+    return (T *)(base + offset);
+}
+
+/** The card file begins with the title, block count and icon. */
+static inline SCardHead *Card_FileHeader(unsigned long *stream)
+{
+    return Card_StreamAt<SCardHead>(stream, 0);
 }
 
 /** Saved games and replays both store metadata after the card header. */
@@ -99,16 +103,16 @@ extern EFileType FileType[CARD_DIRECTORY_ENTRIES];
 extern DIRENTRY SLOT_DIR[CARD_DIRECTORY_ENTRIES];
 
 void Card_SetSelectedFile(char *pPName);
-int Card_FileExists(EFileType FileType);
-int Card_Write(EFileType FileType, int NumBlocks);
-int Card_WriteReplayToDisk(EFileType FileType, char *save_name);
-int Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2);
-int Card_LoadReplayFromCD(
+s32 Card_FileExists(EFileType FileType);
+s32 Card_Write(EFileType FileType, s32 NumBlocks);
+s32 Card_WriteReplayToDisk(EFileType FileType, char *save_name);
+s32 Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2);
+s32 Card_LoadReplayFromCD(
     unsigned long *pBuf, unsigned long *pBuf2, char *file_name);
 void Card_Init(long val);
-int Card_ReadFileHeader(char *FName, SCardHead *pHeader);
-int Card_GetDirAndFreeBlocks(int cnct, int slot);
-int Card_CheckStatus(int cnct, int slot);
-int Card_FormatCard(int cnct, int slot);
+s32 Card_ReadFileHeader(char *FName, SCardHead *pHeader);
+s32 Card_GetDirAndFreeBlocks(s32 cnct, s32 slot);
+s32 Card_CheckStatus(s32 cnct, s32 slot);
+s32 Card_FormatCard(s32 cnct, s32 slot);
 
 #endif // CARD_H

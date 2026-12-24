@@ -1,7 +1,20 @@
 #ifndef PACK_H
 #define PACK_H
 
-struct TSPack;
+#include "TYPES.h"
+
+/** One rectangle in the VRAM pack allocator's free or occupied list. */
+typedef struct TSPack {
+    u16 X;
+    u16 Y;
+    u16 W;
+    u16 H;
+    struct TSPack *pNext;
+    char Type;
+    u8 no_bottom;
+    u8 bpp;
+    u8 aligned;
+} SPack;
 
 /** Initialize the standard 512-by-240 VRAM pack layout. */
 void Pack_Init(void);
@@ -15,31 +28,18 @@ enum EPackInitType {
 /* Packer state, defined by PACK.cpp. */
 
 /** Suppress allocations that touch the bottom edge of the VRAM pack area. */
-extern int Pack_NoBottom;
+extern s32 Pack_NoBottom;
 
 /** Suppress allocations that touch the right edge of the VRAM pack area. */
-extern int Pack_NoRight;
+extern s32 Pack_NoRight;
 
 /** Total heap bytes currently charged to VRAM pack-list entries. */
-extern int TotalPackUsage;
+extern s32 TotalPackUsage;
 
 void Pack_Init640x480(void);
-TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP,
-                  int Aligned, unsigned int checksum);
-void Pack_Unpack(short X, short Y);
+SPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP,
+                 s32 Aligned, u32 checksum);
+void Pack_Unpack(s16 X, s16 Y);
 void Pack_DefragmentFully(void);
-
-/** One rectangle in the VRAM pack allocator's free or occupied list. */
-struct TSPack {
-    unsigned short X;
-    unsigned short Y;
-    unsigned short W;
-    unsigned short H;
-    struct TSPack *pNext;
-    char Type;
-    unsigned char no_bottom;
-    unsigned char bpp;
-    unsigned char aligned;
-};
 
 #endif // PACK_H

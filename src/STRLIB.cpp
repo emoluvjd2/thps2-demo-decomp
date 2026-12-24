@@ -1,5 +1,6 @@
 // String helpers used by game-script parsing.
 
+#include "TYPES.h"
 #include "STRLIB.h"
 
 /**
@@ -46,7 +47,7 @@ void LowerCase(char *p) {
     if (*p == '\0') return;
     do {
         char letter = *p;
-        if ((unsigned int)(letter - 'A') < 26) {
+        if (letter >= 'A' && letter <= 'Z') {
             letter += 'a' - 'A';
         }
         *p = letter;
@@ -60,7 +61,7 @@ void LowerCase(char *p) {
  * @param p Character position to inspect.
  * @return One for a space or tab; otherwise zero.
  */
-int WhiteSpace(char *p) {
+s32 WhiteSpace(char *p) {
     if (*p == ' ' || *p == '\t') {
         return 1;
     }

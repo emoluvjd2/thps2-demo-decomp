@@ -1,14 +1,12 @@
 #ifndef BMR_INC_H
 #define BMR_INC_H
 
-// Both pointers are defined by BMR.cpp.
-/** Compressed background image data. */
-extern unsigned short *pCompressedBMR;
+#include "TYPES.h"
 
-/**
- * Background image that Db_DisplayDraw uploads to the frame buffer when the
- * background is enabled.
- */
+/** Decoded image uploaded by Db_DisplayDraw when the background is enabled. */
 extern char *pBMR;
+
+/** Compressed background data. Init_Restart clears both image pointers. */
+extern u16 *pCompressedBMR;
 
 #endif // BMR_INC_H

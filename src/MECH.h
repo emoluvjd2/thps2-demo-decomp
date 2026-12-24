@@ -2,12 +2,17 @@
 #ifndef MECH_INC_H
 #define MECH_INC_H
 
+#include "TYPES.h"
+
 struct CBruce;
+
+/** Default packed RGB before applying lighting to the skater. */
+static const u32 DefaultSkaterRGB = 0x404040;
 
 /** One entry in a skater's trick history: the trick's checksum and count. */
 struct SHistory {
-    int Checksum;
-    unsigned char Count;
+    s32 Checksum;
+    u8 Count;
 };
 
 /** Five one-byte bonuses selected by the active skater board. */
@@ -20,7 +25,7 @@ struct BoardStats {
 };
 
 /** Active skater used by script and collision systems. */
-extern CBruce *pCurrentPlayer; // 0x800D9B08
+extern CBruce *pCurrentPlayer;
 
 /** Play the context-sensitive grunt selected from a skater's current state. */
 void SFX_Grunt(CBruce *pSkater);

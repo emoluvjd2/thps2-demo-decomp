@@ -2,6 +2,7 @@
 #ifndef TEXTEFFECTS_INC_H
 #define TEXTEFFECTS_INC_H
 
+#include "TYPES.h"
 #include "globals.h"
 
 struct Font;
@@ -11,10 +12,10 @@ struct Sprite2;
 
 /** Per-character timing and blood-sprite motion. */
 struct myTextEffectInfo {
-    short waitTime;
-    short bloodOffsetX;
-    short bloodOffsetY;
-    short bloodRotation;
+    s16 waitTime;
+    s16 bloodOffsetX;
+    s16 bloodOffsetY;
+    s16 bloodRotation;
 };
 
 /** Falling-character text animation and its shared blood sprite. */
@@ -26,12 +27,12 @@ struct FallingTextEffect : TextEffect {
     };
 
     myTextEffectInfo mTextEffectInfo[CharacterCount];
-    int mOffscreenY;
-    int mCharCount;
-    int mScale;
-    int mFallingCount;
-    int mBloody;
-    int mFrameSize;
+    s32 mOffscreenY;
+    s32 mCharCount;
+    s32 mScale;
+    s32 mFallingCount;
+    s32 mBloody;
+    s32 mFrameSize;
 
     static Sprite2 *mpBloodSprite;
 
@@ -41,16 +42,16 @@ struct FallingTextEffect : TextEffect {
     static void FreeSprite();
     static void InitSprite();
 
-    void PostEffect(int oldX, int oldY, int screenX, int screenY);
-    void SetBloodiness(int bloody);
+    void PostEffect(s32 oldX, s32 oldY, s32 screenX, s32 screenY);
+    void SetBloodiness(s32 bloody);
     void bind(Font *pFont);
-    void drawBloodyFrame(int x, int y, int width);
-    void getColor(unsigned char *pR, unsigned char *pG,
-                  unsigned char *pB);
-    void getScreenPos(int *pX, int *pY);
-    int handleComplete();
+    void drawBloodyFrame(s32 x, s32 y, s32 width);
+    void getColor(u8 *pR, u8 *pG,
+                  u8 *pB);
+    void getScreenPos(s32 *pX, s32 *pY);
+    s32 handleComplete();
     void init();
-    void setScale(int scale);
+    void setScale(s32 scale);
     void update();
 };
 
@@ -67,17 +68,17 @@ struct TrickTextEffect : TextEffect {
         Complete
     };
 
-    int mTrickState;
-    int mTrickTime;
-    int mScale;
-    int mBailStartSize;
+    s32 mTrickState;
+    s32 mTrickTime;
+    s32 mScale;
+    s32 mBailStartSize;
 
     TrickTextEffect();
     ~TrickTextEffect();
     void Bail();
     void bind(Font *);
-    void getColor(unsigned char * pR, unsigned char * pG, unsigned char * pB);
-    int handleComplete();
+    void getColor(u8 * pR, u8 * pG, u8 * pB);
+    s32 handleComplete();
     void init();
     void update();
 };

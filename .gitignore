@@ -6,7 +6,8 @@ output/
 
 # Keep the helper script alongside locally installed tools.
 toolchain/*
-!toolchain/verify_egcs_1_1_2.py
+!toolchain/verify_compiler.py
+!toolchain/egcs-1.1.1-psx/
 
 # Archives and binary build products
 .recovery/

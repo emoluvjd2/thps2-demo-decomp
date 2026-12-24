@@ -1,9 +1,9 @@
 #ifndef THPS2_PSXFILE_H
 #define THPS2_PSXFILE_H
 
+#include "TYPES.h"
 #include "globals.h"
-
-struct SModel;
+#include "SMODEL.h"
 
 /** A PSX file starts with the version, packet offset in bytes and item count. */
 enum PSXFileHeader
@@ -52,46 +52,53 @@ enum AnimFileEntry
 };
 
 /** Locate the first packet after the model data. */
-static inline Uint32 *PSXFile_Packets(Uint32 *psx)
+static inline u32 *PSXFile_Packets(u32 *psx)
 {
-    return (Uint32 *)((Uint8 *)psx + psx[PSXFile_PacketOffset]);
+    u8 *bytes = (u8 *)psx;
+    return (u32 *)(bytes + psx[PSXFile_PacketOffset]);
 }
 
 /** Read the number of scene items. */
-static inline Uint32 PSXFile_ItemCount(const Uint32 *psx)
+static inline u32 PSXFile_ItemCount(const u32 *psx)
 {
     return psx[PSXFile_NumItems];
 }
 
 /** Locate the item array, optionally starting at a given item index. */
-static inline Item *PSXFile_Items(Uint32 *psx, Uint32 first = 0)
+static inline SItem *PSXFile_Items(u32 *psx, u32 first = 0)
 {
-    return reinterpret_cast<Item *>(psx + PSXFile_HeaderWords) + first;
+    return (SItem *)(psx + PSXFile_HeaderWords) + first;
 }
 
-/** In generated regions a word for the count precedes the model addresses. */
-static inline Uint32 *PSXFile_GeneratedModels(Item *items, int itemCount)
+/** The model count follows the items in a generated region. */
+static inline u32 *PSXFile_ModelCountWord(SItem *items, s32 itemCount)
 {
-    return (Uint32 *)(items + itemCount) + 1;
+    return (u32 *)(items + itemCount);
 }
 
 /** Locate the model count from the start of the file. */
-static inline Uint32 *PSXFile_ModelCountWord(Uint32 *psx, int itemCount)
+static inline u32 *PSXFile_ModelCountWord(u32 *psx, s32 itemCount)
 {
-    const int itemWords = sizeof(Item) / sizeof(Uint32);
+    const s32 itemWords = sizeof(SItem) / sizeof(u32);
     return psx + PSXFile_HeaderWords + itemCount * itemWords;
 }
 
+/** Read resolved pointers from generated items. Their count precedes the table. */
+static inline SModel **PSXFile_Models(SItem *items, s32 itemCount)
+{
+    return (SModel **)(PSXFile_ModelCountWord(items, itemCount) + 1);
+}
+
 /** Access model pointers after ProcessNewPSX has resolved the file offsets. */
-static inline SModel **PSXFile_Models(Uint32 *psx, int itemCount)
+static inline SModel **PSXFile_Models(u32 *psx, s32 itemCount)
 {
     return (SModel **)(PSXFile_ModelCountWord(psx, itemCount) + 1);
 }
 
 /** Read the count stored immediately before the model table. */
-static inline Uint32 PSXFile_ModelCount(SModel *const *models)
+static inline u32 PSXFile_ModelCount(SModel *const *models)
 {
-    return ((const Uint32 *)models)[-1];
+    return ((const u32 *)models)[-1];
 }
 
 #endif // THPS2_PSXFILE_H

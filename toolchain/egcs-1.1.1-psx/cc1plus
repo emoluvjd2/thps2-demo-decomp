@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""The report's C++ compiler: EGCS 1.1.1 with data emitted before functions.
+
+Runs the pinned ``toolchain/gcc-2.91.60-psx/cc1plus``, the unmodified decompals
+build of ``egcs-2.91.60 19981201 (egcs-1.1.1 release)``, and orders its
+assembly the way Sony's compiler does.
+
+GCC's MIPS port can hold function bodies back until the unit's data has been
+written (``TARGET_FILE_SWITCHING``). Sony's compiler works that way; the
+decompals build targets GNU ``as`` and writes each function where it appears.
+ASPSX reads its input once, so it addresses a small object through ``$gp`` only
+when the definition comes first. ``data_first`` moves each complete
+``.ent``/``.end`` block to the end. It changes no instruction or directive.
+
+``-mmips-as`` selects the compiler's own version of this order, but it also
+disables split address loads, which the demo uses.
+
+Usage: ``cc1plus [options] [input] [-o output]``. The compiler reads standard
+input without an input file, and the result goes to standard output without
+``-o`` (or with ``-o -``).
+
+``toolchain/verify_compiler.py --check --egcs-1.1.1`` checks the compiler's SHA-256.
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+COMPILER = Path(__file__).resolve().parent.parent / "gcc-2.91.60-psx" / "cc1plus"
+
+
+def fail(message):
+    sys.stderr.write(f"cc1plus (EGCS 1.1.1 wrapper): {message}\n")
+    raise SystemExit(2)
+
+
+def data_first(assembly):
+    """Return the assembly with every function body after the unit's data."""
+
+    data, functions = [], []
+    in_function = False
+    for line in assembly.splitlines(keepends=True):
+        starts = line.startswith(b"\t.ent\t")
+        if starts:
+            if in_function:
+                fail("nested .ent in the compiler output")
+            in_function = True
+            # The section switch belongs to the body that moves.
+            if data and data[-1].strip() == b".text":
+                data.pop()
+            functions.append(b"\t.text\n")
+        (functions if in_function else data).append(line)
+        if line.startswith(b"\t.end\t"):
+            if not in_function:
+                fail("unmatched .end in the compiler output")
+            in_function = False
+    if in_function:
+        fail("unfinished function in the compiler output")
+    if data and not data[-1].endswith(b"\n"):
+        data.append(b"\n")
+    return b"".join([*data, b"\t.text\n", *functions])
+
+
+def split_output(arguments):
+    """Separate the ``-o`` option from the arguments the compiler receives."""
+
+    output, remaining = None, []
+    pending = iter(arguments)
+    for argument in pending:
+        if argument != "-o":
+            remaining.append(argument)
+            continue
+        if output is not None:
+            fail("more than one -o output")
+        output = next(pending, "")
+        if not output:
+            fail("-o requires an output path")
+    return output, remaining
+
+
+def main():
+    output, arguments = split_output(sys.argv[1:])
+    if not COMPILER.is_file():
+        fail(f"compiler is missing: {COMPILER}")
+    result = subprocess.run(
+        [str(COMPILER), *arguments, "-o", "-"], stdout=subprocess.PIPE, check=False
+    )
+    if result.returncode:
+        return result.returncode if result.returncode > 0 else 1
+    assembly = data_first(result.stdout)
+    if output in (None, "-"):
+        sys.stdout.buffer.write(assembly)
+    else:
+        Path(output).write_bytes(assembly)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

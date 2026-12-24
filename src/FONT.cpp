@@ -1,5 +1,6 @@
 // Immediate-mode debug font queue and renderer.
 
+#include "TYPES.h"
 #include "FONT.h"
 
 #include "globals.h"
@@ -10,15 +11,17 @@
 #include "MAIN.h"
 #include "DB.h"
 #include <STDDEF.H>
+#include <LIMITS.H>
 #include <LIBGTE.H>
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 #include <LIBGPU.H>
+#include <MEMORY.H>
+#include "PLACEMENT.h"
 #include "TEXTURE.h"
 #include "SANIMFRAME.h"
 #include "SVIEWPORT.h"
 #include "SCAMERA.h"
-#include "SPOOL.h"
 #include "CVECTOROPS.h"
 #include "BIGFONTMAPPING.h"
 
@@ -30,13 +33,13 @@ struct SString {
     /** Leaves the entry uninitialized. */
     SString() {}
 
-    int End;
-    unsigned short X;
-    unsigned short Y;
+    s32 End;
+    u16 X;
+    u16 Y;
     char *pString;
-    unsigned int CodeBGR;
-    unsigned char Is3d;
-    unsigned char BigText;
+    u32 CodeBGR;
+    u8 Is3d;
+    u8 BigText;
     struct CVector Pos;
 };
 
@@ -51,30 +54,13 @@ SString StringBuffer[100];
  */
 static SAnimFrame *FontAnim = 0;
 SAnimFrame *BigFontAnim = 0;
-static unsigned int CodeVal = 0x2c000000;
-
-// Externals
-
-/** Copy the packed color and UV words into one Psy-Q font primitive. */
-static inline void Font_SetPolyAppearance(POLY_FT4 *apoly,
-                                          const Texture *stored,
-                                          unsigned int ColourInfo)
-{
-    *(unsigned int *)&apoly->r0 = ColourInfo;
-    *(unsigned int *)&apoly->u0 =
-        *(const unsigned int *)&stored->u0;
-    *(unsigned int *)&apoly->u1 =
-        *(const unsigned int *)&stored->u1;
-    *(unsigned int *)&apoly->u2 =
-        *(const unsigned int *)&stored->u2;
-    *(unsigned short *)&apoly->u3 =
-        *(const unsigned short *)&stored->u3;
-}
+enum { TexturedQuadCode = 0x2C };
+static u32 CodeVal = TexturedQuadCode << 24;
 
 // Globals
 
 /** Character-to-frame mapping for the small font. */
-unsigned char Mapping[128] = {
+u8 Mapping[128] = {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -98,21 +84,18 @@ unsigned char Mapping[128] = {
 /**
  * Append a signed number, in decimal and null-terminated, at pNumberStrings.
  *
- * Address:   0x8004D580
- * WriteNumber(int)
- *
  * @param Num  Number to write.
  */
-void WriteNumber(int Num) {
-    int PrintZeros = 0;
+void WriteNumber(s32 Num) {
+    s32 PrintZeros = 0;
     if (Num < 0) {
         Num = -Num;
         *pNumberStrings++ = '-';
     }
-    int PowerTen = 1000000000;
+    s32 PowerTen = 1000000000;
     do {
         if (Num >= PowerTen) {
-            int digit = Num / PowerTen;
+            s32 digit = Num / PowerTen;
             PrintZeros = 1;
             *pNumberStrings++ = digit + '0';
             Num = Num - digit * PowerTen;
@@ -126,9 +109,6 @@ void WriteNumber(int Num) {
 
 /**
  * Look up the small and large font animations.
- *
- * Address:   0x8004D65C
- * Font_Init(void)
  */
 void Font_Init(void) {
     FontAnim = Spool_FindAnim("Fontsmll");
@@ -141,9 +121,6 @@ char *pNumberStrings = 0;
 
 /**
  * Empty the string queue and the number-string buffer for a new frame.
- *
- * Address:   0x8004D690
- * Font_Reset(void)
  */
 void Font_Reset(void) {
     BufferPos = StringBuffer;
@@ -154,9 +131,6 @@ void Font_Reset(void) {
 /**
  * Queue a string for the next font-display pass.
  *
- * Address:   0x8004D6B8
- * Font_String(unsigned short, unsigned short, char *, unsigned char, unsigned char, unsigned char, unsigned char)
- *
  * @param X        Screen X of the first character's left edge.
  * @param Y        Screen Y of the top of the text.
  * @param pString  Null-terminated text; storage must remain valid this frame.
@@ -165,9 +139,9 @@ void Font_Reset(void) {
  * @param b        Blue component of the text colour.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
-void Font_String(unsigned short X, unsigned short Y, char *pString,
-                 unsigned char r, unsigned char g, unsigned char b,
-                 unsigned char BigText) {
+void Font_String(u16 X, u16 Y, char *pString,
+                 u8 r, u8 g, u8 b,
+                 u8 BigText) {
     BufferPos->End = 0;
     BufferPos->X = X;
     BufferPos->Y = Y;
@@ -184,9 +158,6 @@ void Font_String(unsigned short X, unsigned short Y, char *pString,
 /**
  * Format and queue a signed number for the next font-display pass.
  *
- * Address:   0x8004D71C
- * Font_Number(unsigned short, unsigned short, int, unsigned char, unsigned char, unsigned char, unsigned char)
- *
  * @param X        Screen X of the first character's left edge.
  * @param Y        Screen Y of the top of the text.
  * @param Num      Number to write in decimal.
@@ -195,9 +166,9 @@ void Font_String(unsigned short X, unsigned short Y, char *pString,
  * @param b        Blue component of the text colour.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
-void Font_Number(unsigned short X, unsigned short Y, int Num,
-                 unsigned char r, unsigned char g, unsigned char b,
-                 unsigned char BigText) {
+void Font_Number(u16 X, u16 Y, s32 Num,
+                 u8 r, u8 g, u8 b,
+                 u8 BigText) {
     BufferPos->End = 0;
     BufferPos->X = X;
     BufferPos->Y = Y;
@@ -217,46 +188,41 @@ void Font_Number(unsigned short X, unsigned short Y, int Num,
  *
  * 3D strings outside the viewport's depth range are skipped. Drawing stops
  * when the primitive buffer is full.
- *
- * Address:   0x8004D7A0
- * Font_Display(void)
  */
 void Font_Display(void) {
     SString *pStringInfo;
     char *CurrentChar;
     POLY_FT4 *apoly;
-    int LetterFrame;
-    int Width;
-    int Height;
-    int LetterX;
-    int LetterY;
+    s32 LetterFrame;
+    s32 Width;
+    s32 Height;
+    s32 LetterX;
+    s32 LetterY;
     CVector camera_pos;
-    unsigned int ColourInfo;
+    u32 ColourInfo;
+
+    enum { PositionFractionBits = 12 };
 
     // Load the active camera's view rotation without its translation.
     gte_SetRotMatrix(&MikeCamera[Camera_CurrentMikeCamera].View);
     gte_ZeroTransVector();
-    pStringInfo = StringBuffer;
     camera_pos.vx =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vx << 12;
+        MikeCamera[Camera_CurrentMikeCamera].Position.vx * ONE;
     camera_pos.vy =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vy << 12;
+        MikeCamera[Camera_CurrentMikeCamera].Position.vy * ONE;
     camera_pos.vz =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vz << 12;
+        MikeCamera[Camera_CurrentMikeCamera].Position.vz * ONE;
 
-    // Check first entry: if End != 0, nothing to display
-    if (pStringInfo->End != 0) return;
-
-    do {
+    for (pStringInfo = StringBuffer; pStringInfo->End == 0; ++pStringInfo) {
         long zed;
 
         CurrentChar = pStringInfo->pString;
         if (pStringInfo->Is3d) {
             CVector Temp;
-            unsigned int y0x0;
+            u32 y0x0;
 
             // 3D text: transform position to screen coordinates
-            Temp = (pStringInfo->Pos - camera_pos) >> 12;
+            Temp = (pStringInfo->Pos - camera_pos) >> PositionFractionBits;
 
             // Load vector into GTE and run RTPS
             gte_ldlv0(&Temp);
@@ -267,14 +233,13 @@ void Font_Display(void) {
             // Sort by the projected MAC3 depth.
             gte_stlvnl2(&zed);
 
-            // Depth clip check
-            if (zed < pCurrentViewport->Hither) goto SKIP;
-            if (pCurrentViewport->Yon < zed) goto SKIP;
+            if (zed < pCurrentViewport->Hither || zed > pCurrentViewport->Yon)
+                continue;
 
             // Read the projected screen coordinate only after depth clipping.
             gte_stsxy(&y0x0);
 
-            LetterX = y0x0 & 0xffff;
+            LetterX = y0x0 & USHRT_MAX;
             LetterY = y0x0 >> 16;
         } else {
             // 2D text
@@ -283,22 +248,19 @@ void Font_Display(void) {
             ColourInfo = pStringInfo->CodeBGR;
         }
 
-        // Check if string is empty
-        if (*CurrentChar == 0) goto SKIP;
-
-        do {
+        while (*CurrentChar) {
             char letter;
 
             letter = *CurrentChar++;
-            LetterFrame = Mapping[letter & 0x7f];
+            LetterFrame = Mapping[letter & (sizeof(Mapping) - 1)];
             if (letter == '_') {
-                LetterFrame = Mapping['-' & 0x7f];
+                LetterFrame = Mapping['-'];
             }
 
-            if (LetterFrame != 0xff) {
+            if (LetterFrame != UCHAR_MAX) {
                 SAnimFrame *pFrame;
                 Texture *stored;
-                unsigned char *newppoly;
+                u8 *newppoly;
 
                 pFrame = &FontAnim[LetterFrame];
                 stored = pFrame->pTexture;
@@ -310,12 +272,23 @@ void Font_Display(void) {
                 // Claim the next POLY_FT4 from the primitive buffer, stopping
                 // if it would run past the end.
                 apoly = (POLY_FT4 *)pPoly;
-                newppoly = (unsigned char *)(apoly + 1);
+                newppoly = (u8 *)(apoly + 1);
                 if (newppoly > PolyBufferEnd) return;
 
-                pPoly = (unsigned int *)newppoly;
-                apoly->tag = 0x09000000;
-                Font_SetPolyAppearance(apoly, stored, ColourInfo);
+                apoly = new (apoly) POLY_FT4;
+
+                // The first word after the DMA tag holds the RGB bytes and GPU command.
+                u32 &command = pPoly[1];
+                const u32 packetWords = sizeof(*apoly) / sizeof(*pPoly);
+                pPoly += packetWords;
+                apoly->tag = (packetWords - 1) << 24;
+                command = ColourInfo;
+
+                // Copy all four UVs and the texture's palette and page.
+                memcpy(&apoly->u0, &stored->u0, sizeof(u32));
+                memcpy(&apoly->u1, &stored->u1, sizeof(u32));
+                memcpy(&apoly->u2, &stored->u2, sizeof(u32));
+                memcpy(&apoly->u3, &stored->u3, sizeof(u16));
                 Width = apoly->u1 - apoly->u0;
                 Height = apoly->v2 - apoly->v0;
 
@@ -341,7 +314,7 @@ void Font_Display(void) {
                 if (pStringInfo->Is3d) {
                     addPrim(
                         &pDoubleBuffer->OrderingTable[
-                            (zed >> 2) & 0xfff],
+                            (zed >> 2) & (DbViewportEntries - 1)],
                         apoly);
                 } else {
                     addPrim(pDoubleBuffer->PanelOT, apoly);
@@ -354,15 +327,12 @@ void Font_Display(void) {
             } else {
                 LetterX += 5;
             }
-        } while (*CurrentChar != 0);
-
-    SKIP:
-        pStringInfo++;
-    } while (pStringInfo->End == 0);
+        }
+    }
 }
 
 /** Character-to-frame mapping for the large message font. */
-unsigned char BigFont_Mapping[256] = {
+u8 BigFont_Mapping[256] = {
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,

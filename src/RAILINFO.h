@@ -1,14 +1,14 @@
 #ifndef THPS2_RAILINFO_H
 #define THPS2_RAILINFO_H
 
+#include "TYPES.h"
 #include "globals.h"
-
-struct RailString;
+#include "RAILSTRING.h"
 
 /** Collection of generated rail strings. */
 struct RailInfo : CClass {
-    struct RailString *StringList;
-    struct RailString *CurrentString;
+    RailString *StringList;
+    RailString *CurrentString;
 
     /** Construct an empty generated-rail collection. */
     RailInfo();
@@ -19,9 +19,9 @@ struct RailInfo : CClass {
     /** Destroy every owned rail string and clear the list. */
     void Clear();
     /** Count the strings currently linked into this collection. */
-    int CountStrings();
+    s32 CountStrings();
     /** Recount and total all points in the linked strings. */
-    int CountPoints();
+    s32 CountPoints();
     /** Merge or append one candidate rail-string list. */
     void MergeAdd(RailString *new_string, bool debugify);
 };

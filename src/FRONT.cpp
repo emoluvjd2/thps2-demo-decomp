@@ -1,11 +1,12 @@
 // FRONT.cpp -- Front-end menus, pause flow, and level-loading coordination.
 
+#include "TYPES.h"
+#include "globals.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "FRONT.h"
 #include "M3DINIT.h"
 #include "INIT.h"
-#include "LEVELEDITOR_STATE.h"
 #include "PHYSICS.h"
 #include "BIT.h"
 #include "RFRONT.h"
@@ -18,15 +19,11 @@
 #include "SOUNDLEVELS.h"
 #include "FRONTSTATUS.h"
 #include "YESNOMENU.h"
-#include "FRONTCHEATS.h"
 #include "CURRENTGAMELEVEL.h"
 #include "GLEVEL.h"
 #include "VIDEOINFO.h"
-#include "GENERATELEVEL.h"
 #include "OTENTRY.h"
 #include "PDOUBLEBUFFER.h"
-#include "PAUSEDSPRITE.h"
-#include "globals.h"
 #include "CMENU.h"
 #include "FONTTOOLS.h"
 #include "TEXTEFFECTS.h"
@@ -40,7 +37,7 @@
 #include "CTAPE.h"
 #include "SANIMFRAME.h"
 #include "SFX.h"
-#include "LEVELGEN.h"
+#include "LEVELEDITOR.h"
 #include "MESS.h"
 #include "LEVELGENERATOR.h"
 #include "PANEL.h"
@@ -53,10 +50,9 @@
 #include "MIPS.h"
 #include "UTILS.h"
 #include "FONT.h"
-#include "COMPCHECK_H.h"
 #include "MECHLIST.h"
 #include "IMAGE.h"
-#include "SPRITE.h"
+#include "SHELLUTILS.h"
 #include "PROMPTSCREENELEMENT.h"
 #include "DB.h"
 #include "GAMEPREFERENCES.h"
@@ -78,64 +74,32 @@
 #include "RAIL.h"
 #include "DEMONAME.h"
 
-    // Forward declarations
-    struct SAnimFrame;
-    class CItem;
-    struct CBody;
-    struct CSuper;
-    struct EditorOutModel;
-    struct EditorInModel;
-    struct LevelGenerator;
-    struct CBruce;
-    struct CBaddy;
-    struct SModel;
-    struct SHook;
-    struct CPowerUp;
-    struct GamePreferences;
-    struct SCareer;
-    struct SVideoInfo;
-    struct SDoubleBuffer;
-    struct Sprite;
-
 struct SFrontBackground {
     char *pLibName;
     char *pEnvName;
     char *pSizesName;
     VECTOR Focus;
-    int HorizDist;
-    int Altitude;
+    s32 HorizDist;
+    s32 Altitude;
 };
 
 // Globals
 
-/*
- * Cheat and HORSE state, used only within this unit.  Uninitialized, and
- * declared here so that the unit's small data ends with BackOut, StartScreen,
- * DemoTimer, these words, Paused_SongPos and the front-end timers.
- */
-int Cheat_AllTapes;
-int GHorseSounded;
-int GHorseScale;
-int GCompoSounded;
-int NextHorseMode;
-int NextHorsePlayer;
-int NextHorseScore;
-int NextHorseRestart;
-int NextHorseLetters[2];
-
-// Externals
-
-struct SONG_POS;
-struct Texture;
-struct CBruce;
+/** Cheat, competition and HORSE menu state. */
+s32 Cheat_AllTapes;
+s32 GHorseSounded;
+s32 GHorseScale;
+s32 GCompoSounded;
+s32 NextHorseMode;
+s32 NextHorsePlayer;
+s32 NextHorseScore;
+s32 NextHorseRestart;
+s32 NextHorseLetters[2];
 
 #include "REDBOOK.h"
 
 /**
  * Loading-screen main loop, run before a level loads; does nothing.
- *
- * Address:   0x80025F94
- * LoadingScreen_Main(void)
  */
 void LoadingScreen_Main(void)
 {
@@ -144,29 +108,29 @@ void LoadingScreen_Main(void)
 /*
  * Front-end settings and timers.
  */
-int GHorseContinue = 0;
-int MIDILEVEL = 0x4000;
-int SFXLEVEL = 0x4000;
-int XALEVEL = 127;
-int TitleTimeout = 20;
+s32 GHorseContinue = 0;
+s32 MIDILEVEL = SfxUnityGain;
+s32 SFXLEVEL = SfxUnityGain;
+s32 XALEVEL = XaMaxLevel / 2;
+s32 TitleTimeout = 20;
 bool GRollCredits = false;
-int GHighScoreLineIndex = -1;
-int GHighScoreInitialCursorPos = 0;
-int GSoftResetEnabled = 1;
+s32 GHighScoreLineIndex = -1;
+s32 GHighScoreInitialCursorPos = 0;
+s32 GSoftResetEnabled = 1;
 EPausedStatus Status = STATUS_NORMAL;
 
 /** Front-end transition flags and timers for demos, pauses and competitions. */
-int BackOut;
-int StartScreen;
-int DemoTimer;
+s32 BackOut;
+s32 StartScreen;
+s32 DemoTimer;
 SONG_POS Paused_SongPos;
-int Front_OnTime;
-int StatsMode;
-int GStart1;
-int GStart2;
-unsigned int JudgeTimer;
-unsigned int LadderTimer;
-unsigned int WinLoseTimer;
+s32 Front_OnTime;
+s32 StatsMode;
+s32 GStart1;
+s32 GStart2;
+u32 JudgeTimer;
+u32 LadderTimer;
+u32 WinLoseTimer;
 
 /**
  * Save-game state for a new game: trigger file skul_t from its Re_Start_School
@@ -189,7 +153,7 @@ const SSaveGame DefaultGameState = {
     },
     {
         1,
-        0x2000,
+        SfxUnityGain / 2,
         48,
         180,
         1,
@@ -203,48 +167,26 @@ const SSaveGame DefaultGameState = {
     },
 };
 
-/**
- * HORSE and loading-screen messages. The competition prompts are
- * still in the data, though the demo never displays them.
- */
-struct FrontMessages
-{
-    static const char Player1SetScore[];
-    static const char Player2SetScore[];
-    static const char DidNotMakeCut[];
-    static const char TryAgain[];
-    static const char CompetitionName[];
-    static const char EnterScore[];
-    static const char CompetitionSite[];
-    static const char CompetitionPrizes[];
-    static const char NoScoreSwitch[];
-    static const char LoadingSprites[];
-};
-
-CTape *GTape[5] = {};
+CTape *GTape[CareerOrdinaryGoalCount] = {};
 FallingTextEffect GHorseFallingText;
 
 // Prototypes
-unsigned int Front_CalculateGameChecksum(SSaveGame &game);
+u32 Front_CalculateGameChecksum(SSaveGame &game);
 static void InitStatsSwisch(void);
 static void PrintPaused(void);
-int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, int Lose, int Streak, int High);
+s32 Graffiti_Stats(CBruce *pSkater, s32 x, s32 y, s32 r, s32 g, s32 b, s32 Win, s32 Lose, s32 Streak, s32 High);
 static void CommonSwitchOnMenuCode(void);
 
-// Externals
 // Globals
-static int soundVol;
-static int musicVol;
-
-// Externals
+// The menu has ten steps. Saving uses the reduced ratio 12/10 = 6/5.
+static const s32 MenuVolumeSteps = 10;
+static s32 soundVol;
+static s32 musicVol;
 
 // Functions
 
 /**
  * Soft-reset clear, called before the front end launches a level; does nothing.
- *
- * Address:   0x80025F9C
- * ClearSoftReset(void)
  */
 void ClearSoftReset(void)
 {
@@ -253,23 +195,17 @@ void ClearSoftReset(void)
 /**
  * Tells the loading screen which level is about to load; does nothing.
  *
- * Address:   0x80025FA4
- * LoadingScreen_SetCurrentLevel(int, int, int)
- *
  * @param a  Level about to load; ignored.
  * @param b  Loading-screen mode, 1 when launched from the front end; ignored.
  * @param c  Ignored; the front end passes 0.
  */
-void LoadingScreen_SetCurrentLevel(int a, int b, int c)
+void LoadingScreen_SetCurrentLevel(s32 a, s32 b, s32 c)
 {
 }
 
 /**
  * Flicker synchronisation, called before each hi-res frame is drawn; does
  * nothing.
- *
- * Address:   0x80025FAC
- * FlickerSync(void)
  */
 void FlickerSync(void)
 {
@@ -281,13 +217,10 @@ void FlickerSync(void)
  * demo_tick counts down over a 48-frame cycle and the caption is drawn for
  * all but the last 12 frames of it, once per half of the screen in a
  * two-player game.
- *
- * Address:   0x80025FB4
- * Front_PrintDemo(void)
  */
 void Front_PrintDemo(void)
 {
-    static int demo_tick = 48;
+    static s32 demo_tick = 48;
     if (--demo_tick == 0)
     {
         demo_tick = 48;
@@ -297,7 +230,7 @@ void Front_PrintDemo(void)
         if (GNumberOfPlayers == 2)
         {
             Mess_SetTextJustify(0);
-            Mess_SetScale(0xff);
+            Mess_SetScale(255);
             Mess_SetRGB(150, 100, 25, 0);
             Mess_DrawText(128, 35, "demo mode", 1, 0, 256, 0);
             Mess_DrawText(384, 35, "demo mode", 1, 0, 256, 0);
@@ -305,7 +238,7 @@ void Front_PrintDemo(void)
         else
         {
             Mess_SetTextJustify(0);
-            Mess_SetScale(0xff);
+            Mess_SetScale(255);
             Mess_SetRGB(150, 100, 25, 0);
             Mess_DrawText(256, 35, "demo mode", 1, 0, 256, 0);
         }
@@ -318,15 +251,12 @@ void Front_PrintDemo(void)
  *
  * The int result is never set, so callers must not use it.
  *
- * Address:   0x800260D0
- * Front_DisplayScreen(char *)
- *
  * @param pName  Name of the sprite image to display.
  */
-int Front_DisplayScreen(char *pName)
+s32 Front_DisplayScreen(char *pName)
 {
     Sprite2 *pBackground = new Sprite2(pName, 1, 0, 0);
-    for (int i = 0; i < 2; i++)
+    for (s32 i = 0; i < 2; i++)
     {
         Db_FlipClear();
         CalcPolyBufferEnd();
@@ -348,9 +278,6 @@ int Front_DisplayScreen(char *pName)
  *
  * Sets GHorseClearInput2 so the game loop keeps clearing the second pad's
  * input.
- *
- * Address:   0x800261A0
- * Horse_Reset(void)
  */
 void Horse_Reset(void)
 {
@@ -371,25 +298,22 @@ void Horse_Reset(void)
  * Draws both players' HORSE labels and the HORSE word, showing each earned
  * letter and a dash for each letter not yet earned.
  *
- * Address:   0x80026200
- * Horse_DisplayWords(int *)
- *
  * @param pNumLetters  Earned-letter counts for players one and two.
  */
-void Horse_DisplayWords(int *pNumLetters)
+void Horse_DisplayWords(s32 *pNumLetters)
 {
     char Got[30];
     Mess_SetScale(256);
     Mess_SetTextJustify(0);
-    int i = 0;
+    s32 i = 0;
     // Cursor over the players' letter counts.
-    int *pNums = pNumLetters;
+    s32 *pNums = pNumLetters;
     do
     {
         char *pLetter = GCareer.Options.HorseWord;
-        int Letters = *pNums;
+        s32 Letters = *pNums;
         char *pGot = Got;
-        Uint8 Letter = *pLetter;
+        u8 Letter = *pLetter;
         if (Letter != 0)
         {
             char Dash = '-';
@@ -419,8 +343,8 @@ void Horse_DisplayWords(int *pNumLetters)
             Mess_SetRGB(128, 80, 80, 0);
             Mess_DrawText(426, 32, "PLAYER 2", 0, 0, 256, 0);
         }
-        int off = (1 - i) * 340;
-        int x = 426 - off;
+        s32 off = (1 - i) * 340;
+        s32 x = 426 - off;
         Mess_DrawText(x, 48, Got, 0, 0, 256, 0);
         i++;
         pNums++;
@@ -431,7 +355,7 @@ void Horse_DisplayWords(int *pNumLetters)
  * Front-end backgrounds, saved game states, the demo name, stats-line
  * positions and the sound menu's level text.
  */
-int CurrentFrontBackground = 0;
+s32 CurrentFrontBackground = 0;
 SFrontBackground FrontBackgrounds[3] = {
         {
             "roof_lib",
@@ -445,9 +369,9 @@ SFrontBackground FrontBackgrounds[3] = {
             "sewr_lib",
             "sewr_4",
             "sewrback",
-            {-11280, 10930, 0x150fd, 0},
+            {-11280, 10930, 86269, 0},
             3536,
-            0x900,
+            2304,
         },
         {
             "",
@@ -461,8 +385,8 @@ SFrontBackground FrontBackgrounds[3] = {
 SSaveGame LastGameState = {};
 SSaveGame StartupGameState = {};
 char DemoName[30] = {};
-int StatsLeft[8] = {};
-int StatsRight[8] = {};
+s32 StatsLeft[8] = {};
+s32 StatsRight[8] = {};
 char soundBuf[24] = {};
 char musicBuf[24] = {};
 
@@ -470,16 +394,16 @@ char musicBuf[24] = {};
  * Level size data, pause state, menu wobble and auto-repeat timers, the
  * buttons animation and the menu pointers.
  */
-const unsigned int *pSizeData = 0;
-int GamePaused = 0;
+const u32 *pSizeData = 0;
+s32 GamePaused = 0;
 
-static int WobbleAmplitude = 0;
-static int WobbleT = 0;
-static int UpDownAutoRepeatTimer = 0;
+static s32 WobbleAmplitude = 0;
+static s32 WobbleT = 0;
+static s32 UpDownAutoRepeatTimer = 0;
 
-int LeftRightAutoRepeatTimer = 0;
+s32 LeftRightAutoRepeatTimer = 0;
 SAnimFrame *ButtonsAnim = 0;
-int VoiceLevelGotFocus = 0;
+s32 VoiceLevelGotFocus = 0;
 
 CMenu *pYesNoMenu = 0;
 CMenu *pESMenu = 0;
@@ -495,13 +419,10 @@ CMenu *pSoundMenu = 0;
  *
  * StatsLeft starts left of the screen and StatsRight right of it, each line
  * 30 pixels further out than the one below it, so the lines arrive in turn.
- *
- * Address:   0x80026370
- * InitStatsSwisch(void)
  */
 static void InitStatsSwisch(void)
 {
-    for (int i = 0; i < 8; i++)
+    for (s32 i = 0; i < 8; i++)
     {
         StatsLeft[i] = -100 - (4 - i) * 30;
         StatsRight[i] = (4 - i) * 30 + 612;
@@ -512,14 +433,11 @@ static void InitStatsSwisch(void)
  * Tells whether the current level is a competition being played in the
  * single-player career game (GGame 1).
  *
- * Address:   0x800263C8
- * InCompetition(void)
- *
  * @return true during a single-player competition, otherwise false.
  */
 bool InCompetition(void)
 {
-    if (Levels[GLevel].isCompetition != 0 && GGame == 1)
+    if (Levels[GLevel].isCompetition != 0 && GGame == GAME_CAREER)
         return true;
     return false;
 }
@@ -536,14 +454,13 @@ bool InCompetition(void)
  * @param LowScale scale used by unselected entries
  * @param LineSep vertical separation between visible entries
  */
-CMenu::CMenu(int x, int y, unsigned char Justification, int HiScale, int LowScale, int LineSep)
+CMenu::CMenu(s32 x, s32 y, u8 Justification, s32 HiScale, s32 LowScale, s32 LineSep)
 {
     mX = x;
     mY = y;
     mJustification = Justification;
     mLineSep = LineSep;
-    int i = 0;
-    do
+    for (s32 i = 0; i < 15; i++)
     {
         mEntry[i].HiR = 182;
         mEntry[i].HiG = 132;
@@ -554,8 +471,7 @@ CMenu::CMenu(int x, int y, unsigned char Justification, int HiScale, int LowScal
         mEntry[i].FadeUpCounter = 128;
         mEntry[i].HiScale = HiScale;
         mEntry[i].LowScale = LowScale;
-        i++;
-    } while (i < 15);
+    }
     SetLine(0);
 }
 
@@ -567,9 +483,9 @@ CMenu::~CMenu()
 /** Centers the visible menu entries vertically on the 240-line display. */
 void CMenu::CentreY()
 {
-    int totalclearance = 0;
-    int numactivelines = 0;
-    for (int i = 0; i < mNumLines; i++)
+    s32 totalclearance = 0;
+    s32 numactivelines = 0;
+    for (s32 i = 0; i < mNumLines; i++)
     {
         if (mEntry[i].Visible != 0)
         {
@@ -577,7 +493,7 @@ void CMenu::CentreY()
             numactivelines++;
         }
     }
-    int menuheight = (numactivelines - 1) * mLineSep + totalclearance;
+    s32 menuheight = (numactivelines - 1) * mLineSep + totalclearance;
     mY = (240 - menuheight) / 2;
 }
 
@@ -586,13 +502,12 @@ void CMenu::CentreY()
  *
  * @param Line selected entry index
  */
-void CMenu::SetLine(unsigned char Line)
+void CMenu::SetLine(u8 Line)
 {
     mLine = Line;
-    int i = 0;
-    do
+    for (s32 i = 0; i < 15; i++)
     {
-        Uint16 val;
+        u16 val;
         if (i == mLine)
         {
             val = mEntry[i].HiScale;
@@ -603,8 +518,7 @@ void CMenu::SetLine(unsigned char Line)
         }
         mEntry[i].TargetScale = val;
         mEntry[i].CurrentScale = val;
-        i++;
-    } while (i < 15);
+    }
 }
 
 /**
@@ -613,15 +527,15 @@ void CMenu::SetLine(unsigned char Line)
  * @param pString text to find
  * @return matching entry index, or zero when no entry matches
  */
-int CMenu::FindEntry(const char *pString)
+s32 CMenu::FindEntry(const char *pString)
 {
-    int i = 0;
+    s32 i = 0;
     if (mNumLines == 0)
         return 0;
     do
     {
         if (Utils_CompareStrings(pString, mEntry[i].pString,
-                                 (unsigned int)-1) != 0)
+                                 (u32)-1) != 0)
         {
             return i;
         }
@@ -653,7 +567,7 @@ void CMenu::AddEntry(const char *pString)
  */
 void CMenu::EntryOn(const char *pString)
 {
-    int idx = FindEntry(pString);
+    s32 idx = FindEntry(pString);
     mEntry[idx].Visible = 1;
 }
 
@@ -664,7 +578,7 @@ void CMenu::EntryOn(const char *pString)
  */
 void CMenu::EntryOff(const char *pString)
 {
-    int idx = FindEntry(pString);
+    s32 idx = FindEntry(pString);
     mEntry[idx].Visible = 0;
 }
 
@@ -674,9 +588,9 @@ void CMenu::EntryOff(const char *pString)
  * @param pString text identifying the entry
  * @return one when visible, otherwise zero
  */
-int CMenu::IsEntryOn(const char *pString)
+s32 CMenu::IsEntryOn(const char *pString)
 {
-    int idx = FindEntry(pString);
+    s32 idx = FindEntry(pString);
     return mEntry[idx].Visible == 1;
 }
 
@@ -686,19 +600,19 @@ int CMenu::IsEntryOn(const char *pString)
  * @param pString text to compare
  * @return nonzero when the selected entry has the requested text
  */
-int CMenu::ChoiceIs(const char *pString)
+s32 CMenu::ChoiceIs(const char *pString)
 {
     return Utils_CompareStrings(
-        pString, mEntry[mLine].pString, (unsigned int)-1);
+        pString, mEntry[mLine].pString, (u32)-1);
 }
 
 /** Renders the visible entries and highlights the current selection. */
 void CMenu::Display()
 {
     Mess_SetTextJustify(mJustification);
-    int y = mY;
+    s32 y = mY;
 
-    for (int i = 0; i < mNumLines; i++)
+    for (s32 i = 0; i < mNumLines; i++)
     {
         y += mEntry[i].Clearance;
         if (mEntry[i].Visible != 0)
@@ -735,32 +649,32 @@ void CMenu::Display()
                     Mess_SetSort(0);
                 else
                     Mess_SetSort(1);
-                int length = Mess_DrawText(mX, y, mEntry[i].pString,
+                s32 length = Mess_DrawText(mX, y, mEntry[i].pString,
                     0, 0, 0, 0);
                 if (mHasCursor != 0 && i == mCursorLine &&
                     mJustification == 0)
                 {
-                    int off =
+                    s32 off =
                         length * mEntry[i].CurrentScale / 512 +
                         mEntry[i].CurrentScale * 14 / 256;
 
                     POLY_F3 *leftpoly = (POLY_F3 *)pPoly;
                     POLY_F3 *rightpoly = leftpoly + 1;
-                    unsigned char *newppoly =
-                        (unsigned char *)(rightpoly + 1);
+                    u8 *newppoly =
+                        (u8 *)(rightpoly + 1);
                     if (newppoly <= PolyBufferEnd)
                     {
-                        pPoly = (unsigned int *)newppoly;
+                        pPoly = (u32 *)newppoly;
                         setPolyF3(leftpoly);
                         setPolyF3(rightpoly);
-                        setRGB0(leftpoly, 0xff, 0, 0);
+                        setRGB0(leftpoly, 255, 0, 0);
                         leftpoly->x0 = mX - off;
                         leftpoly->y0 = y;
                         leftpoly->x1 = leftpoly->x0 - 20;
                         leftpoly->y1 = y - 6;
                         leftpoly->x2 = leftpoly->x1;
                         leftpoly->y2 = y + 6;
-                        setRGB0(rightpoly, 0xff, 0, 0);
+                        setRGB0(rightpoly, 255, 0, 0);
                         rightpoly->x0 = mX + off;
                         rightpoly->y0 = y;
                         rightpoly->x1 = rightpoly->x0 + 20;
@@ -781,9 +695,6 @@ void CMenu::Display()
 /**
  * Advances the visible menu selection from controller input and eases every
  * entry toward its selected or unselected display scale.
- *
- * Address:   0x80026CBC
- * CMenu::Update(void)
  */
 void CMenu::Update()
 {
@@ -817,7 +728,7 @@ void CMenu::Update()
                     }
                 } while (mEntry[mLine].Visible == 0 || mEntry[mLine].Enabled == 0);
                 mEntry[mLine].TargetScale = mEntry[mLine].HiScale;
-                SFX_PlayX(6, 0x2000, 0);
+                SFX_PlayX(6, MenuSoundVolume, 0);
             }
 
             if (Pad[0].Down.Pressed != 0 || Pad[1].Down.Pressed != 0)
@@ -830,7 +741,7 @@ void CMenu::Update()
                         mLine = 0;
                 } while (mEntry[mLine].Visible == 0 || mEntry[mLine].Enabled == 0);
                 mEntry[mLine].TargetScale = mEntry[mLine].HiScale;
-                SFX_PlayX(6, 0x2000, 0);
+                SFX_PlayX(6, MenuSoundVolume, 0);
             }
         }
         UpDownAutoRepeatTimer++;
@@ -840,7 +751,7 @@ void CMenu::Update()
         UpDownAutoRepeatTimer = 0;
     }
 
-    int i = 0;
+    s32 i = 0;
     while (i < mNumLines)
     {
         if (mEntry[i].CurrentScale < mEntry[i].TargetScale)
@@ -868,9 +779,6 @@ void CMenu::Update()
  *
  * The 511-line area is cleared first and then the last line, waiting for
  * each clear to finish.
- *
- * Address:   0x80027044
- * Front_ClearScreen(void)
  */
 void Front_ClearScreen(void)
 {
@@ -878,22 +786,23 @@ void Front_ClearScreen(void)
     RECT screen = {0, 0, 512, 511};
     ClearImage(&screen, 0, 0, 0);
     DrawSync(0);
-    screen.y = 0x1ff;
+    screen.y = 511;
     screen.h = 1;
     ClearImage(&screen, 0, 0, 0);
     DrawSync(0);
 }
 
-/*
- * Loading-gauge state and geometry: the two fixed rectangles surround a
- * progress rectangle that starts at zero width.
- */
-static int GaugeOn = 0;
-static unsigned int TotalProgress = 0;
-static unsigned int TotalSize = 0;
+/** The demo retains the loading gauge state but never draws the gauge. */
+static s32 GaugeOn = 0;
+static u32 TotalProgress = 0;
+static u32 TotalSize = 0;
+
+// The earlier front end copies these rectangles to the stack. A flag
+// remembers a pending read so its size counts once when loading finishes.
+// The names of these four entries are inferred from the earlier code.
 static RECT GaugeFrame = {106, 200, 300, 12};
 static RECT GaugeInterior = {108, 201, 296, 10};
-static CVECTOR GaugeColor = {0, 0, 0, 0};
+static s32 GaugeWasLoading = 0;
 static RECT GaugeProgress = {108, 201, 0, 10};
 
 static CMenu *pPausedMenu = 0;
@@ -901,9 +810,6 @@ static CMenu *pRestartsMenu = 0;
 
 /**
  * Stores the current preferences in a save record; does nothing.
- *
- * Address:   0x800270DC
- * Front_SavePreferences(SPreferences &)
  *
  * @param Pref  Preferences of the save record being written; left unchanged.
  */
@@ -913,9 +819,6 @@ void Front_SavePreferences(SPreferences &Pref)
 
 /**
  * Applies a save record's preferences to the game; does nothing.
- *
- * Address:   0x800270E4
- * Front_SetPreferences(const SPreferences &)
  *
  * @param Pref  Preferences to apply; ignored.
  */
@@ -933,13 +836,10 @@ void Front_SetPreferences(const SPreferences &Pref)
  * Hints in a career non-competition level, Save Career in the career game, and
  * Quit; its other entries are always hidden.  The sound menu shows the sound
  * effect and music volumes on a 0-10 scale.
- *
- * Address:   0x800270EC
- * Front_Init(void)
  */
 void Front_Init(void)
 {
-    pSizeData = (const unsigned int *)&SizesFile;
+    pSizeData = (const u32 *)&SizesFile;
 
     StartupGameState = DefaultGameState;
     LastGameState = DefaultGameState;
@@ -951,7 +851,7 @@ void Front_Init(void)
     pESMenu = new CMenu;
     pESMenu->AddEntry(GameText.pUpdateSaveFile);
     pESMenu->AddEntry(
-        ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
+        ((Levels[GLevel].isCompetition != 0) && (GGame == GAME_CAREER))
             ? GameText.pRestart
             : GameText.pRetry);
     pESMenu->AddEntry(GameText.pLevelHints);
@@ -960,19 +860,19 @@ void Front_Init(void)
     pESMenu->AddEntry(GameText.pWatchReplay);
     pESMenu->AddEntry(GameText.pSaveCareer);
     pESMenu->AddEntry(GameText.pQuit);
-    if (GGame != 1)
+    if (GGame != GAME_CAREER)
     {
         pESMenu->EntryOff(GameText.pSaveCareer);
     }
-    if (GGame != 1 || Levels[GLevel].isCompetition)
+    if (GGame != GAME_CAREER || Levels[GLevel].isCompetition)
     {
         pESMenu->EntryOff(GameText.pLevelHints);
     }
-    if (GGame != 3)
+    if (GGame != GAME_SINGLE_SESSION)
     {
         pESMenu->EntryOff(GameText.pUpdateSaveFile);
     }
-    if ((GGame == 2) || (GGame == 7))
+    if ((GGame == GAME_FREE_SKATE) || (GGame == GAME_HORSE))
     {
         pESMenu->EntryOff(GameText.pWatchReplay);
     }
@@ -983,7 +883,7 @@ void Front_Init(void)
     pESMenu->EntryOff(GameText.pSelectLevel);
     pESMenu->CentreY();
     pESMenu->SetLine(pESMenu->FindEntry(
-        ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
+        ((Levels[GLevel].isCompetition != 0) && (GGame == GAME_CAREER))
             ? GameText.pRestart
             : GameText.pRetry));
 
@@ -1022,10 +922,12 @@ void Front_Init(void)
     pERMMenu->CentreY();
 
     pSoundMenu = new CMenu;
-    soundVol = ((GCareer.Options.SFXVolume + 1) * 10) / 12;
+    soundVol =
+        ((GCareer.Options.SFXVolume + 1) * MenuVolumeSteps) / MaxSavedVolume;
     sprintf(soundBuf, GameText.pSFXLevel, soundVol);
     pSoundMenu->AddEntry(soundBuf);
-    musicVol = ((GCareer.Options.MusicVolume + 1) * 10) / 12;
+    musicVol =
+        ((GCareer.Options.MusicVolume + 1) * MenuVolumeSteps) / MaxSavedVolume;
     sprintf(musicBuf, GameText.pMusicLevel, musicVol);
     pSoundMenu->AddEntry(musicBuf);
     pSoundMenu->AddEntry(GameText.pSkipTrack);
@@ -1044,9 +946,6 @@ void PrintPaused(void)
 /**
  * Draws the "to go back" prompt at the bottom left of the screen, with the
  * back-button icon beside it.
- *
- * Address:   0x800278C0
- * Front_PrintGoBack(void)
  */
 void Front_PrintGoBack(void)
 {
@@ -1065,9 +964,6 @@ void Front_PrintGoBack(void)
 /**
  * Draws the "to select" prompt at the bottom right of the screen, with the
  * select-button icon beside it.
- *
- * Address:   0x80027954
- * Front_PrintSelect(void)
  */
 void Front_PrintSelect(void)
 {
@@ -1085,9 +981,6 @@ void Front_PrintSelect(void)
 
 /**
  * Draws both the "to go back" and "to select" prompts.
- *
- * Address:   0x800279E4
- * Front_PrintGoBackSelect(void)
  */
 void Front_PrintGoBackSelect(void)
 {
@@ -1098,9 +991,6 @@ void Front_PrintGoBackSelect(void)
 /**
  * Draws a prompt at the bottom centre of the screen with the select-button
  * icon to its left.
- *
- * Address:   0x80027A0C
- * Front_PrintCentredPrompt(const char *)
  *
  * @param Text prompt text to draw
  */
@@ -1123,9 +1013,6 @@ void Front_PrintCentredPrompt(const char *Text)
  *
  * Tags and steals are read from the skater; the other values are passed in.
  *
- * Address:   0x80027A98
- * Graffiti_Stats(CBruce *, int, int, int, int, int, int, int, int, int)
- *
  * @param pSkater  Skater whose tag and steal counts are shown.
  * @param x  Screen X of the panel; labels start 20 pixels right of it and
  *           values end 136 pixels right of it.
@@ -1138,28 +1025,28 @@ void Front_PrintCentredPrompt(const char *Text)
  * @param Streak current win streak
  * @param High highest tag count
  */
-int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, int Lose, int Streak, int High)
+s32 Graffiti_Stats(CBruce *pSkater, s32 x, s32 y, s32 r, s32 g, s32 b, s32 Win, s32 Lose, s32 Streak, s32 High)
 {
     char N[10];
-    int scale = 256;
+    s32 scale = 256;
     Mess_SetRGB(r & 0xff, g, b, 0);
     Mess_SetTextJustify(1);
-    int drawX = x + 20;
+    s32 drawX = x + 20;
     Mess_DrawText(drawX, y, "TAGS", 0, 0, scale, 0);
-    int y2 = y + 17;
+    s32 y2 = y + 17;
     Mess_DrawText(drawX, y2, "STEALS", 0, 0, scale, 0);
-    int y3 = y + 51;
+    s32 y3 = y + 51;
     Mess_DrawText(drawX, y3, "HIGH", 0, 0, scale, 0);
-    int y4 = y + 68;
+    s32 y4 = y + 68;
     Mess_DrawText(drawX, y4, "WINS", 0, 0, scale, 0);
-    int y5 = y + 85;
+    s32 y5 = y + 85;
     Mess_DrawText(drawX, y5, "LOSSES", 0, 0, scale, 0);
-    int y6 = y + 102;
+    s32 y6 = y + 102;
     Mess_DrawText(drawX, y6, "STREAK", 0, 0, scale, 0);
     Mess_SetTextJustify(2);
     const char *fmt = "%d";
     sprintf(N, fmt, pSkater->mTags);
-    int drawX2 = x + 136;
+    s32 drawX2 = x + 136;
     Mess_DrawText(drawX2, y, N, 0, 0, scale, 0);
     sprintf(N, fmt, pSkater->mSteals);
     Mess_DrawText(drawX2, y2, N, 0, 0, scale, 0);
@@ -1181,9 +1068,6 @@ int Graffiti_Stats(CBruce *pSkater, int x, int y, int r, int g, int b, int Win, 
  * replay, save and sound-level menus, and hands the competition screens to
  * their Competition_ display functions.  A flat black panel is drawn when
  * Cheat_GameInfo is on, and Shell_PauseScreen runs while the game is paused.
- *
- * Address:   0x80027D4C
- * Front_Display(void)
  */
 void Front_Display(void)
 {
@@ -1191,15 +1075,18 @@ void Front_Display(void)
     /** Static text buffers used by Front_Display. */
     static char Score1[20];
     static char Score2[20];
+    // MAIN.SYM gives Tapes five bytes. The last digit and terminator of
+    // "0 of 5" land in the alignment gap before Tricks in the demo.
     static char Tapes[5];
     static char Tricks[8];
     static char Bails[8];
     static char BestCombo[40];
-    int Line;
+    s32 Line;
+    const s32 generatedLevelSlot = 8;
 
     if (Cheat_GameInfo != 0)
     {
-        Panel_DrawFlatShadedPoly(0x13, 0xbe, 0xc2, 0x2a, 0, 0, 0, 0);
+        Panel_DrawFlatShadedPoly(19, 190, 194, 42, 0, 0, 0, 0);
     }
     if (GamePaused != 0)
     {
@@ -1210,8 +1097,6 @@ void Front_Display(void)
 
     switch (Status)
     {
-        int Level;
-
     case STATUS_MEMCARDMENUS:
         Front_MemCardDisplay();
         break;
@@ -1225,24 +1110,19 @@ void Front_Display(void)
         {
             Front_PrintGoBackSelect();
         }
+        if (WobbleAmplitude != 0)
         {
-            if (WobbleAmplitude != 0)
+            WobbleAmplitude -= 2;
+            WobbleT += 690;
+            if (WobbleAmplitude < 0)
             {
-                WobbleAmplitude -= 2;
-                WobbleT += 690;
-                if (WobbleAmplitude < 0)
-                {
-                    WobbleAmplitude = 0;
-                    WobbleT = 0;
-                }
+                WobbleAmplitude = 0;
+                WobbleT = 0;
             }
-            pPausedMenu->mX =
-                WobbleAmplitude *
-                    SinCosTable[WobbleT & 0xfff].Cos /
-                    0x1000 +
-                256;
-            pPausedMenu->Display();
         }
+        pPausedMenu->mX =
+            WobbleAmplitude * SinCosTable[WobbleT & SinCosAngleMask].Cos / ONE + 256;
+        pPausedMenu->Display();
         break;
     case STATUS_SKIPTORESTART:
         if (pRestartsMenu != 0)
@@ -1272,70 +1152,58 @@ void Front_Display(void)
         break;
     case STATUS_GOTTAPE:
         {
-            int NumTapes = GSkater[0]->mSessionTapes;
+            s32 NumTapes = GSkater[0]->mSessionTapes;
             if (GTape[0] == 0)
             {
-                SFX_PlayX(19, 0x2000, 0);
+                SFX_PlayX(19, MenuSoundVolume, 0);
+                // The tapes move across the screen at a fixed depth and settle at quarter scale.
+                const s32 depth = 140;
+                const s32 endScale = ONE / 4;
                 switch (NumTapes)
                 {
                 case 1:
                     GTape[0] = Tape_Create(
-                        0, 0, 140, 0x900,
-                        -80, 0, 140, 1024);
+                        0, 0, depth, 2304, -80, 0, depth, endScale);
                     break;
                 case 2:
                     GTape[0] = Tape_Create(
-                        -50, 0, 140, 2176,
-                        -0x50, -0x19, 0x8c, 0x400);
+                        -50, 0, depth, 2176, -80, -25, depth, endScale);
                     GTape[1] = Tape_Create(
-                        50, 0, 140, 2176,
-                        -0x50, 0x19, 0x8c, 0x400);
+                        50, 0, depth, 2176, -80, 25, depth, endScale);
                     break;
                 case 3:
                     GTape[0] = Tape_Create(
-                        0, 0, 140, 0x900,
-                        -0x50, -0x28, 0x8c, 0x400);
+                        0, 0, depth, 2304, -80, -40, depth, endScale);
                     GTape[1] = Tape_Create(
-                        -60, 0, 140, 0x700,
-                        -80, 0, 140, 1024);
+                        -60, 0, depth, 1792, -80, 0, depth, endScale);
                     GTape[2] = Tape_Create(
-                        60, 0, 140, 0x700,
-                        -0x50, 0x28, 0x8c, 0x400);
+                        60, 0, depth, 1792, -80, 40, depth, endScale);
                     break;
                 case 4:
                     GTape[0] = Tape_Create(
-                        -0x2d, -0x19, 0x8c, 0x700,
-                        -0x50, -0x32, 0x8c, 0x400);
+                        -45, -25, depth, 1792, -80, -50, depth, endScale);
                     GTape[1] = Tape_Create(
-                        0x2d, -0x19, 0x8c, 0x700,
-                        -0x46, -0x14, 0x8c, 0x400);
+                        45, -25, depth, 1792, -70, -20, depth, endScale);
                     GTape[2] = Tape_Create(
-                        -0x2d, 0x19, 0x8c, 0x700,
-                        -0x50, 0x0a, 0x8c, 0x400);
+                        -45, 25, depth, 1792, -80, 10, depth, endScale);
                     GTape[3] = Tape_Create(
-                        0x2d, 0x19, 0x8c, 0x700,
-                        -0x46, 0x28, 0x8c, 0x400);
+                        45, 25, depth, 1792, -70, 40, depth, endScale);
                     break;
                 case 5:
                     GTape[0] = Tape_Create(
-                        0, 0, 140, 0x900,
-                        -0x50, -0x32, 0x8c, 0x400);
+                        0, 0, depth, 2304, -80, -50, depth, endScale);
                     GTape[1] = Tape_Create(
-                        -0x37, -0x19, 0x8c, 0x600,
-                        -0x46, -0x19, 0x8c, 0x400);
+                        -55, -25, depth, 1536, -70, -25, depth, endScale);
                     GTape[2] = Tape_Create(
-                        0x37, -0x19, 0x8c, 0x600,
-                        -80, 0, 140, 1024);
+                        55, -25, depth, 1536, -80, 0, depth, endScale);
                     GTape[3] = Tape_Create(
-                        -0x37, 0x19, 0x8c, 0x600,
-                        -0x46, 0x19, 0x8c, 0x400);
+                        -55, 25, depth, 1536, -70, 25, depth, endScale);
                     GTape[4] = Tape_Create(
-                        0x37, 0x19, 0x8c, 0x600,
-                        -0x50, 0x32, 0x8c, 0x400);
+                        55, 25, depth, 1536, -80, 50, depth, endScale);
                     break;
                 }
             }
-            for (int i = 0; i < 5; i++)
+            for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
             {
                 if (GTape[i] != 0)
                 {
@@ -1346,7 +1214,7 @@ void Front_Display(void)
                     GTape[i]->mSessionTapeNum = i;
                 }
             }
-            for (int i = 0; i < 5; i++)
+            for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
             {
                 if (GTape[i] != 0)
                 {
@@ -1438,18 +1306,18 @@ void Front_Display(void)
     case STATUS_CHANGEHORSEWORD:
         {
             char horseBuf[2];
-            int termFound = 0;
+            s32 termFound = 0;
             Mess_SetTextJustify(0);
             Mess_SetRGB(122, 122, 122, 0);
             Mess_DrawText(256, 80, GameText.pHorsePlayTo, 0, 0, 256, 0);
-            horseBuf[1] = 0;
-            for (int i = 0; i < 10; i++)
+            horseBuf[1] = '\0';
+            for (s32 i = 0; i < 10; i++)
             {
                 if (SizeUp > 0)
                 {
                     SizeUp--;
                 }
-                if (GCareer.Options.HorseWord[i] == 0)
+                if (GCareer.Options.HorseWord[i] == '\0')
                 {
                     termFound = 1;
                 }
@@ -1479,69 +1347,64 @@ void Front_Display(void)
         break;
     case STATUS_STARTHORSE:
         Mess_SetScale(256);
+        if (GHorsePlayer == 0)
+        {
+            Mess_SetRGB(80, 80, 128, 0);
+        }
+        else
+        {
+            Mess_SetRGB(128, 80, 80, 0);
+        }
+        if (GHorseMode == 0)
         {
             if (GHorsePlayer == 0)
             {
-                Mess_SetRGB(80, 80, 128, 0);
-            }
-            else
-            {
-                Mess_SetRGB(128, 80, 80, 0);
-            }
-            if (GHorseMode == 0)
-            {
-                if (GHorsePlayer == 0)
-                {
-                    Mess_DrawText(256, 120,
-                                  FrontMessages::Player1SetScore,
-                                  0, 0, 256, 0);
-                }
-                else
-                {
-                    Mess_DrawText(256, 120,
-                                  FrontMessages::Player2SetScore,
-                                  0, 0, 256, 0);
-                }
-            }
-            else
-            {
-                char Score[10];
-                if (GHorsePlayer == 0)
-                {
-                    Mess_DrawText(256, 120,
-                                  "PLAYER 1 MATCH",
-                                  0, 0, 256, 0);
-                }
-                else
-                {
-                    Mess_DrawText(256, 120,
-                                  "PLAYER 2 MATCH",
-                                  0, 0, 256, 0);
-                }
-                sprintf(Score, "%d", GHorseScore);
-                Mess_DrawText(256, 140, Score,
+                Mess_DrawText(256, 120,
+                              "PLAYER 1 SET SCORE",
                               0, 0, 256, 0);
             }
-
-            Horse_DisplayWords(GHorseLetters);
-            Front_PrintCentredPrompt(GameText.pContinue);
+            else
+            {
+                Mess_DrawText(256, 120,
+                              "PLAYER 2 SET SCORE",
+                              0, 0, 256, 0);
+            }
         }
+        else
+        {
+            char Score[10];
+            if (GHorsePlayer == 0)
+            {
+                Mess_DrawText(256, 120,
+                              "PLAYER 1 MATCH",
+                              0, 0, 256, 0);
+            }
+            else
+            {
+                Mess_DrawText(256, 120,
+                              "PLAYER 2 MATCH",
+                              0, 0, 256, 0);
+            }
+            sprintf(Score, "%d", GHorseScore);
+            Mess_DrawText(256, 140, Score,
+                          0, 0, 256, 0);
+        }
+
+        Horse_DisplayWords(GHorseLetters);
+        Front_PrintCentredPrompt(GameText.pContinue);
         break;
     case STATUS_LOADSUCCESS:
     case STATUS_LOADFAILED:
         break;
     case STATUS_HIGHSCORE:
+        static char highScoreBuf[64];
+        s32 Level;
+        Mess_SetScale(256);
+
+        Level = GenerateLevel ? generatedLevelSlot : GLevel;
+
         {
-            static char highScoreBuf[64];
-            int i;
-            Mess_SetScale(256);
-
-            Level = 8;
-            if (GenerateLevel == 0)
-            {
-                Level = GLevel;
-            }
-
+            s32 i;
             sprintf(highScoreBuf, GameText.pHighScores, Levels[Level].pLevelName);
             Mess_SetRGB(182, 132, 36, 0);
             Mess_DrawText(256, 40, highScoreBuf, 0, 0, 256, 0);
@@ -1633,7 +1496,7 @@ void Front_Display(void)
                     sprintf(highScoreBuf,
                             "_");
                     Mess_SetTextJustify(0);
-                    int cursorOffset =
+                    const s32 cursorOffset =
                         GHighScoreInitialCursorPos * 20 - 80;
                     Mess_DrawText(StatsLeft[i] + cursorOffset,
                                   (i + 1) * 19 + 48,
@@ -1662,16 +1525,14 @@ void Front_Display(void)
 
                 sprintf(highScoreBuf, "%d",
                         GCareer.HighScore[Level][i].Score);
-                for (int j = strlen(highScoreBuf) - 1; j >= 0; j--)
+                for (s32 j = strlen(highScoreBuf) - 1; j >= 0; j--)
                 {
                     char temp[2];
                     temp[0] = highScoreBuf[j];
-                    temp[1] = 0;
+                    temp[1] = '\0';
                     Mess_SetTextJustify(0);
-                    int scoreLength = strlen(highScoreBuf);
-                    int charactersToRight = j + 1;
-                    Mess_DrawText(StatsRight[i] -
-                                      (scoreLength - charactersToRight) * 18,
+                    const s32 digitsToRight = strlen(highScoreBuf) - (j + 1);
+                    Mess_DrawText(StatsRight[i] - digitsToRight * 18,
                                   (i + 1) * 19 + 40, temp,
                                   0, 0, 256, 0);
                 }
@@ -1681,488 +1542,501 @@ void Front_Display(void)
         }
         break;
     case STATUS_STATS:
+        Mess_SetScale(256);
+        if (GNumberOfPlayers == 1)
         {
-            Mess_SetScale(256);
-            if (GNumberOfPlayers == 1)
+            Mess_SetRGB(182, 132, 36, 0);
+            Mess_DrawText(256, 40, GameText.pStatistics,
+                          0, 0, 256, 0);
+        }
+        else
+        {
+            Mess_SetRGB(182, 132, 36, 0);
+            if (GGame == GAME_HORSE)
             {
-                Mess_SetRGB(182, 132, 36, 0);
-                Mess_DrawText(256, 40, GameText.pStatistics,
+                Mess_DrawText(256, 40,
+                              "TIME IS UP!",
                               0, 0, 256, 0);
             }
             else
             {
-                Mess_SetRGB(182, 132, 36, 0);
-                if (GGame == 7)
+                Mess_DrawText(256, 40,
+                              "GAME OVER",
+                              0, 0, 256, 0);
+            }
+        }
+
+        Mess_SetRGB(122, 122, 122, 0);
+        Mess_SetScale(256);
+
+        if (GNumberOfPlayers == 1)
+        {
+            s32 Line;
+            s32 Level;
+            Mess_SetTextJustify(1);
+            for (s32 i = 0; i < 5; i++)
+            {
+                StatsLeft[i] += 30;
+                if (StatsLeft[i] > 90)
                 {
-                    Mess_DrawText(256, 40,
-                                  "TIME IS UP!",
+                    StatsLeft[i] = 90;
+                }
+            }
+
+            Level = GenerateLevel ? generatedLevelSlot : GLevel;
+
+            Mess_DrawText(StatsLeft[0], 60, GameText.pTotalScore,
+                          0, 0, 256, 0);
+            Line = 2;
+            Mess_DrawText(StatsLeft[1], 78, GameText.pHighScore,
+                          0, 0, 256, 0);
+            if (GGame == GAME_CAREER)
+            {
+                Line = 3;
+                Mess_DrawText(StatsLeft[2], 96,
+                              GameText.pTapesCollected,
+                              0, 0, 256, 0);
+            }
+            Mess_DrawText(StatsLeft[3], Line++ * 18 + 60,
+                          GameText.pTricksLanded,
+                          0, 0, 256, 0);
+            Mess_DrawText(StatsLeft[4], Line * 18 + 60,
+                          GameText.pBails, 0, 0, 256, 0);
+
+            Mess_SetTextJustify(0);
+            pMan = (CBruce *)MechList;
+            Mess_SetTextJustify(2);
+            for (s32 i = 0; i < 5; i++)
+            {
+                StatsRight[i] -= 30;
+                if (StatsRight[i] < 410)
+                {
+                    StatsRight[i] = 410;
+                }
+            }
+
+            sprintf(Score1, "%d",
+                    pMan->mPanelData.mTotalScore);
+            Line = 2;
+            Mess_DrawText(StatsRight[0], 60, Score1,
+                          0, 0, 256, 0);
+
+            sprintf(Score2, "%d",
+                    GCareer.HighScore[Level][0].Score);
+            Mess_DrawText(StatsRight[1], 78, Score2,
+                          0, 0, 256, 0);
+
+            if (GGame == GAME_CAREER)
+            {
+                Line = 3;
+                const long NumTapes = Career_LevelTapes(GLevel);
+                const long TotalTapes = CareerOrdinaryGoalCount;
+                sprintf(Tapes, "%ld of %ld", NumTapes, TotalTapes);
+                Mess_DrawText(StatsRight[2], 96, Tapes,
+                              0, 0, 256, 0);
+            }
+
+            const long TricksLanded = pMan->mPanelData.mNumTricksLanded;
+            sprintf(Tricks, "%ld", TricksLanded);
+            Mess_DrawText(StatsRight[3], Line++ * 18 + 60,
+                          Tricks,
+                          0, 0, 256, 0);
+
+            const long NumBails = pMan->mPanelData.mNumBails;
+            sprintf(Bails, "%ld", NumBails);
+            Mess_DrawText(StatsRight[4],
+                          Line * 18 + 60, Bails,
+                          0, 0, 256, 0);
+
+            if (StatsLeft[0] == 90)
+            {
+                Mess_SetTextJustify(0);
+                if (pMan->mPanelData.mBestComboScore == 0)
+                {
+                    Mess_SetScale(220);
+                    Mess_DrawText(256, 151, GameText.pBestCombo,
+                                  0, 0, 256, 0);
+                    Mess_SetScale(256);
+                    Mess_DrawText(256, 168, GameText.pNone,
                                   0, 0, 256, 0);
                 }
                 else
                 {
-                    Mess_DrawText(256, 40,
-                                  "GAME OVER",
+                    if (pMan->mPanelData.mNumTricksInCombo == 1)
+                    {
+                        sprintf(
+                            BestCombo,
+                            GameText.pBestComboNTrickNPoints,
+                            pMan->mPanelData.mNumTricksInCombo,
+                            pMan->mPanelData.mBestComboScore);
+                    }
+                    else
+                    {
+                        sprintf(
+                            BestCombo,
+                            GameText.pBestComboNTricksNPoints,
+                            pMan->mPanelData.mNumTricksInCombo,
+                            pMan->mPanelData.mBestComboScore);
+                    }
+
+                    // The Big Score Competition is switched off in the demo. Its
+                    // prompts, font and score code survive. The threshold and
+                    // the positions are not recorded and are inferred.
+                    const bool BigScoreCompetition = false;
+                    if (BigScoreCompetition)
+                    {
+                        const s32 QualifyingScore = 1;
+                        if (pMan->mPanelData.mTotalScore < QualifyingScore)
+                        {
+                            Mess_DrawText(256, 208, "You didn't make the cut...",
+                                          0, 0, 256, 0);
+                            Mess_DrawText(256, 220, "Try again to earn a passcode",
+                                          0, 0, 256, 0);
+                            Mess_DrawText(256, 232, "for the {Big Score Competition!}",
+                                          0, 0, 256, 0);
+                        }
+                        else
+                        {
+                            Mess_DrawText(256, 208, "Congrats! Enter your score and passcode",
+                                          0, 0, 256, 0);
+                            Mess_DrawText(256, 220, "online at {activision.com}. You could win",
+                                          0, 0, 256, 0);
+                            Mess_DrawText(256, 232, "huge prizes in the {Big Score Competition!}",
+                                          0, 0, 256, 0);
+
+                            Font Font1(*FontManager::GetFont("s2tricks.fnt"));
+                            sprintf(Score1, "PASSCODE : %s", Code_String);
+                            Font1.draw(256, 194, Score1, 0);
+                        }
+                    }
+
+                    Mess_SetScale(220);
+                    Mess_DrawText(256, 151, BestCombo,
+                                  0, 0, 256, 0);
+                    Mess_SetScale(188);
+                    Mess_DrawText(256, 166,
+                                  pMan->mPanelData.mBestComboName,
+                                  0, 0, 256, 0);
+                    Mess_DrawText(256, 180,
+                                  pMan->mPanelData.mBestComboName2,
+                                  0, 0, 256, 0);
+                    Mess_DrawText(256, 194,
+                                  pMan->mPanelData.mBestComboName3,
                                   0, 0, 256, 0);
                 }
             }
-
-            Mess_SetRGB(122, 122, 122, 0);
+        }
+        else
+        {
             Mess_SetScale(256);
-
-            if (GNumberOfPlayers == 1)
+            s32 s1 = GSkater[0]->mPanelData.mTotalScore;
+            s32 s2 = 0;
+            if (GSkater[1] != 0)
             {
-                int Line;
-                int Level;
-                Mess_SetTextJustify(1);
-                for (int i = 0; i < 5; i++)
-                {
-                    StatsLeft[i] += 30;
-                    if (StatsLeft[i] > 90)
-                    {
-                        StatsLeft[i] = 90;
-                    }
-                }
-
-                Level = 8;
-                if (GenerateLevel == 0)
-                {
-                    Level = GLevel;
-                }
-
-                Mess_DrawText(StatsLeft[0], 60, GameText.pTotalScore,
-                              0, 0, 256, 0);
-                Line = 2;
-                Mess_DrawText(StatsLeft[1], 78, GameText.pHighScore,
-                              0, 0, 256, 0);
-                if (GGame == 1)
-                {
-                    Line = 3;
-                    Mess_DrawText(StatsLeft[2], 96,
-                                  GameText.pTapesCollected,
-                                  0, 0, 256, 0);
-                }
-                Mess_DrawText(StatsLeft[3], Line++ * 18 + 60,
-                              GameText.pTricksLanded,
-                              0, 0, 256, 0);
-                Mess_DrawText(StatsLeft[4], Line * 18 + 60,
-                              GameText.pBails, 0, 0, 256, 0);
-
-                Mess_SetTextJustify(0);
-                pMan = (CBruce *)MechList;
-                Mess_SetTextJustify(2);
-                for (int i = 0; i < 5; i++)
-                {
-                    StatsRight[i] -= 30;
-                    if (StatsRight[i] < 410)
-                    {
-                        StatsRight[i] = 410;
-                    }
-                }
-
-                sprintf(Score1, "%d",
-                        pMan->mPanelData.mTotalScore);
-                Line = 2;
-                Mess_DrawText(StatsRight[0], 60, Score1,
-                              0, 0, 256, 0);
-
-                sprintf(Score2, "%d",
-                        GCareer.HighScore[Level][0].Score);
-                Mess_DrawText(StatsRight[1], 78, Score2,
-                              0, 0, 256, 0);
-
-                if (GGame == 1)
-                {
-                    Line = 3;
-                    int NumTapes = Career_LevelTapes(GLevel);
-                    sprintf(Tapes,
-                            "%ld of %ld",
-                            NumTapes, 5);
-                    Mess_DrawText(StatsRight[2], 96, Tapes,
-                                  0, 0, 256, 0);
-                }
-
-                sprintf(Tricks,
-                        "%ld",
-                        pMan->mPanelData.mNumTricksLanded);
-                Mess_DrawText(StatsRight[3], Line++ * 18 + 60,
-                              Tricks,
-                              0, 0, 256, 0);
-
-                sprintf(Bails,
-                        "%ld",
-                        pMan->mPanelData.mNumBails);
-                Mess_DrawText(StatsRight[4],
-                              Line * 18 + 60, Bails,
-                              0, 0, 256, 0);
-
-                if (StatsLeft[0] == 90)
-                {
-                    Mess_SetTextJustify(0);
-                    if (pMan->mPanelData.mBestComboScore == 0)
-                    {
-                        Mess_SetScale(220);
-                        Mess_DrawText(256, 151, GameText.pBestCombo,
-                                      0, 0, 256, 0);
-                        Mess_SetScale(256);
-                        Mess_DrawText(256, 168, GameText.pNone,
-                                      0, 0, 256, 0);
-                    }
-                    else
-                    {
-                        if (pMan->mPanelData.mNumTricksInCombo == 1)
-                        {
-                            sprintf(
-                                BestCombo,
-                                GameText.pBestComboNTrickNPoints,
-                                pMan->mPanelData.mNumTricksInCombo,
-                                pMan->mPanelData.mBestComboScore);
-                        }
-                        else
-                        {
-                            sprintf(
-                                BestCombo,
-                                GameText.pBestComboNTricksNPoints,
-                                pMan->mPanelData.mNumTricksInCombo,
-                                pMan->mPanelData.mBestComboScore);
-                        }
-                        // The demo retains the passcode text and font for the results screen.
-                        static const char *const PasscodeFont = "s2tricks.fnt";
-                        static const char *const PasscodeFormat = "PASSCODE : %s";
-
-                        Mess_SetScale(220);
-                        Mess_DrawText(256, 151, BestCombo,
-                                      0, 0, 256, 0);
-                        Mess_SetScale(188);
-                        Mess_DrawText(256, 166,
-                                      pMan->mPanelData.mBestComboName,
-                                      0, 0, 256, 0);
-                        Mess_DrawText(256, 180,
-                                      pMan->mPanelData.mBestComboName2,
-                                      0, 0, 256, 0);
-                        Mess_DrawText(256, 194,
-                                      pMan->mPanelData.mBestComboName3,
-                                      0, 0, 256, 0);
-                    }
-                }
+                s2 = GSkater[1]->mPanelData.mTotalScore;
             }
-            else
+
+            switch (GGame)
             {
-                Mess_SetScale(256);
-                int s1 = GSkater[0]->mPanelData.mTotalScore;
-                int s2 = 0;
-                if (GSkater[1] != 0)
+                char Score[40];
+
+            case GAME_GRAFFITI:
+                if (GSkater[1]->mTags == GSkater[0]->mTags)
                 {
-                    s2 = GSkater[1]->mPanelData.mTotalScore;
+                    Mess_DrawText(256, 64,
+                                  "TIE",
+                                  0, 0, 256, 0);
+                }
+                else if (GSkater[0]->mTags < GSkater[1]->mTags)
+                {
+                    Mess_DrawText(256, 64,
+                                  "PLAYER TWO WINS",
+                                  0, 0, 256, 0);
+                }
+                else
+                {
+                    Mess_DrawText(256, 64,
+                                  "PLAYER ONE WINS",
+                                  0, 0, 256, 0);
+                }
+                Mess_SetScale(224);
+                Graffiti_Stats(GSkater[0], 30, 86,
+                               32, 32, 128,
+                               GWins1, GLosses1,
+                               GStreak1, GHighTags1);
+                Graffiti_Stats(GSkater[1], 286, 86,
+                               128, 32, 32,
+                               GWins2, GLosses2,
+                               GStreak2, GHighTags2);
+                break;
+            case GAME_HORSE:
+                NextHorseMode = GHorseMode;
+                NextHorsePlayer = GHorsePlayer;
+                NextHorseScore = GHorseScore;
+                NextHorseRestart = GHorseRestart;
+                NextHorseLetters[0] = GHorseLetters[0];
+                NextHorseLetters[1] = GHorseLetters[1];
+
+                Line = 0;
+                if (GHorsePlayer == 0)
+                {
+                    Mess_SetRGB(80, 80, 128, 0);
+                }
+                else
+                {
+                    Mess_SetRGB(128, 80, 80, 0);
                 }
 
-                switch (GGame)
+                if (GHorseMode == 0)
                 {
-                    char Score[40];
-
-                case 8:
-                    if (GSkater[1]->mTags == GSkater[0]->mTags)
+                    GHorseScore = GSkater[0]->mPanelData.mLandedTotal;
+                    if (GHorseScore)
                     {
-                        Mess_DrawText(256, 64,
-                                      "TIE",
-                                      0, 0, 256, 0);
-                    }
-                    else if (GSkater[0]->mTags < GSkater[1]->mTags)
-                    {
-                        Mess_DrawText(256, 64,
-                                      "PLAYER TWO WINS",
-                                      0, 0, 256, 0);
-                    }
-                    else
-                    {
-                        Mess_DrawText(256, 64,
-                                      "PLAYER ONE WINS",
-                                      0, 0, 256, 0);
-                    }
-                    Mess_SetScale(224);
-                    Graffiti_Stats(GSkater[0], 30, 86,
-                                   32, 32, 128,
-                                   GWins1, GLosses1,
-                                   GStreak1, GHighTags1);
-                    Graffiti_Stats(GSkater[1], 286, 86,
-                                   128, 32, 32,
-                                   GWins2, GLosses2,
-                                   GStreak2, GHighTags2);
-                    break;
-                case 7:
-                    NextHorseMode = GHorseMode;
-                    NextHorsePlayer = GHorsePlayer;
-                    NextHorseScore = GHorseScore;
-                    NextHorseRestart = GHorseRestart;
-                    NextHorseLetters[0] = GHorseLetters[0];
-                    NextHorseLetters[1] = GHorseLetters[1];
-
-                    Line = 0;
-                    if (GHorsePlayer == 0)
-                    {
-                        Mess_SetRGB(80, 80, 128, 0);
-                    }
-                    else
-                    {
-                        Mess_SetRGB(128, 80, 80, 0);
-                    }
-
-                    if (GHorseMode == 0)
-                    {
-                        GHorseScore = GSkater[0]->mPanelData.mLandedTotal;
-                        if (GHorseScore)
-                        {
-                            sprintf(Score,
-                                    "SCORE SET AT %d",
-                                    GHorseScore);
-                            Mess_DrawText(256, Line * 24 + 80, Score,
-                                          0, 0, 256, 0);
-                            NextHorseMode ^= 1;
-                            NextHorsePlayer ^= 1;
-                        }
-                        else
-                        {
-                            Mess_DrawText(
-                                256, Line * 24 + 80,
-                                FrontMessages::NoScoreSwitch,
-                                0, 0, 256, 0);
-                            NextHorsePlayer ^= 1;
-                        }
-                    }
-                    else
-                    {
-                        sprintf(Score, "GOING FOR %d",
+                        sprintf(Score,
+                                "SCORE SET AT %d",
                                 GHorseScore);
-                        Mess_DrawText(256, Line++ * 24 + 80, Score,
+                        Mess_DrawText(256, Line * 24 + 80, Score,
                                       0, 0, 256, 0);
+                        NextHorseMode ^= 1;
+                        NextHorsePlayer ^= 1;
+                    }
+                    else
+                    {
+                        Mess_DrawText(
+                            256, Line * 24 + 80,
+                            "NO SCORE   SWITCH",
+                            0, 0, 256, 0);
+                        NextHorsePlayer ^= 1;
+                    }
+                }
+                else
+                {
+                    sprintf(Score, "GOING FOR %d",
+                            GHorseScore);
+                    Mess_DrawText(256, Line++ * 24 + 80, Score,
+                                  0, 0, 256, 0);
 
-                        sprintf(Score, "YOU SCORED %d",
-                                GSkater[0]->mPanelData.mLandedTotal);
-                        Mess_DrawText(256, Line++ * 24 + 80, Score,
+                    sprintf(Score, "YOU SCORED %d",
+                            GSkater[0]->mPanelData.mLandedTotal);
+                    Mess_DrawText(256, Line++ * 24 + 80, Score,
+                                  0, 0, 256, 0);
+
+                    if (GSkater[0]->mPanelData.mLandedTotal ==
+                        GHorseScore)
+                    {
+                        Mess_DrawText(256, Line * 24 + 80,
+                                      "PUSH",
                                       0, 0, 256, 0);
-
-                        if (GSkater[0]->mPanelData.mLandedTotal ==
-                            GHorseScore)
+                        NextHorsePlayer ^= 1;
+                    }
+                    else if (GSkater[0]->mPanelData.mLandedTotal <
+                             GHorseScore)
+                    {
+                        const s32 maxWordScale = 512;
+                        const s32 maxPromptScale = 384;
+                        NextHorseLetters[GHorsePlayer]++;
+                        if (NextHorseLetters[GHorsePlayer] ==
+                            GCareer.Options.HorseLen)
                         {
-                            Mess_DrawText(256, Line * 24 + 80,
-                                          "PUSH",
-                                          0, 0, 256, 0);
-                            NextHorsePlayer ^= 1;
-                        }
-                        else if (GSkater[0]->mPanelData.mLandedTotal <
-                                 GHorseScore)
-                        {
-                            NextHorseLetters[GHorsePlayer]++;
-                            if (NextHorseLetters[GHorsePlayer] ==
-                                GCareer.Options.HorseLen)
+                            char YouAre[40];
+                            char firstLetter =
+                                GCareer.Options.HorseWord[0];
+                            if ((firstLetter == 'A') ||
+                                (firstLetter == 'E') ||
+                                (firstLetter == 'I') ||
+                                (firstLetter == 'O') ||
+                                (firstLetter == 'U'))
                             {
-                                char YouAre[40];
-                                char firstLetter =
-                                    GCareer.Options.HorseWord[0];
-                                if ((firstLetter == 'A') ||
-                                    (firstLetter == 'E') ||
-                                    (firstLetter == 'I') ||
-                                    (firstLetter == 'O') ||
-                                    (firstLetter == 'U'))
-                                {
-                                    sprintf(YouAre,
-                                            "YOU ARE AN");
-                                }
-                                else
-                                {
-                                    sprintf(YouAre,
-                                            "YOU ARE A");
-                                }
-
-                                if (GHorseContinue == 0)
-                                {
-                                    GHorseScale += 32;
-                                    if (GHorseScale > 512)
-                                    {
-                                        Mess_SetRGB(0xff, 48, 48, 0);
-                                        GHorseScale = 512;
-                                    }
-
-                                    Mess_SetScale(GHorseScale);
-                                    Mess_DrawText(256, 152, YouAre,
-                                                  0, 0, 256, 0);
-
-                                    Mess_SetScale(
-                                        GHorseScale < 513
-                                            ? GHorseScale
-                                            : 512);
-                                    Mess_DrawText(
-                                        256, 188,
-                                        GCareer.Options.HorseWord,
-                                        0, 0, 256, 0);
-                                    GHorseWaitTime = 45;
-                                    Front_PrintCentredPrompt(
-                                        GameText.pContinue);
-                                }
-                                else
-                                {
-                                    if (GHorseSounded == 0)
-                                    {
-                                        SFX_PlayX(42, 0x2000, 0);
-                                        GHorseSounded = 1;
-                                    }
-
-                                    GHorseFallingText.update();
-                                    GHorseFallingText.bind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                    GSkater[0]->mPanelData.mTrickFont.Scale = 0x2000;
-                                    GSkater[0]->mPanelData.mTrickFont.draw(
-                                            256, 152, YouAre, 0);
-                                    if (GHorseFallingText
-                                            .handleComplete() == 0)
-                                    {
-                                        GHorseWaitTime = 45;
-                                    }
-                                    GHorseFallingText.unbind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-
-                                    GHorseFallingText.bind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                    GSkater[0]->mPanelData.mTrickFont.draw(
-                                            256, 188,
-                                            GCareer.Options.HorseWord,
-                                            0);
-                                    GHorseFallingText.unbind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                }
-                                NextHorseMode = 2;
+                                sprintf(YouAre,
+                                        "YOU ARE AN");
                             }
                             else
                             {
-                                char buf[32];
-                                buf[0] =
-                                    GCareer.Options.HorseWord[
-                                        NextHorseLetters[GHorsePlayer] - 1];
-                                buf[1] = 0;
+                                sprintf(YouAre,
+                                        "YOU ARE A");
+                            }
 
-                                if (GHorseScale < 512)
+                            if (GHorseContinue == 0)
+                            {
+                                GHorseScale += 32;
+                                if (GHorseScale > maxWordScale)
                                 {
-                                    GHorseScale += 32;
-                                    if (GHorseScale > 512)
-                                    {
-                                        GHorseScale = 512;
-                                    }
+                                    Mess_SetRGB(255, 48, 48, 0);
+                                    GHorseScale = maxWordScale;
+                                }
 
-                                    Mess_SetScale(
-                                        GHorseScale < 385
-                                            ? GHorseScale
-                                            : 384);
-                                    Mess_DrawText(
-                                        256, 152,
-                                        GameText.pYouGetTheLetter,
-                                        0, 0, 256, 0);
+                                Mess_SetScale(GHorseScale);
+                                Mess_DrawText(256, 152, YouAre,
+                                              0, 0, 256, 0);
 
-                                    Mess_SetScale(
-                                        GHorseScale < 513
-                                            ? GHorseScale
-                                            : 512);
-                                    Mess_DrawText(256, 188, buf,
-                                                  0, 0, 256, 0);
+                                Mess_SetScale(
+                                    GHorseScale <= maxWordScale
+                                        ? GHorseScale
+                                        : maxWordScale);
+                                Mess_DrawText(
+                                    256, 188,
+                                    GCareer.Options.HorseWord,
+                                    0, 0, 256, 0);
+                                GHorseWaitTime = 45;
+                                Front_PrintCentredPrompt(
+                                    GameText.pContinue);
+                            }
+                            else
+                            {
+                                if (GHorseSounded == 0)
+                                {
+                                    SFX_PlayX(42, MenuSoundVolume, 0);
+                                    GHorseSounded = 1;
+                                }
+
+                                GHorseFallingText.update();
+                                GHorseFallingText.bind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+                                GSkater[0]->mPanelData.mTrickFont.Scale = 2 * ONE;
+                                GSkater[0]->mPanelData.mTrickFont.draw(
+                                        256, 152, YouAre, 0);
+                                if (GHorseFallingText
+                                        .handleComplete() == 0)
+                                {
                                     GHorseWaitTime = 45;
                                 }
-                                else
-                                {
-                                    if (GHorseSounded == 0)
-                                    {
-                                        SFX_PlayX(42, 0x2000, 0);
-                                        GHorseSounded = 1;
-                                    }
+                                GHorseFallingText.unbind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
 
-                                    GHorseFallingText.update();
-                                    GSkater[0]->mPanelData.mTrickFont.Scale = 0x1800;
-                                    GHorseFallingText.bind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                    GSkater[0]->mPanelData.mTrickFont.draw(
-                                            256, 152,
-                                            GameText.pYouGetTheLetter,
-                                            0);
-                                    if (GHorseFallingText
-                                            .handleComplete() == 0)
-                                    {
-                                        GHorseWaitTime = 45;
-                                    }
-                                    GHorseFallingText.unbind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-
-                                    GSkater[0]->mPanelData.mTrickFont.Scale = 0x2000;
-                                    GHorseFallingText.bind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                    GSkater[0]->mPanelData.mTrickFont.draw(
-                                            256, 188, buf, 0);
-                                    GHorseFallingText.unbind(
-                                        &GSkater[0]->mPanelData.mTrickFont);
-                                }
-
-                                NextHorseRestart++;
-                                if (NextHorseRestart ==
-                                    NumHorseRestarts)
-                                {
-                                    NextHorseRestart = 0;
-                                }
-                                NextHorsePlayer ^= 1;
-                                NextHorseMode ^= 1;
+                                GHorseFallingText.bind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+                                GSkater[0]->mPanelData.mTrickFont.draw(
+                                        256, 188,
+                                        GCareer.Options.HorseWord,
+                                        0);
+                                GHorseFallingText.unbind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
                             }
+                            NextHorseMode = 2;
                         }
                         else
                         {
-                            Mess_DrawText(256, Line * 24 + 80,
-                                          "SWITCH",
-                                          0, 0, 256, 0);
-                            NextHorseScore =
-                                GSkater[0]->mPanelData.mLandedTotal;
+                            char buf[32];
+                            buf[0] =
+                                GCareer.Options.HorseWord[
+                                    NextHorseLetters[GHorsePlayer] - 1];
+                            buf[1] = '\0';
+
+                            if (GHorseScale < maxWordScale)
+                            {
+                                GHorseScale += 32;
+                                if (GHorseScale > maxWordScale)
+                                {
+                                    GHorseScale = maxWordScale;
+                                }
+
+                                Mess_SetScale(
+                                    GHorseScale <= maxPromptScale
+                                        ? GHorseScale
+                                        : maxPromptScale);
+                                Mess_DrawText(
+                                    256, 152,
+                                    GameText.pYouGetTheLetter,
+                                    0, 0, 256, 0);
+
+                                Mess_SetScale(
+                                    GHorseScale <= maxWordScale
+                                        ? GHorseScale
+                                        : maxWordScale);
+                                Mess_DrawText(256, 188, buf,
+                                              0, 0, 256, 0);
+                                GHorseWaitTime = 45;
+                            }
+                            else
+                            {
+                                if (GHorseSounded == 0)
+                                {
+                                    SFX_PlayX(42, MenuSoundVolume, 0);
+                                    GHorseSounded = 1;
+                                }
+
+                                GHorseFallingText.update();
+                                GSkater[0]->mPanelData.mTrickFont.Scale = 3 * ONE / 2;
+                                GHorseFallingText.bind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+                                GSkater[0]->mPanelData.mTrickFont.draw(
+                                        256, 152,
+                                        GameText.pYouGetTheLetter,
+                                        0);
+                                if (GHorseFallingText
+                                        .handleComplete() == 0)
+                                {
+                                    GHorseWaitTime = 45;
+                                }
+                                GHorseFallingText.unbind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+
+                                GSkater[0]->mPanelData.mTrickFont.Scale = 2 * ONE;
+                                GHorseFallingText.bind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+                                GSkater[0]->mPanelData.mTrickFont.draw(
+                                        256, 188, buf, 0);
+                                GHorseFallingText.unbind(
+                                    &GSkater[0]->mPanelData.mTrickFont);
+                            }
+
+                            NextHorseRestart++;
+                            if (NextHorseRestart ==
+                                NumHorseRestarts)
+                            {
+                                NextHorseRestart = 0;
+                            }
                             NextHorsePlayer ^= 1;
+                            NextHorseMode ^= 1;
                         }
-                    }
-
-                    Horse_DisplayWords(NextHorseLetters);
-                    break;
-                case 0:
-                case 1:
-                case 2:
-                case 3:
-                case 4:
-                case 5:
-                case 6:
-                default:
-                    sprintf(Score1, "PLAYER ONE %d",
-                            s1);
-                    sprintf(Score2, "PLAYER TWO %d",
-                            s2);
-                    Mess_DrawText(256, 75, Score1,
-                                  0, 0, 256, 0);
-                    Mess_DrawText(256, 99, Score2,
-                                  0, 0, 256, 0);
-
-                    if (s1 > s2)
-                    {
-                        Mess_DrawText(256, 123,
-                                      "PLAYER ONE WINS",
-                                      0, 0, 256, 0);
-                    }
-                    else if (s2 > s1)
-                    {
-                        Mess_DrawText(256, 123,
-                                      "PLAYER TWO WINS",
-                                      0, 0, 256, 0);
                     }
                     else
                     {
-                        Mess_DrawText(256, 123,
-                                      "DRAW",
+                        Mess_DrawText(256, Line * 24 + 80,
+                                      "SWITCH",
                                       0, 0, 256, 0);
+                        NextHorseScore =
+                            GSkater[0]->mPanelData.mLandedTotal;
+                        NextHorsePlayer ^= 1;
                     }
-                    break;
                 }
-            }
 
-            if ((GGame != 7) && (Front_OnTime >= 11))
-            {
-                Front_PrintCentredPrompt(GameText.pContinue);
+                Horse_DisplayWords(NextHorseLetters);
+                break;
+            case GAME_TRICK_ATTACK:
+            default:
+                sprintf(Score1, "PLAYER ONE %d", s1);
+                sprintf(Score2, "PLAYER TWO %d", s2);
+                Mess_DrawText(256, 75, Score1,
+                              0, 0, 256, 0);
+                Mess_DrawText(256, 99, Score2,
+                              0, 0, 256, 0);
+
+                if (s1 > s2)
+                {
+                    Mess_DrawText(256, 123,
+                                  "PLAYER ONE WINS",
+                                  0, 0, 256, 0);
+                }
+                else if (s2 > s1)
+                {
+                    Mess_DrawText(256, 123,
+                                  "PLAYER TWO WINS",
+                                  0, 0, 256, 0);
+                }
+                else
+                {
+                    Mess_DrawText(256, 123,
+                                  "DRAW",
+                                  0, 0, 256, 0);
+                }
+                break;
             }
+        }
+
+        if ((GGame != GAME_HORSE) && (Front_OnTime >= 11))
+        {
+            Front_PrintCentredPrompt(GameText.pContinue);
         }
         break;
     case STATUS_SAVEGAME:
@@ -2243,53 +2117,43 @@ void Front_Display(void)
  * face, shoulder or Select button counts as a press; Start is ignored while
  * the screenshot cheat has the game frozen.
  *
- * Address:   0x80029EAC
- * Front_GetButtons(int &, int &, int &, int &)
- *
  * @param Activated receives whether confirm or start was pressed
  * @param GoBack receives whether cancel was pressed
  * @param AnyButton receives whether any handled menu button was pressed
  * @param Start receives whether either start button was pressed
  */
-void Front_GetButtons(int &Activated, int &GoBack, int &AnyButton, int &Start)
+void Front_GetButtons(s32 &Activated, s32 &GoBack, s32 &AnyButton, s32 &Start)
 {
-    if (Cheat_ScreenShots == 0)
-        goto check_back;
-    if (GameFrozen != 0)
-        goto frozen;
-
-check_back:
-{
-    // Set when either pad's Start was triggered.
-    int back = 0;
-    if (Pad[0].Start.Triggered != 0 || Pad[1].Start.Triggered != 0)
+    if (Cheat_ScreenShots == 0 || GameFrozen == 0)
     {
-        back = 1;
-    }
-    Start = back;
-    // Record the Start triggers; player two's is recorded only when player
-    // one's is clear.
-    int s1 = Pad[0].Start.Triggered;
-    GStart1 = s1;
-    if (s1 == 0)
-    {
-        int s2 = Pad[1].Start.Triggered;
-        GStart2 = s2;
+        // Set when either pad's Start was triggered.
+        s32 back = 0;
+        if (Pad[0].Start.Triggered != 0 || Pad[1].Start.Triggered != 0)
+        {
+            back = 1;
+        }
+        Start = back;
+        // Record the Start triggers; player two's is recorded only when player
+        // one's is clear.
+        s32 s1 = Pad[0].Start.Triggered;
+        GStart1 = s1;
+        if (s1 == 0)
+        {
+            s32 s2 = Pad[1].Start.Triggered;
+            GStart2 = s2;
+        }
+        else
+        {
+            GStart2 = 0;
+        }
+        Pad[0].Start.Triggered = 0;
+        Pad[1].Start.Triggered = 0;
     }
     else
     {
-        GStart2 = 0;
+        Start = 0;
     }
-    Pad[0].Start.Triggered = 0;
-    Pad[1].Start.Triggered = 0;
-    goto check_up;
-}
 
-frozen:
-    Start = 0;
-
-check_up:
-{
     Activated = Pad[0].X.Triggered != 0 ||
                 Pad[1].X.Triggered != 0 || Start != 0;
     Pad[0].X.Triggered = 0;
@@ -2376,7 +2240,6 @@ check_up:
         GoBack = 0;
     }
 }
-}
 
 /**
  * Pauses gameplay for a newly opened front-end screen, after the caller has
@@ -2386,23 +2249,20 @@ check_up:
  * on-screen messages, stops pad vibration, pauses sound effects, plays sound 2,
  * and restarts Front_OnTime, which holds off the new menu's display and input
  * for its first frames.
- *
- * Address:   0x8002A140
- * CommonSwitchOnMenuCode(void)
  */
 static void CommonSwitchOnMenuCode(void)
 {
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
     GamePaused = 1;
-    int idx = pYesNoMenu->FindEntry(
+    s32 idx = pYesNoMenu->FindEntry(
         GameText.pNo);
     pYesNoMenu->SetLine(idx & 0xff);
     Mess_DeleteAll();
     Pad_ActuatorOff(0, 0);
     Pad_ActuatorOff(0, 1);
     SFX_Pause();
-    SFX_PlayX(2, 0x1000, 0);
+    SFX_PlayX(2, MenuSoundVolume / 2, 0);
     Front_OnTime = 0;
 }
 
@@ -2412,9 +2272,6 @@ static void CommonSwitchOnMenuCode(void)
  * Resets the judge, ladder and win/lose timers, stops any replay recording or
  * playback on both skaters, sets Status to STATUS_ENDHEAT and pauses the game
  * as CommonSwitchOnMenuCode does, but leaves Front_OnTime unchanged.
- *
- * Address:   0x8002A1D8
- * Front_SwitchOnEndHeat(void)
  */
 void Front_SwitchOnEndHeat(void)
 {
@@ -2439,14 +2296,14 @@ void Front_SwitchOnEndHeat(void)
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
     GamePaused = 1;
-    int idx = pYesNoMenu->FindEntry(
+    s32 idx = pYesNoMenu->FindEntry(
         GameText.pNo);
     pYesNoMenu->SetLine(idx & 0xff);
     Mess_DeleteAll();
     Pad_ActuatorOff(0, 0);
     Pad_ActuatorOff(0, 1);
     SFX_Pause();
-    SFX_PlayX(2, 0x1000, 0);
+    SFX_PlayX(2, MenuSoundVolume / 2, 0);
 }
 
 /**
@@ -2460,20 +2317,19 @@ void Front_SwitchOnEndHeat(void)
  * the career (outside competitions) and in game mode 3, prepares the HORSE
  * falling text in game mode 7, and pauses the game with the statistics lines
  * ready to slide in.
- *
- * Address:   0x8002A2C4
- * Front_SwitchOnEndLevelMenu(void)
  */
 void Front_SwitchOnEndLevelMenu(void)
 {
-    // Check the PAL-region byte exposed by the development hardware.
-    unsigned int palFlag = *(Uint8 *)0x1F000003 == 0x1F;
+    // Reads the expansion port, where a cheat cartridge would sit; the name
+    // printed below is the programmers' own.
+    const u8 *expansionPort = (u8 *)(0x1F << 24);
+    u32 gs = expansionPort[3] == 0x1F;
 
     GState = 0;
 
-    printf("gs = %d\n", palFlag);
+    printf("gs = %d\n", gs);
     CheckSum_Encode(GSkater[0]->mPanelData.mTotalScore,
-                    Rnd(0xff) + 1, palFlag);
+                    Rnd(0xff) + 1, gs);
 
     if (Status != STATUS_GOTTAPE && Status != STATUS_STATS)
     {
@@ -2492,12 +2348,12 @@ void Front_SwitchOnEndLevelMenu(void)
 
         if (GSkater[0]->mSessionTapes != 0 && GNumberOfPlayers == 1)
         {
-            SFX_PlayX(19, 0x2000, 0);
+            SFX_PlayX(19, MenuSoundVolume, 0);
             Status = STATUS_GOTTAPE;
         }
         else
         {
-            if (GGame == 2)
+            if (GGame == GAME_FREE_SKATE)
             {
                 Status = STATUS_ENDINGSCREEN;
             }
@@ -2507,30 +2363,30 @@ void Front_SwitchOnEndLevelMenu(void)
             }
         }
 
-        if (((GGame == 1) && (Levels[GLevel].isCompetition == 0)) || GGame == 3)
+        if (((GGame == GAME_CAREER) && (Levels[GLevel].isCompetition == 0)) || GGame == GAME_SINGLE_SESSION)
         {
             GHighScoreLineIndex = -1;
             GHighScoreInitialCursorPos = 0;
 
-            for (int i = 0; i < 8; i++)
+            for (s32 i = 0; i < 8; i++)
             {
-                int score = pSkater->mPanelData.mTotalScore;
-                int Level = 8;
+                s32 score = pSkater->mPanelData.mTotalScore;
+                s32 Level = 8;
                 if (GenerateLevel == 0)
                 {
                     Level = GLevel;
                 }
 
-                if ((Uint32)GCareer.HighScore[Level][i].Score <= score)
+                if ((u32)GCareer.HighScore[Level][i].Score <= score)
                 {
                     if (i < 7)
                     {
-                        for (int j = 7; i < j; j--)
+                        for (s32 j = 7; i < j; j--)
                         {
                             GCareer.HighScore[Level][j].Score = GCareer.HighScore[Level][j - 1].Score;
                             GCareer.HighScore[Level][j].Skater = GCareer.HighScore[Level][j - 1].Skater;
                             char *dst = GCareer.HighScore[Level][j].Name;
-                            int k = 3;
+                            s32 k = 3;
                             char *src = GCareer.HighScore[Level][j - 1].Name;
                             for (; k != -1; k--)
                             {
@@ -2551,7 +2407,7 @@ void Front_SwitchOnEndLevelMenu(void)
             }
         }
 
-        if (GGame == 7)
+        if (GGame == GAME_HORSE)
         {
             GHorseFallingText.init();
             GHorseFallingText.SetBloodiness(0);
@@ -2569,9 +2425,6 @@ void Front_SwitchOnEndLevelMenu(void)
 /**
  * Opens the HORSE turn screen (STATUS_STARTHORSE) at the start of a go,
  * pausing the game as CommonSwitchOnMenuCode does.
- *
- * Address:   0x8002A630
- * Front_SwitchOnStartLevelMenu(void)
  */
 void Front_SwitchOnStartLevelMenu(void)
 {
@@ -2582,9 +2435,6 @@ void Front_SwitchOnStartLevelMenu(void)
 /**
  * Opens the HORSE word-entry screen (STATUS_CHANGEHORSEWORD), pausing the game
  * as CommonSwitchOnMenuCode does.
- *
- * Address:   0x8002A658
- * Front_PrintHorseLetters(void)
  */
 void Front_PrintHorseLetters(void)
 {
@@ -2598,16 +2448,13 @@ void Front_PrintHorseLetters(void)
  * The screen is STATUS_VIDEOSCREEN2 when GVideoRestart names skaters to
  * restart with; otherwise it is STATUS_ENDHEATVIDEOMENU during a career
  * competition that is not yet over, or STATUS_VIDEOSCREEN.
- *
- * Address:   0x8002A680
- * Front_SwitchOnVideoScreen(void)
  */
 void Front_SwitchOnVideoScreen(void)
 {
     EPausedStatus VideoScreenMode;
     if (GVideoRestart.NumSkaters == 0 &&
         Levels[GLevel].isCompetition != 0 &&
-        GGame == 1 &&
+        GGame == GAME_CAREER &&
         Competition_IsOver() == 0)
     {
         VideoScreenMode = STATUS_ENDHEATVIDEOMENU;
@@ -2627,15 +2474,12 @@ void Front_SwitchOnVideoScreen(void)
 /**
  * On level 8, executes the RE_START_FRIG restart while leaving RestartNode
  * unchanged; called before an end-of-heat replay is played.
- *
- * Address:   0x8002A728
- * RestartCompFrig(void)
  */
 void RestartCompFrig(void)
 {
     if (GLevel == 8)
     {
-        int t = RestartNode;
+        s32 t = RestartNode;
         Trig_SetRestart("RE_START_FRIG");
         Trig_ExecuteRestart();
         RestartNode = t;
@@ -2653,18 +2497,15 @@ void RestartCompFrig(void)
  * end-of-heat and sound-level screens; and the fades that end a level.  When a
  * screen returns to play, the game is unpaused, the pause menu is destroyed and
  * sound effects resume unless the level is being quit or ended.
- *
- * Address:   0x8002A778
- * Front_Update(void)
  */
 void Front_Update(void)
 {
-    int SoundEffect = -1;
-    int SwitchOffPauseMode = 0;
-    int Activated;
-    int GoBack;
-    int AnyButton;
-    int Start;
+    s32 SoundEffect = -1;
+    s32 SwitchOffPauseMode = 0;
+    s32 Activated;
+    s32 GoBack;
+    s32 AnyButton;
+    s32 Start;
     // Menu buttons are not read while L1 is held on the pause menu (cheat
     // entry) or while the memory-card menus are running.
     if (((Pad[0].LeftOne.Pressed == 0) || (Status != STATUS_PAUSEDMENU)) &&
@@ -2677,8 +2518,8 @@ void Front_Update(void)
         Card_CheckStatus(0, 0);
     }
 
-    static int StartSelectPressed = 0;
-    static unsigned int VblanksWhenStartSelectFirstPressed = 0;
+    static s32 StartSelectPressed = 0;
+    static u32 VblanksWhenStartSelectFirstPressed = 0;
 
     // Holding Select and Start on either pad quits the level; GSoftResetEnabled
     // gates only the first pad's chord.
@@ -2693,7 +2534,7 @@ void Front_Update(void)
                 Vblanks;
         }
         if ((Vblanks -
-             VblanksWhenStartSelectFirstPressed) >= 121u)
+             VblanksWhenStartSelectFirstPressed) >= 121)
         {
             StartSelectPressed = 0;
             EndCode = ENDCODE_PLAYERQUIT;
@@ -2763,7 +2604,7 @@ void Front_Update(void)
             Pad_ClearTriggers(&Pad[1]);
             WobbleAmplitude = 0;
             SFX_Pause();
-            SFX_PlayX(2, 0x1000, 0);
+            SFX_PlayX(2, MenuSoundVolume / 2, 0);
             Pad_ActuatorOff(0, 0);
             Pad_ActuatorOff(0, 1);
 
@@ -2771,7 +2612,7 @@ void Front_Update(void)
 
             pPausedMenu->AddEntry(GameText.pContinue);
             pPausedMenu->AddEntry(
-                ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
+                ((Levels[GLevel].isCompetition != 0) && (GGame == GAME_CAREER))
                     ? GameText.pRestart
                     : GameText.pRetry);
             pPausedMenu->AddEntry(GameText.pSkipToRestart);
@@ -2780,7 +2621,7 @@ void Front_Update(void)
                 pPausedMenu->EntryOff(GameText.pSkipToRestart);
             }
             pPausedMenu->AddEntry(GameText.pChangeSoundLevels);
-            if (GGame == 7)
+            if (GGame == GAME_HORSE)
             {
                 pPausedMenu->AddEntry(GameText.pEndGame);
             }
@@ -2800,7 +2641,7 @@ void Front_Update(void)
                     GClear1 = 0;
                     GClear2 = 0;
                 }
-                else if (GGame != 7)
+                else if (GGame != GAME_HORSE)
                 {
                     GClear1 = GStart2;
                     GClear2 = GStart1;
@@ -2865,7 +2706,7 @@ void Front_Update(void)
             }
 
             if (pPausedMenu->ChoiceIs(
-                    ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
+                    ((Levels[GLevel].isCompetition != 0) && (GGame == GAME_CAREER))
                         ? menuText->pRestart
                         : GameText.pRetry) != 0)
             {
@@ -2905,7 +2746,7 @@ void Front_Update(void)
             SoundEffect = 5;
             SwitchOffPauseMode = 1;
         }
-        SFX_PlayX(SoundEffect, 0x1000, 0);
+        SFX_PlayX(SoundEffect, MenuSoundVolume / 2, 0);
         break;
     }
 
@@ -2916,25 +2757,18 @@ void Front_Update(void)
             pRestartsMenu = new CMenu;
             pRestartsMenu->mLineSep = 18;
 
-            int i = 0;
-            if (i < NumCheatRestarts)
+            s32 i;
+            for (i = 0; i < NumCheatRestarts; i++)
             {
-                do
+                char head[4];
+                head[0] = CheatRestarts[i][0];
+                head[1] = CheatRestarts[i][1];
+                head[2] = CheatRestarts[i][2];
+                head[3] = 0;
+                if (Utils_CompareStrings(head, "de_", -1) == 0)
                 {
-                    char head[4];
-                    head[0] = CheatRestarts[i][0];
-                    head[1] = CheatRestarts[i][1];
-                    head[2] = CheatRestarts[i][2];
-                    head[3] = 0;
-                    if (Utils_CompareStrings(
-                            head,
-                            "de_",
-                            0xffffffff) == 0)
-                    {
-                        pRestartsMenu->AddEntry(CheatRestarts[i]);
-                    }
-                    i++;
-                } while (i < NumCheatRestarts);
+                    pRestartsMenu->AddEntry(CheatRestarts[i]);
+                }
             }
             pRestartsMenu->CentreY();
         }
@@ -2948,14 +2782,14 @@ void Front_Update(void)
             SwitchOffPauseMode = 1;
             pRestartsMenu = 0;
             EndCode = ENDCODE_TWEAKJUMP;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
         }
         if (GoBack != 0)
         {
             delete pRestartsMenu;
             pRestartsMenu = 0;
             Status = STATUS_PAUSEDMENU;
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
         }
         break;
     }
@@ -2971,17 +2805,17 @@ void Front_Update(void)
                 EndCode = ENDCODE_PLAYERQUIT;
                 SwitchOffPauseMode = 1;
                 Horse_Reset();
-                SFX_PlayX(5, 0x2000, 0);
+                SFX_PlayX(5, MenuSoundVolume, 0);
             }
             else
             {
                 Status = STATUS_PAUSEDMENU;
-                SFX_PlayX(2, 0x2000, 0);
+                SFX_PlayX(2, MenuSoundVolume, 0);
             }
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_PAUSEDMENU;
         }
         break;
@@ -3003,7 +2837,7 @@ void Front_Update(void)
         {
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
-                SFX_PlayX(5, 0x2000, 0);
+                SFX_PlayX(5, MenuSoundVolume, 0);
                 Front_SetSaveAction(SAVE_GAME);
                 Front_InitMemCardMenus(
                     512, SVSTATUS_CHECKINGCARDPAUSE, STATUS_ENDINGSCREEN);
@@ -3012,12 +2846,12 @@ void Front_Update(void)
             else
             {
                 Status = STATUS_ENDLEVELFADESCREEN;
-                SFX_PlayX(2, 0x2000, 0);
+                SFX_PlayX(2, MenuSoundVolume, 0);
             }
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_ENDINGSCREEN;
         }
         break;
@@ -3031,11 +2865,11 @@ void Front_Update(void)
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
                 Status = STATUS_ENDLEVELFADESCREEN;
-                SFX_PlayX(5, 0x2000, 0);
+                SFX_PlayX(5, MenuSoundVolume, 0);
             }
             else
             {
-                SFX_PlayX(2, 0x2000, 0);
+                SFX_PlayX(2, MenuSoundVolume, 0);
                 // Both exit paths check the heat even outside competition levels.
                 if (InCompetition() & !Competition_IsOver())
                 {
@@ -3050,7 +2884,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             if (InCompetition() & !Competition_IsOver())
             {
                 Status = STATUS_ENDHEATMENU;
@@ -3081,7 +2915,7 @@ void Front_Update(void)
         {
             break;
         }
-        SFX_PlayX(5, 0x2000, 0);
+        SFX_PlayX(5, MenuSoundVolume, 0);
         Flash_Fade(16, 1);
         if (pESMenu->ChoiceIs(GameText.pQuit) != 0)
         {
@@ -3099,7 +2933,7 @@ void Front_Update(void)
             }
         }
         else if (pESMenu->ChoiceIs(
-                     ((Levels[GLevel].isCompetition != 0) && (GGame == 1))
+                     ((Levels[GLevel].isCompetition != 0) && (GGame == GAME_CAREER))
                          ? GameText.pRestart
                          : GameText.pRetry) != 0)
         {
@@ -3160,7 +2994,7 @@ void Front_Update(void)
         if (Activated != 0)
         {
             GVideoReplay = 0;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pVSMenu->ChoiceIs(GameText.pExit) != 0)
             {
@@ -3193,7 +3027,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_ENDINGSCREEN;
         }
         break;
@@ -3216,7 +3050,7 @@ void Front_Update(void)
         if (Activated != 0)
         {
             GVideoReplay = 0;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pVS2Menu->ChoiceIs(GameText.pExit) != 0)
             {
@@ -3243,7 +3077,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Video_Cleanup();
             Status = STATUS_ENDLEVELFADESCREEN;
         }
@@ -3262,7 +3096,7 @@ void Front_Update(void)
         if (Activated != 0)
         {
             GVideoReplay = 0;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pVS3Menu->ChoiceIs(GameText.pReturnToCompetition) != 0)
             {
@@ -3297,7 +3131,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_ENDHEATMENU;
             pEHMenu->SetLine(pEHMenu->FindEntry(GameText.pNextHeat));
         }
@@ -3315,17 +3149,16 @@ void Front_Update(void)
         {
             break;
         }
-        SFX_PlayX(5, 0x2000, 0);
-        int i = 0;
-        do
+        SFX_PlayX(5, MenuSoundVolume, 0);
+        s32 i;
+        for (i = 0; i < CareerOrdinaryGoalCount; i++)
         {
             if (GTape[i] != 0)
             {
                 delete GTape[i];
             }
             GTape[i] = 0;
-            i++;
-        } while (i < 5);
+        }
         Status = STATUS_TAPESAVE;
         pYesNoMenu->SetLine(pYesNoMenu->FindEntry(GameText.pYes));
         break;
@@ -3334,7 +3167,7 @@ void Front_Update(void)
     case STATUS_CHANGEHORSEWORD:
     {
         GHorseClearInput2 = 0;
-        int UpDown = GetUpDown();
+        s32 UpDown = GetUpDown();
         char lastAlpha = 'Z';
         char firstAlpha = 'A';
         if ((GCareer.Options.HorseLen - 1 <= GHorseCursorPos) &&
@@ -3346,7 +3179,7 @@ void Front_Update(void)
         if (UpDown == -1)
         {
             SizeUp = 16;
-            SFX_PlayX(17, 0x2000, 0);
+            SFX_PlayX(17, MenuSoundVolume, 0);
             if ((GCareer.Options.HorseWord[GHorseCursorPos] == ' ') ||
                 (GCareer.Options.HorseWord[GHorseCursorPos] == 0))
             {
@@ -3364,7 +3197,7 @@ void Front_Update(void)
         if (UpDown == 1)
         {
             SizeUp = 16;
-            SFX_PlayX(17, 0x2000, 0);
+            SFX_PlayX(17, MenuSoundVolume, 0);
             if ((GCareer.Options.HorseWord[GHorseCursorPos] == ' ') ||
                 (GCareer.Options.HorseWord[GHorseCursorPos] == 0))
             {
@@ -3381,7 +3214,7 @@ void Front_Update(void)
         }
 
         GCareer.Options.HorseLen = 10;
-        for (int i = 0; i < 10; i++)
+        for (s32 i = 0; i < 10; i++)
         {
             if ((GCareer.Options.HorseWord[i] == ' ') ||
                 (GCareer.Options.HorseWord[i] == 0))
@@ -3394,7 +3227,7 @@ void Front_Update(void)
         if ((Pad[0].Left.Triggered != 0) || (Pad[1].Left.Triggered != 0))
         {
             SizeUp = 16;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Pad[0].Left.Triggered = 0;
             Pad[1].Left.Triggered = 0;
             GHorseCursorPos--;
@@ -3410,7 +3243,7 @@ void Front_Update(void)
         if ((Pad[0].Right.Triggered != 0) || (Pad[1].Right.Triggered != 0))
         {
             SizeUp = 16;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Pad[0].Right.Triggered = 0;
             Pad[1].Right.Triggered = 0;
             GHorseCursorPos++;
@@ -3425,7 +3258,7 @@ void Front_Update(void)
         }
         if (Activated != 0)
         {
-            int i = 0;
+            s32 i = 0;
             while (i < 10)
             {
                 if (GCareer.Options.HorseWord[i] == ' ')
@@ -3439,7 +3272,7 @@ void Front_Update(void)
             GHorseWordChosen = 1;
             GHorseDoneStart = 0;
             GPreferences.Options.HorseLen = GCareer.Options.HorseLen;
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
         }
         break;
     }
@@ -3461,7 +3294,7 @@ void Front_Update(void)
         pYesNoMenu->Update();
         if (Activated != 0)
         {
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
@@ -3477,7 +3310,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_GOTTAPE;
         }
         break;
@@ -3489,16 +3322,16 @@ void Front_Update(void)
         {
             if (GHighScoreLineIndex != -1)
             {
-                int Level = 8;
+                s32 Level = 8;
                 if (GenerateLevel == 0)
                 {
                     Level = GLevel;
                 }
-                int UpDown = GetUpDown();
+                s32 UpDown = GetUpDown();
                 if (UpDown == -1)
                 {
                     SizeUp = 16;
-                    SFX_PlayX(17, 0x2000, 0);
+                    SFX_PlayX(17, MenuSoundVolume, 0);
                     if ((GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
                         (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
                     {
@@ -3516,7 +3349,7 @@ void Front_Update(void)
                 if (UpDown == 1)
                 {
                     SizeUp = 16;
-                    SFX_PlayX(17, 0x2000, 0);
+                    SFX_PlayX(17, MenuSoundVolume, 0);
                     if ((GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == ' ') ||
                         (GCareer.HighScore[Level][GHighScoreLineIndex].Name[GHighScoreInitialCursorPos] == 0))
                     {
@@ -3534,7 +3367,7 @@ void Front_Update(void)
                 if ((Pad[0].Left.Triggered != 0) || (Pad[1].Left.Triggered != 0))
                 {
                     SizeUp = 16;
-                    SFX_PlayX(5, 0x2000, 0);
+                    SFX_PlayX(5, MenuSoundVolume, 0);
                     Pad[0].Left.Triggered = 0;
                     Pad[1].Left.Triggered = 0;
                     GHighScoreInitialCursorPos--;
@@ -3546,7 +3379,7 @@ void Front_Update(void)
                 if ((Pad[0].Right.Triggered != 0) || (Pad[1].Right.Triggered != 0))
                 {
                     SizeUp = 16;
-                    SFX_PlayX(5, 0x2000, 0);
+                    SFX_PlayX(5, MenuSoundVolume, 0);
                     Pad[0].Right.Triggered = 0;
                     Pad[1].Right.Triggered = 0;
                     GHighScoreInitialCursorPos++;
@@ -3558,8 +3391,8 @@ void Front_Update(void)
             }
             if (Activated != 0)
             {
-                SFX_PlayX(18, 0x2000, 0);
-                int Level = 8;
+                SFX_PlayX(18, MenuSoundVolume, 0);
+                s32 Level = 8;
                 if (GenerateLevel == 0)
                 {
                     Level = GLevel;
@@ -3580,7 +3413,7 @@ void Front_Update(void)
             Front_OnTime++;
             break;
         }
-        if (GGame == 7)
+        if (GGame == GAME_HORSE)
         {
             GHorseClearInput2 = 0;
             GHorseWaitTime--;
@@ -3601,10 +3434,10 @@ void Front_Update(void)
             break;
         }
         GCompoSounded = 0;
-        SFX_PlayX(5, 0x2000, 0);
-        int game = GGame;
+        SFX_PlayX(5, MenuSoundVolume, 0);
+        s32 game = GGame;
         GHorseSounded = 0;
-        if (GGame == 7)
+        if (GGame == GAME_HORSE)
         {
             if (NextHorseMode == 2)
             {
@@ -3648,7 +3481,7 @@ void Front_Update(void)
         {
             break;
         }
-        SFX_PlayX(5, 0x2000, 0);
+        SFX_PlayX(5, MenuSoundVolume, 0);
         Flash_Fade(32, 1);
         if (pEHMenu->ChoiceIs(GameText.pQuit) != 0)
         {
@@ -3687,7 +3520,7 @@ void Front_Update(void)
         pYesNoMenu->Update();
         if (Activated != 0)
         {
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
@@ -3726,7 +3559,7 @@ void Front_Update(void)
             break;
         }
         Competition_FullyDisplayLadder();
-        SFX_PlayX(52, 0x2000, 0);
+        SFX_PlayX(52, MenuSoundVolume, 0);
         break;
     }
 
@@ -3739,7 +3572,7 @@ void Front_Update(void)
             {
                 if (Competition_JudgeFullyDisplayed() != 0)
                 {
-                    SFX_PlayX(5, 0x2000, 0);
+                    SFX_PlayX(5, MenuSoundVolume, 0);
                     Status = STATUS_ENDHEATLADDER;
                     GVideoReplay = -1;
                     RestartCompFrig();
@@ -3787,7 +3620,7 @@ void Front_Update(void)
                 else
                 {
                     Competition_FullyDisplayJudge();
-                    SFX_PlayX(52, 0x2000, 0);
+                    SFX_PlayX(52, MenuSoundVolume, 0);
                 }
             }
         }
@@ -3810,7 +3643,7 @@ void Front_Update(void)
         pYesNoMenu->Update();
         if (Activated != 0)
         {
-            SFX_PlayX(5, 0x2000, 0);
+            SFX_PlayX(5, MenuSoundVolume, 0);
             Flash_Fade(32, 1);
             if (pYesNoMenu->ChoiceIs(GameText.pYes) != 0)
             {
@@ -3826,7 +3659,7 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_ENDINGSCREEN;
         }
         break;
@@ -3869,7 +3702,7 @@ void Front_Update(void)
         XALEVEL =
             ((pSoundMenu->ChoiceIs(musicBuf) != 0) ||
              (pSoundMenu->ChoiceIs(GameText.pSkipTrack) != 0))
-                ? GPreferences.Options.MusicVolume * 21
+                ? GPreferences.Options.MusicVolume * CareerMusicLevelPerVolume
                 : 0;
         Redbook_XAUpdateVolume();
 
@@ -3893,12 +3726,13 @@ void Front_Update(void)
                 {
                     soundVol--;
                 }
-                GCareer.Options.SFXVolume = (soundVol * 6) / 5;
+                GCareer.Options.SFXVolume =
+                    (soundVol * 6) / 5;
                 GPreferences.Options.SFXVolume =
                     GCareer.Options.SFXVolume;
                 sprintf(soundBuf, GameText.pSFXLevel, soundVol);
-                SFXLEVEL = GCareer.Options.SFXVolume * 1365;
-                SFX_PlayX(5, 0x2000, 0);
+                SFXLEVEL = GCareer.Options.SFXVolume * CareerSfxLevelPerVolume;
+                SFX_PlayX(5, MenuSoundVolume, 0);
             }
             else if (pSoundMenu->ChoiceIs(musicBuf) != 0)
             {
@@ -3906,7 +3740,8 @@ void Front_Update(void)
                 {
                     musicVol--;
                 }
-                GCareer.Options.MusicVolume = (musicVol * 6) / 5;
+                GCareer.Options.MusicVolume =
+                    (musicVol * 6) / 5;
                 GPreferences.Options.MusicVolume =
                     GCareer.Options.MusicVolume;
                 sprintf(musicBuf, GameText.pMusicLevel, musicVol);
@@ -3918,24 +3753,26 @@ void Front_Update(void)
             Pad[1].Right.Triggered = 0;
             if (pSoundMenu->ChoiceIs(soundBuf) != 0)
             {
-                if (soundVol < 10)
+                if (soundVol < MenuVolumeSteps)
                 {
                     soundVol++;
                 }
-                GCareer.Options.SFXVolume = (soundVol * 6) / 5;
+                GCareer.Options.SFXVolume =
+                    (soundVol * 6) / 5;
                 GPreferences.Options.SFXVolume =
                     GCareer.Options.SFXVolume;
                 sprintf(soundBuf, GameText.pSFXLevel, soundVol);
-                SFXLEVEL = GCareer.Options.SFXVolume * 1365;
-                SFX_PlayX(5, 0x2000, 0);
+                SFXLEVEL = GCareer.Options.SFXVolume * CareerSfxLevelPerVolume;
+                SFX_PlayX(5, MenuSoundVolume, 0);
             }
             else if (pSoundMenu->ChoiceIs(musicBuf) != 0)
             {
-                if (musicVol < 10)
+                if (musicVol < MenuVolumeSteps)
                 {
                     musicVol++;
                 }
-                GCareer.Options.MusicVolume = (musicVol * 6) / 5;
+                GCareer.Options.MusicVolume =
+                    (musicVol * 6) / 5;
                 GPreferences.Options.MusicVolume =
                     GCareer.Options.MusicVolume;
                 sprintf(musicBuf, GameText.pMusicLevel, musicVol);
@@ -3954,9 +3791,9 @@ void Front_Update(void)
         }
         if (GoBack != 0)
         {
-            SFX_PlayX(2, 0x2000, 0);
+            SFX_PlayX(2, MenuSoundVolume, 0);
             Status = STATUS_PAUSEDMENU;
-            XALEVEL = GCareer.Options.MusicVolume * 21;
+            XALEVEL = GCareer.Options.MusicVolume * CareerMusicLevelPerVolume;
             Redbook_XAUpdateVolume();
             Redbook_XARestore(&Paused_SongPos);
         }
@@ -4077,20 +3914,17 @@ switch_end:
  * The search stops at the first entry with an empty name or after 41 entries;
  * on a match CurrentGameLevel is set to that entry's index.
  *
- * Address:   0x8002CC00
- * Front_FindLevel(char *)
- *
  * @param pTRGName Trigger filename to search for in the level table.
  * @return Matching level record, or null when the name is absent.
  */
 SLevel *Front_FindLevel(char *pTRGName)
 {
     SLevel *pLevel = 0;
-    int k = 0;
+    s32 k = 0;
     while (*Levels[k].pTRGName != 0)
     {
         if (Utils_CompareStrings(Levels[k].pTRGName, pTRGName,
-                                 (unsigned int)-1) != 0)
+                                 (u32)-1) != 0)
         {
             CurrentGameLevel = k;
             pLevel = &Levels[k];
@@ -4106,9 +3940,6 @@ SLevel *Front_FindLevel(char *pTRGName)
  * Records the game in progress in LastGameState: the trigger filename, the
  * name of the current restart node, the first skater's health (clearing
  * WeaponsGot) and the current preferences, then stores a fresh checksum.
- *
- * Address:   0x8002CCC0
- * Front_SaveGameState(void)
  */
 void Front_SaveGameState(void)
 {
@@ -4146,23 +3977,20 @@ void Front_SaveGameState(void)
 /**
  * XORs the saved state and preferences, excluding the checksum.
  *
- * Address:   0x8002CD9C
- * Front_CalculateGameChecksum(SSaveGame &)
- *
  * @param Game save record to checksum
  * @return nonzero XOR checksum
  */
-unsigned int Front_CalculateGameChecksum(SSaveGame &Game)
+u32 Front_CalculateGameChecksum(SSaveGame &Game)
 {
-    unsigned int chksum = 0;
-    int i;
-    unsigned int word;
-    const unsigned int *source;
+    u32 chksum = 0;
+    s32 i;
+    u32 word;
+    const u32 *source;
 
     // Skip the checksum and read each aligned word of the complete save.
     for (i = 1; (size_t)i < sizeof(Game) / sizeof(word); i++)
     {
-        source = (const unsigned int *)((const char *)&Game + i * sizeof(word));
+        source = (const u32 *)((const char *)&Game + i * sizeof(word));
         memcpy(&word, source, sizeof(word));
         chksum ^= word;
     }
@@ -4182,16 +4010,13 @@ unsigned int Front_CalculateGameChecksum(SSaveGame &Game)
  * to the front end, it creates the skaters and cameras, starts them at the
  * save's restart, records LastGameState and shows the flashing prompt.
  *
- * Address:   0x8002CDC8
- * Front_LoadGame(SSaveGame *)
- *
  * @param pGame  Save record naming the trigger file and restart to start at;
  *               for a generated park its restart name is replaced.
  */
 void Front_LoadGame(SSaveGame *pGame)
 {
-    int r;
-    int NumberOfOnscreenSkaters;
+    s32 r;
+    s32 NumberOfOnscreenSkaters;
 
     enum { LoadingSectorsPerFrame = 2000, NormalSectorsPerFrame = 4 };
 
@@ -4207,7 +4032,7 @@ void Front_LoadGame(SSaveGame *pGame)
     SFX_SpoolInLevelSFX(Levels[GLevel].pVab);
 
     SFX_SetReverbType(0);
-    printf(FrontMessages::LoadingSprites);
+    printf("Loading some sprites\n");
 
     // Create sprites (score, special, bar, paused)
     pScoreSprite = new Sprite("scorep.bmp", 1, 256, 256);
@@ -4230,21 +4055,21 @@ void Front_LoadGame(SSaveGame *pGame)
     Bit_Init();
     Spool_ClearAllPSXs();
 
-    if (Levels[GLevel].isCompetition != 0 && GGame == 1)
+    if (Levels[GLevel].isCompetition != 0 && GGame == GAME_CAREER)
     {
         r = Spool_PSX("SkMedals", 0, 0, 1);
     }
     CurrentMedalsFileRegion = r;
 
     NumberOfOnscreenSkaters = 1;
-    if (GNumberOfPlayers == 2 && GGame != 7)
+    if (GNumberOfPlayers == 2 && GGame != GAME_HORSE)
     {
         NumberOfOnscreenSkaters = 2;
     }
 
-    for (int i = 0; i < NumberOfOnscreenSkaters; i++)
+    for (s32 i = 0; i < NumberOfOnscreenSkaters; i++)
     {
-        int selectedSkater;
+        s32 selectedSkater;
         if (i == 0)
         {
             selectedSkater = SelectedSkater;
@@ -4277,7 +4102,7 @@ void Front_LoadGame(SSaveGame *pGame)
                     "sk2anim");
         }
 
-        GHeadPart = -1;
+        GHeadPart = NoSkaterPart;
     }
 
     if (Front_FindLevel(TrigFileName) != 0)
@@ -4292,7 +4117,7 @@ void Front_LoadGame(SSaveGame *pGame)
         LevelGenerator *ed = new LevelGenerator(true);
 
         char theme_name[10];
-        int region;
+        s32 region;
         sprintf(theme_name, "SkEd%d", GenerateThemeNumber + 1);
         ed->LoadModels(theme_name);
         ed->CreatePSX(&region, true);
@@ -4328,7 +4153,7 @@ void Front_LoadGame(SSaveGame *pGame)
     Front_SaveGameState();
 
     Font promptFont(*FontManager::GetFont("s2tricks.fnt"));
-    promptFont.Scale = 0x800;
+    promptFont.Scale = ONE / 2;
     promptFont.JustX = 0;
     promptFont.JustY = 3;
 
@@ -4336,15 +4161,15 @@ void Front_LoadGame(SSaveGame *pGame)
         "s2prmpt1.bmp", "to continue", &promptFont, 189, 218,
         -1, -1);
 
-    unsigned int oldDb_SkyColor = Db_SkyColor;
+    u32 oldDb_SkyColor = Db_SkyColor;
     Db_SkyColor = 0;
     Db_UpdateSky();
 
-    int flash = 0;
+    s32 flash = 0;
     while (Pad[0].X.Triggered == 0)
     {
         RECT oldClipRect;
-        RECT newClipRect = {0xa3, 0xcb, 0xba, 0x23};
+        RECT newClipRect = {163, 203, 186, 35};
         Db_FlipClear();
 
         oldClipRect = pDoubleBuffer->Draw.clip;
@@ -4378,14 +4203,3 @@ void Front_LoadGame(SSaveGame *pGame)
     Db_UpdateSky();
     Pad[0].X.Triggered = 0;
 }
-
-const char FrontMessages::Player1SetScore[] = "PLAYER 1 SET SCORE";
-const char FrontMessages::Player2SetScore[] = "PLAYER 2 SET SCORE";
-const char FrontMessages::DidNotMakeCut[] = "You didn't make the cut...";
-const char FrontMessages::TryAgain[] = "Try again to earn a passcode";
-const char FrontMessages::CompetitionName[] = "for the {Big Score Competition!}";
-const char FrontMessages::EnterScore[] = "Congrats! Enter your score and passcode";
-const char FrontMessages::CompetitionSite[] = "online at {activision.com}. You could win";
-const char FrontMessages::CompetitionPrizes[] = "huge prizes in the {Big Score Competition!}";
-const char FrontMessages::NoScoreSwitch[] = "NO SCORE   SWITCH";
-const char FrontMessages::LoadingSprites[] = "Loading some sprites\n";

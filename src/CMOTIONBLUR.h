@@ -2,14 +2,15 @@
 #ifndef CMOTIONBLUR_INC_H
 #define CMOTIONBLUR_INC_H
 
+#include "TYPES.h"
 #include "CFLATBIT.h"
 
 /** Flat textured particle used for motion-blur effects. */
 struct CMotionBlur : CFlatBit {
     /** Construct a blur from its position, velocity, animation, and fades. */
     CMotionBlur(const CVector &position, CVector &velocity,
-                char *animation, int initialScale,
-                int scaleDecay, int tintDecay);
+                char *animation, s32 initialScale,
+                s32 scaleDecay, s32 tintDecay);
     /** Destroy a motion-blur particle. */
     ~CMotionBlur();
     /** Advance the blur and apply its shrink/fade lifecycle. */

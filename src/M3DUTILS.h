@@ -6,18 +6,17 @@
 extern "C" {
 #endif
 
+#include "TYPES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-// Forward declarations for the model-animation interface.
-struct CVector;
-struct CSuper;
-struct Item;
-struct SHook;
-
 #ifdef __cplusplus
 }
+
+#include "globals.h"
+
+struct CSuper;
 
 /** Read a region's model-hook packet. */
 void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket);
@@ -25,7 +24,7 @@ void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket);
  * Resolve a numbered model hook into world space.
  * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
  */
-void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, int Hook);
+void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, s32 Hook);
 /**
  * Resolve an explicit model hook into world space.
  * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
@@ -35,14 +34,14 @@ void M3dUtils_GetDynamicHookPosition(
 /** Build the current interpolated model pose. */
 void M3dUtils_InBetween(CSuper *pSuper);
 /** Interpolate packed animation vectors into TweenBuffer. */
-void M3dUtils_InterpolateVectors(int NumVectors, int Interval,
-    unsigned int *pAnimFile, Item *pItem, int Part, int NumParts);
+void M3dUtils_InterpolateVectors(s32 NumVectors, s32 Interval,
+    u32 *pAnimFile, Item *pItem, s32 Part, s32 NumParts);
 /** Convert a rotation matrix to Euler angles. */
 void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix);
 /** Find the closest points on two fixed-point line segments. */
-int M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
-    CVector *L2Start, CVector *L2End, CVector *PointL1, int *t1,
-    CVector *PointL2, int *t2);
+s32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
+    CVector *L2Start, CVector *L2End, CVector *PointL1, s32 *t1,
+    CVector *PointL2, s32 *t2);
 /** Normalize a fixed-point vector in place. */
 void M3dUtils_NormaliseVector(CVector *pV);
 #endif

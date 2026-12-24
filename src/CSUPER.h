@@ -1,6 +1,8 @@
+#include "TYPES.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include "CBODY.h"
+#include "MODELJOINTS.h"
 
 #ifndef THPS2_CSUPER_H
 #define THPS2_CSUPER_H
@@ -27,59 +29,69 @@ struct CSuper : CBody {
     /** One frame in the 16.16 animation clock. */
     enum { AnimationFrameUnit = 1 << 16 };
 
-    unsigned int mExtraFlags;
-    unsigned short *mpCalculationOrder;
-    struct SMatrix *mpDecompressedFrame;
-    unsigned short mRoot;
-    unsigned char mDecompressedAnim;
-    signed char mDecompressedFrame;
-    short mFrame;
-    unsigned short mAnim;
-    unsigned char mAnimMode;
-    short mPingPongStart;
-    short mPingPongEnd;
-    short mPingPongFrame;
+    u32 mExtraFlags;
+    u16 *mpCalculationOrder;
+    SMatrix *mpDecompressedFrame;
+    u16 mRoot;
+    u8 mDecompressedAnim;
+    s8 mDecompressedFrame;
+    s16 mFrame;
+    u16 mAnim;
+    u8 mAnimMode;
+    s16 mPingPongStart;
+    s16 mPingPongEnd;
+    s16 mPingPongFrame;
     /** Playback direction: -1, 0 or 1. */
-    signed char mAnimDir;
+    s8 mAnimDir;
     /** Frame at which the bounded animation stops or reverses. */
-    signed char mTargetFrame;
+    s8 mTargetFrame;
     /** Second target frame, or -1 when the animation does not reverse. */
-    signed char mTargetFrame2;
-    unsigned short mFrameFrac;
-    unsigned char mNumFrames;
-    unsigned char mAnimFinished;
-    int mAnimSpeed;
-    short mOldFrame;
-    short mNewFrame;
-    unsigned char mOldAnim;
-    signed char mOldAnimDir;
-    short mStartFrame;
-    unsigned char mShadowLights;
+    s8 mTargetFrame2;
+    u16 mFrameFrac;
+    u8 mNumFrames;
+    u8 mAnimFinished;
+    s32 mAnimSpeed;
+    s16 mOldFrame;
+    s16 mNewFrame;
+    u8 mOldAnim;
+    s8 mOldAnimDir;
+    s16 mStartFrame;
+    u8 mShadowLights;
     struct SVECTOR *mpShadowSource;
     struct CVECTOR *mpShadowRGB;
     struct MATRIX mTransform;
-    struct SMatrix *mpPoseBuffer;
-    struct SJoint *mpJoints;
-    struct SLink *mpLinks;
-    short *mpHierarchy;
-    unsigned int mSubObjectDisplayMask;
-    unsigned int mUseAnimOrder;
-    unsigned char mAnimOrder[19];
+    SMatrix *mpPoseBuffer;
+    SJoint *mpJoints;
+    SLink *mpLinks;
+    s16 *mpHierarchy;
+    u32 mSubObjectDisplayMask;
+    u32 mUseAnimOrder;
+    u8 mAnimOrder[19];
     /** Initialize the body base and animation defaults. */
     CSuper();
     /** Release the animation buffers. */
     virtual ~CSuper();
     /** Start a bounded animation sequence. */
-    void RunAnim(int anim, int from, int to, int to2);
+    void RunAnim(s32 anim, s32 from, s32 to, s32 to2);
     /** Start a looping animation in the requested playback direction. */
-    void CycleAnim(int animation, signed char direction);
+    void CycleAnim(s32 animation, s8 direction);
+    /** Set the animation step in 16.16 frames per tick. */
+    void SetAnimSpeed(s32 speed) { mAnimSpeed = speed; }
+    /** Save the frame reached before running the body's AI. */
+    void SaveNewFrame() { mNewFrame = mFrame; }
+    /** Remember the animation state left by the AI for the next update. */
+    void SaveOldFrame() {
+        mOldFrame = mFrame;
+        mOldAnim = mAnim;
+        mOldAnimDir = mAnimDir;
+    }
     /** Advance the active animation by one scaled frame step. */
     void UpdateFrame();
     /** Assign one model hierarchy slot to an animation hierarchy slot. */
-    void SetAnimOrder(unsigned char modelId, unsigned char animOrder);
+    void SetAnimOrder(u8 modelId, u8 animOrder);
     /** Build the animation-order table by matching hierarchy names. */
-    void CalculateAnimOrder(char **animHierarchy, int animPartCount,
-                            char **modelHierarchy, int modelPartCount);
+    void CalculateAnimOrder(char **animHierarchy, s32 animPartCount,
+                            char **modelHierarchy, s32 modelPartCount);
 };
 
 #endif // THPS2_CSUPER_H

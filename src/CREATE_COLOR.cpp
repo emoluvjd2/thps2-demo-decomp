@@ -1,7 +1,7 @@
 // CREATE_COLOR.cpp -- RGB/HSV color conversion and HSV palette rebuilding for
 // the character editor.
-// Object: CREATE_COLOR.CPP, text 0x8006CAAC-0x8006CE98
 
+#include "TYPES.h"
 #include "CREATE_COLOR.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
@@ -21,12 +21,12 @@ enum CreateColorConstants {
     FixedMaximum = FixedOne - 1,
     HueCycle = 360 << FixedFractionBits,
     HueMaximum = HueCycle - 1,
-    HSVValueWordCount = sizeof(HSV_VALUE) / sizeof(int),
+    HSVValueWordCount = sizeof(HSV_VALUE) / sizeof(s32),
     SaturationWordOffsetFromValue = -1
 };
 
 /** Saturation response curve used by the character color editor (33 samples). */
-int saturationCurve[33] = {
+s32 saturationCurve[33] = {
       8,  12,  14,  18,  24,  36,  46,  60,
      76,  94, 114, 140, 168, 192, 214, 230,
     240, 246, 250, 254, 256, 256, 254, 252,
@@ -44,7 +44,7 @@ int saturationCurve[33] = {
  * @param b  Blue component (0-255).
  * @return The smallest component.
  */
-unsigned char MIN3(unsigned char r, unsigned char g, unsigned char b) {
+u8 MIN3(u8 r, u8 g, u8 b) {
     char min = r;
     if (g < min) min = g;
     if (b < min) min = b;
@@ -60,8 +60,8 @@ unsigned char MIN3(unsigned char r, unsigned char g, unsigned char b) {
  * @param b  Blue component (0-255).
  * @return The largest component.
  */
-unsigned char MAX3(unsigned char r, unsigned char g, unsigned char b) {
-    unsigned char max = r;
+u8 MAX3(u8 r, u8 g, u8 b) {
+    u8 max = r;
     if (max < g) max = g;
     if (max < b) max = b;
     return max;
@@ -79,13 +79,13 @@ unsigned char MAX3(unsigned char r, unsigned char g, unsigned char b) {
  * @param pV  Receives value (largest component / 256) as Q20 fixed point.
  */
 void Create_RGB2HSV(
-    unsigned char r, unsigned char g, unsigned char b,
-    int *pH, int *pS, int *pV) {
-    int min;
-    int max;
-    int delta;
-    int diff;
-    int rotOffset;
+    u8 r, u8 g, u8 b,
+    s32 *pH, s32 *pS, s32 *pV) {
+    s32 min;
+    s32 max;
+    s32 delta;
+    s32 diff;
+    s32 rotOffset;
 
     min = MIN3(r, g, b);
     max = MAX3(r, g, b);
@@ -131,13 +131,13 @@ void Create_RGB2HSV(
  * @param pB  Receives the blue component (0-255).
  */
 void Create_HSV2RGB(
-    int h, int s, int v,
-    unsigned char *pR, unsigned char *pG, unsigned char *pB) {
-    int i;
-    int f;
-    int p;
-    int q;
-    int t;
+    s32 h, s32 s, s32 v,
+    u8 *pR, u8 *pG, u8 *pB) {
+    s32 i;
+    s32 f;
+    s32 p;
+    s32 q;
+    s32 t;
 
     if (s == 0) {
         v >>= 12;
@@ -157,7 +157,7 @@ void Create_HSV2RGB(
     p >>= 12;
     q >>= 12;
     t >>= 12;
-    i = (unsigned int)h >> FixedFractionBits;
+    i = (u32)h >> FixedFractionBits;
 
     switch (i) {
     case 0:
@@ -201,21 +201,21 @@ void Create_HSV2RGB(
  * @param pDestPalette  Destination HSV entries.
  */
 void Create_RememberPalette(tag_S_Pal *pPal, HSV_VALUE *pDestPalette) {
-    unsigned short colour;
+    u16 colour;
     // Pointers to the current destination entry's value and flags fields.
-    int *pValueField;
-    int i;
-    unsigned short *pEntry16;
-    int *pFlagsField;
-    int PalSize;
-    unsigned char r;
-    unsigned char g;
-    unsigned char b;
-    unsigned short TempPalette[256];
+    s32 *pValueField;
+    s32 i;
+    u16 *pEntry16;
+    s32 *pFlagsField;
+    s32 PalSize;
+    u8 r;
+    u8 g;
+    u8 b;
+    u16 TempPalette[256];
     HSV_VALUE *pEntry32;
-    int h;
-    int s;
-    int v;
+    s32 h;
+    s32 s;
+    s32 v;
 
     pEntry32 = pDestPalette;
     pEntry16 = TempPalette;
@@ -265,22 +265,22 @@ void Create_RememberPalette(tag_S_Pal *pPal, HSV_VALUE *pDestPalette) {
  */
 void Create_UpdatePalette(
     tag_S_Pal *pPal, HSV_VALUE *pSourcePalette,
-    unsigned short hXForm, unsigned short sXForm,
-    unsigned short vXForm) {
-    unsigned short TempPalette[256];
+    u16 hXForm, u16 sXForm,
+    u16 vXForm) {
+    u16 TempPalette[256];
     HSV_VALUE *pEntry32 = pSourcePalette;
-    unsigned short *pEntry16 = TempPalette;
-    int PalSize = FullPaletteColourCount;
+    u16 *pEntry16 = TempPalette;
+    s32 PalSize = FullPaletteColourCount;
 
     if ((pPal->flags & Palette16ColourFlag) != 0) {
         PalSize = SmallPaletteColourCount;
     }
 
-    for (int i = 0; i < PalSize; i++) {
+    for (s32 i = 0; i < PalSize; i++) {
         HSV_VALUE bgr = *pEntry32;
-        int h = bgr.h;
-        int s = bgr.s;
-        int v = bgr.v;
+        s32 h = bgr.h;
+        s32 s = bgr.s;
+        s32 v = bgr.v;
         pEntry32++;
 
         if (i < FullPaletteColourCount) {
@@ -315,9 +315,9 @@ void Create_UpdatePalette(
             s = 0;
         }
 
-        unsigned char r;
-        unsigned char g;
-        unsigned char b;
+        u8 r;
+        u8 g;
+        u8 b;
         Create_HSV2RGB(h, s, v, &r, &g, &b);
         r >>= 3;
         g >>= 3;

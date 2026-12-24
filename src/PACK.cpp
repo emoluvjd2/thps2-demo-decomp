@@ -1,37 +1,39 @@
 // PACK.cpp -- VRAM rectangle packer: free and occupied pack lists, texture
 // placement, merging and defragmentation.
-// Object: PACK.CPP, text 0x8004A288-0x8004B54C
 
+#include "TYPES.h"
 #include "PACK.h"
 #include "MEM.h"
 
 // Pack list heads, packing options, and usage statistics
 TSPack *Pack_pFree = 0;
 TSPack *Pack_pFull = 0;
-int TotSlots = 0;
-int Pack_NoBottom = 0;
-int Pack_NoRight = 0;
-int Pack_Width = 0;
+s32 TotSlots = 0;
+s32 Pack_NoBottom = 0;
+s32 Pack_NoRight = 0;
+s32 Pack_Width = 0;
 EPackInitType LastPackInitType = PACK512x240;
-int TotalPackUsage = 0;
-int ZapCalls = 0;
+s32 TotalPackUsage = 0;
+s32 ZapCalls = 0;
 
 // Prototypes
-int Pack_Merge(TSPack *pMerge);
+s32 Pack_Merge(TSPack *pMerge);
 
-// Functions
+/**
+ * The pack counter charges the full block header. Mem_New reuses one
+ * word of that header, so the counter can exceed the heap charge.
+ */
+static const s32 PackSlotCharge = sizeof(TSPack) + sizeof(SBlockHeader);
 
 /**
  * Allocate one pack-list entry and account for its heap block.
- *
- * Address: 0x8004A288
  *
  * @return A new, uninitialized pack-list entry.
  */
 TSPack *Pack_GetSlot(void)
 {
     TSPack *ptr = (TSPack *)Mem_New(sizeof(TSPack), 0, 1);
-    TotalPackUsage += sizeof(TSPack) + 8;
+    TotalPackUsage += PackSlotCharge;
     TotSlots += 1;
     return ptr;
 }
@@ -39,21 +41,17 @@ TSPack *Pack_GetSlot(void)
 /**
  * Release one pack-list entry and update the allocator statistics.
  *
- * Address: 0x8004A2C4
- *
  * @param pToFree Entry to release.
  */
 void Pack_KillSlot(TSPack *pToFree)
 {
     Mem_Delete(pToFree);
-    TotalPackUsage -= sizeof(TSPack) + 8;
+    TotalPackUsage -= PackSlotCharge;
     TotSlots -= 1;
 }
 
 /**
  * Allocate a pack-list entry and prepend it to a list.
- *
- * Address: 0x8004A2F8
  *
  * @param ppHead Address of the list head that receives the new entry.
  * @return The newly prepended entry.
@@ -69,15 +67,13 @@ TSPack *Pack_New(TSPack **ppHead)
 /**
  * Add an initialized rectangle to the free-pack list.
  *
- * Address: 0x8004A32C
- *
  * @param X  VRAM X coordinate of the rectangle.
  * @param Y  VRAM Y coordinate of the rectangle.
  * @param W  Rectangle width.
  * @param H  Rectangle height.
  * @return The new free-list entry.
  */
-TSPack *Pack_NewFree(int X, int Y, int W, int H)
+TSPack *Pack_NewFree(s32 X, s32 Y, s32 W, s32 H)
 {
     TSPack *pNew = Pack_New(&Pack_pFree);
     pNew->X = X;
@@ -90,15 +86,13 @@ TSPack *Pack_NewFree(int X, int Y, int W, int H)
 /**
  * Add an initialized rectangle to the occupied-pack list.
  *
- * Address: 0x8004A38C
- *
  * @param X  VRAM X coordinate of the rectangle.
  * @param Y  VRAM Y coordinate of the rectangle.
  * @param W  Rectangle width.
  * @param H  Rectangle height.
  * @return The new occupied-list entry.
  */
-TSPack *Pack_NewFull(int X, int Y, int W, int H)
+TSPack *Pack_NewFull(s32 X, s32 Y, s32 W, s32 H)
 {
     TSPack *pNew = Pack_New(&Pack_pFull);
     pNew->X = X;
@@ -110,8 +104,6 @@ TSPack *Pack_NewFull(int X, int Y, int W, int H)
 
 /**
  * Unlink and release an entry from a pack list.
- *
- * Address: 0x8004A3EC
  *
  * @param pHead Address of the list head.
  * @param pRemove Entry to unlink and release.
@@ -136,8 +128,6 @@ void Pack_Remove(TSPack **pHead, TSPack *pRemove)
 
 /**
  * Initialize the standard 512-pixel-wide VRAM packing regions.
- *
- * Address: 0x8004A45C
  */
 void Pack_Init(void)
 {
@@ -152,8 +142,6 @@ void Pack_Init(void)
 
 /**
  * Initialize the 640-pixel-wide VRAM packing regions.
- *
- * Address: 0x8004A4B0
  */
 void Pack_Init640x480(void)
 {
@@ -171,8 +159,6 @@ void Pack_Init640x480(void)
  * move it to the occupied list, and return the unused remainder to the free
  * list.
  *
- * Address: 0x8004A508
- *
  * @param Type  Allocation type stored in the resulting pack record.
  * @param WW  Requested texture width in pixels.
  * @param H  Requested texture height.
@@ -184,14 +170,14 @@ void Pack_Init640x480(void)
  *                  recursive calls but not stored.
  * @return The allocated pack record, or null when no suitable region exists.
  */
-TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned, unsigned int checksum)
+TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned, u32 checksum)
 {
     TSPack *pBest;
     TSPack *pPack;
     TSPack *pNew;
-    int OX, OY, OW, OH;
-    int Over;
-    int W;
+    s32 OX, OY, OW, OH;
+    s32 Over;
+    s32 W;
 
     W = WW;
 
@@ -204,92 +190,87 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         }
         if (Aligned > 0)
         {
-            int NewX;
-            int NewY;
-            int OldX;
-            int OldY;
-            int OldW;
-            int OldH;
+            s32 NewX;
+            s32 NewY;
+            s32 OldX;
+            s32 OldY;
+            s32 OldW;
+            s32 OldH;
 
             pPack = Pack_Pack(Type, WW, H, X, Y, BPP, -1, checksum);
-            if (pPack)
-            {
-                W = WW;
-                goto aligned_done;
-            }
-
             W = WW;
-
-            if ((WW == 256) || (H == 256))
+            if (!pPack)
             {
-                pPack = Pack_Pack(
-                    Type, 256, 256, &NewX, &NewY, BPP, 0, checksum);
-                if (!pPack)
-                    return 0;
-
-                OldW = 128;
-                OldH = 256;
-                if (BPP != 16)
-                    W = (W + 1) / 2;
-                if (BPP == 4)
+                if ((WW == 256) || (H == 256))
                 {
-                    W = (W + 1) / 2;
-                    OldW = 64;
+                    pPack = Pack_Pack(
+                        Type, 256, 256, &NewX, &NewY, BPP, 0, checksum);
+                    if (!pPack)
+                        return 0;
+
+                    OldW = 128;
+                    OldH = 256;
+                    if (BPP != 16)
+                        W = (W + 1) / 2;
+                    if (BPP == 4)
+                    {
+                        W = (W + 1) / 2;
+                        OldW = 64;
+                    }
+
+                    OldX = pPack->X;
+                    OldY = pPack->Y;
+                }
+                else
+                {
+                    pPack = Pack_Pack(
+                        Type, WW << 1, H << 1, &NewX, &NewY, BPP, 0, checksum);
+                    if (!pPack)
+                        return 0;
+
+                    if (BPP != 16)
+                        W = (W + 1) / 2;
+                    if (BPP == 4)
+                        W = (W + 1) / 2;
+
+                    OldW = W << 1;
+                    OldH = H * 2;
+                    OldX = pPack->X;
+                    OldY = pPack->Y;
+                    NewX = (NewX + W - 1) & -W;
+                    NewY = (NewY + H - 1) & -H;
                 }
 
-                OldX = pPack->X;
-                OldY = pPack->Y;
-            }
-            else
-            {
-                pPack = Pack_Pack(
-                    Type, WW << 1, H << 1, &NewX, &NewY, BPP, 0, checksum);
-                if (!pPack)
-                    return 0;
+                pPack->W = W;
+                pPack->H = H;
+                pPack->X = NewX;
+                pPack->Y = NewY;
+                *X = NewX;
+                *Y = NewY;
 
-                if (BPP != 16)
-                    W = (W + 1) / 2;
-                if (BPP == 4)
-                    W = (W + 1) / 2;
-
-                OldW = W << 1;
-                OldH = H * 2;
-                OldX = pPack->X;
-                OldY = pPack->Y;
-                NewX = (NewX + W - 1) & -W;
-                NewY = (NewY + H - 1) & -H;
+                if (OldX < NewX)
+                {
+                    TSPack *slot = Pack_NewFree(OldX, OldY, NewX - OldX, OldH);
+                    Pack_Merge(slot);
+                    OldW -= NewX - OldX;
+                }
+                if (W < OldW)
+                {
+                    TSPack *slot = Pack_NewFree(NewX + W, OldY, OldW - W, OldH);
+                    Pack_Merge(slot);
+                }
+                if (OldY < NewY)
+                {
+                    TSPack *slot = Pack_NewFree(NewX, OldY, W, NewY - OldY);
+                    Pack_Merge(slot);
+                    OldH -= NewY - OldY;
+                }
+                if (H < OldH)
+                {
+                    TSPack *slot = Pack_NewFree(NewX, NewY + H, W, OldH - H);
+                    Pack_Merge(slot);
+                }
             }
-
-            pPack->W = W;
-            pPack->H = H;
-            pPack->X = NewX;
-            pPack->Y = NewY;
-            *X = NewX;
-            *Y = NewY;
-
-            if (OldX < NewX)
-            {
-                TSPack *slot = Pack_NewFree(OldX, OldY, NewX - OldX, OldH);
-                Pack_Merge(slot);
-                OldW -= NewX - OldX;
-            }
-            if (W < OldW)
-            {
-                TSPack *slot = Pack_NewFree(NewX + W, OldY, OldW - W, OldH);
-                Pack_Merge(slot);
-            }
-            if (OldY < NewY)
-            {
-                TSPack *slot = Pack_NewFree(NewX, OldY, W, NewY - OldY);
-                Pack_Merge(slot);
-                OldH -= NewY - OldY;
-            }
-            if (H < OldH)
-            {
-                TSPack *slot = Pack_NewFree(NewX, NewY + H, W, OldH - H);
-                Pack_Merge(slot);
-            }
-        aligned_done:
             pPack->bpp = BPP;
             pPack->aligned = Aligned;
             pPack->Type = Type;
@@ -313,7 +294,7 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
     pBest = 0;
     for (; pPack; pPack = pPack->pNext)
     {
-        int RightEdge;
+        s32 RightEdge;
 
         if (BPP == 16)
             RightEdge = (pPack->X & -0x40) + 256;
@@ -351,14 +332,12 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
         }
     }
 
+    if (!pBest)
     {
-        if (pBest)
-            goto use_best_forward;
-
         // PASS 2: Reverse/right-aligned scan
         for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
         {
-            int RightEdge;
+            s32 RightEdge;
 
             if (BPP == 16)
                 RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 256;
@@ -395,132 +374,128 @@ TSPack *Pack_Pack(int Type, int WW, int H, int *X, int *Y, int BPP, int Aligned,
             }
         }
 
-        if (pBest)
-            goto use_best_reverse;
-
-        // PASS 3: Relaxed (trim to alignment)
-        if (Aligned == -1)
-            return 0;
-
-        int AlignedX;
-        int AlignedW;
-
-        for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
+        if (!pBest)
         {
-            if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
-                (!Pack_NoRight || WW != 256) &&
-                (pBest == 0 ||
-                 (pBest->W != W && pBest->H != H) ||
-                 pPack->W == W || pPack->H == H))
+            // PASS 3: Relaxed (trim to alignment)
+            if (Aligned == -1)
+                return 0;
+
+            s32 AlignedX;
+            s32 AlignedW;
+
+            for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
             {
-                AlignedX = (pPack->X + 0x40) & -0x40;
-                AlignedW = pPack->W - (AlignedX - pPack->X);
-                if (W <= AlignedW && H <= pPack->H &&
+                if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
+                    (!Pack_NoRight || WW != 256) &&
                     (pBest == 0 ||
-                     pPack->W * pPack->H < pBest->W * pBest->H))
+                     (pBest->W != W && pBest->H != H) ||
+                     pPack->W == W || pPack->H == H))
                 {
-                    pBest = pPack;
+                    AlignedX = (pPack->X + 0x40) & -0x40;
+                    AlignedW = pPack->W - (AlignedX - pPack->X);
+                    if (W <= AlignedW && H <= pPack->H &&
+                        (pBest == 0 ||
+                         pPack->W * pPack->H < pBest->W * pBest->H))
+                    {
+                        pBest = pPack;
+                    }
                 }
+            }
+
+            if (!pBest)
+                return 0;
+
+            // Trim left to tpage boundary
+            AlignedX = (pBest->X + 0x40) & -0x40;
+            AlignedW = pBest->W - (AlignedX - pBest->X);
+            if (AlignedW > 0)
+            {
+                Pack_NewFree(AlignedX, pBest->Y, AlignedW, pBest->H);
+                pBest->W -= AlignedW;
+            }
+
+            // Recursive call with relaxed params
+            pPack = Pack_Pack(Type, WW, H, X, Y, BPP, 0, checksum);
+            pPack->bpp = BPP;
+            pPack->aligned = Aligned;
+            pPack->Type = Type;
+            pPack->no_bottom = Pack_NoBottom;
+            return pPack;
+        }
+
+        // The best slot of pass 2 is filled from its right edge.
+        OX = pBest->X;
+        OY = pBest->Y;
+        OW = pBest->W;
+        OH = pBest->H;
+        Pack_Remove(&Pack_pFree, pBest);
+
+        pNew = Pack_NewFull(OX + OW - W, OY, W, H);
+
+        if (OW != W)
+        {
+            if (OH != H)
+            {
+                TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
+                Pack_Merge(ns);
+                ns = Pack_NewFree(OX + OW - W, OY + H, W, OH - H);
+                Pack_Merge(ns);
+            }
+            else
+            {
+                TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
+                Pack_Merge(ns);
+            }
+        }
+        else
+        {
+            if (OH != H)
+            {
+                TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
+                Pack_Merge(ns);
             }
         }
 
-        if (!pBest)
-            return 0;
-
-        // Trim left to tpage boundary
-        AlignedX = (pBest->X + 0x40) & -0x40;
-        AlignedW = pBest->W - (AlignedX - pBest->X);
-        if (AlignedW > 0)
-        {
-            Pack_NewFree(AlignedX, pBest->Y, AlignedW, pBest->H);
-            pBest->W -= AlignedW;
-        }
-
-        // Recursive call with relaxed params
-        pPack = Pack_Pack(Type, WW, H, X, Y, BPP, 0, checksum);
-        pPack->bpp = BPP;
-        pPack->aligned = Aligned;
-        pPack->Type = Type;
-        pPack->no_bottom = Pack_NoBottom;
-        return pPack;
-    }
-
-    // --- Reverse allocation: found the best slot in pass 2 ---
-use_best_reverse:
-{
-    OX = pBest->X;
-    OY = pBest->Y;
-    OW = pBest->W;
-    OH = pBest->H;
-    Pack_Remove(&Pack_pFree, pBest);
-
-    pNew = Pack_NewFull(OX + OW - W, OY, W, H);
-
-    if (OW != W)
-    {
-        if (OH != H)
-        {
-            TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
-            Pack_Merge(ns);
-            ns = Pack_NewFree(OX + OW - W, OY + H, W, OH - H);
-            Pack_Merge(ns);
-        }
-        else
-        {
-            TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
-            Pack_Merge(ns);
-        }
+        *X = OX + OW - W;
     }
     else
     {
-        if (OH != H)
+        // The best slot of pass 1 is filled from its left edge.
+        OX = pBest->X;
+        OY = pBest->Y;
+        OW = pBest->W;
+        OH = pBest->H;
+        Pack_Remove(&Pack_pFree, pBest);
+
+        pNew = Pack_NewFull(OX, OY, W, H);
+
+        if (OW != W)
         {
-            TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
-            Pack_Merge(ns);
-        }
-    }
-
-    *X = OX + OW - W;
-    goto allocation_done;
-}
-
-    // --- Forward allocation: found the best slot in pass 1 ---
-use_best_forward:
-{
-    OX = pBest->X;
-    OY = pBest->Y;
-    OW = pBest->W;
-    OH = pBest->H;
-    Pack_Remove(&Pack_pFree, pBest);
-
-    pNew = Pack_NewFull(OX, OY, W, H);
-
-    if (OW != W)
-    {
-        if (OH != H)
-        {
-            TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
-            Pack_Merge(ns);
-            ns = Pack_NewFree(OX, OY + H, W, OH - H);
-            Pack_Merge(ns);
+            if (OH != H)
+            {
+                TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
+                Pack_Merge(ns);
+                ns = Pack_NewFree(OX, OY + H, W, OH - H);
+                Pack_Merge(ns);
+            }
+            else
+            {
+                TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
+                Pack_Merge(ns);
+            }
         }
         else
         {
-            TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
-            Pack_Merge(ns);
+            if (OH != H)
+            {
+                TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
+                Pack_Merge(ns);
+            }
         }
-    }
-    else
-    {
-        if (OH != H)
-        {
-            TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
-            Pack_Merge(ns);
-        }
+
+        *X = OX;
     }
 
-    *X = OX;
-allocation_done:
     *Y = OY;
     pNew->bpp = BPP;
     pNew->aligned = Aligned;
@@ -529,18 +504,14 @@ allocation_done:
     return pNew;
 }
 
-}
-
 /**
  * Free the occupied rectangle at the given VRAM origin and merge it back into
  * the free list.
  *
- * Address: 0x8004AF54
- *
  * @param X  VRAM X coordinate of the occupied rectangle.
  * @param Y  VRAM Y coordinate of the occupied rectangle.
  */
-void Pack_Unpack(short X, short Y)
+void Pack_Unpack(s16 X, s16 Y)
 {
     TSPack *pToFree = Pack_pFull;
     while (pToFree)
@@ -549,8 +520,8 @@ void Pack_Unpack(short X, short Y)
         {
             if (pToFree->Y == Y)
             {
-                int w = pToFree->W;
-                int h = pToFree->H;
+                s32 w = pToFree->W;
+                s32 h = pToFree->H;
                 Pack_Remove(&Pack_pFull, pToFree);
                 TSPack *newSlot = Pack_NewFree(X, Y, w, h);
                 Pack_Merge(newSlot);
@@ -562,116 +533,96 @@ void Pack_Unpack(short X, short Y)
 }
 
 /**
- * Merges two free slots when they are exactly adjacent and share size constraints.
+ * Join two free rectangles that share a complete edge.
  *
- * Address: 0x8004B008
+ * Pack_Merge only calls this for adjacent rectangles. For positive sizes,
+ * one of the four cases below applies. Other inputs have no defined result.
  *
  * @param p_first  First free rectangle to test.
  * @param p_second  Second free rectangle to test.
- * @return The combined free rectangle. The return value is unspecified when
- *         the rectangles cannot be merged; callers only pass adjacent pairs.
+ * @return The combined free rectangle.
  */
 TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
 {
-    int x;
-    int y;
-    int w;
-    int h;
+    s32 x;
+    s32 y;
+    s32 w;
+    s32 h;
 
     if (p_first->Y == p_second->Y)
     {
         if (p_first->X < p_second->X)
         {
-            if (p_first->X + p_first->W == p_second->X)
+            if (p_first->X + p_first->W == p_second->X &&
+                p_first->H == p_second->H)
             {
-                if (p_first->H == p_second->H)
-                {
-                    x = p_first->X;
-                    y = p_first->Y;
-                    w = p_first->W + p_second->W;
-                    h = p_first->H;
-                    Pack_Remove(&Pack_pFree, p_first);
-                    Pack_Remove(&Pack_pFree, p_second);
-                    return Pack_NewFree(x, y, w, h);
-                }
+                x = p_first->X;
+                y = p_first->Y;
+                w = p_first->W + p_second->W;
+                h = p_first->H;
+                Pack_Remove(&Pack_pFree, p_first);
+                Pack_Remove(&Pack_pFree, p_second);
+                return Pack_NewFree(x, y, w, h);
             }
         }
         else if (p_second->X < p_first->X)
         {
-            if (p_second->X + p_second->W == p_first->X)
+            if (p_second->X + p_second->W == p_first->X &&
+                p_first->H == p_second->H)
             {
-                if (p_first->H == p_second->H)
-                {
-                    x = p_second->X;
-                    y = p_second->Y;
-                    w = p_first->W + p_second->W;
-                    h = p_first->H;
-                    Pack_Remove(&Pack_pFree, p_first);
-                    Pack_Remove(&Pack_pFree, p_second);
-                    return Pack_NewFree(x, y, w, h);
-                }
+                x = p_second->X;
+                y = p_second->Y;
+                w = p_first->W + p_second->W;
+                h = p_first->H;
+                Pack_Remove(&Pack_pFree, p_first);
+                Pack_Remove(&Pack_pFree, p_second);
+                return Pack_NewFree(x, y, w, h);
             }
         }
     }
     else if (p_first->X == p_second->X)
     {
-        if (p_first->Y >= p_second->Y)
+        if (p_first->Y < p_second->Y)
         {
-            if (p_second->Y < p_first->Y)
+            if (p_first->Y + p_first->H == p_second->Y &&
+                p_first->W == p_second->W)
             {
-                if (p_second->Y + p_second->H == p_first->Y)
-                {
-                    if (p_first->W == p_second->W)
-                    {
-                        x = p_second->X;
-                        y = p_second->Y;
-                        w = p_first->W;
-                        h = p_first->H + p_second->H;
-                        Pack_Remove(&Pack_pFree, p_first);
-                        Pack_Remove(&Pack_pFree, p_second);
-                        return Pack_NewFree(x, y, w, h);
-                    }
-                }
+                x = p_first->X;
+                y = p_first->Y;
+                w = p_first->W;
+                h = p_first->H + p_second->H;
+                Pack_Remove(&Pack_pFree, p_first);
+                Pack_Remove(&Pack_pFree, p_second);
+                return Pack_NewFree(x, y, w, h);
             }
         }
-        else
+        else if (p_second->Y < p_first->Y)
         {
-            if (p_first->Y + p_first->H == p_second->Y)
+            if (p_second->Y + p_second->H == p_first->Y &&
+                p_first->W == p_second->W)
             {
-                if (p_first->W == p_second->W)
-                {
-                    x = p_first->X;
-                    y = p_first->Y;
-                    w = p_first->W;
-                    h = p_first->H + p_second->H;
-
-                    Pack_Remove(&Pack_pFree, p_first);
-                    Pack_Remove(&Pack_pFree, p_second);
-                    return Pack_NewFree(x, y, w, h);
-                }
+                x = p_second->X;
+                y = p_second->Y;
+                w = p_first->W;
+                h = p_first->H + p_second->H;
+                Pack_Remove(&Pack_pFree, p_first);
+                Pack_Remove(&Pack_pFree, p_second);
+                return Pack_NewFree(x, y, w, h);
             }
         }
     }
-    // Rectangles that are not adjacent produce no result; see @return.
-    return;
 }
 
 /**
  * Repeatedly merges a free slot with any adjacent neighbor in the free list.
  *
- * Address: 0x8004B210
- *
  * @param p_merge Free rectangle to merge repeatedly.
  * @return Nonzero when at least one merge occurred.
  */
-int Pack_Merge(TSPack *p_merge)
+s32 Pack_Merge(TSPack *p_merge)
 {
-    int merged = 0;
-    int worth_continuing;
-    // Edge and coordinates along the axis on which the two rectangles align.
-    int mergeEdge;
-    int mergeCoord;
-    int freeCoord;
+    s32 merged = 0;
+    s32 worth_continuing;
 
     do
     {
@@ -680,44 +631,33 @@ int Pack_Merge(TSPack *p_merge)
 
         while (p_free)
         {
-            // Check horizontal adjacency: same Y, same H
             if (p_merge->Y == p_free->Y && p_merge->H == p_free->H)
             {
-                mergeCoord = p_merge->X;
-                if (p_free->X + p_free->W == mergeCoord)
-                    goto do_merge;
-                mergeEdge = mergeCoord + p_merge->W;
-                freeCoord = p_free->X;
-                goto check_tail;
+                // Side by side with the same height.
+                if (p_free->X + p_free->W == p_merge->X ||
+                    p_merge->X + p_merge->W == p_free->X)
+                {
+                    worth_continuing = 1;
+                    p_merge = Pack_MergeAdjacent(p_free, p_merge);
+                    merged = 1;
+                    break;
+                }
             }
-            if (p_merge->X == p_free->X && p_merge->W == p_free->W)
+            else if (p_merge->X == p_free->X && p_merge->W == p_free->W)
             {
-                if ((p_free->Y & 0x100) != (p_merge->Y & 0x100))
-                    goto next_p;
-                mergeCoord = p_merge->Y;
-                if (p_free->Y + p_free->H == mergeCoord)
-                    goto do_merge;
-                mergeEdge = mergeCoord + p_merge->H;
-                freeCoord = p_free->Y;
-                goto check_tail;
+                // Stacked with the same width inside one texture page.
+                if ((p_free->Y & 0x100) == (p_merge->Y & 0x100) &&
+                    (p_free->Y + p_free->H == p_merge->Y ||
+                     p_merge->Y + p_merge->H == p_free->Y))
+                {
+                    worth_continuing = 1;
+                    p_merge = Pack_MergeAdjacent(p_free, p_merge);
+                    merged = 1;
+                    break;
+                }
             }
-            goto next_p;
-
-        check_tail:
-            if (mergeEdge != freeCoord)
-                goto next_p;
-
-        do_merge:
-            worth_continuing = 1;
-            p_merge = Pack_MergeAdjacent(p_free, p_merge);
-            merged = 1;
-            goto end_inner;
-
-        next_p:
             p_free = p_free->pNext;
         }
-
-    end_inner:;
     } while (worth_continuing);
 
     return merged;
@@ -727,14 +667,12 @@ int Pack_Merge(TSPack *p_merge)
  * Recursively expose a VRAM rectangle, splitting it around occupied packs and
  * returning each uncovered piece to the free-pack list.
  *
- * Address: 0x8004B31C
- *
  * @param x  VRAM X coordinate of the rectangle to expose.
  * @param y  VRAM Y coordinate of the rectangle to expose.
  * @param w  Rectangle width.
  * @param h  Rectangle height.
  */
-void Pack_Zap(int x, int y, int w, int h)
+void Pack_Zap(s32 x, s32 y, s32 w, s32 h)
 {
     TSPack *p_loop;
 
@@ -773,7 +711,7 @@ REDO:
         {
             if (x < p_loop->X)
             {
-                int half = p_loop->X - x;
+                s32 half = p_loop->X - x;
                 Pack_Zap(x, y, half, h);
                 x += half;
                 w -= half;
@@ -781,7 +719,7 @@ REDO:
             }
             else if (p_loop->X + p_loop->W < x + w)
             {
-                int half = p_loop->X + p_loop->W - x;
+                s32 half = p_loop->X + p_loop->W - x;
                 Pack_Zap(x, y, half, h);
                 x += half;
                 w -= half;
@@ -789,7 +727,7 @@ REDO:
             }
             else if (y < p_loop->Y)
             {
-                int half = p_loop->Y - y;
+                s32 half = p_loop->Y - y;
                 Pack_Zap(x, y, w, half);
                 y += half;
                 h -= half;
@@ -797,7 +735,7 @@ REDO:
             }
             else if (p_loop->Y + p_loop->H < y + h)
             {
-                int half = p_loop->Y + p_loop->H - y;
+                s32 half = p_loop->Y + p_loop->H - y;
                 Pack_Zap(x, y, w, half);
                 y += half;
                 h -= half;
@@ -807,14 +745,14 @@ REDO:
 
         if (w >= h)
         {
-            int half = w / 2;
+            s32 half = w / 2;
             Pack_Zap(x, y, half, h);
             x += half;
             w -= half;
         }
         else
         {
-            int half = h / 2;
+            s32 half = h / 2;
             Pack_Zap(x, y, w, half);
             y += half;
             h -= half;
@@ -825,13 +763,11 @@ REDO:
 
 /**
  * Rebuild and fully merge the free-region list around all occupied packs.
- *
- * Address: 0x8004B54C
  */
 void Pack_DefragmentFully(void)
 {
     TSPack *p_loop;
-    int Changes;
+    s32 Changes;
 
     if (Pack_pFree != 0)
     {

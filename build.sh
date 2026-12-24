@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
-# Compile every C++ file to the compiler's unedited assembly listing.
+# Compile every C++ file to the compiler's assembly listing.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
 check=false
-psyq=false
+report_compiler=false
 for arg in "$@"; do
     case "$arg" in
         --check) check=true ;;
         --compile) check=false ;;
-        --psyq) psyq=true ;;
-        *) echo "Usage: bash build.sh [--check|--compile] [--psyq]" >&2; exit 2 ;;
+        --egcs-1.1.1) report_compiler=true ;;
+        *) echo "Usage: bash build.sh [--check|--compile] [--egcs-1.1.1]" >&2; exit 2 ;;
     esac
 done
 
-verify=(python3 toolchain/verify_egcs_1_1_2.py --check)
-if "$psyq"; then
-    verify+=(--psyq)
-    compiler=(toolchain/wibo toolchain/psyq-4.5/bin/CC1PLPSX.EXE)
-    output=output/assembly-psyq
+verify=(python3 toolchain/verify_compiler.py --check)
+if "$report_compiler"; then
+    # The wrapper runs toolchain/gcc-2.91.60-psx/cc1plus and writes data before functions.
+    verify+=(--egcs-1.1.1)
+    compiler=(python3 toolchain/egcs-1.1.1-psx/cc1plus)
+    output=output/assembly-egcs-1.1.1
 else
     compiler=(toolchain/gcc-2.91.66-psx/cc1plus)
     output=output/assembly

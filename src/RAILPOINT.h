@@ -1,14 +1,15 @@
 #ifndef RAILPOINT_INC_H
 #define RAILPOINT_INC_H
 
+#include "TYPES.h"
 #include "globals.h"
 
 /** One point in a generated rail string (28 bytes). */
 struct RailPoint : CClass {
-    struct SVector Pos;
+    SVector Pos;
     struct RailPoint *Next;
-    int ModelIndex;
-    int Material;
+    s32 ModelIndex;
+    s32 Material;
     bool IsDoubleLink;
 
     /** Constructs an unlinked rail point with default flags. */

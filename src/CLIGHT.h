@@ -2,30 +2,30 @@
 #ifndef CLIGHT_INC_H
 #define CLIGHT_INC_H
 
+#include "TYPES.h"
 #include "CNONRENDEREDBIT.h"
-
-struct CWobblyGlow;
+#include "CWOBBLYGLOW.h"
 
 /** Dynamic non-rendered light owning an optional wobbling glow. */
 struct CLight : CNonRenderedBit {
-    int mInnerRadius;
-    int mFringeRadius;
-    unsigned char mr0;
-    unsigned char mg0;
-    unsigned char mb0;
-    unsigned char mr1;
-    unsigned char mg1;
-    unsigned char mb1;
-    unsigned char mOn;
-    int mAmp;
-    int mClipDist;
+    s32 mInnerRadius;
+    s32 mFringeRadius;
+    u8 mr0;
+    u8 mg0;
+    u8 mb0;
+    u8 mr1;
+    u8 mg1;
+    u8 mb1;
+    u8 mOn;
+    s32 mAmp;
+    s32 mClipDist;
     CWobblyGlow *mpGlow;
 
     /** Construct one dynamic light from its node and glow parameters. */
-    CLight(const CVector &Pos, int Node, int ClipDist,
-           int InnerRadius, int FringeRadius, int Amp,
-           unsigned char r0, unsigned char g0, unsigned char b0,
-           unsigned char r1, unsigned char g1, unsigned char b1);
+    CLight(const CVector &Pos, s32 Node, s32 ClipDist,
+           s32 InnerRadius, s32 FringeRadius, s32 Amp,
+           u8 r0, u8 g0, u8 b0,
+           u8 r1, u8 g1, u8 b1);
     /** Destroy the owned glow and the non-rendered-light base. */
     virtual ~CLight();
     /** Update visibility and the owned glow. */

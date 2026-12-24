@@ -1,7 +1,7 @@
 // INIT.cpp -- Game start-up, level cleanup and restart: object-list teardown,
 // heap reset and subsystem initialization.
-// Object: INIT.CPP, text 0x8006AAE0-0x8006AF38
 
+#include "TYPES.h"
 #include "BIT.h"
 #include "MESS.h"
 #include "BMR.h"
@@ -22,11 +22,6 @@
 #include "FRONTEND2STATE.h"
 #include "LASTGAMESTATE.h"
 #include "FRONTTIMERS.h"
-#include "TOTALCCLASSUSAGE.h"
-#include "TOTALCOMMANDPOINTMEMORY.h"
-#include "TOTALPALETTEUSAGE.h"
-#include "TOTALTEXTUREUSAGE.h"
-#include "TOTALVABUSAGE.h"
 
 #include "MECHLIST.h"
 #include "CAMERALIST.h"
@@ -36,9 +31,10 @@
 #include "POWERUP.h"
 #include "CARD.h"
 #include <STDDEF.H>
+#include <LIMITS.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
-#include "DB.h"
+#include "DBAPI.h"
 #include "SFX.h"
 #include "PAD.h"
 #include "REDBOOK.h"
@@ -54,7 +50,6 @@
 #include "RAIL.h"
 #include "CAMPT.h"
 
-// Externals
 #include "MEM.h"
 
 // Used by Init_Cleanup
@@ -70,51 +65,41 @@
 #include "CAMERAAPI.h"
 #include "FILEIO.h"
 
-/**
- * Placeholder trigger name used before a level has supplied its real TRG
- * filename.
- */
-static char Init_DefaultTrigFileName[8] = "prsn_t";
-
-/** Active trigger filename initialized to the module's placeholder name. */
-char *TrigFileName = Init_DefaultTrigFileName;
+/** Default trigger file until a level supplies its own name. */
+char *TrigFileName = "prsn_t";
 
 /** Optional trigger continuation name used by the debug continuation path. */
 char *ContinueTRG = "********blaablaa";
 
-// Prototypes
-static void DeleteList(CBody * pList);
-
-// Functions
+/** Bodies with this flag survive list cleanup. */
+static const s32 KeepOnCleanup = 1 << 5;
 
 /**
- * Deletes every body in a linked body list, except bodies with body flag
- * 0x20 set, which are left in place.
- *
- * Address:   0x8006AAE0
- * DeleteList(CBody *)
+ * Delete bodies unless they are marked to survive cleanup. Save the next
+ * link before the destructor can unlink the current body.
  *
  * @param pList  First body in the list; may be null.
  */
-static void DeleteList(CBody * pList) {
-    if (pList != 0) {
-        CBody *pNext = (CBody *)pList->mNextItem;
-        while (1) {
-            if (!(pList->mCBodyFlags & 0x20)) {
-                delete pList;
-            }
-            if (pNext == 0) break;
-            pList = pNext;
-            pNext = (CBody *)pList->mNextItem;
+static void DeleteList(CBody *pList) {
+    if (!pList) {
+        return;
+    }
+
+    CBody *pNext = (CBody *)pList->mNextItem;
+    while (true) {
+        if (!(pList->mCBodyFlags & KeepOnCleanup)) {
+            delete pList;
         }
+        if (!pNext) {
+            break;
+        }
+        pList = pNext;
+        pNext = (CBody *)pList->mNextItem;
     }
 }
 
 /**
  * Delete all active gameplay object lists, then clear trick, rail, bit, and message systems.
- *
- * Address:   0x8006AB4C
- * Init_KillAll(void)
  */
 void Init_KillAll(void) {
     DeleteList(MechList);
@@ -135,19 +120,16 @@ void Init_KillAll(void) {
  * resets the viewport and sound state, stops movies and XA audio, deletes
  * all game objects, trigger command points and camera points, reseeds the
  * random number generator, and resets the trigger menu, flashes, frame
- * counter, pads, suspend distance and water levels.  Type 0 also stops and
+ * counter, pads, suspend distance and water levels. A full cleanup stops and
  * unloads the MIDI music, frees custom skaters, unloads all models, removes
  * the trigger data, defragments the pack memory and clears the last game's
  * restart name.
  *
- * Address:   0x8006ABF4
- * Init_Cleanup(int)
- *
- * @param type  0 for a full cleanup; 1 additionally clears just the
- *              environment regions; 2 does neither and also skips
- *              reinitializing zones, trick objects and rails.
+ * @param type  A full restart unloads the level. A trick retry releases
+ *              environment regions unless the level was generated. Generated
+ *              levels also keep their zones, trick objects and rails.
  */
-void Init_Cleanup(int type) {
+void Init_Cleanup(s32 type) {
     pCurrentViewport = &ApocalypseViewport;
 
     SFX_ResetMIDIPausedPriorToPause();
@@ -163,7 +145,7 @@ void Init_Cleanup(int type) {
     Trig_DeleteCommandPoints();
     CamPt_Cleanup();
 
-    if (type == 0) {
+    if (type == CleanupFull) {
         SFX_MIDIStop();
         SFX_SpoolOutMIDI();
         SFX_ReverbOff();
@@ -172,10 +154,8 @@ void Init_Cleanup(int type) {
             Create_FreeSkater();
         }
 
-        if (GNumberOfPlayers >= 2) {
-            if (Create_UseSkater(SelectedSkater2)) {
-                Create_FreeSkater();
-            }
+        if (GNumberOfPlayers >= 2 && Create_UseSkater(SelectedSkater2)) {
+            Create_FreeSkater();
         }
 
         Spool_ClearAllPSXs();
@@ -183,7 +163,7 @@ void Init_Cleanup(int type) {
         Trig_DeleteTrigFile();
         Pack_DefragmentFully();
         LastGameState.State.RestartName[0] = 0;
-    } else if (type == 1) {
+    } else if (type == CleanupRetry) {
         Spool_ClearEnvironmentRegions();
     }
 
@@ -191,7 +171,7 @@ void Init_Cleanup(int type) {
     Trig_ClearTrigMenu();
     Flash_Reset();
 
-    if (type != 2) {
+    if (type != CleanupGeneratedRetry) {
         M3dZone_Init();
         TrickOb_Init();
         Rail_Init();
@@ -202,23 +182,27 @@ void Init_Cleanup(int type) {
 
     SuspendDistance = 13000;
     CurrentWaterDamage = 0;
-    CurrentWaterLevel = 0x7FFFFFFF;
-    CurrentWaterLevel2 = 0x7FFFFFFF;
+    CurrentWaterLevel = INT_MAX;
+    CurrentWaterLevel2 = INT_MAX;
 }
 
 /**
  * Reset heap boundaries, reinitialize memory, and clear tracked subsystem memory usage.
  *
- * Address:   0x8006ADA4
- * Init_ResetMemory(int)
+ * Declared to return int but has no return statement. Init_Restart, the
+ * only caller, ignores the result.
  *
- * @param Heap0Size  Number of bytes reserved for the primary heap.
+ * @param Heap0Size  Number of bytes reserved for the small heap.
  */
-int Init_ResetMemory(int Heap0Size) {
-    HeapDefs[0][0] = TopOfCode;
-    HeapDefs[0][1] = TopOfCode + Heap0Size;
-    HeapDefs[1][0] = TopOfCode + Heap0Size;
-    HeapDefs[1][1] = 0x801FE000;
+s32 Init_ResetMemory(s32 Heap0Size) {
+    // Leave the last 8 KiB of main RAM above the big heap. The demo's
+    // initial stack pointer is 16 bytes below the end of RAM.
+    const unsigned long ramEnd = 0x80000000 + 2 * 1024 * 1024;
+    const unsigned long reservedBytes = 8 * 1024;
+    HeapDefs[SmallHeap][HeapStart] = TopOfCode;
+    HeapDefs[SmallHeap][HeapEnd] = TopOfCode + Heap0Size;
+    HeapDefs[BigHeap][HeapStart] = TopOfCode + Heap0Size;
+    HeapDefs[BigHeap][HeapEnd] = ramEnd - reservedBytes;
 
     Mem_Init();
 
@@ -238,18 +222,15 @@ int Init_ResetMemory(int Heap0Size) {
  * 640x480 or the default mode, and reinitializes sound, palettes, fonts and
  * analog pad locking.
  *
- * Address:   0x8006AE2C
- * Init_Restart(EPackInitType, int)
- *
  * @param Mode  VRAM pack layout to initialize: PACK640x480, or the default
  *              512x240 layout for any other value.
  * @param SmallHeapSize  Number of bytes reserved for the primary heap.
  */
-void Init_Restart(EPackInitType Mode, int SmallHeapSize) {
+void Init_Restart(EPackInitType Mode, s32 SmallHeapSize) {
     pBMR = 0;
     pCompressedBMR = 0;
 
-    Init_Cleanup(0);
+    Init_Cleanup(CleanupFull);
     Init_ResetMemory(SmallHeapSize);
     Db_Reset();
     Spool_Init();
@@ -274,9 +255,6 @@ void Init_Restart(EPackInitType Mode, int SmallHeapSize) {
  * Prepares the systems a game needs before a level loads: selects the full
  * screen viewport and initializes the display buffers, front end, replay
  * video buffers and camera points.
- *
- * Address:   0x8006AEE0
- * Init_ForGame(void)
  */
 void Init_ForGame(void) {
     pCurrentViewport = &ApocalypseViewport;
@@ -289,18 +267,12 @@ void Init_ForGame(void) {
 
 /**
  * Hook for debug-only setup during startup; the body is empty.
- *
- * Address:   0x8006AF30
- * Init_DebugStuff(void)
  */
 void Init_DebugStuff(void) {
 }
 
 /**
  * Initialize callbacks, graphics, input, boot clearing, RNG, audio, file, FMV, 3D, and XA systems.
- *
- * Address:   0x8006AF38
- * Init_AtStart(void)
  */
 void Init_AtStart(void) {
     ResetCallback();
@@ -315,10 +287,8 @@ void Init_AtStart(void) {
     Db_InitAtStart();
 
     // Clear the whole of VRAM to black.
-    {
-        RECT screen = {0, 0, 1024, 512};
-        ClearImage(&screen, 0, 0, 0);
-    }
+    RECT screen = {0, 0, 1024, 512};
+    ClearImage(&screen, 0, 0, 0);
 
     VSyncCallback(MyVSync);
     SetDispMask(1);
@@ -332,4 +302,4 @@ void Init_AtStart(void) {
 }
 
 /** Number of trigger continuation requests pending at startup. */
-int NumContinues = 0;
+s32 NumContinues = 0;

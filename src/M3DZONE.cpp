@@ -1,5 +1,6 @@
 // Environment collision-zone setup and grid traversal.
 
+#include "TYPES.h"
 #include "M3DZONE.h"
 #include "globals.h"
 #include "PSXFILE.h"
@@ -18,16 +19,16 @@
 /** Spatial collision grid for one environment. */
 struct SZone
 {
-    unsigned int Flags;
-    int xMin;
-    int zMin;
-    int xMax;
-    int zMax;
-    int ZoneWidth;
-    int ZoneHeight;
-    short Width;
-    short Height;
-    unsigned int Ptr[M3dZoneGridDimension][M3dZoneGridDimension];
+    u32 Flags;
+    s32 xMin;
+    s32 zMin;
+    s32 xMax;
+    s32 zMax;
+    s32 ZoneWidth;
+    s32 ZoneHeight;
+    s16 Width;
+    s16 Height;
+    u32 Ptr[M3dZoneGridDimension][M3dZoneGridDimension];
 };
 
 extern "C"
@@ -44,7 +45,7 @@ SZone Zones[1] = {{0}};
  * @param EnvIndex Environment slot to clear; only slot zero has a zone, so
  *   higher slots are ignored.
  */
-void M3dZone_FreePSX(int EnvIndex)
+void M3dZone_FreePSX(s32 EnvIndex)
 {
     if (EnvIndex > 0)
     {
@@ -52,9 +53,9 @@ void M3dZone_FreePSX(int EnvIndex)
     }
 
     Zones[EnvIndex].Flags = 0;
-    for (int i = 0; i < M3dZoneGridDimension; i++)
+    for (s32 i = 0; i < M3dZoneGridDimension; i++)
     {
-        for (int j = 0; j < M3dZoneGridDimension; j++)
+        for (s32 j = 0; j < M3dZoneGridDimension; j++)
         {
             Zones[EnvIndex].Ptr[i][j] = 0;
         }
@@ -75,18 +76,18 @@ void M3dZone_Init(void)
  * @param CheckEnviroObs Nonzero to test the environmental object list first.
  * @return The scratchpad stack pointer replaced by the restore.
  */
-int M3dZone_LineToItem(SLineInfo *pInfo, int CheckEnviroObs)
+s32 M3dZone_LineToItem(SLineInfo *pInfo, s32 CheckEnviroObs)
 {
-    unsigned int sp = SetSp(
-        reinterpret_cast<unsigned long>(getScratchAddr(ScratchpadZoneStack)));
+    u32 sp = SetSp(
+        (unsigned long)getScratchAddr(ScratchpadZoneStack));
     M3dZone_LineToItemNotSCached(pInfo, CheckEnviroObs);
     return SetSp(sp);
 }
 
 /** Zone cells store the address of a null-terminated list of items. */
-static inline Item **ZoneItems(Uint32 address)
+static inline Item **ZoneItems(u32 address)
 {
-    return reinterpret_cast<Item **>(address);
+    return (Item **)address;
 }
 
 /**
@@ -99,35 +100,35 @@ static inline Item **ZoneItems(Uint32 address)
  * @param CheckEnviroObs Nonzero to test the environmental object list first.
  * @return 1 if the line hit an item (with the hit normal filled in), else 0.
  */
-int M3dZone_LineToItemNotSCached(SLineInfo *pInfo, int CheckEnviroObs)
+s32 M3dZone_LineToItemNotSCached(SLineInfo *pInfo, s32 CheckEnviroObs)
 {
-    int x0;
-    int x1;
-    int z0;
-    int z1;
-    int xL;
-    int xH;
-    int zL;
-    int zH;
-    int X0;
-    int X1;
-    int Z0;
-    int Z1;
-    int r0;
-    int s0;
-    int X;
-    int Z;
-    int dX;
-    int dZ;
-    int w;
-    int h;
-    int l;
-    int d;
-    int qh;
-    int qw;
+    s32 x0;
+    s32 x1;
+    s32 z0;
+    s32 z1;
+    s32 xL;
+    s32 xH;
+    s32 zL;
+    s32 zH;
+    s32 X0;
+    s32 X1;
+    s32 Z0;
+    s32 Z1;
+    s32 r0;
+    s32 s0;
+    s32 X;
+    s32 Z;
+    s32 dX;
+    s32 dZ;
+    s32 w;
+    s32 h;
+    s32 l;
+    s32 d;
+    s32 qh;
+    s32 qw;
 
     M3dColij_OneMask = 0;
-    M3dColij_ZeroMask = ~0u;
+    M3dColij_ZeroMask = ~0;
 
     // Sight and bullet checks toggle the same exclusion bit.
     if (LineOfSightCheck)
@@ -159,7 +160,7 @@ int M3dZone_LineToItemNotSCached(SLineInfo *pInfo, int CheckEnviroObs)
     }
 
     {
-        int EnvIndex;
+        s32 EnvIndex;
 
         for (EnvIndex = 0; EnvIndex <= 0; EnvIndex++)
         {
@@ -332,13 +333,11 @@ int M3dZone_LineToItemNotSCached(SLineInfo *pInfo, int CheckEnviroObs)
                     if ((X < 0) || (X >= Zones[EnvIndex].Width) ||
                         (Z < 0) || (Z >= Zones[EnvIndex].Height))
                     {
-                        goto next_zone;
+                        continue;
                     }
                     M3dColij_LineToItemZoned(ZoneItems(Zones[EnvIndex].Ptr[X][Z]), pInfo);
                 }
             }
-
-        next_zone:;
         }
     }
 
@@ -346,25 +345,25 @@ int M3dZone_LineToItemNotSCached(SLineInfo *pInfo, int CheckEnviroObs)
 }
 
 /** Bounds, counts and item indices occupy individual aligned words. */
-static inline Sint32 ZoneWord(const void *cursor)
+static inline s32 ZoneWord(const void *cursor)
 {
-    return *static_cast<const Sint32 *>(cursor);
+    return *(const s32 *)cursor;
 }
 
 /** Read one signed fixed-point bound from the packed collision grid. */
-static inline Sint32 ReadZoneBound(Uint8 *&cursor)
+static inline s32 ReadZoneBound(u8 *&cursor)
 {
-    Sint32 value = ZoneWord(cursor);
-    cursor += sizeof(Sint32);
+    s32 value = ZoneWord(cursor);
+    cursor += sizeof(s32);
     return value;
 }
 
 /** Read the next halfword of the packed width and height pair. */
-static inline Uint16 ReadZoneDimension(Uint8 *&cursor)
+static inline u16 ReadZoneDimension(u8 *&cursor)
 {
-    const Uint8 *start = cursor;
-    cursor += sizeof(Uint16);
-    return *reinterpret_cast<const Uint16 *>(start);
+    const u8 *start = cursor;
+    cursor += sizeof(u16);
+    return *(const u16 *)start;
 }
 
 /**
@@ -381,9 +380,9 @@ static inline Uint16 ReadZoneDimension(Uint8 *&cursor)
  * @param EnvIndex Environment slot receiving the packed grid.
  * @param pPack Packed zone bounds, dimensions, and cell item lists.
  */
-void M3dZone_SetZone(int EnvIndex, unsigned int *pPack)
+void M3dZone_SetZone(s32 EnvIndex, u32 *pPack)
 {
-    Uint8 *cursor = reinterpret_cast<Uint8 *>(pPack);
+    u8 *cursor = (u8 *)pPack;
     Zones[EnvIndex].xMin = ReadZoneBound(cursor);
     Zones[EnvIndex].zMin = ReadZoneBound(cursor);
     Zones[EnvIndex].xMax = ReadZoneBound(cursor);
@@ -395,24 +394,24 @@ void M3dZone_SetZone(int EnvIndex, unsigned int *pPack)
         (Zones[EnvIndex].xMax - Zones[EnvIndex].xMin) /
         Zones[EnvIndex].Width;
 
-    int Z;
+    s32 Z;
     for (Z = 0; Z < Zones[EnvIndex].Height; Z++)
     {
-        int X;
+        s32 X;
         for (X = 0; X < Zones[EnvIndex].Width; X++)
         {
-            int count;
-            unsigned int *pPSX;
+            s32 count;
+            u32 *pPSX;
 
-            cursor += M3dZoneReservedWords * sizeof(Uint32);
+            cursor += M3dZoneReservedWords * sizeof(u32);
             count = ZoneWord(cursor);
-            cursor += sizeof(Sint32);
-            Zones[EnvIndex].Ptr[X][Z] = reinterpret_cast<Uint32>(cursor);
+            cursor += sizeof(s32);
+            Zones[EnvIndex].Ptr[X][Z] = (u32)cursor;
             pPSX = PSXRegion[EnvRegions[EnvIndex]].pPSX;
             while (count-- > 0)
             {
                 // Replace the item index with its address in the loaded file.
-                const Uint32 index = ZoneWord(cursor);
+                const u32 index = ZoneWord(cursor);
                 Item *item = PSXFile_Items(pPSX, index);
                 new (cursor) Item *(item);
                 cursor += sizeof(Item *);

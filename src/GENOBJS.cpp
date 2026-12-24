@@ -1,8 +1,10 @@
 // GENOBJS.cpp -- Level-generator objects: editor input/output models and their
 // faces, and rail points, strings and rail info
-// Object: GENOBJS.CPP, text 0x80052D70-0x80056020
 
-#include "GENOBJS.h"
+#include "TYPES.h"
+#include "globals.h"
+#include "LEVELGEN.h"
+#include "DOUBLEBUFFER.h"
 #include "EDITORINMODEL.h"
 #include "EDITOROUTMODEL.h"
 #include "RAILSTRING.h"
@@ -25,34 +27,33 @@
 /** Packed point used by generated model vertices and normals. */
 struct ModelPoint
 {
-    Sint16 vx;
-    Sint16 vy;
-    Sint16 vz;
-    Uint16 pad;
+    s16 vx;
+    s16 vy;
+    s16 vz;
+    u16 pad;
 };
 
 /** The editor uses ModelPoint for vertices and normals, with unsigned padding. */
 static inline ModelPoint *ModelVertices(SModel *model)
 {
-    return reinterpret_cast<ModelPoint *>(model->Vertices);
+    return (ModelPoint *)model->Vertices;
 }
 
-/** The signed axis extremes of an SModel bounding box. */
-struct ModelBounds
-{
-    Sint16 xmax;
-    Sint16 xmin;
-    Sint16 ymax;
-    Sint16 ymin;
-    Sint16 zmax;
-    Sint16 zmin;
-};
+/** Face pool used while the editor builds the source models. */
+ModelFace *EditorInModel::pPolyBufEntry;
+ModelFace *EditorInModel::pMaxBufEntry;
+bool EditorInModel::GameBuild;
 
-/** World-space directions for the editor's four static model lights. */
-Vector EditorOutModel::LightVect[4] = {};
-
-/** World-space positions for the editor's four static model lights. */
-Vector EditorOutModel::LightLoc[4] = {};
+/** Shared face pool and lighting state for generated models. */
+ModelFace2 *EditorOutModel::FaceBuf;
+s32 EditorOutModel::CurrentFace;
+s32 EditorOutModel::DaMix;
+s32 EditorOutModel::LightIntensity;
+s32 EditorOutModel::FallOff;
+u8 *EditorOutModel::IntensityLookup;
+u8 *EditorOutModel::MixLookup;
+Vector EditorOutModel::LightLoc[4];
+Vector EditorOutModel::LightVect[4];
 
 // Functions
 
@@ -62,16 +63,13 @@ Vector EditorOutModel::LightLoc[4] = {};
  * DoubleBuffer[0]'s polygon area with room for
  * (POLYBUFFERSIZE * 2) / sizeof(ModelFace) faces.
  *
- * Address:   0x80052D70
- * void InitPolyBuf(bool)
- *
  * @param game_build  Whether faces may be drawn from the fixed build buffer.
  */
 void EditorInModel::InitPolyBuf(bool game_build)
 {
     EditorInModel::GameBuild = game_build;
-    int buf_size = POLYBUFFERSIZE;
-    int num_entries = (buf_size << 1) / sizeof(ModelFace);
+    s32 buf_size = POLYBUFFERSIZE;
+    s32 num_entries = (buf_size << 1) / sizeof(ModelFace);
     EditorInModel::pPolyBufEntry =
         (ModelFace *)DoubleBuffer[0].Polys;
     EditorInModel::pMaxBufEntry =
@@ -83,14 +81,11 @@ void EditorInModel::InitPolyBuf(bool game_build)
  * by InitPolyBuf has room, the buffer pointer advances by one entry and that
  * entry is used; otherwise the face comes from Mem_New.
  *
- * Address:   0x80052DC4
- * ModelFace *EditorInModel::NewModelFace(void)
- *
  * @return The new face entry.
  */
 ModelFace *EditorInModel::NewModelFace(void)
 {
-    if (EditorInModel::GameBuild != 0 &&
+    if (EditorInModel::GameBuild &&
         EditorInModel::pPolyBufEntry < EditorInModel::pMaxBufEntry)
     {
         EditorInModel::pPolyBufEntry++;
@@ -101,9 +96,6 @@ ModelFace *EditorInModel::NewModelFace(void)
 
 /**
  * Construct an empty editor input model.
- *
- * Address:   0x80052E18
- * EditorInModel::(void)
  */
 EditorInModel::EditorInModel()
 {
@@ -111,9 +103,6 @@ EditorInModel::EditorInModel()
 
 /**
  * Destroy an editor input model, releasing its face list and rail info.
- *
- * Address:   0x80052E28
- * EditorInModel::~EditorInModel()
  */
 EditorInModel::~EditorInModel()
 {
@@ -123,9 +112,6 @@ EditorInModel::~EditorInModel()
 /**
  * Frees the face list, except faces below the end of the fixed face buffer
  * (pMaxBufEntry), then deletes the rail info and clears the field.
- *
- * Address:   0x80052E78
- * EditorInModel::KillModelInfo(void)
  */
 void EditorInModel::KillModelInfo()
 {
@@ -139,7 +125,7 @@ void EditorInModel::KillModelInfo()
             face = Faces;
             next_face = face->next;
 
-            if ((Uint32)face < (Uint32)EditorInModel::pMaxBufEntry)
+            if ((u32)face < (u32)EditorInModel::pMaxBufEntry)
             {
                 // Within pre-allocated buffer, don't free
             }
@@ -165,23 +151,20 @@ void EditorInModel::KillModelInfo()
  * bounding box, fetches the piece flags, builds the face list with each
  * face's plane orientation, and allocates an empty RailInfo.
  *
- * Address:   0x80052F08
- * EditorInModel::SetData(SModel *, int)
- *
  * @param pModel  Source model data.
  * @param model_index  Editor piece index; also used to look up the piece flags.
  */
-void EditorInModel::SetData(SModel *pModel, int model_index)
+void EditorInModel::SetData(SModel *pModel, s32 model_index)
 {
     mModel = pModel;
     mIndex = model_index;
 
-    Sint16 xmax = ModelMaximum(pModel->Box.vx);
-    Sint16 xmin = ModelMinimum(pModel->Box.vx);
+    s16 xmax = ModelMaximum(pModel->Box.vx);
+    s16 xmin = ModelMinimum(pModel->Box.vx);
     {
-        int cellsize = LevelGenerator::GridCellWidth;
-        int cells = (xmax - xmin) / cellsize;
-        int diff = (xmax - xmin) % cellsize;
+        s32 cellsize = LevelGenerator::GridCellWidth;
+        s32 cells = (xmax - xmin) / cellsize;
+        s32 diff = (xmax - xmin) % cellsize;
         w = cells;
         if (diff > cellsize - 4)
         {
@@ -189,12 +172,12 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
         }
     }
 
-    Sint16 ymax = ModelMaximum(mModel->Box.vy);
-    Sint16 ymin = ModelMinimum(mModel->Box.vy);
+    s16 ymax = ModelMaximum(mModel->Box.vy);
+    s16 ymin = ModelMinimum(mModel->Box.vy);
     {
-        int cellsize = LevelGenerator::GridCellHeight;
-        int cells = (ymax - ymin) / cellsize;
-        int diff = (ymax - ymin) % cellsize;
+        s32 cellsize = LevelGenerator::GridCellHeight;
+        s32 cells = (ymax - ymin) / cellsize;
+        s32 diff = (ymax - ymin) % cellsize;
         h = cells;
         if (diff > cellsize - 4)
         {
@@ -202,12 +185,12 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
         }
     }
 
-    Sint16 zmax = ModelMaximum(mModel->Box.vz);
-    Sint16 zmin = ModelMinimum(mModel->Box.vz);
+    s16 zmax = ModelMaximum(mModel->Box.vz);
+    s16 zmin = ModelMinimum(mModel->Box.vz);
     {
-        int cellsize = LevelGenerator::GridCellWidth;
-        int cells = (zmax - zmin) / cellsize;
-        int diff = (zmax - zmin) % cellsize;
+        s32 cellsize = LevelGenerator::GridCellWidth;
+        s32 cells = (zmax - zmin) / cellsize;
+        s32 diff = (zmax - zmin) % cellsize;
         l = cells;
         if (diff > cellsize - 4)
         {
@@ -230,11 +213,10 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
     Faces = 0;
     ModelFace *last_face = 0;
     SModel *sourceModel = mModel;
-    char *pFace = reinterpret_cast<char *>(
-        &sourceModel->Vertices[sourceModel->NumVertices + sourceModel->NumNormals]);
-    int NumFaces = sourceModel->NumFaces;
+    char *pFace = (char *)&sourceModel->Vertices[sourceModel->NumVertices + sourceModel->NumNormals];
+    s32 NumFaces = sourceModel->NumFaces;
 
-    for (int j = 0; j < NumFaces; j++)
+    for (s32 j = 0; j < NumFaces; j++)
     {
         ModelFace *face = NewModelFace();
         face->next = 0;
@@ -249,19 +231,19 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
         last_face = face;
 
         const M3dFaceHeader &header = M3dFace_Header(pFace);
-        Uint16 flags = header.flags;
-        face->outputSize = 4 * sizeof(Uint32);
+        u16 flags = header.flags;
+        face->outputSize = sizeof(M3dFaceHeader);
         if ((flags & M3dFace_Textured) != 0)
         {
-            face->outputSize = 7 * sizeof(Uint32);
+            face->outputSize = sizeof(M3dTexturedFace);
         }
-        if ((flags & 0x0c) == 0x0c)
+        if ((flags & M3dFace_GouraudLighting) == M3dFace_GouraudLighting)
         {
-            face->outputSize += 2 * sizeof(Uint32);
+            face->outputSize += 2 * sizeof(u32);
         }
-        if ((flags & M3dFace_AnimatedTexture) != 0)
+        if ((flags & M3dFace_TextureWindow) != 0)
         {
-            face->outputSize += sizeof(Uint32);
+            face->outputSize += sizeof(u32);
         }
 
         memcpy(face->vertexNumber, header.vertexIndices,
@@ -270,27 +252,27 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
 
         SVector *point = face->verts;
         ModelPoint *verts = ModelVertices(mModel);
-        for (int i = 0; i < 4; i++)
+        for (s32 i = 0; i < 4; i++)
         {
-            int index = (Uint8)face->vertexNumber[i];
+            s32 index = face->vertexNumber[i];
             point[i].vx = verts[index].vx;
             point[i].vz = verts[index].vz;
             point[i].vy = verts[index].vy;
         }
 
-        int x = point[0].vx;
-        int z = point[0].vz;
+        s32 x = point[0].vx;
+        s32 z = point[0].vz;
         char plane = 3;
-        int d;
-        for (int i = 1; i < 4; i++)
+        s32 d;
+        for (s32 i = 1; i < 4; i++)
         {
             d = point[i].vx - x;
-            if ((unsigned int)(d + 1) > 2)
+            if (d < -1 || d > 1)
             {
                 plane &= 1;
             }
             d = point[i].vz - z;
-            if ((unsigned int)(d + 1) > 2)
+            if (d < -1 || d > 1)
             {
                 plane &= 2;
             }
@@ -319,7 +301,7 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
                 face->numVerts = 3;
             }
 
-            for (int i = 0; i < face->numVerts; i++)
+            for (s32 i = 0; i < face->numVerts; i++)
             {
                 SVector temp = point[i];
                 if (plane != 1)
@@ -346,13 +328,13 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
             }
 
             point[face->numVerts] = point[0];
-            int dir =
+            s32 dir =
                 (point[1].vx - point[0].vx) * (point[2].vy - point[1].vy) -
                 (point[1].vy - point[0].vy) * (point[2].vx - point[1].vx);
             if (dir < 0) { dir = 0; } else { dir = 2; }
             face->orientation |= dir;
 
-            for (int i = 0; i < face->numVerts; i++)
+            for (s32 i = 0; i < face->numVerts; i++)
             {
                 if (dir == 0)
                 {
@@ -367,36 +349,26 @@ void EditorInModel::SetData(SModel *pModel, int model_index)
     this->railInfo = railInfo;
 }
 
-/** The packed face list follows the 28-byte header, vertices and normals. */
-static inline int ModelFaceOffset(int vertexCount, int normalCount)
-{
-    const int headerSize = sizeof(SModel) - sizeof(SVECTOR);
-    return headerSize + (vertexCount + normalCount) * sizeof(SVECTOR);
-}
-
 /**
  * Switches every face that has transparency bits (0xC0) between the
  * semi-transparent mode (on: set bit 6, clear bit 7) and opaque with the STP
  * bit (off: clear bit 6, set bit 7).
- *
- * Address:   0x80053428
- * EditorInModel::SetTransparency(bool)
  *
  * @param on  Select the semi-transparent state when true.
  */
 void EditorInModel::SetTransparency(bool on)
 {
     SModel *meshData = mModel;
-    Uint16 NumVertices = meshData->NumVertices;
-    Uint16 NumNormals = meshData->NumNormals;
+    u16 NumVertices = meshData->NumVertices;
+    u16 NumNormals = meshData->NumNormals;
     ModelFace *face = Faces;
-    int offset = ModelFaceOffset(NumVertices, NumNormals);
+    s32 offset = ModelFaceOffset(NumVertices, NumNormals);
     char *pFace = (char *)meshData + offset;
 
     while (face != 0)
     {
-        Uint16 &flags = M3dFace_Header(pFace).flags;
-        Uint16 newFlags;
+        u16 &flags = M3dFace_Header(pFace).flags;
+        u16 newFlags;
         if ((flags & M3dFace_TransparencyMask) != 0)
         {
             if (on)
@@ -416,22 +388,19 @@ void EditorInModel::SetTransparency(bool on)
 
 /**
  * Initialize EditorOutModel's lighting tables and shared face pool.
- *
- * Address:   0x8005349C
- * EditorOutModel::Init(void)
  */
 void EditorOutModel::Init(void)
 {
     {
-        int i = 0;
-        int lightLocationY = -1000;
-        int lightVectorY = 0x1000;
-        int *lightBase = (int *)LightVect;
-        int *lightVz = lightBase + 2;
-        int *lightVy = lightBase + 1;
+        s32 i = 0;
+        s32 lightLocationY = -1000;
+        s32 lightVectorY = 0x1000;
+        s32 *lightBase = (s32 *)LightVect;
+        s32 *lightVz = lightBase + 2;
+        s32 *lightVy = lightBase + 1;
         Vector *lightVect = LightVect;
-        int *lightLoc = (int *)LightLoc;
-        int *lightLocY = lightLoc + 1;
+        s32 *lightLoc = (s32 *)LightLoc;
+        s32 *lightLocY = lightLoc + 1;
 
         lightLoc[0] = -2040;
         lightLoc[2] = 2040;
@@ -460,13 +429,13 @@ void EditorOutModel::Init(void)
     EditorOutModel::FallOff = 10;
 
     {
-        int i;
+        s32 i;
 
         EditorOutModel::IntensityLookup =
-            (unsigned char *)Mem_New(1024, 1, 1);
+            (u8 *)Mem_New(1024, 1, 1);
         for (i = 0; i < 1024; i++)
         {
-            int color =
+            s32 color =
                 (0x3ff - ((0x3ff - i) * EditorOutModel::FallOff) / 10) >> 2;
             if (color < 0)
                 color = 0;
@@ -475,20 +444,20 @@ void EditorOutModel::Init(void)
     }
 
     {
-        int i;
+        s32 i;
 
         EditorOutModel::MixLookup =
-            (unsigned char *)Mem_New(256, 1, 1);
+            (u8 *)Mem_New(256, 1, 1);
         for (i = 0; i < 256; i++)
         {
             (EditorOutModel::MixLookup)[i] =
-                (Uint8)(((i - 128) * EditorOutModel::DaMix + 0x3200) / 100);
+                (u8)(((i - 128) * EditorOutModel::DaMix + 0x3200) / 100);
         }
     }
 
     {
-        int i;
-        int freeArea;
+        s32 i;
+        s32 freeArea;
         ModelFace2 *faceBuf;
 
         EditorOutModel::FaceBuf =
@@ -509,9 +478,6 @@ void EditorOutModel::Init(void)
 
 /**
  * Release EditorOutModel's shared lookup tables and face pool.
- *
- * Address:   0x8005366C
- * EditorOutModel::Cleanup(void)
  */
 void EditorOutModel::Cleanup(void)
 {
@@ -526,32 +492,26 @@ void EditorOutModel::Cleanup(void)
  * the current position, and marks it in use: area -8888, alive, orientation -1
  * and no source face or next link.  Free slots have area -9999.
  *
- * Address:   0x800536A8
- * ModelFace2 *EditorOutModel::NewFace(void)
- *
  * @return The face record taken from the pool.
  */
 ModelFace2 *EditorOutModel::NewFace(void)
 {
-    int count = 2000;
     ModelFace2 *face;
 
-    do
+    for (s32 count = 2000; count != 0; count--)
     {
-        if (EditorOutModel::FaceBuf[EditorOutModel::CurrentFace].area == -9999)
+        if (FaceBuf[CurrentFace].area == -9999)
         {
-            goto found;
+            break;
         }
-        EditorOutModel::CurrentFace++;
-        if (EditorOutModel::CurrentFace > 1999)
+        CurrentFace++;
+        if (CurrentFace > 1999)
         {
-            EditorOutModel::CurrentFace = 0;
+            CurrentFace = 0;
         }
-        count--;
-    } while (count != 0);
+    }
 
-found:
-    face = &EditorOutModel::FaceBuf[EditorOutModel::CurrentFace++];
+    face = &FaceBuf[CurrentFace++];
     face->alive = true;
     face->orientation = -1;
     face->area = -8888;
@@ -563,18 +523,15 @@ found:
 /**
  * Construct an output-model face list from an editor input model.
  *
- * Address:   0x80053740
- * EditorOutModel::(EditorInModel *, int)
- *
  * @param source  Source editor model whose live faces are copied.
  * @param id  Model identifier; not used by this constructor.
  */
-EditorOutModel::EditorOutModel(EditorInModel *source, int id)
+EditorOutModel::EditorOutModel(EditorInModel *source, s32 id)
 {
     EditorInModel *inModel = source;
     ModelFace *source_face;
     ModelFace2 *last_face;
-    int i;
+    s32 i;
 
     SourceModel = inModel;
 
@@ -598,27 +555,24 @@ EditorOutModel::EditorOutModel(EditorInModel *source, int id)
     Faces = 0;
 
     source_face = inModel->Faces;
-    if (source_face != 0)
+    last_face = 0;
+    while (source_face != 0)
     {
-        last_face = 0;
-        do
+        if (source_face->orientation != -1)
         {
-            if (source_face->orientation != -1)
+            ModelFace2 *face = NewFace();
+            face->sourceFace = source_face;
+            if (last_face != 0)
             {
-                ModelFace2 *face = NewFace();
-                face->sourceFace = source_face;
-                if (last_face != 0)
-                {
-                    last_face->next = face;
-                }
-                else
-                {
-                    Faces = face;
-                }
-                last_face = face;
+                last_face->next = face;
             }
-            source_face = source_face->next;
-        } while (source_face != 0);
+            else
+            {
+                Faces = face;
+            }
+            last_face = face;
+        }
+        source_face = source_face->next;
     }
 
     FaceRemovalRequest = 1;
@@ -629,16 +583,13 @@ EditorOutModel::EditorOutModel(EditorInModel *source, int id)
 /**
  * Return this output model's face records to the shared pool (marking each
  * one free).
- *
- * Address:   0x80053844
- * EditorOutModel::~EditorOutModel()
  */
 EditorOutModel::~EditorOutModel()
 {
     ModelFace2 *faceInit = Faces;
     if (faceInit != 0)
     {
-        int sentinel = -9999;
+        s32 sentinel = -9999;
         ModelFace2 *face;
         do
         {
@@ -652,9 +603,6 @@ EditorOutModel::~EditorOutModel()
 /**
  * Walks the Faces linked list and restores the active marker and allocated
  * area sentinel used by the face-removal pass.
- *
- * Address:   0x800538B0
- * void EditorOutModel::RestoreFaces(void)
  */
 void EditorOutModel::RestoreFaces(void)
 {
@@ -686,13 +634,10 @@ void EditorOutModel::RestoreFaces(void)
  * When either model still carries FaceRemovalRequest 2 every face is
  * reprocessed; otherwise only faces that are still alive take part.
  *
- * Address:   0x800538E4
- * EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *, int)
- *
  * @param neighbor  Adjacent model whose faces are tested against this one's.
  * @param orientation  Side-orientation mask selected by RemoveAllHiddenFaces.
  */
-void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orientation)
+void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orientation)
 {
     EditorOutModel *model1 = this;
     EditorOutModel *model2 = neighbor;
@@ -706,15 +651,15 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orienta
         {
             for (face2 = model2->Faces; face2 != 0; face2 = face2->next)
             {
-                unsigned char facing = orientation;
+                u8 facing = orientation;
                 ModelFace2 *face[2];
                 EditorOutModel *model[2];
                 FP *fp_list[2];
-                int orientation[2];
-                int i;
-                int index;
-                int orig_area;
-                int sub_area;
+                s32 orientation[2];
+                s32 i;
+                s32 index;
+                s32 orig_area;
+                s32 sub_area;
 
                 ResetFPList();
 
@@ -743,7 +688,7 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orienta
                         FP *fp;
                         FP *last_fp;
                         FP *next;
-                        int i;
+                        s32 i;
 
                         fp_list[index] = 0;
                         last_fp = 0;
@@ -840,15 +785,15 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orienta
                 if (!face2->alive)
                     continue;
 
-                unsigned char facing = orientation;
+                u8 facing = orientation;
                 ModelFace2 *face[2];
                 EditorOutModel *model[2];
                 FP *fp_list[2];
-                int orientation[2];
-                int i;
-                int index;
-                int orig_area;
-                int sub_area;
+                s32 orientation[2];
+                s32 i;
+                s32 index;
+                s32 orig_area;
+                s32 sub_area;
 
                 ResetFPList();
 
@@ -877,7 +822,7 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orienta
                         FP *fp;
                         FP *last_fp;
                         FP *next;
-                        int i;
+                        s32 i;
 
                         fp_list[index] = 0;
                         last_fp = 0;
@@ -971,13 +916,10 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, int orienta
  *   - Call RemoveSomeHiddenFaces with a mode (0-3) based on:
  *     - SourceModel::flags bit 3 selects mode pair (0/1 vs 2/3)
  *     - the neighbor index and mFirstEasternNeighbor select within the pair
- *
- * Address:   0x80054354
- * void EditorOutModel::RemoveAllHiddenFaces(void)
  */
 void EditorOutModel::RemoveAllHiddenFaces(void)
 {
-    int i;
+    s32 i;
 
     if ((SourceModel->flags & PieceKeepFaces) != 0)
         return;
@@ -986,48 +928,42 @@ void EditorOutModel::RemoveAllHiddenFaces(void)
     if (IsAFloorPiece(SourceModel->mIndex) != 0)
         return;
 
-    i = 0;
-    if (NumNeighbors != 0)
+    for (i = 0; i < NumNeighbors; i++)
     {
-        do
+        // Check neighbor eligibility: not flagged, not a floor piece,
+        // and at least one of the pair has hidden faces
+        if (((Neighbors[i]->SourceModel->flags & PieceKeepFaces) == 0) &&
+            (IsAFloorPiece(Neighbors[i]->SourceModel->mIndex) == 0) &&
+            ((FaceRemovalRequest != 0 ||
+              Neighbors[i]->FaceRemovalRequest != 0)))
         {
-            // Check neighbor eligibility: not flagged, not a floor piece,
-            // and at least one of the pair has hidden faces
-            if (((Neighbors[i]->SourceModel->flags & PieceKeepFaces) == 0) &&
-                (IsAFloorPiece(Neighbors[i]->SourceModel->mIndex) == 0) &&
-                ((FaceRemovalRequest != 0 ||
-                  Neighbors[i]->FaceRemovalRequest != 0)))
-            {
 
-                // Select removal mode based on flags bit 3 and neighbor index
-                if ((SourceModel->flags & PiecePool) != 0)
+            // Select removal mode based on flags bit 3 and neighbor index
+            if ((SourceModel->flags & PiecePool) != 0)
+            {
+                // Mode pair 2/3 (bit 3 set)
+                if (i < mFirstEasternNeighbor)
                 {
-                    // Mode pair 2/3 (bit 3 set)
-                    if (i < mFirstEasternNeighbor)
-                    {
-                        RemoveSomeHiddenFaces(Neighbors[i], 3);
-                    }
-                    else
-                    {
-                        RemoveSomeHiddenFaces(Neighbors[i], 2);
-                    }
+                    RemoveSomeHiddenFaces(Neighbors[i], 3);
                 }
                 else
                 {
-                    // Mode pair 0/1 (bit 3 clear)
-                    if (i < mFirstEasternNeighbor)
-                    {
-                        RemoveSomeHiddenFaces(Neighbors[i], 1);
-                    }
-                    else
-                    {
-                        RemoveSomeHiddenFaces(Neighbors[i], 0);
-                    }
+                    RemoveSomeHiddenFaces(Neighbors[i], 2);
                 }
             }
-
-            i = i + 1;
-        } while (i < NumNeighbors);
+            else
+            {
+                // Mode pair 0/1 (bit 3 clear)
+                if (i < mFirstEasternNeighbor)
+                {
+                    RemoveSomeHiddenFaces(Neighbors[i], 1);
+                }
+                else
+                {
+                    RemoveSomeHiddenFaces(Neighbors[i], 0);
+                }
+            }
+        }
     }
 }
 
@@ -1037,21 +973,18 @@ void EditorOutModel::RemoveAllHiddenFaces(void)
  * out. Stores the header, vertex/normal and face total in Size and updates
  * NumFaces.
  *
- * Address:   0x800544BC
- * EditorOutModel::SetModelDataSize(bool)
- *
  * @param game_build  Whether dead faces are omitted from the output.
  * @return Total serialized model size in bytes.
  */
-int EditorOutModel::SetModelDataSize(bool game_build)
+s32 EditorOutModel::SetModelDataSize(bool game_build)
 {
     ModelFace2 *out_face = Faces;
-    Uint16 normalCount = NumNormals;
+    u16 normalCount = NumNormals;
     ModelFace *source_face = SourceModel->Faces;
-    Uint16 vertexCount = NumVertices;
-    int size_of_faces = 0;
+    u16 vertexCount = NumVertices;
+    s32 size_of_faces = 0;
     NumFaces = 0;
-    int size_to_faces = ModelFaceOffset(vertexCount, normalCount);
+    s32 size_to_faces = ModelFaceOffset(vertexCount, normalCount);
 
     for (; source_face; source_face = source_face->next)
     {
@@ -1092,20 +1025,17 @@ int EditorOutModel::SetModelDataSize(bool game_build)
  *        color = MixLookup[total]
  *   6. Write the face count into the copied header
  *
- * Address:   0x80054550
- * int EditorOutModel::CreateModelData(char *, bool)
- *
  * @param pData  Destination cursor for the generated model and face data.
  * @param game_build  Whether dead faces are omitted instead of marked invisible.
  * @return The model's serialized size, as stored by SetModelDataSize.
  */
-int EditorOutModel::CreateModelData(char *pData, bool game_build)
+s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
 {
     SModel *pModel;
-    int size_to_faces;
+    s32 size_to_faces;
     SModel *outbuf;
     ModelBounds *bounds;
-    int xmax, xmin, zmax, zmin;
+    s32 xmax, xmin, zmax, zmin;
     ModelPoint *vertex;
     ModelPoint *normal;
     char *pFace;
@@ -1113,14 +1043,14 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
     ModelFace2 *test_face;
     bool copy_it;
     bool make_invisible;
-    Uint8 *pColor;
-    int vert;
-    int color;
-    int lt;
+    u8 *pColor;
+    s32 vert;
+    s32 color;
+    s32 lt;
     Vector light;
     CVector VSqd;
-    int r_squared;
-    int add_color;
+    s32 r_squared;
+    s32 add_color;
 
     // 1. Copy mesh header + vertex/normal data
     // Store output buffer pointer in model
@@ -1180,9 +1110,9 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
     }
     // 3. Rotate vertex positions (X and Z) based on rotation
     {
-        int i;
-        short x;
-        short z;
+        s32 i;
+        s16 x;
+        s16 z;
 
         vertex = ModelVertices(outbuf);
         for (i = 0; i < NumVertices; i++)
@@ -1213,9 +1143,9 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
 
     // 4. Rotate normal directions (same logic, starting after vertices)
     {
-        int i;
-        short x;
-        short z;
+        s32 i;
+        s16 x;
+        s16 z;
 
         normal = vertex + NumVertices;
         for (i = 0; i < NumNormals; i++)
@@ -1279,7 +1209,7 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
             M3dFaceHeader &header = M3dFace_Header(pData);
             pColor = M3dFace_Intensities(header);
 
-            Uint16 &flags = header.flags;
+            u16 &flags = header.flags;
             if (make_invisible)
                 flags &= ~M3dFace_TransparencyMask;
             flags |= M3dFace_Gouraud;
@@ -1287,7 +1217,7 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
             // --------------------------------------------------------
             // Per-vertex lighting: 4 vertices × 4 lights
             // --------------------------------------------------------
-            const Uint8 *indices = header.vertexIndices;
+            const u8 *indices = header.vertexIndices;
             for (vert = 0; vert < 4; vert++)
             {
                 color = 0;
@@ -1355,9 +1285,6 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
 /**
  * Restore or hide shared output faces according to their source-face records.
  *
- * Address:   0x80054A18
- * EditorOutModel::UnhideSharedFaces(bool, EditorOutModel *, unsigned char)
- *
  * @param unhide  False clears hidden flags; true reapplies them selectively.
  * @param wire_model  Wireframe model argument; unused.
  * @param against  Side-orientation mask used when reapplying hidden flags.
@@ -1365,7 +1292,7 @@ int EditorOutModel::CreateModelData(char *pData, bool game_build)
 void EditorOutModel::UnhideSharedFaces(
     bool unhide,
     EditorOutModel *wire_model,
-    unsigned char against)
+    u8 against)
 {
     char *pFaceData;
     ModelFace *face1;
@@ -1373,14 +1300,14 @@ void EditorOutModel::UnhideSharedFaces(
 
     if ((SourceModel->flags & PiecePool) == 0)
     {
-        pFaceData = reinterpret_cast<char *>(&TargetModel->Vertices[
-            TargetModel->NumVertices + TargetModel->NumNormals]);
+        pFaceData = (char *)&TargetModel->Vertices[
+            TargetModel->NumVertices + TargetModel->NumNormals];
         face1 = SourceModel->Faces;
         face1_info = Faces;
 
         if (!unhide)
         {
-            for (int j = 0; j < NumFaces; j++)
+            for (s32 j = 0; j < NumFaces; j++)
             {
                 M3dFaceHeader &header = M3dFace_Header(pFaceData);
                 if (face1_info != 0 && face1_info->sourceFace == face1)
@@ -1396,7 +1323,7 @@ void EditorOutModel::UnhideSharedFaces(
         }
         else
         {
-            for (int j = 0; j < NumFaces; j++)
+            for (s32 j = 0; j < NumFaces; j++)
             {
                 M3dFaceHeader &header = M3dFace_Header(pFaceData);
                 bool is_hidden_face = false;
@@ -1427,9 +1354,6 @@ void EditorOutModel::UnhideSharedFaces(
 
 /**
  * Constructs an unlinked rail point with no model (ModelIndex -1) or material.
- *
- * Address:   0x80054B74
- * RailPoint::RailPoint(void)
  */
 RailPoint::RailPoint()
 {
@@ -1442,39 +1366,22 @@ RailPoint::RailPoint()
 /**
  * Reports whether another rail point lies within six units on every axis.
  *
- * Address:   0x80054B98
- * RailPoint::Compare(RailPoint *)
- *
  * @param point  Candidate point to compare.
  * @return True when all three coordinate differences are within six units.
  */
 bool RailPoint::Compare(RailPoint *point)
 {
-    int dx = Pos.vx - point->Pos.vx;
-    int dy = Pos.vy - point->Pos.vy;
-    int dz = Pos.vz - point->Pos.vz;
+    s32 dx = Pos.vx - point->Pos.vx;
+    s32 dy = Pos.vy - point->Pos.vy;
+    s32 dz = Pos.vz - point->Pos.vz;
 
-    if ((unsigned int)(dx + 6) >= 13)
-        goto fail;
-    if (dy < -6)
-        goto done;
-    if (dy >= 7)
-        goto fail;
-    if (dz < -6)
-        goto done;
-    if (dz >= 7)
-        goto fail;
-    return 1;
-fail:;
-done:
+    if (dx >= -6 && dx <= 6 && dy >= -6 && dy <= 6 && dz >= -6 && dz <= 6)
+        return 1;
     return 0;
 }
 
 /**
  * Construct an empty generated rail string.
- *
- * Address:   0x80054C00
- * RailString::RailString(void)
  */
 RailString::RailString()
 {
@@ -1486,28 +1393,22 @@ RailString::RailString()
 
 /**
  * Destroy each linked RailPoint owned by this generated rail string.
- *
- * Address:   0x80054C20
- * RailString::~RailString()
  */
 RailString::~RailString()
 {
-    int i = 0;
+    s32 i = 0;
     RailPoint *point = PointList;
-    int count = NumPoints;
-    if (count > 0)
+    s32 count = NumPoints;
+    while (i < count)
     {
-        do
+        RailPoint *next_point = point->Next;
+        if (point != 0)
         {
-            RailPoint *next_point = point->Next;
-            if (point != 0)
-            {
-                delete point;
-                count = NumPoints;
-            }
-            i = i + 1;
-            point = next_point;
-        } while (i < count);
+            delete point;
+            count = NumPoints;
+        }
+        i = i + 1;
+        point = next_point;
     }
 }
 
@@ -1515,9 +1416,6 @@ RailString::~RailString()
  * Appends a point to the end of the string and counts it.  The string's loop
  * flag is set from is_loop, and in a loop the new point links back to the
  * head.
- *
- * Address:   0x80054CC4
- * RailString::AddPoint(RailPoint *, bool)
  *
  * @param new_point  Point appended to the linked list.
  * @param is_loop  Whether the new tail links back to the current head.
@@ -1555,15 +1453,12 @@ void RailString::AddPoint(RailPoint *new_point, bool is_loop)
 /**
  * Ensure a closed rail string uses counter-clockwise winding; an open string
  * is left alone.
- *
- * Address:   0x80054D38
- * RailString::MakeCCW(void)
  */
 void RailString::MakeCCW(void)
 {
     SVector center;
     RailPoint *a;
-    int cross;
+    s32 cross;
     RailPoint *last;
 
     if (IsLoop != 0)
@@ -1615,9 +1510,6 @@ void RailString::MakeCCW(void)
  * X/Z plane, adding the offsets and keeping each point's material, then
  * relinks a loop and recounts the points and bounds.
  *
- * Address:   0x80054E50
- * RailString::CopyString(RailString *, int, int, int, int)
- *
  * @param from  Source rail string to clone.
  * @param xoff  World-space X offset.
  * @param yoff  World-space Y offset.
@@ -1626,102 +1518,63 @@ void RailString::MakeCCW(void)
  */
 void RailString::CopyString(
     RailString *from,
-    int xoff, int yoff, int zoff, int rot)
+    s32 xoff, s32 yoff, s32 zoff, s32 rot)
 {
     RailPoint *last_copy = 0;
-    int i = 0;
     RailPoint *source;
     RailPoint *copy;
 
     IsLoop = from->IsLoop;
     source = from->PointList;
 
-    if (from->NumPoints <= 0)
-        goto done;
-
-    do
+    for (s32 i = 0; i < from->NumPoints; i++)
     {
-        // Allocate and construct a new RailPoint
         copy = new RailPoint;
 
-        // Link into list
         copy->Next = 0;
-        if (i != 0)
-            goto appendPrev;
-        PointList = copy;
-        goto afterLink;
-    appendPrev:
-        last_copy->Next = copy;
-    afterLink:;
+        if (i == 0)
+        {
+            PointList = copy;
+        }
+        else
+        {
+            last_copy->Next = copy;
+        }
 
-        // Rotate coordinates based on rotation parameter
+        // Turn the point by rot quarter turns about the vertical axis.
         switch (rot)
         {
         case 0:
-        {
-            Uint16 srcX = source->Pos.vx;
-            copy->Pos.vx = srcX;
-            Uint16 srcZ = source->Pos.vz;
-            copy->Pos.vz = srcZ;
+            copy->Pos.vx = source->Pos.vx;
+            copy->Pos.vz = source->Pos.vz;
             break;
-        }
         case 1:
-        {
-            Uint16 srcZ = source->Pos.vz;
-            copy->Pos.vx = -srcZ;
-            Uint16 srcX = source->Pos.vx;
-            copy->Pos.vz = srcX;
+            copy->Pos.vx = -source->Pos.vz;
+            copy->Pos.vz = source->Pos.vx;
             break;
-        }
         case 2:
-        {
-            Uint16 srcX = source->Pos.vx;
-            copy->Pos.vx = -srcX;
-            Uint16 srcZ = source->Pos.vz;
-            copy->Pos.vz = -srcZ;
+            copy->Pos.vx = -source->Pos.vx;
+            copy->Pos.vz = -source->Pos.vz;
             break;
-        }
         case 3:
-        {
-            Uint16 srcZ = source->Pos.vz;
-            copy->Pos.vx = srcZ;
-            Uint16 srcX = source->Pos.vx;
-            copy->Pos.vz = -srcX;
+            copy->Pos.vx = source->Pos.vz;
+            copy->Pos.vz = -source->Pos.vx;
             break;
-        }
         }
         last_copy = copy;
-        // Copy Y and add offsets
-        {
-            Uint16 srcY = source->Pos.vy;
-            Uint16 newX = copy->Pos.vx;
-            Uint16 newZ = copy->Pos.vz;
-            newX = newX + xoff;
-            copy->Pos.vy = srcY;
-            srcY = srcY + yoff;
-            newZ = newZ + zoff;
-            copy->Pos.vx = newX;
-            copy->Pos.vy = srcY;
-            copy->Pos.vz = newZ;
-        }
+        copy->Pos.vy = source->Pos.vy;
+        copy->Pos.vx += xoff;
+        copy->Pos.vy += yoff;
+        copy->Pos.vz += zoff;
 
-        // Copy flags
-        {
-            int flags = source->Material;
-            i = i + 1;
-            copy->Material = flags;
-        }
+        copy->Material = source->Material;
         source = source->Next;
-        if (i >= from->NumPoints)
-            break;
-    } while (1);
+    }
 
-done:
     // If circular, link tail to head
     if (IsLoop != 0)
     {
-        RailPoint *head = PointList;
-        copy->Next = head;
+        copy->Next = PointList;
     }
 
     CountPoints();
@@ -1734,9 +1587,6 @@ done:
  * Closed strings are merged by locating the corresponding shared spans,
  * deleting their interiors, and cross-linking the remaining endpoints.  The
  * destination is this rail string.
- *
- * Address:   0x80055038
- * RailString::MergeString(RailString *, bool)
  *
  * @param string_from  String whose points are merged into the destination.
  * @param debugify     Emit diagnostic messages for invalid or successful merges.
@@ -1875,7 +1725,7 @@ bool RailString::MergeString(
         return 0;
 
     {
-        int j;
+        s32 j;
 
         to_first = to_last = 0;
         scanning = false;
@@ -1885,7 +1735,7 @@ bool RailString::MergeString(
         {
             bool is_shared = false;
             {
-                int i;
+                s32 i;
 
                 b = from;
                 for (i = 0; i < string_from->NumPoints; i++)
@@ -1921,7 +1771,7 @@ bool RailString::MergeString(
         return 0;
 
     {
-        int j;
+        s32 j;
 
         scanning = false;
         b = from;
@@ -1933,7 +1783,7 @@ bool RailString::MergeString(
             a = to;
             bool is_shared = false;
             {
-                int i;
+                s32 i;
 
                 for (i = 0; i < NumPoints; i++)
                 {
@@ -2036,9 +1886,6 @@ bool RailString::MergeString(
  * Singleton endpoints are cloned, interior points are destroyed, and the two
  * resulting loops are relinked and recounted independently.
  *
- * Address:   0x800557D0
- * RailString::SplitString(void)
- *
  * @return Newly allocated second loop, or null when no valid split is found.
  */
 RailString *RailString::SplitString(void)
@@ -2056,7 +1903,7 @@ RailString *RailString::SplitString(void)
         return 0;
 
     {
-        int j;
+        s32 j;
 
         scanning = false;
         first1 = 0;
@@ -2074,7 +1921,7 @@ RailString *RailString::SplitString(void)
 
             if (!a->IsDoubleLink)
             {
-                int i;
+                s32 i;
 
                 for (i = 0; i < NumPoints; i++)
                 {
@@ -2176,12 +2023,9 @@ RailString *RailString::SplitString(void)
 /**
  * Recount a rail string's points and rebuild its axis-aligned bounds.
  *
- * Address:   0x80055B50
- * RailString::CountPoints(void)
- *
  * @return Number of points encountered before the list ends or wraps to its head.
  */
-int RailString::CountPoints(void)
+s32 RailString::CountPoints(void)
 {
     RailPoint *point = PointList;
 
@@ -2220,9 +2064,6 @@ int RailString::CountPoints(void)
 
 /**
  * Construct an empty generated rail collection.
- *
- * Address:   0x80055C70
- * RailInfo::RailInfo(void)
  */
 RailInfo::RailInfo()
 {
@@ -2231,9 +2072,6 @@ RailInfo::RailInfo()
 
 /**
  * Destroy the owned rail strings.
- *
- * Address:   0x80055C84
- * RailInfo::~RailInfo()
  */
 RailInfo::~RailInfo()
 {
@@ -2243,9 +2081,6 @@ RailInfo::~RailInfo()
 /**
  * Allocates and constructs a RailString, records it as CurrentString, and
  * either initializes StringList or appends it to the tail.
- *
- * Address:   0x80055CD4
- * RailInfo::NewString(void)
  *
  * @return Newly constructed rail string.
  */
@@ -2268,9 +2103,6 @@ RailString *RailInfo::NewString()
 
 /**
  * Deletes every rail string in StringList, then clears the list head.
- *
- * Address:   0x80055D5C
- * RailInfo::Clear(void)
  */
 void RailInfo::Clear()
 {
@@ -2292,15 +2124,12 @@ void RailInfo::Clear()
 /**
  * Counts the rail strings in StringList.
  *
- * Address:   0x80055DC8
- * RailInfo::CountStrings(void)
- *
  * @return Number of rail strings in the collection.
  */
-int RailInfo::CountStrings()
+s32 RailInfo::CountStrings()
 {
     RailString *string = StringList;
-    int count = 0;
+    s32 count = 0;
     while (string != 0)
     {
         string = string->Next;
@@ -2312,15 +2141,12 @@ int RailInfo::CountStrings()
 /**
  * Walks StringList and recounts each member, returning the combined total.
  *
- * Address:   0x80055DF0
- * RailInfo::CountPoints(void)
- *
  * @return Combined number of rail points.
  */
-int RailInfo::CountPoints()
+s32 RailInfo::CountPoints()
 {
     RailString *string = StringList;
-    int count = 0;
+    s32 count = 0;
     while (string != 0)
     {
         count += string->CountPoints();
@@ -2331,9 +2157,6 @@ int RailInfo::CountPoints()
 
 /**
  * Merge a candidate rail-string list into this rail collection where possible.
- *
- * Address:   0x80055E40
- * RailInfo::MergeAdd(RailString *, bool)
  *
  * @param new_string  First string of the candidate list to merge or append.
  * @param debugify  Whether to print merge and append diagnostics.
@@ -2404,17 +2227,3 @@ void RailInfo::MergeAdd(RailString *new_string, bool debugify)
         merge_list = merge_list_next;
     }
 }
-
-/** EditorOutModel's shared lighting tables, lighting parameters and face pool. */
-unsigned char *EditorOutModel::MixLookup = 0;
-unsigned char *EditorOutModel::IntensityLookup = 0;
-int EditorOutModel::FallOff = 0;
-int EditorOutModel::LightIntensity = 0;
-int EditorOutModel::DaMix = 0;
-int EditorOutModel::CurrentFace = 0;
-ModelFace2 *EditorOutModel::FaceBuf = 0;
-
-/** EditorInModel's build mode and the limit and cursor of its fixed face buffer. */
-int EditorInModel::GameBuild = 0;
-ModelFace *EditorInModel::pMaxBufEntry = 0;
-ModelFace *EditorInModel::pPolyBufEntry = 0;

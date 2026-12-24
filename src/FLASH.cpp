@@ -1,13 +1,11 @@
 // FLASH.cpp -- Full-screen colour flashes and fades.
-// Object: FLASH.CPP, text 0x8002F4EC-0x8002F6A0
 
+#include "TYPES.h"
 #include "FLASH.h"
 #include "DB.h"
 #include "FADEPAGE.h"
 #include "MAIN.h"
-#include <STDDEF.H>
-#include <LIBGTE.H>
-#include <LIBGPU.H>
+#include "PLACEMENT.h"
 
 // Display buffer being built.
 #include "PDOUBLEBUFFER.h"
@@ -19,20 +17,23 @@ enum FlashConstants {
     FlashFullIntensity = FlashMaximumImportance << FlashFractionBits
 };
 
-// Globals
-static unsigned char CurrentImportance = 0;
-static int FlashSort = 0;
-static int FlashCountdown = 0;
-static int Fading = 0;
-static int FadeCountdown = 0;
+/** Colour steps use unsigned division even though the frame count is signed. */
+static const u32 FlashIntensityUnit = 1 << FlashFractionBits;
+
+/** Current flash priority, panel slot and countdowns. */
+static u8 CurrentImportance = 0;
+static s32 FlashSort = 0;
+static s32 FlashCountdown = 0;
+static s32 Fading = 0;
+static s32 FadeCountdown = 0;
 
 /** Current flash colour and its per-frame colour steps, in 16.16 fixed point. */
-static unsigned int CurrentR;
-static unsigned int CurrentG;
-static unsigned int CurrentB;
-static unsigned int dR;
-static unsigned int dG;
-static unsigned int dB;
+static u32 CurrentR;
+static u32 CurrentG;
+static u32 CurrentB;
+static u32 dR;
+static u32 dG;
+static u32 dB;
 
 // Functions
 
@@ -52,7 +53,7 @@ void Flash_Reset(void)
  *
  * @return Nonzero once the fade countdown reaches zero.
  */
-int Flash_FadeFinished(void)
+s32 Flash_FadeFinished(void)
 {
     return FadeCountdown == 0;
 }
@@ -68,20 +69,17 @@ int Flash_FadeFinished(void)
  * @param Sort  Panel ordering-table slot used to draw the flash.
  */
 void Flash_Screen(
-    unsigned char StartR, unsigned char StartG, unsigned char StartB,
-    int Frames, unsigned char Importance, int Sort)
+    u8 StartR, u8 StartG, u8 StartB,
+    s32 Frames, u8 Importance, s32 Sort)
 {
     if (Importance >= CurrentImportance && Frames != 0)
     {
-        dR = ((unsigned int)StartR << FlashFractionBits)
-            / Frames;
-        dG = ((unsigned int)StartG << FlashFractionBits)
-            / Frames;
-        dB = ((unsigned int)StartB << FlashFractionBits)
-            / Frames;
-        CurrentB = StartB << FlashFractionBits;
-        CurrentR = StartR << FlashFractionBits;
-        CurrentG = StartG << FlashFractionBits;
+        dR = StartR * FlashIntensityUnit / Frames;
+        dG = StartG * FlashIntensityUnit / Frames;
+        dB = StartB * FlashIntensityUnit / Frames;
+        CurrentB = StartB * FlashIntensityUnit;
+        CurrentR = StartR * FlashIntensityUnit;
+        CurrentG = StartG * FlashIntensityUnit;
         FlashCountdown = Frames;
         CurrentImportance = Importance;
         FlashSort = Sort;
@@ -94,9 +92,9 @@ void Flash_Screen(
  * @param Frames  Number of frames over which the fade grows.
  * @param Sort  Panel ordering-table slot used to draw the fade.
  */
-void Flash_Fade(int Frames, int Sort)
+void Flash_Fade(s32 Frames, s32 Sort)
 {
-    int step = FlashFullIntensity / Frames;
+    s32 step = FlashFullIntensity / Frames;
     Fading = 1;
     FadeCountdown = Frames;
     CurrentImportance = FlashMaximumImportance;
@@ -159,22 +157,23 @@ void Flash_Update(void)
  */
 void Flash_Display(void)
 {
-    unsigned int *OTPos;
+    u32 *OTPos;
     POLY_F4 *aPoly;
     DR_TPAGE *ptpage;
-    unsigned char *newppoly;
+    u8 *newppoly;
 
     if (FlashCountdown != 0 || Fading != 0)
     {
         aPoly = (POLY_F4 *)pPoly;
         OTPos = &pDoubleBuffer->PanelOT[FlashSort];
-        newppoly = (unsigned char *)(aPoly + 1)
-            + sizeof(DR_TPAGE);
         ptpage = (DR_TPAGE *)(aPoly + 1);
+        newppoly = (u8 *)(ptpage + 1);
 
         if (newppoly <= PolyBufferEnd)
         {
-            pPoly = (unsigned int *)newppoly;
+            pPoly = (u32 *)newppoly;
+            new (aPoly) POLY_F4;
+            new (ptpage) DR_TPAGE;
 
             setPolyF4(aPoly);
             setSemiTrans(aPoly, 1);

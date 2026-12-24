@@ -2,6 +2,7 @@
 #ifndef BLOOD_INC_H
 #define BLOOD_INC_H
 
+#include "TYPES.h"
 #include "globals.h"
 #include "CBIT.h"
 
@@ -20,8 +21,8 @@ struct Blood : CClass {
     /** Per-frame blood update for a skater; does nothing. */
     void Update(CBruce *bruce);
     struct CBit *mBloodStack[Capacity];
-    int mBloodCount;
-    int mAge;
+    s32 mBloodCount;
+    s32 mAge;
 };
 
 #endif // BLOOD_INC_H

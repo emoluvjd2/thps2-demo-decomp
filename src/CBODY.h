@@ -1,3 +1,4 @@
+#include "TYPES.h"
 #include "CFRICTION.h"
 #include "CITEM.h"
 
@@ -22,8 +23,8 @@ struct CBody : CItem {
     };
 
     struct CBody **mppOriginalList;
-    unsigned short mInputFlags;
-    unsigned short mCBodyFlags;
+    u16 mInputFlags;
+    u16 mCBodyFlags;
     struct CVector mVel;
     struct CVector mAcc;
     struct CFriction mFric;
@@ -31,24 +32,24 @@ struct CBody : CItem {
     struct CSVector mAngAcc;
     struct CFriction mAngFric;
     struct CSVector mNormal;
-    unsigned char mEventFlags;
-    unsigned int mEllipsoidRGB;
-    unsigned short mEllipsoidScale;
-    short mEllipsoidOTPushback;
+    u8 mEventFlags;
+    u32 mEllipsoidRGB;
+    u16 mEllipsoidScale;
+    s16 mEllipsoidOTPushback;
     struct CVector mShadowPos;
     struct CSVector mShadowNormal;
     struct CQuadBit *mpShadow;
-    unsigned short mShadowScale;
-    short mShadowDist;
-    short mShadowThreshold;
-    int mPushVal;
-    unsigned short mRMinor;
-    unsigned short mNode;
-    unsigned short mCollision;
-    short mHealth;
-    unsigned int mPlayerDist;
-    unsigned char mAIFrequency;
-    unsigned char mAICount;
+    u16 mShadowScale;
+    s16 mShadowDist;
+    s16 mShadowThreshold;
+    s32 mPushVal;
+    u16 mRMinor;
+    u16 mNode;
+    u16 mCollision;
+    s16 mHealth;
+    u32 mPlayerDist;
+    u8 mAIFrequency;
+    u8 mAICount;
     struct CVector mOldPos;
     struct CVector mTweenPos;
     struct CVector mNewPos;
@@ -71,7 +72,7 @@ struct CBody : CItem {
     /** Configure this body's lighting state; the base does nothing. */
     virtual void DoLightingSetup() {}
     /** Apply a hit and report whether it was accepted. */
-    virtual int Hit(int damage, const CVector &knock, int whatHit);
+    virtual s32 Hit(s32 damage, const CVector &knock, s32 whatHit);
     /** Release body-owned resources; the base owns none. */
     virtual void DeleteStuff() {}
     /** Insert this body at the head of a linked body list. */
@@ -79,9 +80,9 @@ struct CBody : CItem {
     /** Remove this body from a linked body list. */
     void DeleteFrom(CBody **list);
     /** Decode and store one packed position triple. */
-    short *SquirtPos(short *info);
+    s16 *SquirtPos(s16 *info);
     /** Decode and store one packed angle triple. */
-    short *SquirtAngles(short *info);
+    s16 *SquirtAngles(s16 *info);
     /** Move this body from its live list to the suspended list. */
     void Suspend(CBody **originalList);
     /** Restore this body to its saved live list. */
@@ -93,7 +94,7 @@ struct CBody : CItem {
     /** Rebuild or retire this body's shadow and refresh its opacity. */
     void UpdateShadow();
     /** Return whether this body has been marked dead. */
-    int IsDead() const;
+    s32 IsDead() const;
 };
 
 #endif // THPS2_CBODY_H

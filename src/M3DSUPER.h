@@ -7,12 +7,12 @@ struct Item;
 
 /** Recover the CSuper when the caller has selected an articulated item. */
 static inline CSuper *M3d_GetSuper(Item *pItem) {
-    return reinterpret_cast<CSuper *>(pItem);
+    return (CSuper *)pItem;
 }
 
 /** Pass an articulated model through the shared renderer Item interface. */
 static inline Item *M3d_GetItem(CSuper *pSuper) {
-    return reinterpret_cast<Item *>(pSuper);
+    return (Item *)pSuper;
 }
 
 /** Reflect the first basis vector of a model's rotation matrix. */

@@ -1,5 +1,6 @@
 // Environmental explosion damage and expanding flat-ripple effects.
 
+#include "TYPES.h"
 #include "EXP.h"
 
 #include "globals.h"
@@ -33,42 +34,36 @@ enum ExpRippleConstant {
  * @param pFace Optional face to shatter when the whole model is not destructible.
  * @param Damage Damage applied to the item; ExpForceDamage forces a shatter.
  */
-void Exp_HitEnvItem(Item *pItem, unsigned int *pFace, int Damage)
+void Exp_HitEnvItem(Item *pItem, u32 *pFace, s32 Damage)
 {
     Item *pScan;
     SModel *pModel;
 
     if (pItem == 0) return;
-    pScan = EnviroList;
-    if (pScan == 0) return;
-loop_search:
-    if (pScan == pItem) goto found;
-    pScan = pScan->NextItem;
-    if (pScan != 0) goto loop_search;
-found:
-    if (pScan == 0) return;
-
+    for (pScan = EnviroList; pScan != 0; pScan = pScan->NextItem)
     {
-        pModel = PSXRegion[pItem->Region].ppModels[pItem->Model];
-
-        if ((pModel->Flags & ExpModelDestructible) != 0)
-        {
-            unsigned char Life;
-
-            // The life value is the high word of the model flags; SModel::Flags
-            // is only 16 bits wide, so it is always zero.
-            Life = pModel->Flags >> 16;
-            if (Life != 0 || Damage == ExpForceDamage)
-            {
-                if (Damage < Life) return;
-                Shatter_Item(pItem, 1, 1);
-            }
-            return;
-        }
-        if (pFace == 0) return;
-        Shatter_Face(pItem, pFace, 1, 1, 1, 1, 1);
+        if (pScan == pItem) break;
     }
-    return;
+    if (pScan == 0) return;
+
+    pModel = PSXRegion[pItem->Region].ppModels[pItem->Model];
+
+    if ((pModel->Flags & ExpModelDestructible) != 0)
+    {
+        u8 Life;
+
+        // The life value is the high word of the model flags; SModel::Flags
+        // is only 16 bits wide, so it is always zero.
+        Life = pModel->Flags >> 16;
+        if (Life != 0 || Damage == ExpForceDamage)
+        {
+            if (Damage < Life) return;
+            Shatter_Item(pItem, 1, 1);
+        }
+        return;
+    }
+    if (pFace == 0) return;
+    Shatter_Face(pItem, pFace, 1, 1, 1, 1, 1);
 }
 
 /**
@@ -83,12 +78,12 @@ found:
  * @param GrowRate  Radius added on each update.
  */
 CFlatRipple::CFlatRipple(
-    const CVector &Pos, int MaxRadius,
-    unsigned char r, unsigned char g, unsigned char b,
-    int NumSegs, int GrowRate)
+    const CVector &Pos, s32 MaxRadius,
+    u8 r, u8 g, u8 b,
+    s32 NumSegs, s32 GrowRate)
     : CPolyLine(NumSegs)
 {
-    int i;
+    s32 i;
 
     mPos = Pos;
     mMaxRadius = MaxRadius;
@@ -100,18 +95,12 @@ CFlatRipple::CFlatRipple(
     mG = g;
     mB = b;
 
-    i = 0;
-    if (0 < mNumSegs)
+    for (i = 0; i < mNumSegs; i++)
     {
-        do
-        {
-            mSegs[i].r = r;
-            mSegs[i].g = g;
-            mSegs[i].b = b;
-            mSegs[i].End = Pos;
-
-            i++;
-        } while (i < mNumSegs);
+        mSegs[i].r = r;
+        mSegs[i].g = g;
+        mSegs[i].b = b;
+        mSegs[i].End = Pos;
     }
 
     mAngle = Rnd(ExpFullTurn);
@@ -134,15 +123,15 @@ void CFlatRipple::Move()
         Die();
     }
 
-    int intensity = ((mMaxRadius - mRadius) << 8) / mMaxRadius;
-    int a = mAngle;
+    s32 intensity = ((mMaxRadius - mRadius) << 8) / mMaxRadius;
+    s32 a = mAngle;
     const SSinCos *initialTrig = &SinCosTable[a & ExpAngleMask];
-    int angleStep = ExpFullTurn / mNumSegs;
+    s32 angleStep = ExpFullTurn / mNumSegs;
     mStart.vx =
         mPos.vx +
         (((mRadius * initialTrig->Cos) / ExpFullTurn) << 12);
 
-    int i = 0;
+    s32 i = 0;
     mStart.vz =
         mPos.vz +
         (((mRadius * initialTrig->Sin) / ExpFullTurn) << 12);

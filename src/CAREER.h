@@ -2,6 +2,7 @@
 #ifndef CAREER_INC_H
 #define CAREER_INC_H
 
+#include "TYPES.h"
 #include "SCHARACTERPROGRESS.h"
 #include "SOPTIONS.h"
 #include "GAMEPREFERENCES.h"
@@ -24,13 +25,13 @@ enum EMedalType
 struct SHighScore {
     char Name[4];
     char Skater;
-    int Score;
+    s32 Score;
 };
 
 /** Complete persistent career save: progress, high scores, and options. */
 struct SCareer {
-    int Version;
-    int MaxTapes;
+    s32 Version;
+    s32 MaxTapes;
     struct SCharacterProgress CharacterProgress[14];
     struct SHighScore HighScore[16][8];
     char LastSkater[2];
@@ -38,7 +39,7 @@ struct SCareer {
     char LastWheel[2];
     char LastTrucks[2];
     char LastLevel;
-    unsigned short TimeStamp;
+    u16 TimeStamp;
     struct SOptions Options;
 };
 
@@ -49,15 +50,15 @@ void Career_Init(void);
 void Options_Init(void);
 
 /** Test whether the current skater has the given goal. */
-int Career_Got(int Goal);
+s32 Career_Got(s32 Goal);
 
 /** Award a goal tape in the requested level. */
-void Career_GiveTape(int Level, int Goal);
+void Career_GiveTape(s32 Level, s32 Goal);
 
 /** Award a competition medal in the requested level. */
-void Career_GiveMedal(int Level, EMedalType medal);
+void Career_GiveMedal(s32 Level, EMedalType medal);
 
 /** Count ordinary goal tapes earned in the current level. */
-int Career_LevelTapes(int Level);
+s32 Career_LevelTapes(s32 Level);
 
 #endif // CAREER_INC_H

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a PS-X EXE payload with a flat PSYLINK image in address order."""
+"""Compare a PS-X EXE payload with a flat linked image in address order."""
 
 import argparse
 from pathlib import Path
@@ -52,7 +52,7 @@ def compare(original, rebuilt, address):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("original", type=Path, help="original PS-X EXE")
-    parser.add_argument("rebuilt", type=Path, help="raw address-ordered PSYLINK output")
+    parser.add_argument("rebuilt", type=Path, help="raw address-ordered linker output")
     parser.add_argument("--load-address", required=True,
                         help="address of byte zero in the raw image, e.g. 0x80010000")
     args = parser.parse_args()

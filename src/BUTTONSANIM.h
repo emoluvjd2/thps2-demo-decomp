@@ -1,7 +1,7 @@
 #ifndef BUTTONSANIM_INC_H
 #define BUTTONSANIM_INC_H
 
-struct SAnimFrame;
+#include "SANIMFRAME.h"
 
 /**
  * Animation frames used for front-end confirm and back button prompts,

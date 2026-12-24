@@ -1,11 +1,15 @@
 // MAINMENU.cpp -- Main-menu screen and its rotating selection wheel.
-// Object: MAINMENU.CPP, text 0x80081FF0-0x800829E8
 
+#include "TYPES.h"
+#include "globals.h"
 #include "FRONTSCREENS.h"
 #include "SCREENTOOLS.h"
+#include "FRONTPRE.h"
 #include "IMAGE.h"
+#include "ROTATESPRITE.h"
 #include "PROMPTSCREENELEMENT.h"
 #include "SFX.h"
+#include "SOUNDLEVELS.h"
 #include "MAIN.h"
 #include "PACK.h"
 #include "PAD.h"
@@ -13,7 +17,7 @@
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
-#include "DB.h"
+#include "DBAPI.h"
 #include "SPOOL.h"
 #include "PAL.h"
 #include "FRONTEND2.h"
@@ -27,11 +31,11 @@ struct MainMenuScreen : ScreenElementList {
     MainMenuScreen();
     ~MainMenuScreen();
     /** Begin the preload phase for a selected menu command. */
-    void InitEndProcess(int returnValue);
+    void InitEndProcess(s32 returnValue);
     /** Draw and advance the active preload phase. */
-    int EndProcess();
+    s32 EndProcess();
     /** Accept the current wheel selection when input is triggered. */
-    bool isDone(int *returnValue);
+    bool isDone(s32 *returnValue);
     /** Draw the menu elements and their full-screen background. */
     void draw();
     /** Update every child element in the main-menu screen. */
@@ -49,36 +53,36 @@ struct MainMenuScreen : ScreenElementList {
 /** Rotating menu-wheel element and selection state. */
 struct WheelElementList : ScreenElementList {
     /** Construct the rotating wheel at its home and screen coordinates. */
-    WheelElementList(int homeX, int homeY, int screenX, int screenY);
+    WheelElementList(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~WheelElementList();
     /** Advance wheel input and child screen elements. */
     void update();
     /** Draw the wheel and its child screen elements. */
-    void draw(int x, int y);
+    void draw(s32 x, s32 y);
 
     RotateSprite *Wheel;
-    int CurrentRot;
-    int TargetRot;
-    int NumSlots;
+    s32 CurrentRot;
+    s32 TargetRot;
+    s32 NumSlots;
     /** Selected wheel slot. */
-    int Slot;
+    s32 Slot;
 };
 
 /** Remembered wheel slot. */
-Uint8 MainMenu_LastSelection = 2;
+u8 MainMenu_LastSelection = 2;
 
 /**
  * Per-slot wheel rotation (0x1000 is a full turn) and the front-end command
  * the slot selects; -1 marks a slot that cannot be accepted.
  */
-int RotMap[7][2] = {
-        {0, 39},
-        {3437, -1},
-        {2902, 40},
-        {2356, -1},
-        {1775, -1},
-        {1252, 34},
-        {683, -1},
+s32 RotMap[7][2] = {
+        {0, MENU_MULTIPLAYER},
+        {3437, MENU_DISABLED},
+        {2902, MENU_SINGLE_SESSION},
+        {2356, MENU_DISABLED},
+        {1775, MENU_DISABLED},
+        {1252, MENU_PARK_EDITOR},
+        {683, MENU_DISABLED},
 };
 
 // Functions
@@ -86,14 +90,11 @@ int RotMap[7][2] = {
 /**
  * Run the main-menu frame loop and return the selected front-end command.
  *
- * Address:   0x80081FF0
- * MainMenu_Main(void)
- *
  * @return The front-end command selected from RotMap.
  */
-int MainMenu_Main(void)
+s32 MainMenu_Main(void)
 {
-    unsigned int oldSkyColor = Db_SkyColor;
+    u32 oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
     Db_UpdateSky();
     Spool_RemoveUnusedTextures();
@@ -105,8 +106,8 @@ int MainMenu_Main(void)
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
 
-    int return_value = -1;
-    int Finishing = 0;
+    s32 return_value = MENU_DISABLED;
+    s32 Finishing = 0;
 
     while (1)
     {
@@ -140,7 +141,7 @@ int MainMenu_Main(void)
         Pause(1);
 
         // Wait for two vertical blanks before presenting the next frame.
-        while (Vblanks < GStartTime + 2u)
+        while (Vblanks < GStartTime + 2)
         {
         }
 
@@ -158,14 +159,12 @@ int MainMenu_Main(void)
 /**
  * Begin the common preload phase for menu commands that require it.
  *
- * Address:   0x800821C0
- * MainMenuScreen::InitEndProcess(int)
- *
  * @param return_value Selected front-end command.
  */
-void MainMenuScreen::InitEndProcess(int return_value)
+void MainMenuScreen::InitEndProcess(s32 return_value)
 {
-    if ((unsigned int)(return_value - 32) < 2 || return_value == 40)
+    if (return_value == MENU_FREE_SKATE || return_value == MENU_CAREER ||
+        return_value == MENU_SINGLE_SESSION)
     {
         mFrontPreLoader.BeginLoad(1);
     }
@@ -174,14 +173,11 @@ void MainMenuScreen::InitEndProcess(int return_value)
 /**
  * Draw the loading message and advance the active front-end preload.
  *
- * Address:   0x800821FC
- * MainMenuScreen::EndProcess(void)
- *
  * @return Zero while idle or the current loader-completion state.
  */
-int MainMenuScreen::EndProcess()
+s32 MainMenuScreen::EndProcess()
 {
-    int result;
+    s32 result;
     if (!FinishUp)
     {
         result = 0;
@@ -196,9 +192,6 @@ int MainMenuScreen::EndProcess()
 
 /**
  * Construct the main-menu screen, fonts, background, wheel, and prompts.
- *
- * Address:   0x80082254
- * MainMenuScreen::MainMenuScreen(void)
  */
 MainMenuScreen::MainMenuScreen()
     : ScreenElementList(0, 0, -1, -1)
@@ -217,10 +210,10 @@ MainMenuScreen::MainMenuScreen()
     TheFont = *fontData1;
     TheFont.JustX = 1;
     TheFont.JustY = 1;
-    TheFont.Scale = 0x800;
+    TheFont.Scale = ONE / 2;
     TheFont.R = 64;
     TheFont.G = 64;
-    TheFont.B = 0xFF;
+    TheFont.B = 255;
     FinishUp = false;
 
     // Load and configure the prompt font.
@@ -234,7 +227,7 @@ MainMenuScreen::MainMenuScreen()
     mFont1.Shadow = false;
     mFont1.SpaceX = 0;
     mFont1.SpaceY = 0;
-    mFont1.Scale = 0x1000;
+    mFont1.Scale = ONE;
 
     PromptScreenElement *pPromptElement = new PromptScreenElement(
         "s2prmpt4.bmp", "select",
@@ -250,9 +243,6 @@ MainMenuScreen::MainMenuScreen()
 
 /**
  * Release the screen-owned sprite, fonts, preloader, and element list.
- *
- * Address:   0x800824EC
- * MainMenuScreen::~MainMenuScreen()
  */
 MainMenuScreen::~MainMenuScreen()
 {
@@ -263,9 +253,6 @@ MainMenuScreen::~MainMenuScreen()
 
 /**
  * Draw the menu elements and their full-screen background.
- *
- * Address:   0x800825A0
- * MainMenuScreen::draw(void)
  */
 void MainMenuScreen::draw()
 {
@@ -276,9 +263,6 @@ void MainMenuScreen::draw()
 
 /**
  * Update every child element in the main-menu screen.
- *
- * Address:   0x800825EC
- * MainMenuScreen::update(void)
  */
 void MainMenuScreen::update()
 {
@@ -288,13 +272,10 @@ void MainMenuScreen::update()
 /**
  * Accept the current wheel selection when X or Start is triggered.
  *
- * Address:   0x8008260C
- * MainMenuScreen::isDone(int *)
- *
  * @param return_value Receives the selected front-end command.
  * @return True when a valid command is accepted, otherwise false.
  */
-bool MainMenuScreen::isDone(int *return_value)
+bool MainMenuScreen::isDone(s32 *return_value)
 {
     SControl *pad = Pad;
     if (pad->X.Triggered == 0)
@@ -308,26 +289,23 @@ bool MainMenuScreen::isDone(int *return_value)
     pad->Start.Triggered = 0;
 
     WheelElementList *wheel = mWheel;
-    int sel = wheel->Slot;
-    int key = RotMap[sel][1];
+    s32 sel = wheel->Slot;
+    s32 key = RotMap[sel][1];
     *return_value = key;
 
-    if (key == -1)
+    if (key == MENU_DISABLED)
     {
-        SFX_PlayX(146, 0x2000, 0);
+        SFX_PlayX(146, MenuSoundVolume, 0);
         return false;
     }
 
     FinishUp = true;
-    SFX_PlayX(145, 0x2000, 0);
+    SFX_PlayX(145, MenuSoundVolume, 0);
     return true;
 }
 
 /**
  * Construct the rotating wheel and its overlaid arrow sprite.
- *
- * Address:   0x800826B4
- * WheelElementList::WheelElementList(int, int, int, int)
  *
  * @param homeX  X the wheel eases toward and rests at.
  * @param homeY  Y the wheel eases toward and rests at.
@@ -335,7 +313,7 @@ bool MainMenuScreen::isDone(int *return_value)
  * @param screenY  Y the wheel starts at, or -1 to start at homeY.
  */
 WheelElementList::WheelElementList(
-    int homeX, int homeY, int screenX, int screenY)
+    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     // Create the rotating wheel sprite.
@@ -350,19 +328,16 @@ WheelElementList::WheelElementList(
     addItem(item);
 
     // Restore the previous selection and its target angle.
-    int lastSel = MainMenu_LastSelection;
+    s32 lastSel = MainMenu_LastSelection;
     NumSlots = 7;
     Slot = lastSel;
-    int entry = RotMap[lastSel][0];
+    s32 entry = RotMap[lastSel][0];
     TargetRot = entry;
     CurrentRot = entry;
 }
 
 /**
  * Remember the selected slot and release the wheel sprite and element list.
- *
- * Address:   0x8008279C
- * WheelElementList::~WheelElementList()
  */
 WheelElementList::~WheelElementList()
 {
@@ -372,9 +347,6 @@ WheelElementList::~WheelElementList()
 
 /**
  * Process wheel input and ease the displayed rotation toward its target slot.
- *
- * Address:   0x8008281C
- * WheelElementList::update(void)
  */
 void WheelElementList::update()
 {
@@ -384,11 +356,11 @@ void WheelElementList::update()
     // Advance the wheel when Left is triggered.
     if (pad->Left.Triggered != 0)
     {
-        SFX_PlayX(233, 0x2000, 0);
+        SFX_PlayX(233, MenuSoundVolume, 0);
         pad->Left.Triggered = 0;
 
-        int idx = Slot;
-        int maxItems = NumSlots;
+        s32 idx = Slot;
+        s32 maxItems = NumSlots;
         idx = idx + 1;
         Slot = idx;
         if (idx >= maxItems)
@@ -396,10 +368,10 @@ void WheelElementList::update()
             Slot = 0;
         }
 
-        int newIdx = Slot;
-        int targetRot = RotMap[newIdx][0];
-        int curRot = CurrentRot;
-        int diff = targetRot - curRot;
+        s32 newIdx = Slot;
+        s32 targetRot = RotMap[newIdx][0];
+        s32 curRot = CurrentRot;
+        s32 diff = targetRot - curRot;
         TargetRot = targetRot;
         if (diff > 0)
         {
@@ -413,22 +385,22 @@ void WheelElementList::update()
     // Move back around the wheel when Right is triggered.
     if (pad->Right.Triggered != 0)
     {
-        SFX_PlayX(233, 0x2000, 0);
+        SFX_PlayX(233, MenuSoundVolume, 0);
         pad->Right.Triggered = 0;
 
-        int idx = Slot;
+        s32 idx = Slot;
         idx = idx - 1;
         Slot = idx;
         if (idx < 0)
         {
-            int maxItems = NumSlots;
+            s32 maxItems = NumSlots;
             Slot = maxItems - 1;
         }
 
-        int newIdx = Slot;
-        int targetRot = RotMap[newIdx][0];
-        int curRot = CurrentRot;
-        int diff = targetRot - curRot;
+        s32 newIdx = Slot;
+        s32 targetRot = RotMap[newIdx][0];
+        s32 curRot = CurrentRot;
+        s32 diff = targetRot - curRot;
         TargetRot = targetRot;
         if (diff < 0)
         {
@@ -437,9 +409,9 @@ void WheelElementList::update()
     }
 
     // Approach the target in two speeds, then snap within a single slow step.
-    int target = TargetRot;
-    int current = CurrentRot;
-    int diff = target - current;
+    s32 target = TargetRot;
+    s32 current = CurrentRot;
+    s32 diff = target - current;
 
     if (diff < -FastThreshold)
     {
@@ -466,18 +438,18 @@ void WheelElementList::update()
     current = CurrentRot;
     if (current >= FullTurn)
     {
-        int wrapped = current - FullTurn;
+        s32 wrapped = current - FullTurn;
         CurrentRot = wrapped;
-        int t = TargetRot;
+        s32 t = TargetRot;
         TargetRot = t - FullTurn;
     }
 
     current = CurrentRot;
     if (current < 0)
     {
-        int wrapped = current + FullTurn;
+        s32 wrapped = current + FullTurn;
         CurrentRot = wrapped;
-        int t = TargetRot;
+        s32 t = TargetRot;
         TargetRot = t + FullTurn;
     }
 
@@ -487,18 +459,15 @@ void WheelElementList::update()
 /**
  * Draw the arrow elements and the wheel at its current rotation.
  *
- * Address:   0x800829E8
- * WheelElementList::draw(int, int)
- *
  * @param x  X offset added to the wheel's screen position.
  * @param y  Y offset added to the wheel's screen position.
  */
-void WheelElementList::draw(int x, int y)
+void WheelElementList::draw(s32 x, s32 y)
 {
     ScreenElementList::draw(x, y);
     RotateSprite *wheel = Wheel;
-    int screenX = mScreenX;
-    int screenY = mScreenY;
-    int rotation = CurrentRot;
+    s32 screenX = mScreenX;
+    s32 screenY = mScreenY;
+    s32 rotation = CurrentRot;
     wheel->draw(screenX + x, screenY + y, rotation);
 }

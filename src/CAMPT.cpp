@@ -1,7 +1,7 @@
 // CAMPT.cpp -- Camera points: the replay cameras placed in a level, and the
 // choice of which one watches a skater.
-// Object: CAMPT.CPP, text 0x8004F7D4-0x8004FF60
 
+#include "TYPES.h"
 #include <LIMITS.H>
 #include "CAMERATUNING.h"
 
@@ -23,7 +23,7 @@
 
 // Globals
 // Number of camera points in the current level.
-int CamPtIndex = 0;
+s32 CamPtIndex = 0;
 
 /** The low byte stores the zoom setting independently of the camera flags. */
 enum {
@@ -36,19 +36,16 @@ enum {
 };
 
 // Entry zero is also the working mode when selecting a new point.
-int CamModes[70] = {
+s32 CamModes[70] = {
     ZoomingTripod | 50, ZoomingTripod | 80, ZoomingTripod | 30, ZoomingTripod | 60,
     ZoomingTripod | 50, ZoomingTripod | 80, ZoomingTripod | 30, TrailingCamera
 };
-short CamPtNode[70] = {};
+s16 CamPtNode[70] = {};
 
 // Functions
 
 /**
  * Clears the camera point count.
- *
- * Address:   0x8004F7D4
- * CamPt_Init(void)
  */
 void CamPt_Init(void) {
     CamPtIndex = 0;
@@ -57,9 +54,6 @@ void CamPt_Init(void) {
 /**
  * Restores the default trailing-camera distance, pitch and height offset
  * and clears the camera point count.
- *
- * Address:   0x8004F7E0
- * CamPt_Cleanup(void)
  */
 void CamPt_Cleanup(void) {
     // Restore the camera defaults and clear the camera-point count.
@@ -72,12 +66,9 @@ void CamPt_Cleanup(void) {
 /**
  * Adds a trigger node to the level's camera points.
  *
- * Address:   0x8004F810
- * CamPt_New(int)
- *
  * @param Node  Index of the camera point's trigger node in OffsetList.
  */
-void CamPt_New(int Node) {
+void CamPt_New(s32 Node) {
     CVector Dummy;
     Trig_GetPosition(Dummy, Node);
     CamPtNode[CamPtIndex++] = Node;
@@ -94,9 +85,6 @@ void CamPt_New(int Node) {
  * point becomes a trailing camera using the preset distance, pitch and field
  * of view that its parameter selects.
  *
- * Address:   0x8004F85C
- * CamPt_SetClosestCamera(CBruce *)
- *
  * @param pSkater  Skater whose replay camera is chosen.
  */
 void CamPt_SetClosestCamera(CBruce *pSkater) {
@@ -105,8 +93,8 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
     enum { DistanceZoomScale = 10 * 3413 };
     unsigned long ClosestDist = INT_MAX;
     unsigned long ClosestDist2;
-    int Index = -1;
-    int Index2 = -1;
+    s32 Index = -1;
+    s32 Index2 = -1;
     CVector CamPos;
     CVector ClosestPos;
     CVector ClosestPos2;
@@ -133,9 +121,9 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
         }
     }
 
-    int i = 0;
+    s32 i = 0;
     if (CamPtIndex > 0) {
-        const short *pNode = CamPtNode;
+        const s16 *pNode = CamPtNode;
         do {
             if (i != VInfo->TabuCam) {
                 Trig_GetPosition(CamPos, *pNode);
@@ -178,13 +166,12 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
 
     if ((Index != -1) && (Index != VInfo->CurCameraIndex) &&
         ((Index != VInfo->OldCameraIndex) ||
-         (Xblanks >= VInfo->CamXblanks + 60u))) {
+         (Xblanks >= VInfo->CamXblanks + 60))) {
         // The node payload holds the camera type and parameter as signed
         // halfwords.
-        const short *pCam = reinterpret_cast<const short *>(
-            Trig_GetPosition(Dummy, CamPtNode[Index]));
-        int Type = pCam[0];
-        int Param = pCam[1];
+        const s16 *pCam = (const s16 *)Trig_GetPosition(Dummy, CamPtNode[Index]);
+        s32 Type = pCam[0];
+        s32 Param = pCam[1];
 
         CamModes[0] &= ~(TripodCamera | TrailingCamera);
         if (Type == 1) {
@@ -197,7 +184,7 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
             (CamModes[0] & ~ZoomMask) + (Rnd(5) + 5) * 10;
 
         if (ClosestDist > 4000) {
-            int Val = 10000 - ClosestDist;
+            s32 Val = 10000 - ClosestDist;
             if (Val < 0) {
                 Val = 0;
             }
@@ -205,49 +192,29 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
             CamModes[0] = (CamModes[0] & ~ZoomMask) + Val;
         }
 
-        unsigned int CurrentXblanks = Xblanks;
-        int OldCameraIndex = VInfo->CurCameraIndex;
+        u32 CurrentXblanks = Xblanks;
+        s32 OldCameraIndex = VInfo->CurCameraIndex;
         VInfo->CurCameraIndex = Index;
         VInfo->CamXblanks = CurrentXblanks;
         VInfo->OldCameraIndex = OldCameraIndex;
         VInfo->CamPos = ClosestPos;
 
-        int Mode = CamModes[Index];
+        s32 Mode = CamModes[Index];
         if (Mode & TrailingCamera) {
-            pSkater->mpCamera->mCameraMode = CAMERAMODE_NORMAL;
-            {
-                CCamera *pCamera = pSkater->mpCamera;
-                pCamera->mCalcFocus = true;
-                pCamera->mFocus = pSkater;
-                pCamera->new_focus = true;
-            }
-            {
-                CCamera *pCamera = pSkater->mpCamera;
-                pCamera->mCalcTripod = true;
-                pCamera->mTripod = pSkater;
-            }
+            pSkater->mpCamera->SetMode(CAMERAMODE_NORMAL);
+            pSkater->mpCamera->SetFocus(pSkater);
+            pSkater->mpCamera->SetTripod(pSkater);
             VInfo->TrailingCameraType = Param;
         } else if (Mode & TripodCamera) {
-            pSkater->mpCamera->mCameraMode = CAMERAMODE_NO_BIG_AIR;
-            {
-                CCamera *pCamera = pSkater->mpCamera;
-                pCamera->mCalcFocus = true;
-                pCamera->mFocus = pSkater;
-                pCamera->new_focus = true;
-            }
-            {
-                CCamera *pCamera = pSkater->mpCamera;
-                pCamera->mCalcTripod = false;
-                pCamera->mTripodPos = ClosestPos;
-                pCamera->mTripod = 0;
-                pCamera->new_focus = true;
-            }
+            pSkater->mpCamera->SetMode(CAMERAMODE_NO_BIG_AIR);
+            pSkater->mpCamera->SetFocus(pSkater);
+            pSkater->mpCamera->SetTripodPosition(ClosestPos);
         }
     }
     // Apply the selected camera even when the index has not changed.
     {
         Index = VInfo->CurCameraIndex;
-        int Mode = CamModes[Index];
+        s32 Mode = CamModes[Index];
 
         if (Mode & TrailingCamera) {
             pSkater->mpCamera->extra_YRot = 0;
@@ -303,8 +270,8 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
                 pCurrentViewport->TanHalf =
                     (256 - (Mode & ZoomMask)) * 10 + 300;
             } else if (Mode & DistanceZoom) {
-                int FogDist = Utils_Dist(pSkater->mPos, VInfo->CamPos);
-                int Dist;
+                s32 FogDist = Utils_Dist(pSkater->mPos, VInfo->CamPos);
+                s32 Dist;
                 if (FogDist > MaxZoomDist) {
                     Dist = MaxZoomDist;
                 } else {
@@ -314,7 +281,7 @@ void CamPt_SetClosestCamera(CBruce *pSkater) {
                     Dist = MinZoomDist;
                 }
 
-                int DpqRange = LastDpqMax - LastDpqMin;
+                s32 DpqRange = LastDpqMax - LastDpqMin;
                 DpqMin = FogDist + LastDpqMin;
                 DpqMax = DpqMin + DpqRange;
                 pCurrentViewport->TanHalf =

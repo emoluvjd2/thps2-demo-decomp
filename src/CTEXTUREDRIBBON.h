@@ -2,28 +2,28 @@
 #ifndef CTEXTUREDRIBBON_INC_H
 #define CTEXTUREDRIBBON_INC_H
 
+#include "TYPES.h"
 #include "CSPECIALDISPLAY.h"
-
-struct Texture;
-struct SRibbonPoint;
+#include "TEXTURE.h"
+#include "SRIBBONPOINT.h"
 
 /** A special-display bit rendered as a chain of textured ribbon points. */
 struct CTexturedRibbon : CSpecialDisplay {
-    unsigned char mTrail;
+    u8 mTrail;
     Texture *mpTex;
-    unsigned char mDontDisplay;
-    int mU;
-    int mV;
-    int mDv;
-    int mWibble;
-    int mNumPoints;
+    u8 mDontDisplay;
+    s32 mU;
+    s32 mV;
+    s32 mDv;
+    s32 mWibble;
+    s32 mNumPoints;
     SRibbonPoint *mpPoints;
 
     /** Construct a textured ribbon with the requested point count. */
-    CTexturedRibbon(int NumPoints, int LeaveTrail);
+    CTexturedRibbon(s32 NumPoints, s32 LeaveTrail);
     ~CTexturedRibbon();
     /** Bind the texture identified by the asset checksum. */
-    void SetTexture(unsigned int Checksum);
+    void SetTexture(u32 Checksum);
     /** Render the ribbon into the current viewport ordering table. */
     void Display();
 };

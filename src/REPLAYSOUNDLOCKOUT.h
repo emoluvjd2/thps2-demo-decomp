@@ -2,7 +2,9 @@
 #ifndef REPLAYSOUNDLOCKOUT_INC_H
 #define REPLAYSOUNDLOCKOUT_INC_H
 
+#include "TYPES.h"
+
 /** Prevent replay sounds from being emitted recursively during playback. */
-extern int ReplaySoundLockout;
+extern s32 ReplaySoundLockout;
 
 #endif // REPLAYSOUNDLOCKOUT_INC_H

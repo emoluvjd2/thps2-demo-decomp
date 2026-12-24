@@ -5,6 +5,6 @@
 struct CBody;
 
 /** Head of the active scripted-baddy object list. */
-extern CBody *BaddyList; // 0x800D9B04
+extern CBody *BaddyList;
 
 #endif // BADDY_INC_H

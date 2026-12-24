@@ -1,6 +1,6 @@
 // LEVELSELECT2.cpp -- Level select screen and its skater-name, globe, level-name, video and goal screen elements
-// Object: LEVELSELECT2.CPP, text 0x8007FC88-0x80081FCC
 
+#include "TYPES.h"
 #include "M3D.h"
 #include "FRONTSCREENS.h"
 #include "FRONTEND2STATE.h"
@@ -37,40 +37,6 @@
 #include "CAREERSCREENELEMENT.h"
 #include "PDOUBLEBUFFER.h"
 
-// Forward declarations.
-struct CBit;
-struct CGlow;
-struct CSpecialDisplay;
-struct CFlatBit;
-struct Font;
-struct TextEffect;
-struct FontManager;
-struct RailPoint;
-struct SCardHead;
-struct SCamera;
-struct STexWibVertInfo;
-struct SViewport;
-struct SColCache;
-struct SLineInfo;
-struct STexWibItemInfo;
-struct SBlockHeader;
-struct ControllerData;
-struct SDoubleBuffer;
-
-struct GoalScreenElement;
-struct GlobeScreenElement;
-struct LevelNameScreenElement;
-struct LevelSelectScreen;
-struct NameScreenElement;
-struct PromptScreenElement;
-struct CareerScreenElement;
-struct SkaterNameScreenElement;
-struct SlicedImage2;
-struct Sprite2;
-struct VideoScreenElement;
-
-// Types
-
 /** Complete level-selection screen and its child elements. */
 struct LevelSelectScreen : ScreenElementList {
     LevelSelectScreen();
@@ -78,7 +44,7 @@ struct LevelSelectScreen : ScreenElementList {
     void draw();
     void update();
     void refresh();
-    bool isDone(int *return_value);
+    bool isDone(s32 *return_value);
 
     struct LevelNameScreenElement *mpLevelName;
     struct GlobeScreenElement *mpGlobe;
@@ -92,7 +58,7 @@ struct LevelSelectScreen : ScreenElementList {
 /** One- or two-player skater portrait/name row. */
 struct SkaterNameScreenElement : ScreenElementList {
     SkaterNameScreenElement(bool secondPlayer,
-                            int homeX, int homeY, int screenX, int screenY);
+                            s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~SkaterNameScreenElement();
 
     struct SpriteScreenElement *mpFace;
@@ -102,90 +68,90 @@ struct SkaterNameScreenElement : ScreenElementList {
 
 /** Globe preview and its crosshair overlay. */
 struct GlobeScreenElement : ScreenElement {
-    GlobeScreenElement(int, int, int, int);
+    GlobeScreenElement(s32, s32, s32, s32);
     ~GlobeScreenElement();
-    void SetLevel(int level);
-    void draw(int x, int y);
+    void SetLevel(s32 level);
+    void draw(s32 x, s32 y);
     void update();
 
     struct Item mGlobeItem;
-    int mGlobeRegion;
+    s32 mGlobeRegion;
     struct Sprite2 *mpCrosshair;
-    int mCrossY;
-    int mTargetCrossY;
-    int mGlobeRot;
-    int mTargetGlobeRot;
+    s32 mCrossY;
+    s32 mTargetCrossY;
+    s32 mGlobeRot;
+    s32 mTargetGlobeRot;
 };
 
 /** Composite park/city label with its two local fonts. */
 struct LevelNameScreenElement : ScreenElementList {
-    LevelNameScreenElement(int, int, int, int);
+    LevelNameScreenElement(s32, s32, s32, s32);
     ~LevelNameScreenElement();
-    void SetLevel(int level);
+    void SetLevel(s32 level);
     void update();
 
     struct TextScreenElement *mpPark;
     struct TextScreenElement *mpCity;
     Font mFont1;
     Font mFont2;
-    int mOriginalHomeX;
-    int mSpacing;
-    int mLevel;
-    int mTargetLevel;
-    int mState;
+    s32 mOriginalHomeX;
+    s32 mSpacing;
+    s32 mLevel;
+    s32 mTargetLevel;
+    s32 mState;
 };
 
 /** Animated text row used by the level and city labels. */
 struct NameScreenElement : TextScreenElement {
-    NameScreenElement(char *, Font *, int, int, int, int);
+    NameScreenElement(char *, Font *, s32, s32, s32, s32);
     ~NameScreenElement();
     void update();
 };
 
 /** Video preview, mask sprites, playback state, and textured quad. */
 struct VideoScreenElement : ScreenElementList {
-    VideoScreenElement(int homeX, int homeY, int screenX, int screenY);
+    VideoScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
     ~VideoScreenElement();
-    void SetLevel(int level);
-    void draw(int x, int y);
+    void SetLevel(s32 level);
+    void draw(s32 x, s32 y);
     void update();
 
-    int mLevel;
-    int mNewLevel;
-    int mState;
-    int mCount;
-    int mVideoVramX;
-    int mVideoVramY;
-    int mVideoW;
-    int mVideoH;
+    s32 mLevel;
+    s32 mNewLevel;
+    s32 mState;
+    s32 mCount;
+    s32 mVideoVramX;
+    s32 mVideoVramY;
+    s32 mVideoW;
+    s32 mVideoH;
     POLY_FT4 *mVideoPoly;
     struct Sprite2 (*mVideoSprite[2]);
-    int mVideoOffsX;
-    int mVideoOffsY;
+    s32 mVideoOffsX;
+    s32 mVideoOffsY;
 };
 
 /** Goal selector and its eight streamed goal-image sprites. */
 struct GoalScreenElement : ScreenElement {
-    GoalScreenElement(int, int, int, int);
+    GoalScreenElement(s32, s32, s32, s32);
     ~GoalScreenElement();
-    void SetLevel(int level, int dir);
-    void draw(int x, int y);
+    void SetLevel(s32 level, s32 dir);
+    void draw(s32 x, s32 y);
     void update();
 
-    int mW;
-    int mH;
-    int mState;
-    int mLevel;
-    int mLastLevel;
-    int mTargetLevel;
-    int mFreeLastCount;
+    s32 mW;
+    s32 mH;
+    s32 mState;
+    s32 mLevel;
+    s32 mLastLevel;
+    s32 mTargetLevel;
+    s32 mFreeLastCount;
     struct Sprite2 (*mpSprite[15]);
-    int mSpoolID[15];
-    int mGoalOffsX;
-    int mGoalOffsY;
-    int mLeavingX;
-    int mLeavingDir;
-    int mNextDir;
+    s32 mSpoolID[15];
+    s32 mGoalOffsX;
+    s32 mGoalOffsY;
+    s32 mLeavingX;
+    s32 mLeavingDir;
+    s32 mNextDir;
 };
 
 enum {
@@ -201,7 +167,7 @@ static SViewport CreateViewport1 = {
 static SViewport *pViewport = &CreateViewport1;
 
 /** Level currently highlighted on the level-select screen. */
-static int SelectedLevel = 0;
+static s32 SelectedLevel = 0;
 
 // Externals
 
@@ -211,7 +177,7 @@ static int SelectedLevel = 0;
  * @param value  Screen coordinate held in an int.
  * @return The coordinate's low 16 bits.
  */
-static inline Uint16 LevelSelect_LowHalf(const int &value)
+static inline u16 LevelSelect_LowHalf(const s32 &value)
 {
     return value;
 }
@@ -224,14 +190,11 @@ static inline Uint16 LevelSelect_LowHalf(const int &value)
  * Loads the four screen fonts for the screen's lifetime and blanks the sky
  * colour while it runs.
  *
- * Address:   0x8007FC88
- * LevelSelect2_Main(void)
- *
  * @return Index of the accepted level, or -1 when the player backs out.
  */
-int LevelSelect2_Main(void)
+s32 LevelSelect2_Main(void)
 {
-    unsigned int oldSkyColor = Db_SkyColor;
+    u32 oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
     Db_UpdateSky();
     Spool_RemoveUnusedTextures();
@@ -251,7 +214,7 @@ int LevelSelect2_Main(void)
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
 
-    int return_value = -1;
+    s32 return_value = -1;
     while (1)
     {
         FrontEnd2_UpdateMusicLoop();
@@ -268,7 +231,7 @@ int LevelSelect2_Main(void)
         pScreen->draw();
         DrawSync(0);
         Pause(1);
-        while (Vblanks < GStartTime + 2u)
+        while (Vblanks < GStartTime + 2)
         {
         }
         Db_DisplayDraw();
@@ -296,24 +259,14 @@ int LevelSelect2_Main(void)
  *
  * Career mode also adds the career element and shows one skater name; a
  * two-player game shows both players' skaters.
- *
- * Address:   0x8007FE74
- * LevelSelectScreen::LevelSelectScreen(void)
  */
 LevelSelectScreen::LevelSelectScreen()
     : ScreenElementList(0, 0, -1, -1)
 {
+    mBackground = new Sprite2("s2bgd3.bmp", 1, 0, 0);
 
-    Sprite2 *sprite = new Sprite2(
-        "s2bgd3.bmp",
-        1, 0, 0);
-    mBackground = sprite;
-
-    FontManager::GetFont(
-        "mainf.fnt");
-    Font *sourceFont = FontManager::GetFont(
-        "s2font2.fnt");
-    mFont2 = *sourceFont;
+    FontManager::GetFont("mainf.fnt");
+    mFont2 = *FontManager::GetFont("s2font2.fnt");
 
     mFont2.JustX = 0;
     mFont2.JustY = 3;
@@ -326,37 +279,22 @@ LevelSelectScreen::LevelSelectScreen()
     mFont2.Scale = 0x1000;
 
     PromptScreenElement *pPromptElement[3];
-    PromptScreenElement *item = new PromptScreenElement(
-        "s2prmpt4.bmp",
-        "select",
-        &mFont2, 115, 220, -1, 260);
-    pPromptElement[0] = item;
+    pPromptElement[0] = new PromptScreenElement(
+        "s2prmpt4.bmp", "select", &mFont2, 115, 220, -1, 260);
+    pPromptElement[1] = new PromptScreenElement(
+        "s2prmpt1.bmp", "accept", &mFont2, 228, 220, -1, 260);
+    pPromptElement[2] = new PromptScreenElement(
+        "s2prmpt2.bmp", "back", &mFont2, 333, 220, -1, 260);
 
-    item = new PromptScreenElement(
-        "s2prmpt1.bmp",
-        "accept",
-        &mFont2, 228, 220, -1, 260);
-    pPromptElement[1] = item;
-
-    item = new PromptScreenElement(
-        "s2prmpt2.bmp",
-        "back",
-        &mFont2, 333, 220, -1, 260);
-    pPromptElement[2] = item;
-
-    int i = 0;
-    do
+    for (s32 i = 0; i < 3; i++)
     {
-        addItem(
-            pPromptElement[i]);
-        i++;
-    } while (i < 3);
+        addItem(pPromptElement[i]);
+    }
 
     if (FrontEnd2_GameMode == 1)
     {
-        CareerScreenElement *item = new CareerScreenElement(&mFont2, 244, 133, 512, 133);
-        addItem(
-            item);
+        ScreenElement *item = new CareerScreenElement(&mFont2, 244, 133, 512, 133);
+        addItem(item);
     }
 
     if (FrontEnd2_GameMode == 1)
@@ -378,36 +316,21 @@ LevelSelectScreen::LevelSelectScreen()
         addItem(item2);
     }
 
-    {
-        GlobeScreenElement *item = new GlobeScreenElement(367, 70, -1, -1);
-        mpGlobe = item;
-        addItem(item);
-    }
+    mpGlobe = new GlobeScreenElement(367, 70, -1, -1);
+    addItem(mpGlobe);
 
-    {
-        LevelNameScreenElement *item = new LevelNameScreenElement(56, 35, -1, -1);
-        mpLevelName = item;
-        addItem(item);
-    }
+    mpLevelName = new LevelNameScreenElement(56, 35, -1, -1);
+    addItem(mpLevelName);
 
-    {
-        VideoScreenElement *item = new VideoScreenElement(61, 126, -128, 126);
-        mpVideo = item;
-        addItem(item);
-    }
+    mpVideo = new VideoScreenElement(61, 126, -128, 126);
+    addItem(mpVideo);
 
-    {
-        GoalScreenElement *item = new GoalScreenElement(65, 46, -1, -1);
-        mpGoal = item;
-        addItem(item);
-    }
+    mpGoal = new GoalScreenElement(65, 46, -1, -1);
+    addItem(mpGoal);
 }
 
 /**
  * Release the background sprite; the element list releases the child elements.
- *
- * Address:   0x800802DC
- * LevelSelectScreen::~LevelSelectScreen()
  */
 LevelSelectScreen::~LevelSelectScreen()
 {
@@ -416,9 +339,6 @@ LevelSelectScreen::~LevelSelectScreen()
 
 /**
  * Draw the child elements, then the full-screen background.
- *
- * Address:   0x8008036C
- * LevelSelectScreen::draw(void)
  */
 void LevelSelectScreen::draw()
 {
@@ -430,9 +350,6 @@ void LevelSelectScreen::draw()
  * Step the highlighted level when Left or Right is triggered on the first
  * controller, wrapping around the eight levels, and pass it to the child
  * elements.
- *
- * Address:   0x800803B8
- * LevelSelectScreen::update(void)
  */
 void LevelSelectScreen::update()
 {
@@ -473,9 +390,6 @@ void LevelSelectScreen::update()
 
 /**
  * Refresh hook for the level-select screen; does nothing.
- *
- * Address:   0x800804EC
- * LevelSelectScreen::refresh(void)
  */
 void LevelSelectScreen::refresh()
 {
@@ -485,24 +399,21 @@ void LevelSelectScreen::refresh()
  * Accept the highlighted level when X or Start is triggered, or back out when
  * Triangle is triggered.
  *
- * A level whose STR entry is not -27 is refused with the error sound and the
- * screen stays open.
- *
- * Address:   0x800804F4
- * LevelSelectScreen::isDone(int *)
+ * Only the Marseille preview enables selection in the demo. Other entries
+ * play the error sound and keep the screen open.
  *
  * @param return_value Receives the selected level, or -1 when backing out.
  * @return True once a level is accepted or the player backs out.
  */
-bool LevelSelectScreen::isDone(int *return_value)
+bool LevelSelectScreen::isDone(s32 *return_value)
 {
     if (Pad[0].X.Triggered != 0 || Pad[0].Start.Triggered != 0)
     {
         Pad[0].Start.Triggered = 0;
         Pad[0].X.Triggered = 0;
-        int sel = SelectedLevel;
-        signed char field = Levels[sel].STR;
-        if (field != -27)
+        s32 sel = SelectedLevel;
+        s8 movie = Levels[sel].STR;
+        if (movie != MarseillePreview)
         {
             SFX_PlayX(146, 0x2000, 0);
             return false;
@@ -526,9 +437,6 @@ bool LevelSelectScreen::isDone(int *return_value)
  *
  * Player two's element also shows the versus graphic beside the portrait.
  *
- * Address:   0x800805E0
- * SkaterNameScreenElement::SkaterNameScreenElement(bool, int, int, int, int)
- *
  * @param secondPlayer  True to show the second player's skater.
  * @param homeX  X the element eases toward and rests at.
  * @param homeY  Y the element eases toward and rests at.
@@ -537,7 +445,7 @@ bool LevelSelectScreen::isDone(int *return_value)
  */
 SkaterNameScreenElement::SkaterNameScreenElement(
     bool secondPlayer,
-    int homeX, int homeY, int screenX, int screenY)
+    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     Font *font = &mFont;
@@ -587,9 +495,6 @@ SkaterNameScreenElement::SkaterNameScreenElement(
 
 /**
  * Destroy the skater portrait and name; the element list releases both.
- *
- * Address:   0x800808D8
- * SkaterNameScreenElement::~SkaterNameScreenElement()
  */
 SkaterNameScreenElement::~SkaterNameScreenElement()
 {
@@ -602,16 +507,13 @@ SkaterNameScreenElement::~SkaterNameScreenElement()
  * Also resets MikeCamera's rotation and position, sets the fogging parameters
  * and initialises the 3D renderer.
  *
- * Address:   0x8008093C
- * GlobeScreenElement::GlobeScreenElement(int, int, int, int)
- *
  * @param homeX  X the element eases toward and rests at.
  * @param homeY  Y the element eases toward and rests at.
  * @param screenX  X the element starts at, or -1 to start at homeX.
  * @param screenY  Y the element starts at, or -1 to start at homeY.
  */
 GlobeScreenElement::GlobeScreenElement(
-    int homeX, int homeY, int screenX, int screenY)
+    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY)
 {
 
@@ -643,7 +545,7 @@ GlobeScreenElement::GlobeScreenElement(
     TransMatrix(
         &MikeCamera->Transform,
         &MikeCamera->Position);
-    M3dInit_SetFoggingParams(10, 6000, 0x800);
+    M3dInit_SetFoggingParams(10, M3dDefaultFogMinimum, M3dDefaultFogRange);
     M3dInit_InitAtStart();
 
     Sprite2 *crosshair = new Sprite2(
@@ -653,7 +555,7 @@ GlobeScreenElement::GlobeScreenElement(
     crosshair->JustX = 1;
     mpCrosshair->JustY = 1;
 
-    int level = SelectedLevel;
+    s32 level = SelectedLevel;
     mGlobeRot = Levels[level].map_loc[0];
     mCrossY = Levels[level].map_loc[1];
     SetLevel(level);
@@ -661,9 +563,6 @@ GlobeScreenElement::GlobeScreenElement(
 
 /**
  * Clear the globe model's region and release the crosshair sprite.
- *
- * Address:   0x80080AB0
- * GlobeScreenElement::~GlobeScreenElement()
  */
 GlobeScreenElement::~GlobeScreenElement()
 {
@@ -675,14 +574,11 @@ GlobeScreenElement::~GlobeScreenElement()
 
 /**
  * Ease the globe rotation and crosshair toward their selected-level targets.
- *
- * Address:   0x80080B58
- * GlobeScreenElement::update(void)
  */
 void GlobeScreenElement::update()
 {
     enum { FullTurn = 4096, HalfTurn = FullTurn / 2 };
-    int diff = mTargetGlobeRot - mGlobeRot;
+    s32 diff = mTargetGlobeRot - mGlobeRot;
 
     mGlobeItem.Angles.vy = mGlobeRot;
 
@@ -702,7 +598,7 @@ void GlobeScreenElement::update()
         mGlobeRot = mTargetGlobeRot;
     }
 
-    int currentRotation = mGlobeRot + (diff >> 2);
+    s32 currentRotation = mGlobeRot + (diff >> 2);
     mGlobeRot = currentRotation;
     if (currentRotation < 0)
     {
@@ -717,15 +613,15 @@ void GlobeScreenElement::update()
         mTargetGlobeRot = mTargetGlobeRot - FullTurn;
     }
 
-    int crossY = mCrossY;
-    int targetCrossY = mTargetCrossY;
-    int crossDelta = targetCrossY - crossY;
+    s32 crossY = mCrossY;
+    s32 targetCrossY = mTargetCrossY;
+    s32 crossDelta = targetCrossY - crossY;
     if (crossDelta >= -3 && crossDelta <= 3)
     {
         mCrossY = targetCrossY;
         crossY = targetCrossY;
     }
-    int crossStep = crossDelta >> 2;
+    s32 crossStep = crossDelta >> 2;
     mCrossY = crossY + crossStep;
     ScreenElement::update();
 }
@@ -734,49 +630,43 @@ void GlobeScreenElement::update()
  * Render the globe into a 130 by 80 viewport centred on the element, then draw
  * the crosshair at its current height.
  *
- * Address:   0x80080C54
- * GlobeScreenElement::draw(int, int)
- *
  * @param x  X offset added to the element's screen position.
  * @param y  Y offset added to the element's screen position.
  */
-void GlobeScreenElement::draw(int x, int y)
+void GlobeScreenElement::draw(s32 x, s32 y)
 {
     SViewport *vp = pViewport;
 
-    Uint16 cx1 = LevelSelect_LowHalf(mScreenX);
-    vp->xL = (Sint16)(cx1 + x - 65);
+    u16 cx1 = LevelSelect_LowHalf(mScreenX);
+    vp->xL = (s16)(cx1 + x - 65);
 
-    Uint16 cy1 = LevelSelect_LowHalf(mScreenY);
-    vp->yT = (Sint16)(cy1 + y - 40);
+    u16 cy1 = LevelSelect_LowHalf(mScreenY);
+    vp->yT = (s16)(cy1 + y - 40);
 
-    Uint16 cx2 = LevelSelect_LowHalf(mScreenX);
-    vp->xR = (Sint16)(cx2 + x + 65);
+    u16 cx2 = LevelSelect_LowHalf(mScreenX);
+    vp->xR = (s16)(cx2 + x + 65);
 
-    Uint16 cy2 = LevelSelect_LowHalf(mScreenY);
+    u16 cy2 = LevelSelect_LowHalf(mScreenY);
     SDoubleBuffer *db = pDoubleBuffer;
-    vp->yB = (Sint16)(cy2 + y + 40);
+    vp->yB = (s16)(cy2 + y + 40);
 
-    unsigned int *ot = db->OrderingTable;
+    u32 *ot = db->OrderingTable;
     M3d_RenderSetup(MikeCamera, vp, ot);
     M3d_Render(&mGlobeItem);
     M3d_RenderCleanup();
     Sprite2 *obj = mpCrosshair;
-    int a1 = mScreenX;
-    int a2 = mScreenY;
-    int crossY = mCrossY;
+    s32 a1 = mScreenX;
+    s32 a2 = mScreenY;
+    s32 crossY = mCrossY;
     obj->draw(a1 + x, a2 + crossY + y, 0);
 }
 
 /**
  * Set the globe's target rotation and crosshair Y from the level's map location.
  *
- * Address:   0x80080D2C
- * GlobeScreenElement::SetLevel(int)
- *
  * @param level Level whose globe rotation and crosshair target should be used.
  */
-void GlobeScreenElement::SetLevel(int level)
+void GlobeScreenElement::SetLevel(s32 level)
 {
     mTargetGlobeRot = Levels[level].map_loc[0];
     mTargetCrossY = Levels[level].map_loc[1];
@@ -788,15 +678,12 @@ void GlobeScreenElement::SetLevel(int level)
  * The park name is right-justified and the city name left-justified; both
  * start off screen and slide in to show the highlighted level.
  *
- * Address:   0x80080D64
- * LevelNameScreenElement::LevelNameScreenElement(int, int, int, int)
- *
  * @param homeX  X the element eases toward and rests at.
  * @param homeY  Y the element eases toward and rests at.
  * @param screenX  X the element starts at, or -1 to start at homeX.
  * @param screenY  Y the element starts at, or -1 to start at homeY.
  */
-LevelNameScreenElement::LevelNameScreenElement(int homeX, int homeY, int screenX, int screenY)
+LevelNameScreenElement::LevelNameScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElementList(homeX, homeY, screenX, screenY)
 {
 
@@ -835,9 +722,6 @@ LevelNameScreenElement::LevelNameScreenElement(int homeX, int homeY, int screenX
 
 /**
  * Destroy the level-name element; the element list releases both labels.
- *
- * Address:   0x80080F88
- * LevelNameScreenElement::~LevelNameScreenElement()
  */
 LevelNameScreenElement::~LevelNameScreenElement()
 {
@@ -851,12 +735,9 @@ LevelNameScreenElement::~LevelNameScreenElement()
  * back to their off-screen home X positions (-262 and 522); update shows the
  * new names once both labels are home.
  *
- * Address:   0x80080FF8
- * LevelNameScreenElement::SetLevel(int)
- *
  * @param level Level whose park/city labels should be displayed.
  */
-void LevelNameScreenElement::SetLevel(int level)
+void LevelNameScreenElement::SetLevel(s32 level)
 {
     mTargetLevel = level;
     mState = 2;
@@ -871,9 +752,6 @@ void LevelNameScreenElement::SetLevel(int level)
  * sets the new park and city names, gives the labels homes mSpacing apart
  * either side of the element, and moves the element so that the park name
  * starts at the element's original X. State 1 is idle.
- *
- * Address:   0x80081020
- * LevelNameScreenElement::update(void)
  */
 void LevelNameScreenElement::update()
 {
@@ -891,8 +769,8 @@ void LevelNameScreenElement::update()
 
         {
             TextScreenElement *park = mpPark;
-            int width = park->width();
-            int homeX = mOriginalHomeX + width + (mSpacing >> 1);
+            s32 width = park->width();
+            s32 homeX = mOriginalHomeX + width + (mSpacing >> 1);
             mState = 1;
             mHomeX = homeX;
             mScreenX = homeX;
@@ -914,9 +792,6 @@ void LevelNameScreenElement::update()
 /**
  * Construct a sliding text label for a park or city name.
  *
- * Address:   0x80081174
- * NameScreenElement::NameScreenElement(char *, Font *, int, int, int, int)
- *
  * @param pString  Text to show.
  * @param pFont  Font the text is drawn with.
  * @param homeX  X the label eases toward and rests at.
@@ -926,16 +801,13 @@ void LevelNameScreenElement::update()
  */
 NameScreenElement::NameScreenElement(
     char *pString, Font *pFont,
-    int homeX, int homeY, int screenX, int screenY)
+    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : TextScreenElement(pString, pFont, homeX, homeY, screenX, screenY)
 {
 }
 
 /**
  * Destroy the name label; it has no cleanup of its own.
- *
- * Address:   0x800811C0
- * NameScreenElement::~NameScreenElement()
  */
 NameScreenElement::~NameScreenElement()
 {
@@ -947,14 +819,11 @@ NameScreenElement::~NameScreenElement()
  * home within one pixel, and record whether it is home.
  *
  * While mDelay is positive it only counts the delay down.
- *
- * Address:   0x80081214
- * NameScreenElement::update(void)
  */
 void NameScreenElement::update()
 {
-    int distX;
-    int distY;
+    s32 distX;
+    s32 distY;
 
     if (0 < mDelay)
     {
@@ -963,24 +832,24 @@ void NameScreenElement::update()
     }
 
     distX = mHomeX - mScreenX;
-    if ((unsigned int)(distX + 1) < 3)
+    if (distX >= -1 && distX <= 1)
     {
         mScreenX = mHomeX;
     }
     else
     {
-        int add = distX >> 1;
+        s32 add = distX >> 1;
         mScreenX += add;
     }
 
     distY = mHomeY - mScreenY;
-    if ((unsigned int)(distY + 1) < 3)
+    if (distY >= -1 && distY <= 1)
     {
         mScreenY = mHomeY;
     }
     else
     {
-        int add = distY >> 1;
+        s32 add = distY >> 1;
         mScreenY += add;
     }
 
@@ -1001,15 +870,12 @@ void NameScreenElement::update()
  * s2win5.bmp window sprite, reserves a 176 by 48 VRAM area for the video, and
  * builds the textured quad that shows it.
  *
- * Address:   0x800812C4
- * VideoScreenElement::VideoScreenElement(int, int, int, int)
- *
  * @param homeX  X the element eases toward and rests at.
  * @param homeY  Y the element eases toward and rests at.
  * @param screenX  X the element starts at, or -1 to start at homeX.
  * @param screenY  Y the element starts at, or -1 to start at homeY.
  */
-VideoScreenElement::VideoScreenElement(int homeX, int homeY, int screenX, int screenY)
+VideoScreenElement::VideoScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElementList(homeX, homeY, screenX, screenY)
 {
 
@@ -1046,32 +912,32 @@ VideoScreenElement::VideoScreenElement(int homeX, int homeY, int screenX, int sc
         mVideoPoly->b0 = 128;
         mVideoPoly->u0 = mVideoVramX & 0x3F;
         mVideoPoly->v0 = mVideoVramY;
-        mVideoPoly->u1 = (Uint8)(mVideoW +
+        mVideoPoly->u1 = (u8)(mVideoW +
                               (mVideoVramX & 0x3F));
         mVideoPoly->v1 = mVideoVramY;
         mVideoPoly->u2 = mVideoVramX & 0x3F;
         {
-            Uint8 videoY = mVideoVramY;
-            Uint8 videoH = mVideoH;
-            mVideoPoly->v2 = (Uint8)(videoH + videoY);
+            u8 videoY = mVideoVramY;
+            u8 videoH = mVideoH;
+            mVideoPoly->v2 = (u8)(videoH + videoY);
         }
-        mVideoPoly->u3 = (Uint8)(mVideoW +
+        mVideoPoly->u3 = (u8)(mVideoW +
                               (mVideoVramX & 0x3F));
         {
-            Uint8 videoY = mVideoVramY;
-            Uint8 videoH = mVideoH;
-            mVideoPoly->v3 = (Uint8)(videoH + videoY);
+            u8 videoY = mVideoVramY;
+            u8 videoH = mVideoH;
+            mVideoPoly->v3 = (u8)(videoH + videoY);
         }
 
-        mVideoPoly->code = (Uint8)(mVideoPoly->code & 0xFD);
-        mVideoPoly->code = (Uint8)(mVideoPoly->code & 0xFE);
+        mVideoPoly->code = (u8)(mVideoPoly->code & 0xFD);
+        mVideoPoly->code = (u8)(mVideoPoly->code & 0xFE);
 
-        Uint8 *videoBytes = (Uint8 *)mVideoPoly;
-        int level = SelectedLevel;
-        int tpage = (mVideoVramY & 0x100) >> 4;
-        int xPage = ((mVideoVramX & 0x3FF) >> 6) | 0x100;
+        u8 *videoBytes = (u8 *)mVideoPoly;
+        s32 level = SelectedLevel;
+        s32 tpage = (mVideoVramY & 0x100) >> 4;
+        s32 xPage = ((mVideoVramX & 0x3FF) >> 6) | 0x100;
         tpage |= xPage;
-        tpage |= ((Uint16)mVideoVramY & 0x200) << 2;
+        tpage |= ((u16)mVideoVramY & 0x200) << 2;
         ((POLY_FT4 *)videoBytes)->tpage = tpage;
 
         mLevel = level;
@@ -1086,9 +952,6 @@ VideoScreenElement::VideoScreenElement(int homeX, int homeY, int screenX, int sc
 
 /**
  * Release the still images, the video quad and the video's VRAM area.
- *
- * Address:   0x80081548
- * VideoScreenElement::~VideoScreenElement()
  */
 VideoScreenElement::~VideoScreenElement()
 {
@@ -1103,45 +966,41 @@ VideoScreenElement::~VideoScreenElement()
  * Draw the level preview video quad or placeholder sprite, copy the ready
  * frame into VRAM, then draw child elements.
  *
- * Address:   0x80081604
- * VideoScreenElement::draw(int, int)
- *
  * @param x  X offset added to the element's screen position.
  * @param y  Y offset added to the element's screen position.
  */
-void VideoScreenElement::draw(int x, int y)
+void VideoScreenElement::draw(s32 x, s32 y)
 {
-    int video_x = mScreenX + x + mVideoOffsX;
-    int video_y = mScreenY + y + mVideoOffsY;
+    s32 video_x = mScreenX + x + mVideoOffsX;
+    s32 video_y = mScreenY + y + mVideoOffsY;
 
-    if ((unsigned int)(mState - 3) < 2)
+    if (mState == 3 || mState == 4)
     {
         SDoubleBuffer *db = pDoubleBuffer;
         mVideoPoly->x0 = video_x;
         mVideoPoly->y0 = video_y;
-        mVideoPoly->x1 = (Sint16)(mVideoW + video_x);
+        mVideoPoly->x1 = (s16)(mVideoW + video_x);
         mVideoPoly->y1 = video_y;
         mVideoPoly->x2 = video_x;
-        mVideoPoly->y2 = (Sint16)(mVideoH + video_y);
-        mVideoPoly->x3 = (Sint16)(mVideoW + video_x);
-        mVideoPoly->y3 = (Sint16)(mVideoH + video_y);
+        mVideoPoly->y2 = (s16)(mVideoH + video_y);
+        mVideoPoly->x3 = (s16)(mVideoW + video_x);
+        mVideoPoly->y3 = (s16)(mVideoH + video_y);
 
-        unsigned int *panelOT = db->PanelOT;
+        u32 *panelOT = db->PanelOT;
         mVideoPoly->tag =
             (mVideoPoly->tag & 0xFF000000) | (*panelOT & 0x00FFFFFF);
-        unsigned int *panelOT2 = db->PanelOT;
+        u32 *panelOT2 = db->PanelOT;
         *panelOT2 =
             (*panelOT2 & 0xFF000000) |
-            ((unsigned int)mVideoPoly & 0x00FFFFFF);
+            ((u32)mVideoPoly & 0x00FFFFFF);
     }
     else
     {
         SLevel *table = Levels;
-        int level = mLevel;
+        s32 level = mLevel;
         SLevel *entry = &table[level];
-        signed char movie = entry->STR;
-        typedef void (*DrawFunction)(Sprite2 *, int, int, int);
-        if (movie == -27)
+        s8 movie = entry->STR;
+        if (movie == MarseillePreview)
         {
             Sprite2 *sprite = mVideoSprite[0];
             sprite->draw(video_x, video_y, 0);
@@ -1160,12 +1019,12 @@ void VideoScreenElement::draw(int x, int y)
             RECT r;
             SDoubleBuffer *db = pDoubleBuffer;
             r.x = video_x;
-            Uint16 videoW = mVideoW;
-            Uint16 videoH = mVideoH;
-            Uint16 topY = db->Top;
+            u16 videoW = mVideoW;
+            u16 videoH = mVideoH;
+            u16 topY = db->Top;
             r.w = videoW;
             r.h = videoH;
-            r.y = (Sint16)(topY + video_y);
+            r.y = (s16)(topY + video_y);
             MoveImage(
                 &r, mVideoVramX, mVideoVramY);
             mState = 3;
@@ -1178,9 +1037,6 @@ void VideoScreenElement::draw(int x, int y)
 /**
  * Advance the level-preview state machine: wait for the preload spooler,
  * start, sync and stop FMV playback, and swap levels.
- *
- * Address:   0x80081804
- * VideoScreenElement::update(void)
  */
 void VideoScreenElement::update()
 {
@@ -1188,7 +1044,7 @@ void VideoScreenElement::update()
     {
     case 0:
     {
-        int count = mCount;
+        s32 count = mCount;
         if (count != 0)
         {
             count--;
@@ -1206,15 +1062,15 @@ void VideoScreenElement::update()
     }
     case 1:
     {
-        int level = mLevel;
+        s32 level = mLevel;
         SLevel *table = Levels;
-        signed char movie = table[level].STR;
+        s8 movie = table[level].STR;
         if (movie != 0)
         {
             GameFMV_SetStartTrack(movie);
-            int videoX = (Uint16)mVideoVramX;
-            int videoW = (Uint16)mVideoW;
-            int videoY = (Uint16)mVideoVramY;
+            s32 videoX = (u16)mVideoVramX;
+            s32 videoW = (u16)mVideoW;
+            s32 videoY = (u16)mVideoVramY;
             GameFMV_StartX = videoX;
             GameFMV_EndX = videoX + videoW;
             GameFMV_StartY = videoY;
@@ -1236,14 +1092,14 @@ void VideoScreenElement::update()
         break;
     case 4:
     {
-        int level = mLevel;
+        s32 level = mLevel;
         SLevel *table = Levels;
-        signed char movie = table[level].STR;
+        s8 movie = table[level].STR;
         if (movie != 0)
         {
             GameFMV_StopFMV();
         }
-        int newLevel = mNewLevel;
+        s32 newLevel = mNewLevel;
         mNewLevel = -1;
         mState = 1;
         mLevel = newLevel;
@@ -1256,12 +1112,9 @@ void VideoScreenElement::update()
 /**
  * Queue a new level preview.
  *
- * Address:   0x80081998
- * VideoScreenElement::SetLevel(int)
- *
  * @param level Level whose preview should be queued.
  */
-void VideoScreenElement::SetLevel(int level)
+void VideoScreenElement::SetLevel(s32 level)
 {
     mNewLevel = level;
 }
@@ -1275,40 +1128,36 @@ void VideoScreenElement::SetLevel(int level)
  * the spooler in the order Spooler::OrderHelper gives for the highlighted
  * level.
  *
- * Address:   0x800819A0
- * GoalScreenElement::GoalScreenElement(int, int, int, int)
- *
  * @param homeX  X the element eases toward and rests at.
  * @param homeY  Y the element eases toward and rests at.
  * @param screenX  X the element starts at, or -1 to start at homeX.
  * @param screenY  Y the element starts at, or -1 to start at homeY.
  */
-GoalScreenElement::GoalScreenElement(int homeX, int homeY, int screenX, int screenY)
+GoalScreenElement::GoalScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY)
 {
 
-    unsigned int size = FileIO_Open(
+    u32 size = FileIO_Open(
         "s2levl00.bmp");
-    unsigned char *bmpBuf = (unsigned char *)Mem_New(size, 1, 1);
+    u8 *bmpBuf = (u8 *)Mem_New(size, 1, 1);
     FileIO_Load(bmpBuf);
     FileIO_Sync();
 
     {
-        int i = 0;
-        do
+        s32 i;
+        for (i = 0; i < LevelSelectLevelCount; i++)
         {
             Sprite2 *sprite = new Sprite2(bmpBuf, 0, 0, 0);
             mpSprite[i] = sprite;
             mpSprite[i]->JustX = 1;
             mpSprite[i]->JustY = 1;
-            i++;
-        } while (i < LevelSelectLevelCount);
+        }
     }
 
     Mem_Delete(bmpBuf);
 
-    int i = 0;
-    int level = SelectedLevel;
+    s32 i = 0;
+    s32 level = SelectedLevel;
     mLevel = level;
     mpSprite[level]->pack();
     mW = mpSprite[mLevel]->screenWidth();
@@ -1321,13 +1170,13 @@ GoalScreenElement::GoalScreenElement(int homeX, int homeY, int screenX, int scre
 
     Spooler::SpoolMgr->Reset();
 
-    int order[LevelSelectLevelCount];
+    s32 order[LevelSelectLevelCount];
     Spooler::OrderHelper(order, 8, SelectedLevel);
 
     char name[16];
     do
     {
-        int num = order[i];
+        s32 num = order[i];
         sprintf(name,
                 "s2levl0%d.bmp",
                 num % 9 + 1);
@@ -1340,13 +1189,10 @@ GoalScreenElement::GoalScreenElement(int homeX, int homeY, int screenX, int scre
 
 /**
  * Destroy goal sprites and reset the front-end preload spooler.
- *
- * Address:   0x80081BB4
- * GoalScreenElement::~GoalScreenElement()
  */
 GoalScreenElement::~GoalScreenElement()
 {
-    int i = 0;
+    s32 i = 0;
     Sprite2 **ptr = mpSprite;
     do
     {
@@ -1361,19 +1207,16 @@ GoalScreenElement::~GoalScreenElement()
 /**
  * Poll the eight goal-image spools, install completed sprite data, and advance
  * the outgoing-goal scale/slide state machine.
- *
- * Address:   0x80081C6C
- * GoalScreenElement::update(void)
  */
 void GoalScreenElement::update()
 {
     Spooler::SpoolMgr->Update();
 
-    for (int i = 0; i < LevelSelectLevelCount; i++)
+    for (s32 i = 0; i < LevelSelectLevelCount; i++)
     {
         if (Spooler::SpoolMgr->IsFileLoaded(mSpoolID[i]))
         {
-            unsigned char *theData = (unsigned char *)Spooler::SpoolMgr->GetFile(mSpoolID[i]);
+            u8 *theData = (u8 *)Spooler::SpoolMgr->GetFile(mSpoolID[i]);
             Sprite2 *sprite = mpSprite[i];
             sprite->setData(theData);
             Mem_Delete(theData);
@@ -1385,8 +1228,8 @@ void GoalScreenElement::update()
     case 0:
         if (mTargetLevel != -1)
         {
-            int newLevel = mTargetLevel;
-            int oldLevel = mLevel;
+            s32 newLevel = mTargetLevel;
+            s32 oldLevel = mLevel;
             mLevel = newLevel;
             mTargetLevel = -1;
             mLastLevel = oldLevel;
@@ -1401,7 +1244,7 @@ void GoalScreenElement::update()
     {
         mpSprite[mLastLevel]->Scale += 400;
 
-        int scale_offs = ((mpSprite[mLastLevel]->Scale * mW) >> 13)
+        s32 scale_offs = ((mpSprite[mLastLevel]->Scale * mW) >> 13)
             + (mW >> 1);
         mLeavingX += mLeavingDir;
 
@@ -1446,41 +1289,38 @@ void GoalScreenElement::update()
  * The clipping box is set to 512 by 256 from the screen origin before the
  * images and to the element's own mW by mH area after them.
  *
- * Address:   0x80081EC8
- * GoalScreenElement::draw(int, int)
- *
  * @param x  X offset added to the element's screen position.
  * @param y  Y offset added to the element's screen position.
  */
-void GoalScreenElement::draw(int x, int y)
+void GoalScreenElement::draw(s32 x, s32 y)
 {
     SetClippingBox2(0, 0, 512, 256);
     if (mState == 1)
     {
-        int sx = mScreenX;
-        int offsetX = mGoalOffsX;
-        int offsetX2 = mLeavingX;
-        int idx = mLastLevel;
-        int sy = mScreenY;
+        s32 sx = mScreenX;
+        s32 offsetX = mGoalOffsX;
+        s32 offsetX2 = mLeavingX;
+        s32 idx = mLastLevel;
+        s32 sy = mScreenY;
         sx = sx + x + offsetX + offsetX2;
         Sprite2 *item = mpSprite[idx];
-        int offsetY = mGoalOffsY;
+        s32 offsetY = mGoalOffsY;
         sy = sy + y + offsetY;
         item->draw(sx, sy, 0);
     }
-    int sx2 = mScreenX;
-    int offsetX3 = mGoalOffsX;
-    int idx3 = mLevel;
-    int sy2 = mScreenY;
+    s32 sx2 = mScreenX;
+    s32 offsetX3 = mGoalOffsX;
+    s32 idx3 = mLevel;
+    s32 sy2 = mScreenY;
     sx2 = sx2 + x + offsetX3;
     Sprite2 *item2 = mpSprite[idx3];
-    int offsetY2 = mGoalOffsY;
+    s32 offsetY2 = mGoalOffsY;
     sy2 = sy2 + y + offsetY2;
     item2->draw(sx2, sy2, 0);
-    int clipW = mW;
-    int clipH = mH;
-    int cx = mScreenX;
-    int cy = mScreenY;
+    s32 clipW = mW;
+    s32 clipH = mH;
+    s32 cx = mScreenX;
+    s32 cy = mScreenY;
     SetClippingBox2(cx + x, cy + y, clipW, clipH);
 }
 
@@ -1488,13 +1328,10 @@ void GoalScreenElement::draw(int x, int y)
  * Queue a change to another level's goal image; does nothing when level is
  * already current.
  *
- * Address:   0x80081FCC
- * GoalScreenElement::SetLevel(int, int)
- *
  * @param level Level whose goal list should replace the current one.
  * @param dir  Direction the outgoing image slides: 1 to the right, 0 to the left.
  */
-void GoalScreenElement::SetLevel(int level, int dir)
+void GoalScreenElement::SetLevel(s32 level, s32 dir)
 {
     if (level != mLevel)
     {

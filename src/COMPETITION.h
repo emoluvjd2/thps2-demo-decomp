@@ -1,6 +1,7 @@
 #ifndef COMPETITION_H
 #define COMPETITION_H
 
+#include "TYPES.h"
 #include "FRONT.h"
 
 struct CCompetition;
@@ -27,13 +28,13 @@ void Competition_LadderDisplay(void);
 void Competition_FullyDisplayLadder(void);
 
 /** Run the win/lose screen; once Activated, set Status to the next state. */
-void Competition_WinLoseLogic(EPausedStatus &Status, int &Activated);
+void Competition_WinLoseLogic(EPausedStatus &Status, s32 &Activated);
 
 /** Rank the entrants, award the player's medal and draw the result. */
 void Competition_WinLoseDisplay(void);
 
 /** Run the ending medal screen; once Activated, set Status to the next state. */
-void Competition_EndGameLogic(EPausedStatus &Status, int &Activated);
+void Competition_EndGameLogic(EPausedStatus &Status, s32 &Activated);
 
 /** Draw the end-of-competition message and the player's three medals. */
 void Competition_EndGameDisplay(void);

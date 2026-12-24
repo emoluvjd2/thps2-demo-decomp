@@ -1,80 +1,83 @@
 // BLOOD.cpp -- Per-skater blood-particle manager
-// Object: BLOOD.CPP, text 0x8006B56C-0x8006B680
 
-#include "BIT.h"
+#include "TYPES.h"
 #include "BLOOD.h"
-
-// Functions
+#include "CBRUCE.h"
+#include "MODELDATA.h"
+#include "BIT.h"
+#include "CFLATBIT.h"
+#include "M3DUTILS.h"
+#include "SKATERHOOKS.h"
 
 /**
  * Initialize an empty blood-particle manager.
- *
- * Address:   0x8006B56C
- * Blood::Blood(void)
  */
 Blood::Blood() {
-    int i = 0;
-    CBit **ptr = mBloodStack;
-    do {
-        *ptr = 0;
-        i++;
-        ptr++;
-    } while (i < Blood::Capacity);
+    for (s32 i = 0; i < Capacity; ++i) {
+        mBloodStack[i] = 0;
+    }
     mBloodCount = 0;
-    mAge = Blood::InitialAge;
+    mAge = InitialAge;
 }
-
 
 /**
  * Destroy the manager, deleting its live blood particles.
- *
- * Address:   0x8006B5A4
- * Blood::~Blood()
  */
 Blood::~Blood() {
     Reset();
 }
 
-
 /**
  * Delete every live blood particle, empty its slot, and clear the particle
  * count and age.
- *
- * Address:   0x8006B5F4
- * Blood::Reset(void)
  */
 void Blood::Reset() {
-    int i = 0;
-    if (0 < mBloodCount) {
-        CBit **p = mBloodStack;
-        do {
-            CBit *bit = *p;
-            if (bit != 0) {
-                delete bit;
-            }
-            *p++ = 0;
-            i++;
-        } while (i < mBloodCount);
+    for (s32 i = 0; i < mBloodCount; ++i) {
+        delete mBloodStack[i];
+        mBloodStack[i] = 0;
     }
     mBloodCount = 0;
     mAge = 0;
 }
 
-
 /**
- * Per-frame blood update for a skater. It does nothing: the spark vectors and
- * hook it declares are never used, and it returns immediately.
+ * Spray blood from the skater. The demo returns before doing any work.
  *
- * Address:   0x8006B680
- * Blood::Update(CBruce *)
+ * No known build runs the code after the return. Its locals, block structure
+ * and animation name are the demo's own. The statements are inferred from
+ * Dust::Update and CBruce::BloodSplat, which use the same kinds of locals.
  *
  * @param pBruce  Skater that owns this blood manager.
  */
 void Blood::Update(CBruce *pBruce) {
-    CSVector traj;
-    CSVector cone;
-    CVector SparkPos;
-    CVector tempVector;
-    SHook hook;
     return;
+
+    // Carry the live blood along with the skater.
+    for (s32 i = 0; i < mBloodCount; ++i) {
+        CBit *pBit = mBloodStack[i];
+        pBit->mPos.vx += pBruce->mVel.vx;
+        pBit->mPos.vz += pBruce->mVel.vz;
+    }
+
+    CSVector traj(-1024, 0, 0);
+    CSVector cone(1200, 800, 0);
+    CVector SparkPos(0, 0, 0);
+    Bit_SetSparkTrajectory(traj);
+    Bit_SetSparkTrajectoryCone(cone);
+
+    if (mBloodCount < Capacity) {
+        CVector tempVector(0, 0, 0);
+        SHook hook;
+        hook.Offset.vx = tempVector.vx;
+        hook.Offset.vy = tempVector.vy;
+        hook.Offset.vz = tempVector.vz;
+        hook.Part = SkaterHeadHook;
+        M3dUtils_GetDynamicHookPosition(
+            (VECTOR *)&SparkPos, pBruce, &hook);
+
+        CFlatBit *pBlood = new CFlatBit();
+        pBlood->mPos = SparkPos;
+        pBlood->SetAnim("font");
+        mBloodStack[mBloodCount++] = pBlood;
+    }
 }

@@ -2,19 +2,19 @@
 #ifndef CPOLYLINE_INC_H
 #define CPOLYLINE_INC_H
 
+#include "TYPES.h"
 #include "CBIT.h"
-
-struct SLineSeg;
+#include "SLINESEG.h"
 
 /** Flat-colour line segments carried by the transient-bit system. */
 struct CPolyLine : CBit {
-    unsigned char mForcedPriority;
-    int mNumSegs;
-    struct SLineSeg *mSegs;
+    u8 mForcedPriority;
+    s32 mNumSegs;
+    SLineSeg *mSegs;
     struct CVector mStart;
 
     /** Allocate and initialize a line-segment array. */
-    CPolyLine(int numSegments);
+    CPolyLine(s32 numSegments);
     /** Release the line-segment array and detach this effect. */
     virtual ~CPolyLine();
     /** Enable semitransparency on every packed segment command. */

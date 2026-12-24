@@ -1,13 +1,14 @@
 #ifndef TEXTEFFECT_INC_H
 #define TEXTEFFECT_INC_H
 
-#include "globals.h"
+#include "TYPES.h"
+#include "CCLASS.h"
 
 struct Font;
 
 /** Base state and non-pure operations shared by all font text effects. */
 struct TextEffect : CClass {
-    int mEnabled;
+    s32 mEnabled;
 
     /** Construct a disabled text effect. */
     TextEffect();
@@ -28,17 +29,17 @@ struct TextEffect : CClass {
     virtual void update() = 0;
 
     /** Apply the effect's screen-position adjustment. */
-    virtual void getScreenPos(int *pX, int *pY);
+    virtual void getScreenPos(s32 *pX, s32 *pY);
 
     /** Apply the effect's color adjustment. */
-    virtual void getColor(unsigned char *pR, unsigned char *pG,
-                          unsigned char *pB);
+    virtual void getColor(u8 *pR, u8 *pG,
+                          u8 *pB);
 
     /** Report whether the effect has finished. */
-    virtual int handleComplete() = 0;
+    virtual s32 handleComplete() = 0;
 
     /** Run the effect after drawing one character. */
-    virtual void PostEffect(int oldX, int oldY, int screenX, int screenY);
+    virtual void PostEffect(s32 oldX, s32 oldY, s32 screenX, s32 screenY);
 
     /** Disable the effect. */
     void disable();

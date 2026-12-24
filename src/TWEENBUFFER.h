@@ -3,7 +3,7 @@
 #ifndef TWEENBUFFER_INC_H
 #define TWEENBUFFER_INC_H
 
-struct SMatrix;
+#include "SCENE.h"
 
 enum { M3DUTILS_MAX_TWEEN_PARTS = 30 };
 

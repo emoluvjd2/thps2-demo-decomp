@@ -1,7 +1,7 @@
 // TRIG.cpp -- Level triggers: TRG file loading and parsing, command points,
 // restart points and command-list execution
-// Object: TRIG.CPP, text 0x80045704-0x80048330
 
+#include "TYPES.h"
 #include "globals.h"
 #include "CITEM.h"
 #include <STDDEF.H>
@@ -14,7 +14,6 @@
 #include "MECH.h"
 #include "M3D.h"
 #include "TRIGSTATE.h"
-#include "TOTALCOMMANDPOINTMEMORY.h"
 #include "CURRENTOBJFILE.h"
 #include "CAMERALIST.h"
 #include "CURRENTGAMELEVEL.h"
@@ -37,6 +36,7 @@
 #include "CPANELDATA.h"
 #include "CBRUCE.h"
 #include "TRIG.h"
+#include "TRIGNODE.h"
 #include "TRIGOBJECT.h"
 #include "SFX.h"
 #include "OB.h"
@@ -61,43 +61,31 @@
 // ExecuteCommandList external functions
 #include "FRONT.h"
 #include <STDIO.H>
-#include "DB.h"
+#include "DBAPI.h"
 
 /**
  * A command point: the command list run when a skater touches an environment
  * model, linked into its checksum's hash chain and the command-point list.
  */
 struct SCommandPoint {
-    unsigned short *pCommands;
-    unsigned char Collision;
-    unsigned char Executed;
-    unsigned char NumPulsesSet;
-    unsigned char PulsesReceived;
-    unsigned short NumPulses;
-    unsigned short NodeIndex;
-    unsigned int Checksum;
+    u16 *pCommands;
+    u8 Collision;
+    u8 Executed;
+    u8 NumPulsesSet;
+    u8 PulsesReceived;
+    u16 NumPulses;
+    u16 NodeIndex;
+    u32 Checksum;
     struct SCommandPoint *pNextSimilar;
     struct SCommandPoint *pNext;
 };
 
-/** Node identifiers in the compiled trigger stream. */
-enum TriggerNodeType {
-    ObjectNode = 1,
-    PowerUpNode = 5,
-    CommandPointNode = 6,
-    SeedableObjectNode = 7,
-    RestartTriggerNode = 8,
-    CameraPointNode = 13,
-    LightNode = 500,
-    TriggeredLightNode = 501
-};
-
 /** Serialized size of a background checksum followed by angular velocity. */
-static const int BackgroundCommandPayloadSize =
-    sizeof(Uint32) + sizeof(CSVector);
+static const s32 BackgroundCommandPayloadSize =
+    sizeof(u32) + sizeof(CSVector);
 
 /** Serialized size of a gap checksum followed by the gap type. */
-static const int GapCommandPayloadSize = sizeof(Uint32) + sizeof(Uint16);
+static const s32 GapCommandPayloadSize = sizeof(u32) + sizeof(u16);
 
 /** Gap definitions and score/name metadata used by trigger command 0xC9. */
 SGapTrick GapTricks[304] = {
@@ -412,38 +400,33 @@ char *HorseRestarts[20] = {0};
 char *MenuFilenamePointers[40] = {0};
 
 // Trigger-file state and restart counters initialized before parsing.
-int NumCheatRestarts = 0;
-int NumHorseRestarts = 0;
-unsigned short *TrigFile = 0;
-int RestartNode = 0xFFFF;
-short **OffsetList = 0;
-int NumNodes = 0;
+s32 NumCheatRestarts = 0;
+s32 NumHorseRestarts = 0;
+u16 *TrigFile = 0;
+s32 RestartNode = 0xFFFF;
+s16 **OffsetList = 0;
+s32 NumNodes = 0;
 char *pCurrentObjFile = 0;
-int NumTrigMenuEntries = 0;
+s32 NumTrigMenuEntries = 0;
 static SCommandPoint *CommandPoints = 0;
-int TotalCommandPointMemory = 0;
+s32 TotalCommandPointMemory = 0;
 
 // Globals
 // Command points hashed by the low byte of their checksum.
 static SCommandPoint *HashTable[256];
 
-// Externals
-
 // Prototypes
 static void ExecuteCommandList(
-    unsigned short *pCommands, int Node, int WaitForSpooling);
+    u16 *pCommands, s32 Node, s32 WaitForSpooling);
 // Functions
 
 /**
  * Empty the trigger menu: clear all 40 MenuFilenamePointers slots and reset
  * NumTrigMenuEntries.
- *
- * Address:   0x80045704
- * Trig_ClearTrigMenu(void)
  */
 void Trig_ClearTrigMenu(void)
 {
-    int i = 0;
+    s32 i = 0;
     char **pFilename = MenuFilenamePointers;
     do
     {
@@ -459,21 +442,18 @@ void Trig_ClearTrigMenu(void)
  * the HashTable bucket chosen by the low byte of its checksum. Collision,
  * executed and pulse state all start cleared.
  *
- * Address:   0x80045730
- * CreateCommandPoint(unsigned int, unsigned short, unsigned short *)
- *
  * @param checksum  Checksum of the environment model whose collision fires the point.
  * @param node  Index of the trigger node that owns the point.
  * @param pCommands  Command list run when the point fires.
  */
-static void CreateCommandPoint(unsigned int checksum, unsigned short node, unsigned short *pCommands)
+static void CreateCommandPoint(u32 checksum, u16 node, u16 *pCommands)
 {
     SCommandPoint *pNewCommandPoint =
         (SCommandPoint *)Mem_New(sizeof(SCommandPoint), 0, 1);
 
     pNewCommandPoint->pNext = CommandPoints;
     CommandPoints = pNewCommandPoint;
-    TotalCommandPointMemory += sizeof(SCommandPoint) + sizeof(unsigned int);
+    TotalCommandPointMemory += sizeof(SCommandPoint) + MemAllocationOverhead;
     pNewCommandPoint->pNextSimilar = HashTable[checksum & 0xFF];
     HashTable[checksum & 0xFF] = pNewCommandPoint;
     pNewCommandPoint->Collision = 0;
@@ -489,13 +469,10 @@ static void CreateCommandPoint(unsigned int checksum, unsigned short node, unsig
 /**
  * Empty the command-point hash table and free every command point,
  * subtracting each one from TotalCommandPointMemory.
- *
- * Address:   0x800457D0
- * Trig_DeleteCommandPoints(void)
  */
 void Trig_DeleteCommandPoints(void)
 {
-    int i = 0;
+    s32 i = 0;
     SCommandPoint **pHash = HashTable;
     do
     {
@@ -510,7 +487,7 @@ void Trig_DeleteCommandPoints(void)
         SCommandPoint *pNext = pCP->pNext;
         Mem_Delete(pCP);
         TotalCommandPointMemory -=
-            sizeof(SCommandPoint) + sizeof(unsigned int);
+            sizeof(SCommandPoint) + MemAllocationOverhead;
         pCP = pNext;
     }
     CommandPoints = 0;
@@ -522,17 +499,14 @@ void Trig_DeleteCommandPoints(void)
  * CommandPoints chain and returns the entry whose NodeIndex matches Node.
  * Returns 0 if the node is invalid or no live command point exists.
  *
- * Address:   0x80045844
- * GetCommandPoint(int)
- *
  * @param Node  Index of the trigger node in OffsetList.
  * @return Matching live command point, or null when the node is invalid.
  */
-static SCommandPoint *GetCommandPoint(int Node)
+static SCommandPoint *GetCommandPoint(s32 Node)
 {
     if (Node != 0xFFFF)
     {
-        if (*OffsetList[Node] == 6)
+        if (*OffsetList[Node] == CommandPointNode)
         {
             SCommandPoint *pCP = CommandPoints;
             while (pCP != 0)
@@ -549,12 +523,9 @@ static SCommandPoint *GetCommandPoint(int Node)
 /**
  * Clear selected collision bits on all command points.
  *
- * Address:   0x800458B8
- * Trig_ResetCPCollisionFlags(int)
- *
  * @param Player  Player-bit mask to clear.
  */
-void Trig_ResetCPCollisionFlags(int Player)
+void Trig_ResetCPCollisionFlags(s32 Player)
 {
     SCommandPoint *pCP = CommandPoints;
     while (pCP != 0)
@@ -567,20 +538,17 @@ void Trig_ResetCPCollisionFlags(int Player)
 /**
  * Clear executed bits once a player leaves a command point.
  *
- * Address:   0x800458F0
- * Trig_ResetCPExecutedFlags(int)
- *
  * @param Player  Player-bit mask whose completed state may be cleared.
  */
-void Trig_ResetCPExecutedFlags(int Player)
+void Trig_ResetCPExecutedFlags(s32 Player)
 {
     SCommandPoint *pCP = CommandPoints;
     while (pCP != 0)
     {
-        Uint8 executed = pCP->Executed;
+        u8 executed = pCP->Executed;
         if (executed & Player)
         {
-            Uint8 collision = pCP->Collision;
+            u8 collision = pCP->Collision;
             if (!(collision & Player))
             {
                 pCP->Executed = executed & ~Player;
@@ -597,87 +565,58 @@ void Trig_ResetCPExecutedFlags(int Player)
  * player has not executed; that point runs its command list, is marked
  * executed and is returned.
  *
- * Address:   0x80045944
- * Trig_TriggerCommandPoint(unsigned int, bool)
- *
  * @param checksum  Checksum of the collided environment model.
  * @param assert  Missing-trigger assertion request; not read.
  * @return Triggered command point, or null when no eligible point is found.
  */
-SCommandPoint *Trig_TriggerCommandPoint(unsigned int checksum, bool assert)
+SCommandPoint *Trig_TriggerCommandPoint(u32 checksum, bool assert)
 {
-    SCommandPoint *pSearch = HashTable[checksum & 0xFF];
-    SCommandPoint *result = 0;
-    while (pSearch != 0)
+    for (SCommandPoint *pSearch = HashTable[checksum & 0xFF]; pSearch != 0; pSearch = pSearch->pNextSimilar)
     {
-        if (pSearch->Checksum != checksum)
-            goto next;
+        if (pSearch->Checksum == checksum)
         {
-            Uint8 collision = pSearch->Collision;
-            Uint8 executed = pSearch->Executed;
-            int Player = pCurrentPlayer->mIndex + 1;
-            collision = collision | Player;
-            pSearch->Collision = collision;
-            if ((executed & Player) != 0)
-                goto next;
+            s32 Player = pCurrentPlayer->mIndex + 1;
+            pSearch->Collision |= Player;
+            if ((pSearch->Executed & Player) == 0)
             {
-                unsigned short *pCommands = pSearch->pCommands;
-                unsigned short nodeIdx = pSearch->NodeIndex;
-                ExecuteCommandList(pCommands, nodeIdx, 0);
-                Uint8 exec2 = pSearch->Executed;
-                result = pSearch;
-                exec2 = exec2 | Player;
-                pSearch->Executed = exec2;
-                return result;
+                ExecuteCommandList(pSearch->pCommands, pSearch->NodeIndex, 0);
+                pSearch->Executed |= Player;
+                return pSearch;
             }
         }
-    next:
-        pSearch = pSearch->pNextSimilar;
-        result = 0;
     }
-    return result;
+    return 0;
 }
 
 /**
  * Set RestartNode to the first restart node (type 8) whose name matches,
  * ignoring case, or to 0xFFFF when none does.
  *
- * Address:   0x800459FC
- * Trig_SetRestart(char *)
- *
  * @param pName  Name of the restart point.
  */
 void Trig_SetRestart(char *pName)
 {
-    int i = 0;
     RestartNode = 0xFFFF;
-    if (NumNodes > 0)
+    for (s32 i = 0; i < NumNodes; i++)
     {
-        do
+        s16 *pNode = OffsetList[i];
+        if (*pNode == RestartTriggerNode)
         {
-            short *pNode = OffsetList[i];
-            if (*pNode == RestartTriggerNode)
+            CVector Dummy;
+            if (Utils_CompareStrings(
+                    (char *)Trig_GetPosition(Dummy, i)
+                        + sizeof(CSVector), pName, ~0))
             {
-                CVector Dummy;
-                if (Utils_CompareStrings(
-                        reinterpret_cast<char *>(Trig_GetPosition(Dummy, i))
-                            + sizeof(CSVector), pName, ~0u))
-                {
-                    RestartNode = i;
-                    return;
-                }
+                RestartNode = i;
+                return;
             }
-            i++;
-        } while (i < NumNodes);
+        }
     }
 }
 
 /**
  * Turn a skater half a turn, level it, and rebuild its rotation matrix, front
  * and up vectors from the new heading.
- *
- * Address:   0x80045AA8
- * FudgeAngles(CBruce *)
  *
  * @param pBruce  Skater to turn.
  */
@@ -715,9 +654,6 @@ void FudgeAngles(CBruce *pBruce)
  * Move every skater to the selected restart node and run its command list.  In
  * a two-player game (other than GGame 7) the first skater is then moved 100
  * units forward, or to the "RE_2P" restart point when the level has one.
- *
- * Address:   0x80045B9C
- * Trig_ExecuteRestart(void)
  */
 void Trig_ExecuteRestart(void)
 {
@@ -736,20 +672,17 @@ void Trig_ExecuteRestart(void)
 
     // Skip name string after position data
     char *pName = (char *)(pAngles + 1);
-    if (*pName != 0)
+    while (*pName != 0)
     {
-        do
-        {
-            pName++;
-        } while (*pName != 0);
+        pName++;
     }
     pName++;
-    unsigned short *cmds = (unsigned short *)(pName + ((int)pName & 1));
+    u16 *cmds = (u16 *)(pName + ((s32)pName & 1));
     ExecuteCommandList(cmds, RestartNode, 1);
 
     if (GNumberOfPlayers != 2)
         return;
-    if (GGame == 7)
+    if (GGame == GAME_HORSE)
         return;
 
     // Rotation + position update
@@ -759,17 +692,17 @@ void Trig_ExecuteRestart(void)
 
     if (NumNodes <= 0)
         return;
-    int i = 0;
+    s32 i = 0;
     do
     {
-        short *pNode = OffsetList[i];
+        s16 *pNode = OffsetList[i];
         if (*pNode == RestartTriggerNode &&
             Utils_CompareStrings(
-                reinterpret_cast<char *>(Trig_GetPosition(Dummy, i))
-                    + sizeof(CSVector), "RE_2P", ~0u))
+                (char *)Trig_GetPosition(Dummy, i)
+                    + sizeof(CSVector), "RE_2P", ~0))
         {
             CVector StartPos;
-            unsigned short *restartAngles = Trig_GetPosition(StartPos, i);
+            u16 *restartAngles = Trig_GetPosition(StartPos, i);
             pMan->mPos = StartPos;
             pMan->mOldPos = StartPos;
             pMan->mAngles = *(CSVector *)restartAngles;
@@ -782,9 +715,6 @@ void Trig_ExecuteRestart(void)
 /**
  * Free the loaded trigger file and forget the cheat and horse restart names
  * that pointed into it.
- *
- * Address:   0x80045DA8
- * Trig_DeleteTrigFile(void)
  */
 void Trig_DeleteTrigFile(void)
 {
@@ -804,70 +734,45 @@ void Trig_DeleteTrigFile(void)
  * end marker the allocation is shrunk to end just past it, and the kept size
  * is stored in TrigFileSize.
  *
- * Address:   0x80045DD8
- * Trig_LoadTRG(char *)
- *
  * @param Name  Base filename loaded with the `.trg` extension.
  */
 void Trig_LoadTRG(char *Name)
 {
-    char *p = ".trg";
     char Buf[30];
+    char *p = ".trg";
     char *pFrom = Name;
     char *pTo = Buf;
-    Uint8 ch = *pFrom;
-    if (ch != 0)
-    {
-        do
-        {
-            pFrom++;
-            *pTo = ch;
-            ch = *pFrom;
-            pTo++;
-        } while (ch != 0);
-    }
-    Uint8 ech = *p;
-    if (ech != 0)
-    {
-        do
-        {
-            p++;
-            *pTo = ech;
-            ech = *p;
-            pTo++;
-        } while (ech != 0);
-    }
-    *pTo = 0;
-    TrigFile = (Uint16 *)Mem_New(FileIO_Open(Buf), 0, 1);
-    FileIO_Load(TrigFile);
-    FileIO_Sync();
+    u32 *pTRG;
 
-    unsigned int *pTRG = (unsigned int *)TrigFile;
-    unsigned short n = *((unsigned short *)pTRG + 4);
-    pTRG += 3;
-    OffsetList = (short **)pTRG;
-    NumNodes = n;
-    int i = 0;
-    if (n != 0)
+    while (*pFrom)
+        *pTo++ = *pFrom++;
+    while (*p)
+        *pTo++ = *p++;
+    *pTo = 0;
+
     {
-        do
-        {
-            int val = *pTRG;
-            int base = (int)TrigFile;
-            i++;
-            *pTRG = val + base;
-            pTRG++;
-        } while (i < NumNodes);
+        s32 i;
+
+        TrigFile = (u16 *)Mem_New(FileIO_Open(Buf), 0, 1);
+        FileIO_Load(TrigFile);
+        FileIO_Sync();
+
+        pTRG = (u32 *)TrigFile;
+        NumNodes = TrigFile[4];
+        pTRG += 3;
+        OffsetList = (s16 **)pTRG;
+        for (i = 0; i < NumNodes; i++)
+            *pTRG++ += (u32)TrigFile;
     }
-    char *pStart = (char *)OffsetList[NumNodes - 1];
-    if (*(short *)pStart == 0xFF)
+
+    if (*OffsetList[NumNodes - 1] == EndNode)
     {
-        int newsize = pStart - (char *)TrigFile;
-        newsize = (newsize + 5) & -4;
-        Mem_Shrink(TrigFile, newsize);
+        char *pStart = (char *)TrigFile;
+        s32 newsize = (char *)OffsetList[NumNodes - 1] - pStart;
+        newsize = (newsize + sizeof(s16) + 3) & ~3;
+        Mem_Shrink(pStart, newsize);
         TrigFileSize = newsize;
     }
-
 }
 
 /** Trig_FakeTRG diagnostic messages. */
@@ -875,31 +780,18 @@ static char TrigFakeTRGMessage1[] = "Trig_FakeTRG 1\n";
 static char TrigFakeTRGMessage2[] = "Trig_FakeTRG 2\n";
 
 /** Scratch allocation used while commands wait for asynchronous spooling. */
-static unsigned int *pPSXDualBuffer = 0;
+static u32 *pPSXDualBuffer = 0;
 
-/** Command list given to environment-item nodes: pulse the links, then end. */
-static unsigned short CrateCommands[2] = {
-    3, 0xFFFF
-};
-
-/** Regions of the object, items and medals files. */
-unsigned char CurrentObjFileRegion = 0;
-unsigned char CurrentItemsFileRegion = 0;
-unsigned char CurrentMedalsFileRegion = 0;
-
-int TrigFileSize;
+s32 TrigFileSize;
 
 /**
  * Search a trigger node's 0xFF-terminated flag list for a flag identifier.
- *
- * Address:   0x80045F0C
- * GetFlag(unsigned char, unsigned char *)
  *
  * @param flag  Flag identifier to search for.
  * @param pFlags  First byte of the flag list.
  * @return 1 when the identifier is present; otherwise 0.
  */
-unsigned char GetFlag(unsigned char flag, unsigned char *pFlags)
+u8 GetFlag(u8 flag, u8 *pFlags)
 {
     while (*pFlags != 0xFF)
     {
@@ -915,13 +807,10 @@ unsigned char GetFlag(unsigned char flag, unsigned char *pFlags)
 /**
  * Step past a trigger node's 0xFF-terminated flag list.
  *
- * Address:   0x80045F44
- * SkipFlags(unsigned char *)
- *
  * @param pFlags  First byte of the flag list.
  * @return First byte following the 0xFF flag-list terminator.
  */
-char *SkipFlags(unsigned char *pFlags)
+char *SkipFlags(u8 *pFlags)
 {
     while (*pFlags != 0xFF)
         pFlags++;
@@ -929,12 +818,14 @@ char *SkipFlags(unsigned char *pFlags)
 }
 
 /** TRG data after variable-length lists starts on a 32-bit word boundary. */
+static const u32 TrigWordMask = sizeof(u32) - 1;
+
+/** Round a TRG cursor up to the next word boundary and return it as a T pointer. */
 template <class T>
 static inline T *Trig_WordAligned(void *cursor)
 {
-    const Uint32 mask = sizeof(Uint32) - 1;
-    const Uint32 address = reinterpret_cast<Uint32>(cursor);
-    return reinterpret_cast<T *>((address + mask) & ~mask);
+    const u32 address = (u32)cursor;
+    return (T *)((address + TrigWordMask) & ~TrigWordMask);
 }
 
 /**
@@ -943,26 +834,23 @@ static inline T *Trig_WordAligned(void *cursor)
  * Objects start suspended unless marked active. A node can also disable
  * distance-based suspension and let its script control the body.
  *
- * Address:   0x80045F74
- * Trig_CreateObject(int)
- *
  * @param NodeIndex  Index of the trigger node to build from.
  * @return Newly created body, or null for unsupported or failed creation.
  */
-CBody *Trig_CreateObject(int NodeIndex)
+CBody *Trig_CreateObject(s32 NodeIndex)
 {
     enum { StartActive = 2, ManualSuspension = 4 };
 
-    int ManualSuspendControl = 0;
-    int Seedable = 0;
+    s32 ManualSuspendControl = 0;
+    s32 Seedable = 0;
     CBody *NewObject = 0;
-    short *pInfo = OffsetList[NodeIndex];
-    int NodeType = *pInfo++;
-    int NotSuspendedAtStart;
-    int Type;
+    s16 *pInfo = OffsetList[NodeIndex];
+    s32 NodeType = *pInfo++;
+    s32 NotSuspendedAtStart;
+    s32 Type;
     CVector Pos;
-    unsigned short *pStuff;
-    int LifeTime;
+    u16 *pStuff;
+    s32 LifeTime;
 
     switch (NodeType)
     {
@@ -973,13 +861,13 @@ CBody *Trig_CreateObject(int NodeIndex)
     {
         Type = *pInfo;
         pInfo += 2;
-        short linkCount = *pInfo;
+        s16 linkCount = *pInfo;
         pInfo += linkCount + 1;
-        Uint8 *flags = reinterpret_cast<Uint8 *>(pInfo);
+        u8 *flags = (u8 *)pInfo;
         NotSuspendedAtStart = GetFlag(StartActive, flags);
         ManualSuspendControl = GetFlag(ManualSuspension, flags);
 
-        pInfo = Trig_WordAligned<short>(SkipFlags(flags));
+        pInfo = Trig_WordAligned<s16>(SkipFlags(flags));
 
         switch (Type)
         {
@@ -1005,7 +893,7 @@ CBody *Trig_CreateObject(int NodeIndex)
         Type = *pInfo;
         pStuff = Trig_GetPosition(Pos, NodeIndex);
         pStuff++;
-        unsigned int flags = *pStuff++;
+        u32 flags = *pStuff++;
         LifeTime = *pStuff;
         CPowerUp *powerUp = PowerUp_Create(Type, Pos,
             flags == 0 ? PowerUpDropToGround : 0, LifeTime, ZeroVector);
@@ -1051,14 +939,11 @@ CBody *Trig_CreateObject(int NodeIndex)
  * and run their command list, light nodes (0x1F5) create their CLight, and
  * trick-object nodes (0xC and 0xE) are darkened; other node types ignore it.
  *
- * Address:   0x8004622C
- * Trig_SendPulseToNode(int)
- *
  * @param NodeIndex  Index of the trigger node receiving the pulse.
  */
-void Trig_SendPulseToNode(int NodeIndex)
+void Trig_SendPulseToNode(s32 NodeIndex)
 {
-    short *pNode = OffsetList[NodeIndex];
+    s16 *pNode = OffsetList[NodeIndex];
     CVector Pos;
 
     switch (*pNode)
@@ -1071,7 +956,7 @@ void Trig_SendPulseToNode(int NodeIndex)
     case CommandPointNode:
     {
         SCommandPoint *pCommandPoint = GetCommandPoint(NodeIndex);
-        unsigned short *pCommands = pCommandPoint->pCommands;
+        u16 *pCommands = pCommandPoint->pCommands;
         pCommandPoint->PulsesReceived++;
         ExecuteCommandList(pCommands, NodeIndex, 0);
         break;
@@ -1080,7 +965,7 @@ void Trig_SendPulseToNode(int NodeIndex)
     {
         /* Clip distance, inner and fringe radii, amplitude, then the two
          * RGB colours. */
-        unsigned short *pStuff = Trig_GetPosition(Pos, NodeIndex);
+        u16 *pStuff = Trig_GetPosition(Pos, NodeIndex);
         UseCacheForBits = 0;
         new CLight(
             Pos, NodeIndex,
@@ -1090,12 +975,12 @@ void Trig_SendPulseToNode(int NodeIndex)
         UseCacheForBits = 1;
         break;
     }
-    case 12:
-    case 14:
+    case TrickObjectNode:
+    case AlternateTrickObjectNode:
         TrickOb_DarkenNode(NodeIndex);
         break;
-    case 10:
-    case 11:
+    case RailNode:
+    case AssignedRailNode:
         // Rail nodes ignore pulses.
         break;
     }
@@ -1104,25 +989,19 @@ void Trig_SendPulseToNode(int NodeIndex)
 /**
  * Send a pulse to each trigger node in a link list.
  *
- * Address:   0x800463E8
- * Trig_SendPulse(unsigned short *)
- *
  * @param pLinkInfo  Link list: a count followed by that many node indices.
  */
-void Trig_SendPulse(unsigned short *pLinkInfo)
+void Trig_SendPulse(u16 *pLinkInfo)
 {
-    unsigned short *pLink = pLinkInfo + 1;
-    unsigned short NumLinks = *pLinkInfo;
-    int i = 0;
+    u16 *pLink = pLinkInfo + 1;
+    u16 NumLinks = *pLinkInfo;
+    s32 i = 0;
 
-    if (NumLinks != 0)
+    while (i < NumLinks)
     {
-        do
-        {
-            i = i + 1;
-            Trig_SendPulseToNode(*pLink);
-            pLink++;
-        } while (i < NumLinks);
+        i = i + 1;
+        Trig_SendPulseToNode(*pLink);
+        pLink++;
     }
 }
 
@@ -1130,14 +1009,11 @@ void Trig_SendPulse(unsigned short *pLinkInfo)
  * Walk a body list and invoke the selected virtual kill path for
  * every body associated with the requested node.
  *
- * Address:   0x80046444
- * KillInList(int, CBody *, int)
- *
  * @param Node  Index of the trigger node whose bodies are killed.
  * @param pList  First body in the list.
  * @param How  Zero invokes `Die`; one applies a full-health `Hit` with no knockback.
  */
-static void KillInList(int Node, CBody *pList, int How)
+static void KillInList(s32 Node, CBody *pList, s32 How)
 {
     CBody *body = pList;
     if (body == 0)
@@ -1171,18 +1047,15 @@ static void KillInList(int Node, CBody *pList, int How)
  * (0x1F5) are switched on when shown, but switched off only in a one-player
  * game.
  *
- * Address:   0x80046504
- * SendVisibleFromNode(int, int)
- *
  * @param node  Index of the trigger node whose links are affected.
  * @param visible  Nonzero to show linked objects; zero to hide them.
  */
-static void SendVisibleFromNode(int node, int visible)
+static void SendVisibleFromNode(s32 node, s32 visible)
 {
-    int SetFlags;
-    int ClearFlags;
-    unsigned short *pNodes;
-    unsigned short NumLinks;
+    s32 SetFlags;
+    s32 ClearFlags;
+    u16 *pNodes;
+    u16 NumLinks;
 
     // Determine visibility mask based on player
     CBruce *pPlayer = pCurrentPlayer;
@@ -1203,7 +1076,7 @@ static void SendVisibleFromNode(int node, int visible)
         ClearFlags = -1;
 
     {
-        int i;
+        s32 i;
 
         pNodes = Trig_GetLinksPointer(node);
         NumLinks = *pNodes;
@@ -1211,8 +1084,8 @@ static void SendVisibleFromNode(int node, int visible)
 
         for (i = 0; i < NumLinks; i++)
         {
-            unsigned short VisNode = *pNodes;
-            short *pVisNode = OffsetList[VisNode];
+            u16 VisNode = *pNodes;
+            s16 *pVisNode = OffsetList[VisNode];
             pNodes++;
 
             switch (*pVisNode)
@@ -1228,7 +1101,7 @@ static void SendVisibleFromNode(int node, int visible)
                 {
                     if (pUp->mNode == VisNode)
                     {
-                        unsigned short flags = pUp->mFlags;
+                        u16 flags = pUp->mFlags;
                         pUp->mFlags =
                             (flags & ClearFlags) | SetFlags;
                         break;
@@ -1254,17 +1127,17 @@ static void SendVisibleFromNode(int node, int visible)
 
             case 2:
             case 9:
-            case 14:
-            case 12:
+            case AlternateTrickObjectNode:
+            case TrickObjectNode:
                 pVisNode++;
                 pVisNode += *pVisNode + 1;
-                if ((int)pVisNode & 2)
+                if ((s32)pVisNode & 2)
                     pVisNode++;
                 {
-                    Item *pItem = Spool_FindEnviroItem(*(int *)pVisNode);
+                    Item *pItem = Spool_FindEnviroItem(*(s32 *)pVisNode);
                     if (pItem != 0)
                     {
-                        unsigned short flags = pItem->Flags;
+                        u16 flags = pItem->Flags;
                         pItem->Flags = (flags & ClearFlags) | SetFlags;
                     }
                 }
@@ -1283,134 +1156,100 @@ static void SendVisibleFromNode(int node, int visible)
  * Linked environment items (types 2 and 9) are hit or hidden in both views,
  * rails (types 10 and 11) are removed, and lights (0x1F4, 0x1F5) die.
  *
- * Address:   0x8004675C
- * SendKillFromNode(int, int)
- *
  * @param Node  Index of the trigger node whose links are killed.
  * @param How  Kill mode: zero destroys linked objects; one applies hit behavior.
  */
-static void SendKillFromNode(int Node, int How)
+static void SendKillFromNode(s32 Node, s32 How)
 {
-    unsigned short *pNodes = Trig_GetLinksPointer(Node);
-    unsigned short NumLinks = *pNodes;
+    u16 *pNodes = Trig_GetLinksPointer(Node);
+    u16 NumLinks = *pNodes;
     pNodes++;
-    int Bounced;
+    s32 Bounced;
 
+    for (s32 i = 0; i < NumLinks; i++)
     {
-        for (int i = 0; i < NumLinks; i++)
+        u16 KillNode;
+        s16 *pKillNode;
+        CBody *pList;
+
+        KillNode = *pNodes++;
+        pKillNode = OffsetList[KillNode];
+        Bounced = 0;
+
+        switch (*pKillNode)
         {
-            unsigned short KillNode;
-            short *pKillNode;
-            CBody *pList;
-
-            KillNode = *pNodes++;
-            pKillNode = OffsetList[KillNode];
-            Bounced = 0;
-
-            switch (*pKillNode)
-            {
-            case 1:
-                goto body_kill;
-            case 2:
-            case 9:
-                goto enviro_kill;
-            case 10:
-            case 11:
-                goto rail_kill;
-            case 12:
-            case 14:
-                goto next_link;
-            case LightNode:
-            case TriggeredLightNode:
-                goto bit_kill;
-            default:
-                goto next_link;
-            }
-
-        body_kill:
-        {
-            // Kill in EnvironmentalObjectList
-            pList = EnvironmentalObjectList;
-            if (pList == 0)
-                goto after_enviro;
-            do
+        case 1:
+            // A platform that can be knocked over is bounced instead of
+            // killed, and sends its pulse the first time.
+            for (pList = EnvironmentalObjectList; pList != 0; pList = (CBody *)pList->mNextItem)
             {
                 CPlatform *pPlatform = (CPlatform *)pList;
-                unsigned short bodyNode = pList->mNode;
-                if (bodyNode != KillNode)
-                    goto next_body;
+                if (pList->mNode == KillNode && (pList->mFlags & 0x100) &&
+                    (pPlatform->mSpecificFlags & 0x10))
                 {
-                    unsigned short status = pList->mFlags;
-                    if (!(status & 0x100))
-                        goto next_body;
-                    int flags2 = pPlatform->mSpecificFlags;
-                    if (!(flags2 & 0x10))
-                        goto next_body;
-                    pList->mFlags = status | 0x20;
-                    if (flags2 & 0x20)
-                        goto next_body;
-                    // Kill: send pulse, set kill flag, call Bounce
-                    unsigned short bn = pList->mNode;
-                    Trig_SendPulse(Trig_GetLinksPointer(bn));
-                    pPlatform->mDeathPulseSent = 1;
-                    pPlatform->Bounce(
-                        pCurrentPlayer,
-                        pCurrentPlayer->mVel);
+                    pList->mFlags |= 0x20;
+                    if (!(pPlatform->mSpecificFlags & 0x20))
+                    {
+                        Trig_SendPulse(Trig_GetLinksPointer(pList->mNode));
+                        pPlatform->mDeathPulseSent = 1;
+                        pPlatform->Bounce(pCurrentPlayer, pCurrentPlayer->mVel);
+                        Bounced = 1;
+                    }
                 }
-                Bounced = 1;
-            next_body:
-                pList = (CBody *)pList->mNextItem;
-            } while (pList != 0);
-        after_enviro:
-            if (Bounced != 0)
-                goto next_link;
-            KillInList(KillNode, BaddyList, How);
-            KillInList(KillNode, EnvironmentalObjectList, How);
-        }
-        goto next_link;
+            }
+            if (!Bounced)
+            {
+                KillInList(KillNode, BaddyList, How);
+                KillInList(KillNode, EnvironmentalObjectList, How);
+            }
+            break;
 
-    enviro_kill:
+        case 2:
+        case 9:
         {
             Item *pItem;
 
+            // The item's checksum follows the node's link list, word aligned.
             pKillNode++;
             pKillNode += *pKillNode + 1;
-            if ((int)pKillNode & 2)
+            if ((s32)pKillNode & 2)
                 pKillNode++;
-            pItem = Spool_FindEnviroItem(*(int *)pKillNode);
-            if (pItem == 0)
-                goto next_link;
-            if (How == 1)
+            pItem = Spool_FindEnviroItem(*(s32 *)pKillNode);
+            if (pItem != 0)
             {
-                Exp_HitEnvItem(pItem, 0, 0xFFFF);
-                goto next_link;
+                if (How == 1)
+                {
+                    Exp_HitEnvItem(pItem, 0, 0xFFFF);
+                }
+                else
+                {
+                    pItem->Flags |= M3dItem_HiddenInBothViews;
+                }
             }
-            pItem->Flags |= M3dItem_HiddenInBothViews;
-            goto next_link;
+            break;
         }
 
-    bit_kill:
-        {
-            CBit *pBit = NonRenderedBitList;
-            if (pBit == 0)
-                goto next_link;
-            do
+        case LightNode:
+        case TriggeredLightNode:
+            for (CBit *pBit = NonRenderedBitList; pBit != 0; pBit = pBit->mNext)
             {
                 if (pBit->mType == 2 && pBit->mLifetime == KillNode)
                 {
                     pBit->Die();
-                    goto next_link;
+                    break;
                 }
-                pBit = pBit->mNext;
-            } while (pBit != 0);
-            goto next_link;
-        }
+            }
+            break;
 
-    rail_kill:
-        Rail_KillRail(KillNode);
+        case RailNode:
+        case AssignedRailNode:
+            Rail_KillRail(KillNode);
+            break;
 
-    next_link:
-        ;
+        case TrickObjectNode:
+        case AlternateTrickObjectNode:
+        default:
+            break;
         }
     }
 }
@@ -1418,13 +1257,10 @@ static void SendKillFromNode(int Node, int How)
 /**
  * Set input flag 1 on every body in a list that belongs to a trigger node.
  *
- * Address:   0x80046A08
- * SendSignalToNode(CBody *, int)
- *
  * @param pBody  Head of the body list to scan.
  * @param NodeIndex  Trigger node whose bodies receive the signal.
  */
-void SendSignalToNode(CBody *pBody, int NodeIndex)
+void SendSignalToNode(CBody *pBody, s32 NodeIndex)
 {
     while (pBody != 0)
     {
@@ -1440,43 +1276,31 @@ void SendSignalToNode(CBody *pBody, int NodeIndex)
  * Signal the bodies of every object node (types 1 and 7) in a link list,
  * searching both the baddy and environmental-object lists.
  *
- * Address:   0x80046A48
- * SendSignalToLinks(unsigned short *)
- *
  * @param pLinkInfo  Link list: a count followed by that many node indices.
  */
-void SendSignalToLinks(unsigned short *pLinkInfo)
+void SendSignalToLinks(u16 *pLinkInfo)
 {
-    unsigned short *pLink = pLinkInfo + 1;
-    unsigned short NumLinks = *pLinkInfo;
-    int i = 0;
-    if (NumLinks != 0)
+    u16 *pLink = pLinkInfo + 1;
+    u16 NumLinks = *pLinkInfo;
+    for (s32 i = 0; i < NumLinks; i++, pLink++)
     {
-        do
+        s32 NodeIndex = *pLink;
+        s16 *pNode = OffsetList[NodeIndex];
+        if (*pNode == 1 || *pNode == 7)
         {
-            int NodeIndex = *pLink;
-            short *pNode = OffsetList[NodeIndex];
-            if (*pNode == 1 || *pNode == 7)
-            {
-                SendSignalToNode(BaddyList, NodeIndex);
-                SendSignalToNode(EnvironmentalObjectList, NodeIndex);
-            }
-            i++;
-            pLink++;
-        } while (i < NumLinks);
+            SendSignalToNode(BaddyList, NodeIndex);
+            SendSignalToNode(EnvironmentalObjectList, NodeIndex);
+        }
     }
 }
 
 /**
  * Suspend every body in a list that belongs to a trigger node.
  *
- * Address:   0x80046B08
- * SendSuspend(CBody **, int)
- *
  * @param ppList  Address of the body-list head to scan and update.
  * @param NodeIndex  Trigger node whose bodies are suspended.
  */
-void SendSuspend(CBody **ppList, int NodeIndex)
+void SendSuspend(CBody **ppList, s32 NodeIndex)
 {
     CBody *pList = *ppList;
     while (pList != 0)
@@ -1493,12 +1317,9 @@ void SendSuspend(CBody **ppList, int NodeIndex)
  * Return every suspended body that belongs to a trigger node to the list it
  * was suspended from.
  *
- * Address:   0x80046B70
- * SendUnSuspend(int)
- *
  * @param NodeIndex  Trigger node whose bodies are reactivated.
  */
-void SendUnSuspend(int NodeIndex)
+void SendUnSuspend(s32 NodeIndex)
 {
     CBody *pList = SuspendedList;
     while (pList != 0)
@@ -1515,38 +1336,29 @@ void SendUnSuspend(int NodeIndex)
  * Suspend or reactivate the bodies of every object node (types 1 and 7) in a
  * link list.
  *
- * Address:   0x80046BCC
- * SendSuspendOrActivate(unsigned short *, int)
- *
  * @param pLinkInfo  Link list: a count followed by that many node indices.
  * @param signaltype  Signal 5 suspends linked bodies; other values resume them.
  */
-void SendSuspendOrActivate(unsigned short *pLinkInfo, int signaltype)
+void SendSuspendOrActivate(u16 *pLinkInfo, s32 signaltype)
 {
-    unsigned short *pLink = pLinkInfo + 1;
-    int i = 0;
-    unsigned short NumLinks = *pLinkInfo;
-    if (NumLinks != 0)
+    u16 *pLink = pLinkInfo + 1;
+    u16 NumLinks = *pLinkInfo;
+    for (s32 i = 0; i < NumLinks; i++, pLink++)
     {
-        do
+        s32 NodeIndex = *pLink;
+        s16 *pNode = OffsetList[NodeIndex];
+        if (*pNode == 1 || *pNode == 7)
         {
-            int NodeIndex = *pLink;
-            short *pNode = OffsetList[NodeIndex];
-            if (*pNode == 1 || *pNode == 7)
+            if (signaltype == 5)
             {
-                if (signaltype == 5)
-                {
-                    SendSuspend(&BaddyList, NodeIndex);
-                    SendSuspend(&EnvironmentalObjectList, NodeIndex);
-                }
-                else
-                {
-                    SendUnSuspend(NodeIndex);
-                }
+                SendSuspend(&BaddyList, NodeIndex);
+                SendSuspend(&EnvironmentalObjectList, NodeIndex);
             }
-            i++;
-            pLink++;
-        } while (i < NumLinks);
+            else
+            {
+                SendUnSuspend(NodeIndex);
+            }
+        }
     }
 }
 
@@ -1554,121 +1366,45 @@ void SendSuspendOrActivate(unsigned short *pLinkInfo, int signaltype)
  * Step past a NUL-terminated string embedded in trigger data, rounding up to
  * the next 16-bit word.
  *
- * Address:   0x80046CBC
- * SkipString(char *)
- *
  * @param pText  First character of the string.
  * @return Halfword-aligned pointer immediately after the terminated string.
  */
-unsigned short *SkipString(char *pText)
+u16 *SkipString(char *pText)
 {
-    if (*pText != 0)
+    while (*pText != 0)
     {
-        do
-        {
-            pText++;
-        } while (*pText != 0);
+        pText++;
     }
     pText++;
-    return (unsigned short *)(pText + ((int)pText & 1));
+    return (u16 *)(pText + ((s32)pText & 1));
 }
+
+/** Commands shared by the trigger interpreter, its skip logic and crate lists. */
+enum {
+    TrigCommandCheatRestarts = 2,
+    TrigCommandPulseLinks = 3,
+    TrigCommandAllocateDualBuffer = 0x97,
+    TrigCommandCreateBackground = 0xAB,
+    TrigCommandGap = 0xC9,
+    TrigCommandSetSkyColor = 0xCA,
+    TrigCommandEnd = 0xFFFF
+};
 
 /**
  * Step over one command in a trigger command list, including whatever
  * inline data that command carries.
  *
- * Address:   0x80046CF4
- * SkipCommand(unsigned short *)
- *
  * @param pCommand  Command word to skip.
  * @return Pointer to the next command, or null for the end marker.
  */
-static unsigned short *SkipCommand(unsigned short *pCommand)
+static u16 *SkipCommand(u16 *pCommand)
 {
     switch (*pCommand++)
     {
-    case 0xFFFF:
+    case TrigCommandEnd:
         return 0;
 
-    case 0x82:
-    case 0x87:
-    case 0x8B:
-    case 0x8F:
-    case 0x90:
-    case 0x91:
-    case 0x92:
-    case 0xA7:
-    case 0xAE:
-    case 0xC8:
-    case 0xCA:
-        pCommand += 2;
-        break;
-
-    case 0x68:
-        pCommand += 3;
-        break;
-
-    case 0x73:
-    case 0x77:
-    case 0x7E:
-    case 0x7F:
-    case 0x80:
-    case 0x8C:
-    case 0x8E:
-    case 0xB0:
-    case 0xB2:
-        pCommand = SkipString((char *)pCommand);
-        break;
-
-    case 2:
-    {
-        if (*(Uint8 *)pCommand != 0)
-        {
-            do
-            {
-                pCommand = SkipString((char *)pCommand);
-            } while (*(Uint8 *)pCommand != 0);
-        }
-        pCommand++;
-        break;
-    }
-
-    case 0xAB:
-    {
-        unsigned int *p_checksum =
-            (unsigned int *)(((int)pCommand + 3) & ~3);
-        pCommand = (unsigned short *)
-            ((char *)p_checksum + BackgroundCommandPayloadSize);
-        break;
-    }
-
-    case 0xC9:
-    {
-        unsigned int *p_checksum =
-            (unsigned int *)(((int)pCommand + 3) & ~3);
-        pCommand = (unsigned short *)
-            ((char *)p_checksum + GapCommandPayloadSize);
-        break;
-    }
-
-    case 0x8D:
-        pCommand += 2;
-        // Fall through: both formats end in the same aligned entry list.
-    case 0x85:
-    {
-        int *p_pos;
-        while (*pCommand != 0xFF)
-        {
-            p_pos = (int *)((int)pCommand + 3);
-            p_pos = (int *)((int)p_pos & ~3);
-            // Skip the box bounds, stored as two XYZ vectors.
-            p_pos += 2 * sizeof(CVector) / sizeof(*p_pos);
-            pCommand = (unsigned short *)p_pos;
-        }
-        pCommand++;
-        break;
-    }
-
+    // Fixed-width payloads of one, two or three command words.
     case 0x8A:
     case 0x0D:
     case 0x69:
@@ -1694,6 +1430,76 @@ static unsigned short *SkipCommand(unsigned short *pCommand)
     case 0xB1:
         pCommand++;
         break;
+
+    case 0x82:
+    case 0x87:
+    case 0x8B:
+    case 0x8F:
+    case 0x90:
+    case 0x91:
+    case 0x92:
+    case 0xA7:
+    case 0xAE:
+    case 0xC8:
+    case TrigCommandSetSkyColor:
+        pCommand += 2;
+        break;
+
+    case 0x68:
+        pCommand += 3;
+        break;
+
+    case 0x73:
+    case 0x77:
+    case 0x7E:
+    case 0x7F:
+    case 0x80:
+    case 0x8C:
+    case 0x8E:
+    case 0xB0:
+    case 0xB2:
+        pCommand = SkipString((char *)pCommand);
+        break;
+
+    case TrigCommandCheatRestarts:
+    {
+        while (*(u8 *)pCommand)
+            pCommand = SkipString((char *)pCommand);
+        pCommand++;
+        break;
+    }
+
+    case TrigCommandCreateBackground:
+    {
+        u32 *p_checksum = (u32 *)(((u32)pCommand + TrigWordMask) & ~TrigWordMask);
+        pCommand = (u16 *)p_checksum +
+            BackgroundCommandPayloadSize / sizeof(*pCommand);
+        break;
+    }
+
+    case TrigCommandGap:
+    {
+        u32 *p_checksum = (u32 *)(((u32)pCommand + TrigWordMask) & ~TrigWordMask);
+        pCommand = (u16 *)p_checksum +
+            GapCommandPayloadSize / sizeof(*pCommand);
+        break;
+    }
+
+    case 0x8D:
+        pCommand += 2;
+        // Fall through: both formats end in the same aligned entry list.
+    case 0x85:
+    {
+        while (*pCommand != 0xFF)
+        {
+            s32 *p_pos = (s32 *)(((u32)pCommand + TrigWordMask) & ~TrigWordMask);
+            // Skip the box bounds, stored as two XYZ vectors.
+            p_pos += 2 * sizeof(CVector) / sizeof(*p_pos);
+            pCommand = (u16 *)p_pos;
+        }
+        pCommand++;
+        break;
+    }
 
     // Commands without inline payload data already point at the next command.
     case 3:
@@ -1726,20 +1532,14 @@ static unsigned short *SkipCommand(unsigned short *pCommand)
  * Allocate the dual buffer requested by trigger command 0x97; not implemented,
  * so this does nothing and pPSXDualBuffer is left unset.
  *
- * Address:   0x8004701C
- * Trig_AllocateDualBuffer(unsigned int)
- *
  * @param Size Requested scratch-buffer size; not read.
  */
-void Trig_AllocateDualBuffer(unsigned int Size)
+void Trig_AllocateDualBuffer(u32 Size)
 {
 }
 
 /**
  * Free the dual buffer, if one is allocated, and clear pPSXDualBuffer.
- *
- * Address:   0x80047024
- * Trig_RemoveDualBuffer(void)
  */
 void Trig_RemoveDualBuffer(void)
 {
@@ -1754,61 +1554,47 @@ void Trig_RemoveDualBuffer(void)
  * Interprets one node's trigger-command stream, dispatching gameplay,
  * presentation, audio, camera, and level-state operations until its end marker.
  *
- * Address:   0x8004704C
- * ExecuteCommandList(unsigned short *, int, int)
- *
  * @param pCommands  First command of the list.
  * @param Node  Index of the trigger node that owns the list, in OffsetList.
  * @param WaitForSpooling  Nonzero to block after commands that begin asset spooling.
  */
-static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForSpooling)
+static void ExecuteCommandList(u16 *pCommands, s32 Node, s32 WaitForSpooling)
 {
-    int NewFoggingParameters = 0;
-    int ZHither, ZDpqMin;
-    unsigned int Range;
+    s32 NewFoggingParameters = 0;
+    s32 ZHither, ZDpqMin;
+    u32 Range;
     SCommandPoint *pCommandPoint = GetCommandPoint(Node);
 
     /* Trace messages for the fake-TRG diagnostics; not used. */
-    static const char fakeTrgEnter[] =
+    const char *const fakeTrgEnter =
         "\nEnter Trig_FakeTRG\n";
-    static const char fakeTrgExit[] =
+    const char *const fakeTrgExit =
         "Exit Trig_FakeTRG\n";
 
-    while (*pCommands != 0xFFFF)
+    while (*pCommands != TrigCommandEnd)
     {
-        unsigned short Command = *pCommands;
-        pCommands++;
-        if ((unsigned int)(Command - 2) >= 0xC9)
-        {
-            goto next_cmd;
-        }
+        u16 Command = *pCommands++;
 
         switch (Command)
         {
-        case 0x02:
+        case TrigCommandCheatRestarts:
         {
             // Define cheat restart strings
             NumCheatRestarts = 0;
-            if (*(unsigned char *)pCommands == 0)
-                goto case_02_done;
-            do
+            while (*(u8 *)pCommands)
             {
                 CheatRestarts[NumCheatRestarts++] = (char *)pCommands;
                 pCommands = SkipString((char *)pCommands);
-            } while (*(unsigned char *)pCommands != 0);
-        case_02_done:
+            }
             pCommands++;
             break;
         }
 
-        case 0x97:
+        case TrigCommandAllocateDualBuffer:
         {
-            // Allocate dual buffer
+            // The script gives the size in decimal kilobytes.
             Trig_RemoveDualBuffer();
-            unsigned short val = *pCommands;
-            pCommands++;
-            unsigned int size = ((((val << 5) - val) << 2) + val) << 3;
-            Trig_AllocateDualBuffer(size);
+            Trig_AllocateDualBuffer(*pCommands++ * 1000);
             break;
         }
 
@@ -1816,8 +1602,8 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         case 0xB0:
         {
             // Set restart
-            int OldRestart = RestartNode;
-            Trig_SetRestart(GGame == 7 ? HorseRestarts[GHorseRestart]
+            s32 OldRestart = RestartNode;
+            Trig_SetRestart(GGame == GAME_HORSE ? HorseRestarts[GHorseRestart]
                                        : (char *)pCommands);
             pCommands = SkipString((char *)pCommands);
             if (OldRestart == 0xFFFF)
@@ -1837,10 +1623,11 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             // Set restart (2-player only)
             if (GNumberOfPlayers == 2)
             {
-                Trig_SetRestart(GGame == 7 ? HorseRestarts[GHorseRestart]
+                Trig_SetRestart(GGame == GAME_HORSE ? HorseRestarts[GHorseRestart]
                                            : (char *)pCommands);
             }
-            goto skip_string;
+            pCommands = SkipString((char *)pCommands);
+            break;
         }
 
         case 0x7E:
@@ -1880,7 +1667,8 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         {
             // SFX spool MIDI
             SFX_SpoolInMIDI((char *)pCommands);
-            goto skip_string;
+            pCommands = SkipString((char *)pCommands);
+            break;
         }
 
         case 0x8E:
@@ -1897,7 +1685,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             CVector min, max;
             while (*pCommands != 0xFF)
             {
-                int *p_pos = (int *)(((int)pCommands + 3) & ~3);
+                s32 *p_pos = (s32 *)(((u32)pCommands + TrigWordMask) & ~TrigWordMask);
                 min.vx = *p_pos++ << 12;
                 min.vy = *p_pos++ << 12;
                 min.vz = *p_pos++ << 12;
@@ -1905,7 +1693,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
                 max.vy = *p_pos++ << 12;
                 max.vz = *p_pos++ << 12;
                 Utils_KillEverythingInBox(min, max);
-                pCommands = (unsigned short *)p_pos;
+                pCommands = (u16 *)p_pos;
             }
             pCommands++;
             break;
@@ -1918,12 +1706,12 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         case 0x8D:
         {
             // Set visibility in box loop
-            unsigned short on = *pCommands++;
-            unsigned short in = *pCommands++;
+            u16 on = *pCommands++;
+            u16 in = *pCommands++;
             CVector min, max;
             while (*pCommands != 0xFF)
             {
-                int *p_pos = (int *)(((int)pCommands + 3) & ~3);
+                s32 *p_pos = (s32 *)(((u32)pCommands + TrigWordMask) & ~TrigWordMask);
                 min.vx = *p_pos++ << 12;
                 min.vy = *p_pos++ << 12;
                 min.vz = *p_pos++ << 12;
@@ -1931,19 +1719,18 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
                 max.vy = *p_pos++ << 12;
                 max.vz = *p_pos++ << 12;
                 Utils_SetVisibilityInBox(min, max, on, in);
-                pCommands = (unsigned short *)p_pos;
+                pCommands = (u16 *)p_pos;
             }
             pCommands++;
             break;
         }
 
-        case 0xAB:
+        case TrigCommandCreateBackground:
         {
             // Create background
-            unsigned int *p_checksum =
-                (unsigned int *)(((int)pCommands + 3) & ~3);
-            unsigned int checksum = *p_checksum++;
-            pCommands = (unsigned short *)p_checksum;
+            u32 *p_checksum = (u32 *)(((u32)pCommands + TrigWordMask) & ~TrigWordMask);
+            u32 checksum = *p_checksum++;
+            pCommands = (u16 *)p_checksum;
             CSVector ang_vel;
             ang_vel.vx = *pCommands++;
             ang_vel.vy = *pCommands++;
@@ -1984,33 +1771,33 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         case 0xC8:
         {
             // Set fade colour
-            unsigned int fadecolor = *pCommands++ << 16;
+            u32 fadecolor = *pCommands++ << 16;
             fadecolor += *pCommands++;
             M3d_FadeColour = fadecolor;
             break;
         }
 
-        case 0xCA:
+        case TrigCommandSetSkyColor:
         {
             // Set sky color + update
-            unsigned int skycolor = *pCommands++ << 16;
+            u32 skycolor = *pCommands++ << 16;
             skycolor += *pCommands++;
             Db_SkyColor = skycolor;
             Db_UpdateSky();
             break;
         }
 
-        case 0xC9:
+        case TrigCommandGap:
         {
             // Gap trick assignment
-            unsigned int *pChecksum = (unsigned int *)(((int)pCommands + 3) & ~3);
-            unsigned int Checksum = *pChecksum++;
-            pCommands = (unsigned short *)pChecksum;
-            int GapType = *pCommands++;
+            u32 *pChecksum = (u32 *)(((u32)pCommands + TrigWordMask) & ~TrigWordMask);
+            u32 Checksum = *pChecksum++;
+            pCommands = (u16 *)pChecksum;
+            s32 GapType = *pCommands++;
             if (GVInfo1.VideoMode == 2)
                 break;
 
-            int i;
+            s32 i;
             for (i = 0; i < pCurrentPlayer->mGaps; i++)
             {
                 if (pCurrentPlayer->mGapChecksum[i] != 0)
@@ -2062,14 +1849,12 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             else
             {
                 // The ten pending gap slots are full; report their contents.
-                i = 0;
-                do
+                for (i = 0; i < 10; i++)
                 {
                     printf("Checksum %lx, type %d\n",
                            pCurrentPlayer->mGapChecksum[i],
                            pCurrentPlayer->mGapType[i]);
-                    i++;
-                } while (i < 10);
+                }
             }
             break;
         }
@@ -2077,7 +1862,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         case 0x69:
         {
             // SFX_PlayX
-            short sfxId = *pCommands;
+            s16 sfxId = *pCommands;
             pCommands++;
             SFX_PlayX(sfxId, 0x2000, 0);
             break;
@@ -2086,7 +1871,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         case 0x6A:
         {
             // SFX_Stop
-            short sfxId = *pCommands;
+            s16 sfxId = *pCommands;
             SFX_Stop(sfxId);
             pCommands++;
             break;
@@ -2137,7 +1922,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             CBruce *pBruce = (CBruce *)MechList;
             if (pBruce == 0)
                 break;
-            unsigned short val = *pCommands;
+            u16 val = *pCommands;
             pCommands++;
             pBruce->mIgnoreBruceInputTimer = val;
             break;
@@ -2149,7 +1934,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             CBruce *pBruce = (CBruce *)MechList;
             if (pBruce == 0)
                 break;
-            unsigned short val = *pCommands;
+            u16 val = *pCommands;
             pCommands++;
             pBruce->mIgnoreBruceInputFreezeTimer = val;
             break;
@@ -2223,16 +2008,16 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             break;
         }
 
-        case 0x03:
+        case TrigCommandPulseLinks:
         {
             // Pulse the node's links while its repeat count lasts
             if (pCommandPoint != 0)
             {
-                unsigned short repeat = pCommandPoint->NumPulses;
+                u16 repeat = pCommandPoint->NumPulses;
                 if (repeat != 0)
                 {
                     Trig_SendPulse(Trig_GetLinksPointer(Node));
-                    unsigned short rep = pCommandPoint->NumPulses;
+                    u16 rep = pCommandPoint->NumPulses;
                     if (rep != 0xFFFF)
                         pCommandPoint->NumPulses = rep - 1;
                 }
@@ -2283,7 +2068,6 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
 
         case 0x77:
         case 0xA2:
-        skip_string:
             pCommands = SkipString((char *)pCommands);
             break;
 
@@ -2338,7 +2122,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             CCamera *pCamera = (CCamera *)CameraList;
             if (pCamera != 0)
             {
-                int heading = Sint16(*pCommands);
+                s32 heading = s16(*pCommands);
                 pCamera->mPitchDamper = heading;
             }
             pCommands++;
@@ -2351,7 +2135,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
             CCamera *pCamera = (CCamera *)CameraList;
             if (pCamera != 0)
             {
-                int pitch = Sint16(*pCommands);
+                s32 pitch = s16(*pCommands);
                 pCamera->mTripodPosYDamper = pitch;
             }
             pCommands++;
@@ -2451,7 +2235,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
                 pCommands++;
                 break;
             }
-            pCamera->SetCollisionRayLR(Sint16(*pCommands));
+            pCamera->SetCollisionRayLR(s16(*pCommands));
             pCommands++;
             break;
         }
@@ -2465,7 +2249,7 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
                 pCommands++;
                 break;
             }
-            pCamera->SetCollisionRayBack(Sint16(*pCommands));
+            pCamera->SetCollisionRayBack(s16(*pCommands));
             pCommands++;
             break;
         }
@@ -2551,8 +2335,6 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
         default:
             break;
         }
-
-    next_cmd:;
     }
 
     // Post-loop: apply fog if flag was set
@@ -2569,81 +2351,59 @@ static void ExecuteCommandList(unsigned short *pCommands, int Node, int WaitForS
  * two-player game runs the command lists of its type 0xF nodes; when there
  * are none, or in a one-player game, the type 4 nodes run instead. These
  * command lists wait for any spooling they start.
- *
- * Address:   0x80047D3C
- * Trig_InitialParseTRGFile(void)
  */
 void Trig_InitialParseTRGFile(void)
 {
     NumCheatRestarts = 0;
-    int i = 0;
-    if (i < NumNodes)
+    s32 i;
+    for (i = 0; i < NumNodes; i++)
     {
-        do
+        s16 *pNode = OffsetList[i];
+        CVector Dummy;
+        if (*pNode == RestartTriggerNode)
         {
-            short *pNode = OffsetList[i];
-            CVector Dummy;
-            if (*pNode == RestartTriggerNode)
-            {
-                char *pNodeName = reinterpret_cast<char *>(Trig_GetPosition(Dummy, i));
-                pNodeName += sizeof(CSVector);
-                CheatRestarts[NumCheatRestarts++] = pNodeName;
-            }
-            i++;
-        } while (i < NumNodes);
+            char *pNodeName = (char *)Trig_GetPosition(Dummy, i);
+            pNodeName += sizeof(CSVector);
+            CheatRestarts[NumCheatRestarts++] = pNodeName;
+        }
     }
 
     NumHorseRestarts = 0;
-    i = 0;
-    if (i < NumNodes)
+    for (i = 0; i < NumNodes; i++)
     {
-        do
+        s16 *pNode = OffsetList[i];
+        CVector Dummy;
+        if (*pNode == RestartTriggerNode)
         {
-            short *pNode = OffsetList[i];
-            CVector Dummy;
-            if (*pNode == RestartTriggerNode)
-            {
-                char *pNodeName = reinterpret_cast<char *>(Trig_GetPosition(Dummy, i));
-                pNodeName += sizeof(CSVector);
-                if (*pNodeName == 'H')
-                    HorseRestarts[NumHorseRestarts++] = pNodeName;
-            }
-            i++;
-        } while (i < NumNodes);
+            char *pNodeName = (char *)Trig_GetPosition(Dummy, i);
+            pNodeName += sizeof(CSVector);
+            if (*pNodeName == 'H')
+                HorseRestarts[NumHorseRestarts++] = pNodeName;
+        }
     }
 
     RestartNode = 0xFFFF;
-    int Found = 0;
+    s32 Found = 0;
     if (GNumberOfPlayers == 2)
     {
-        i = 0;
-        if (i < NumNodes)
+        for (i = 0; i < NumNodes; i++)
         {
-            do
+            s16 *pNode = OffsetList[i];
+            if (*pNode == 15)
             {
-                short *pNode = OffsetList[i];
-                if (*pNode == 15)
-                {
-                    Found = 1;
-                    ExecuteCommandList((unsigned short *)(pNode + 1), i, 1);
-                }
-                i++;
-            } while (i < NumNodes);
+                Found = 1;
+                ExecuteCommandList((u16 *)(pNode + 1), i, 1);
+            }
         }
     }
 
     if (Found == 0)
     {
-        i = 0;
-        if (i < NumNodes)
+        for (i = 0; i < NumNodes; i++)
         {
-            do
-            {
-                short *pNode = OffsetList[i];
-                if (*pNode == 4)
-                    ExecuteCommandList((unsigned short *)(pNode + 1), i, 1);
-                i++;
-            } while (i < NumNodes);
+            s16 *pNode = OffsetList[i];
+            if (*pNode == 4)
+                ExecuteCommandList((u16 *)(pNode + 1), i, 1);
         }
     }
 }
@@ -2657,31 +2417,30 @@ void Trig_InitialParseTRGFile(void)
  * links. Trick-object nodes (0xC, 0xE) get a CTrickOb, camera-point nodes
  * (0xD) a camera point and light nodes (0x1F4) a CLight. The trigger menu is
  * then rebuilt from the restart-node names.
- *
- * Address:   0x80047F44
- * Trig_ParseTRGFile(void)
  */
 void Trig_ParseTRGFile(void)
 {
-    for (int i = 0; i < NumNodes; i++)
+    static u16 CrateCommands[] = {TrigCommandPulseLinks, TrigCommandEnd};
+
+    for (s32 i = 0; i < NumNodes; i++)
     {
-        short *pNode = OffsetList[i];
+        s16 *pNode = OffsetList[i];
         CVector Pos;
-        unsigned int checksum;
+        u32 checksum;
 
         switch (*pNode)
         {
         case SeedableObjectNode:
         {
             // This node checks its flag list but waits for a pulse.
-            short linkCount = pNode[3];
-            GetFlag(1, reinterpret_cast<Uint8 *>(pNode + 4 + linkCount));
+            s16 linkCount = pNode[3];
+            GetFlag(1, (u8 *)(pNode + 4 + linkCount));
             break;
         }
         case ObjectNode:
         {
-            short linkCount = pNode[3];
-            if (GetFlag(1, reinterpret_cast<Uint8 *>(pNode + 4 + linkCount)))
+            s16 linkCount = pNode[3];
+            if (GetFlag(1, (u8 *)(pNode + 4 + linkCount)))
                 Trig_CreateObject(i);
             break;
         }
@@ -2693,12 +2452,12 @@ void Trig_ParseTRGFile(void)
         {
             pNode++; // Past the node type.
             pNode += *pNode + 1; // Skip the link count and links.
-            const Uint16 nodeIndex = i;
-            if (reinterpret_cast<Uint32>(pNode) & sizeof(Uint16))
+            const u16 nodeIndex = i;
+            if ((u32)pNode & sizeof(u16))
                 pNode++;
-            checksum = *reinterpret_cast<Uint32 *>(pNode);
+            checksum = *(u32 *)pNode;
             CreateCommandPoint(checksum, nodeIndex,
-                reinterpret_cast<Uint16 *>(pNode + 2));
+                (u16 *)(pNode + 2));
             break;
         }
         case 2:
@@ -2706,9 +2465,9 @@ void Trig_ParseTRGFile(void)
         {
             pNode++; // Past the node type.
             pNode += *pNode + 1; // Skip the link count and links.
-            if (reinterpret_cast<Uint32>(pNode) & sizeof(Uint16))
+            if ((u32)pNode & sizeof(u16))
                 pNode++;
-            checksum = *reinterpret_cast<Uint32 *>(pNode);
+            checksum = *(u32 *)pNode;
             CreateCommandPoint(checksum, i, CrateCommands);
             break;
         }
@@ -2716,7 +2475,7 @@ void Trig_ParseTRGFile(void)
         {
             /* Clip distance, inner and fringe radii, amplitude, then the two
              * RGB colours. */
-            unsigned short *pStuff = Trig_GetPosition(Pos, i);
+            u16 *pStuff = Trig_GetPosition(Pos, i);
             UseCacheForBits = 0;
             new CLight(
                 Pos, i,
@@ -2726,8 +2485,8 @@ void Trig_ParseTRGFile(void)
             UseCacheForBits = 1;
             break;
         }
-        case 12:
-        case 14:
+        case TrickObjectNode:
+        case AlternateTrickObjectNode:
             new CTrickOb(i, 0);
             break;
         case CameraPointNode:
@@ -2738,31 +2497,33 @@ void Trig_ParseTRGFile(void)
 
     // Collect restart names for the trigger menu.
     Trig_ClearTrigMenu();
-    for (int i = 0; i < NumNodes; i++)
+    for (s32 i = 0; i < NumNodes; i++)
     {
-        short *pNode = OffsetList[i];
+        s16 *pNode = OffsetList[i];
         if (*pNode == RestartTriggerNode)
         {
             CVector Dummy;
-            char *pNodeName = reinterpret_cast<char *>(Trig_GetPosition(Dummy, i));
+            char *pNodeName = (char *)Trig_GetPosition(Dummy, i);
             pNodeName += sizeof(CSVector);
             MenuFilenamePointers[NumTrigMenuEntries++] = pNodeName;
         }
     }
 }
 
+/** Regions of the object, items and medals files. */
+u8 CurrentObjFileRegion = 0;
+u8 CurrentItemsFileRegion = 0;
+u8 CurrentMedalsFileRegion = 0;
+
 /**
  * Return the link-list payload pointer for a trigger node.
- *
- * Address:   0x8004827C
- * Trig_GetLinksPointer(int)
  *
  * @param node  Index of the trigger node in OffsetList.
  * @return Pointer to the node's link payload for node types that carry links.
  */
-unsigned short *Trig_GetLinksPointer(int node)
+u16 *Trig_GetLinksPointer(s32 node)
 {
-    unsigned short *pNode = (unsigned short *)OffsetList[node];
+    u16 *pNode = (u16 *)OffsetList[node];
 
     switch (*pNode)
     {
@@ -2775,11 +2536,11 @@ unsigned short *Trig_GetLinksPointer(int node)
     case CommandPointNode:
     case RestartTriggerNode:
     case 9:
-    case 10:
-    case 11:
-    case 12:
+    case RailNode:
+    case AssignedRailNode:
+    case TrickObjectNode:
     case CameraPointNode:
-    case 14:
+    case AlternateTrickObjectNode:
     case 1000:
     case 1001:
         return pNode + 1;
@@ -2792,65 +2553,62 @@ unsigned short *Trig_GetLinksPointer(int node)
  * just past them.  For unrecognized node types `pos` is left unchanged and the
  * returned pointer is undefined.
  *
- * Address:   0x80048330
- * Trig_GetPosition(CVector &, int)
- *
  * @param pos  Receives the node position.
  * @param node  Index of the trigger node in OffsetList.
  * @return Pointer past the position words (angles/data that follow).
  */
-unsigned short *Trig_GetPosition(CVector &pos, int node)
+u16 *Trig_GetPosition(CVector &pos, s32 node)
 {
-    unsigned short *pNode;
-    unsigned short *pPos;
-    int *pLong;
+    u16 *pNode;
+    u16 *pPos;
+    s32 *pLong;
 
-    pNode = (unsigned short *)OffsetList[node];
+    pNode = (u16 *)OffsetList[node];
 
     switch (*pNode)
     {
-        unsigned char *pFlags;
+        u8 *pFlags;
 
     case ObjectNode:
     case SeedableObjectNode:
-        pFlags = (unsigned char *)(pNode + (pNode[3] + 4));
+        pFlags = (u8 *)(pNode + (pNode[3] + 4));
         while (*pFlags != 0xFF)
         {
             pFlags++;
         }
-        pLong = Trig_WordAligned<int>(pFlags + 1);
+        pLong = Trig_WordAligned<s32>(pFlags + 1);
         pos.vx = pLong[0] << 12;
         pos.vy = pLong[1] << 12;
         pos.vz = pLong[2] << 12;
         break;
     case 3:
     case RestartTriggerNode:
-    case 10:
-    case 11:
+    case RailNode:
+    case AssignedRailNode:
     case CameraPointNode:
     case 1000:
     case 1001:
-        pPos = pNode + 2 + pNode[1];
-        pLong = Trig_WordAligned<int>(pPos);
+        pPos = pNode + NodeHeaderWords + pNode[1];
+        pLong = Trig_WordAligned<s32>(pPos);
         pos.vx = pLong[0] << 12;
         pos.vy = pLong[1] << 12;
         pos.vz = pLong[2] << 12;
         break;
     case PowerUpNode:
         pPos = pNode + 3 + pNode[2];
-        pLong = Trig_WordAligned<int>(pPos);
+        pLong = Trig_WordAligned<s32>(pPos);
         pos.vx = pLong[0] << 12;
         pos.vy = pLong[1] << 12;
         pos.vz = pLong[2] << 12;
         break;
     case LightNode:
     case TriggeredLightNode:
-        pLong = Trig_WordAligned<int>(pNode + 1);
+        pLong = Trig_WordAligned<s32>(pNode + 1);
         pos.vx = pLong[0] << 12;
         pos.vy = pLong[1] << 12;
         pos.vz = pLong[2] << 12;
         break;
     }
-    pPos = (unsigned short *)(pLong + 3);
+    pPos = (u16 *)(pLong + 3);
     return pPos;
 }

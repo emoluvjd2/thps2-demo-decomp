@@ -1,29 +1,27 @@
 // Trick-object triggers, completion state, and environment-item tint updates.
-// Object: TRICKOB.CPP, text 0x80050414-0x8005086C
 
+#include "TYPES.h"
 #include "TRICKOB.h"
+#include "TRIGNODE.h"
 #include "MAIN.h"
+#include "M3D.h"
 #include "UTILS.h"
-
 #include "SPOOL.h"
 
 // Globals
 CTrickOb *TrickObList = 0;
-unsigned short DarkenTimer[3] = {1800, 600, 900};
-static int MapX = 256;
-static int MapY = 220;
-static int MapScale = 128;
-int Missed = 0;
-int TrickPlayer;
-int TrickScore;
+u16 DarkenTimer[3] = {1800, 600, 900};
+static s32 MapX = 256;
+static s32 MapY = 220;
+static s32 MapScale = 128;
+s32 Missed = 0;
+s32 TrickPlayer;
+s32 TrickScore;
 
 // Functions
 
 /**
  * Destroy every currently linked trick object.
- *
- * Address:   0x80050414
- * TrickOb_Init(void)
  */
 void TrickOb_Init(void)
 {
@@ -36,21 +34,15 @@ void TrickOb_Init(void)
 /**
  * Delete every trick object, walking the list by the next pointer saved
  * before each deletion.
- *
- * Address:   0x8005045C
- * TrickOb_DeleteAll(void)
  */
 void TrickOb_DeleteAll(void)
 {
     CTrickOb *pTrickOb = TrickObList;
-    if (pTrickOb != 0)
+    while (pTrickOb != 0)
     {
-        do
-        {
-            CTrickOb *pNext = pTrickOb->mpNext;
-            delete pTrickOb;
-            pTrickOb = pNext;
-        } while (pTrickOb != 0);
+        CTrickOb *pNext = pTrickOb->mpNext;
+        delete pTrickOb;
+        pTrickOb = pNext;
     }
 }
 
@@ -58,49 +50,32 @@ void TrickOb_DeleteAll(void)
  * Link a trick object into the active list and read its environment item's
  * checksum from the trigger node.
  *
- * Address:   0x800504B0
- * CTrickOb::(unsigned short, unsigned short)
- *
  * @param Node  Index of the trick's trigger node in OffsetList.
  * @param DelayLevel  Delay tier; not read.
  */
-CTrickOb::CTrickOb(unsigned short Node, unsigned short DelayLevel)
+CTrickOb::CTrickOb(u16 Node, u16 DelayLevel)
 {
-    CTrickOb *oldHead = TrickObList;
+    mpNext = TrickObList;
     TrickObList = this;
     mState = 0;
-    short **offsets = OffsetList;
     mNode = Node;
     mpItem = 0;
-    mpNext = oldHead;
-    unsigned short *pNode = (unsigned short *)offsets[Node];
-    unsigned short count = pNode[1];
-    // The item checksum follows the node's variable-length short payload,
-    // word-aligned.
-    pNode += count + 2;
-    if ((unsigned int)pNode & 3)
-        pNode++;
-    mChecksum = *(unsigned int *)pNode;
+    u16 *pNode = (u16 *)OffsetList[Node];
+    mChecksum = Trig_TrickObjectChecksum(pNode);
 }
 
 /**
  * Unlink the trick object from the active list.
- *
- * Address:   0x80050520
- * CTrickOb::~CTrickOb()
  */
 CTrickOb::~CTrickOb()
 {
     CTrickOb *pLast = 0;
     CTrickOb *pTrickOb = TrickObList;
-    if (pTrickOb == this)
-        goto found;
-    do
+    while (pTrickOb != this)
     {
         pLast = pTrickOb;
         pTrickOb = pLast->mpNext;
-    } while (pTrickOb != this);
-found:
+    }
     if (pLast != 0)
     {
         pLast->mpNext = mpNext;
@@ -114,150 +89,88 @@ found:
 /**
  * Called when a trick is done on an environment item; does nothing.
  *
- * Address:   0x80050598
- * TrickOb_TrickedOnItem(Item *, void *, int)
- *
  * @param pItem  Environment item the trick was done on.
  * @param pB  Skater/context pointer supplied by the caller.
  * @param Score  Score of the trick.
  * @return Unspecified; the function has no return statement.
  */
-int TrickOb_TrickedOnItem(Item *pItem, void *pB, int Score)
+s32 TrickOb_TrickedOnItem(Item *pItem, void *pB, s32 Score)
 {
 }
 
 /**
- * In game type 8, marks the trick object on a trigger node complete, records
- * the trick's score and player, and darkens its environment item.
- *
- * Address:   0x800505A0
- * TrickOb_DarkenNode(int)
+ * Claim the first matching graffiti trigger for the player who scored.
  *
  * @param NodeIndex  Index of the trigger node in OffsetList.
  */
-void TrickOb_DarkenNode(int NodeIndex)
+void TrickOb_DarkenNode(s32 NodeIndex)
 {
-    if (GGame == 8)
+    CTrickOb *pTrickOb;
+
+    if (GGame != GAME_GRAFFITI)
+        return;
+
+    for (pTrickOb = TrickObList; pTrickOb; pTrickOb = pTrickOb->mpNext)
     {
-        CTrickOb *pTrickOb = TrickObList;
-        if (pTrickOb != 0)
+        if (pTrickOb->mNode == NodeIndex)
         {
-            int darkColor = 0x00200000;
-            int scoreMode = 8;
-            darkColor |= 0x2020;
-
-            do
+            // Graffiti allows another player to reclaim a completed node.
+            if (!pTrickOb->mState || GGame == GAME_GRAFFITI)
             {
-                if (pTrickOb->mNode != NodeIndex)
-                    goto next;
-
-                if (pTrickOb->mState != 0)
-                {
-                    if (GGame != scoreMode)
-                        goto done;
-                }
-
-                {
-                    Item *pItem = Spool_FindEnviroItem(pTrickOb->mChecksum);
-                    unsigned short score =
-                        TrickScore;
-                    pTrickOb->mpItem = pItem;
-                    pTrickOb->mScore = score;
-                    pTrickOb->mPlayer =
-                        TrickPlayer;
-                    unsigned short flags = pItem->Flags;
-                    pItem->RGB = darkColor;
-                    pItem->Flags = flags | 0x400;
-                    pTrickOb->mState = 1;
-                }
-                goto done;
-
-            next:
-                pTrickOb = pTrickOb->mpNext;
-            } while (pTrickOb != 0);
+                Item *pItem = Spool_FindEnviroItem(pTrickOb->mChecksum);
+                pTrickOb->mpItem = pItem;
+                pTrickOb->mScore = TrickScore;
+                pTrickOb->mPlayer = TrickPlayer;
+                pItem->Flags |= M3dItem_UseRGB;
+                pItem->RGB = 0x202020;  // Dark grey before the first pulse.
+                pTrickOb->mState = 1;
+            }
+            return;
         }
     }
-done:;
 }
+
+/** Peak channel increase for the triangular graffiti pulse. */
+#define GRAFFITI_PEAK(score) ((score) <= 2000 ? (score) * 64 / 2000 + 1 : 65)
 
 /**
  * Pulses the tint of every completed trick object's environment item.
  *
- * In game type 8 the red channel pulses with a depth and period that grow with
- * the trick's score (up to 2000), and a trick by player index 1 pulses the
- * blue channel instead; otherwise the red channel follows the frame counter.
- *
- * Address:   0x8005066C
- * TrickOb_Update(void)
+ * Graffiti uses the saved score to set pulse depth and period, capped at
+ * 2000 points. Player index 1 uses blue and the other player uses red. A score
+ * of zero gives a period of two and the step of four leaves the channel
+ * at 64. Other game modes pulse red at a fixed rate.
  */
 void TrickOb_Update(void)
 {
-    CTrickOb *pTrickOb = TrickObList;
-    if (pTrickOb == 0)
-        return;
-    int game = GGame;
-
-    do
+    for (CTrickOb *pTrickOb = TrickObList; pTrickOb; pTrickOb = pTrickOb->mpNext)
     {
-        Item *pItem;
-        if (pTrickOb->mState != 0 &&
-            (pItem = pTrickOb->mpItem) != 0)
-        {
-            if (game == 8)
-            {
-                int Red;
-                unsigned int pulsePhase =
-                    Xblanks * 4;
-                if (pTrickOb->mScore < 2001)
-                {
-                    Red = pulsePhase %
-                          (unsigned int)(((pTrickOb->mScore << 6) / 2000 + 1) * 2);
-                }
-                else
-                {
-                    Red = pulsePhase % 130;
-                }
-                if (pTrickOb->mScore < 2001)
-                {
-                    if ((pTrickOb->mScore << 6) / 2000 + 1 < Red)
-                    {
-                        goto adjust;
-                    }
-                }
-                else if (65 < Red)
-                {
-                adjust:
-                    if (pTrickOb->mScore < 2001)
-                    {
-                        Red = ((pTrickOb->mScore << 6) / 2000 + 1) * 2 - Red;
-                    }
-                    else
-                    {
-                        Red = 130 - Red;
-                    }
-                }
-                if (pTrickOb->mPlayer == 1)
-                {
-                    pItem->RGB =
-                        (pItem->RGB & 0xff00ffff) | ((Red + 64) * 0x10000);
-                    goto next;
-                }
-                pItem->RGB =
-                    (pItem->RGB & 0xffffff00) | (Red + 64);
-            }
-            else
-            {
-                int Red = Xblanks >> 1 & 0x3f;
-                if (32 < Red)
-                {
-                    Red = 64 - Red;
-                }
-                pItem->RGB =
-                    (pItem->RGB & 0xffffff00) | (Red + 32);
-            }
-        }
-    next:
-        pTrickOb = pTrickOb->mpNext;
-    } while (pTrickOb != 0);
+        if (!pTrickOb->mState)
+            continue;
+        Item *pItem = pTrickOb->mpItem;
+        if (!pItem)
+            continue;
 
+        if (GGame == GAME_GRAFFITI)
+        {
+            const u32 phase = Xblanks * 4;
+            s32 Red = phase % (2 * GRAFFITI_PEAK(pTrickOb->mScore));
+            if (Red > GRAFFITI_PEAK(pTrickOb->mScore))
+                Red = 2 * GRAFFITI_PEAK(pTrickOb->mScore) - Red;
+
+            if (pTrickOb->mPlayer == 1)
+                pItem->RGB = (pItem->RGB & 0xff00ffff) | ((Red + 64) << 16);
+            else
+                pItem->RGB = (pItem->RGB & 0xffffff00) | (Red + 64);
+        }
+        else
+        {
+            s32 Red = (Xblanks >> 1) & 63;
+            if (Red > 32)
+                Red = 64 - Red;
+            pItem->RGB = (pItem->RGB & 0xffffff00) | (Red + 32);
+        }
+    }
 }
+
+#undef GRAFFITI_PEAK

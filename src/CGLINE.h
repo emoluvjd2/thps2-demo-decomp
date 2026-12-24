@@ -2,12 +2,13 @@
 #ifndef CGLINE_INC_H
 #define CGLINE_INC_H
 
+#include "TYPES.h"
 #include "CBIT.h"
 
 /** Two-colour world-space line state. */
 struct CGLine : CBit {
-    unsigned int mCodeBGR0;
-    unsigned int mPadBGR1;
+    u32 mCodeBGR0;
+    u32 mPadBGR1;
     CVector mStart;
     CVector mEnd;
 
