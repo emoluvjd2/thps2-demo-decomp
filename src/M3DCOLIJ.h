@@ -12,19 +12,19 @@ struct Item;
 struct SLineInfo;
 
 /** Enables camera collision checks for the active line-query pass. */
-extern s32 CameraCollisionCheck;
+extern Sint32 CameraCollisionCheck;
 
 /** Enables baddy collision checks for the active line-query pass. */
-extern s32 BaddyCollisionCheck;
+extern Sint32 BaddyCollisionCheck;
 
 /** Enables bullet collision checks for the active line-query pass. */
-extern s32 BulletCollisionCheck;
+extern Sint32 BulletCollisionCheck;
 
 /** Enables trigger collision checks for the active line-query pass. */
-extern s32 TriggerCollisionCheck;
+extern Sint32 TriggerCollisionCheck;
 
 /** Selects the line-of-sight collision-query mode. */
-extern s32 LineOfSightCheck;
+extern Sint32 LineOfSightCheck;
 
 /** Build the transform, bounds, length, and inquiry stamp for a line query. */
 void M3dColij_InitLineInfo(SLineInfo *pInfo);
@@ -36,7 +36,7 @@ void M3dColij_LineToItem(Item *pItem, SLineInfo *pInfo);
 void M3dColij_LineToItemZoned(Item **ppItem, SLineInfo *pInfo);
 
 /** Return 1 and fill pInfo's hit normal if the query hit an item; otherwise 0. */
-s32 M3dColij_GetLineInfo(SLineInfo *pInfo);
+Sint32 M3dColij_GetLineInfo(SLineInfo *pInfo);
 
 struct CBody;
 struct CVector;
@@ -47,7 +47,7 @@ void M3dColij_FlushCache(void);
 /** Test a swept line against the spheres in a body list. */
 CBody *M3dColij_LineToSphere(
     const CVector &OldPos, const CVector &NewPos, CVector &ColijPos,
-    CBody *pBody, CBody *pIgnore, s32 ScaleFactor);
+    CBody *pBody, CBody *pIgnore, Sint32 ScaleFactor);
 
 /**
  * Line-collision query: the segment with its bounds, length and rotation, and
@@ -58,27 +58,27 @@ struct SLineInfo {
     Vector EndCoords;
     Vector MinCoords;
     Vector MaxCoords;
-    s32 iLo;
-    s32 iHi;
-    s32 jLo;
-    s32 jHi;
-    s32 Distance;
-    s32 Length;
+    Sint32 iLo;
+    Sint32 iHi;
+    Sint32 jLo;
+    Sint32 jHi;
+    Sint32 Distance;
+    Sint32 Length;
     MATRIX WorldCst;
     Item *pItem;
     Vector Position;
     SVECTOR Normal;
-    u32 *pFace;
-    s32 Model;
-    u8 RecordTriggerZoneHits;
-    u8 DropDown;
-    u16 Inquiry;
-    s32 tNear;
-    u32 tNumtrLo;
-    s32 tNumtrHi;
-    u32 tDenomLo;
-    s32 tDenomHi;
-    u32 NormalOffset;
+    Uint32 *pFace;
+    Sint32 Model;
+    Uint8 RecordTriggerZoneHits;
+    Uint8 DropDown;
+    Uint16 Inquiry;
+    Sint32 tNear;
+    Uint32 tNumtrLo;
+    Sint32 tNumtrHi;
+    Uint32 tDenomLo;
+    Sint32 tDenomHi;
+    Uint32 NormalOffset;
 };
 
 #endif // M3DCOLIJ_INC_H

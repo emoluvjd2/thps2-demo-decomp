@@ -9,8 +9,8 @@
 struct CMotionBlur : CFlatBit {
     /** Construct a blur from its position, velocity, animation, and fades. */
     CMotionBlur(const CVector &position, CVector &velocity,
-                char *animation, s32 initialScale,
-                s32 scaleDecay, s32 tintDecay);
+                char *animation, Sint32 initialScale,
+                Sint32 scaleDecay, Sint32 tintDecay);
     /** Destroy a motion-blur particle. */
     ~CMotionBlur();
     /** Advance the blur and apply its shrink/fade lifecycle. */

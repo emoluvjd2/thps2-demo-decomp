@@ -27,10 +27,10 @@
 /** Packed point used by generated model vertices and normals. */
 struct ModelPoint
 {
-    s16 vx;
-    s16 vy;
-    s16 vz;
-    u16 pad;
+    Sint16 vx;
+    Sint16 vy;
+    Sint16 vz;
+    Uint16 pad;
 };
 
 /** The editor uses ModelPoint for vertices and normals, with unsigned padding. */
@@ -46,12 +46,12 @@ bool EditorInModel::GameBuild;
 
 /** Shared face pool and lighting state for generated models. */
 ModelFace2 *EditorOutModel::FaceBuf;
-s32 EditorOutModel::CurrentFace;
-s32 EditorOutModel::DaMix;
-s32 EditorOutModel::LightIntensity;
-s32 EditorOutModel::FallOff;
-u8 *EditorOutModel::IntensityLookup;
-u8 *EditorOutModel::MixLookup;
+Sint32 EditorOutModel::CurrentFace;
+Sint32 EditorOutModel::DaMix;
+Sint32 EditorOutModel::LightIntensity;
+Sint32 EditorOutModel::FallOff;
+Uint8 *EditorOutModel::IntensityLookup;
+Uint8 *EditorOutModel::MixLookup;
 Vector EditorOutModel::LightLoc[4];
 Vector EditorOutModel::LightVect[4];
 
@@ -68,8 +68,8 @@ Vector EditorOutModel::LightVect[4];
 void EditorInModel::InitPolyBuf(bool game_build)
 {
     EditorInModel::GameBuild = game_build;
-    s32 buf_size = POLYBUFFERSIZE;
-    s32 num_entries = (buf_size << 1) / sizeof(ModelFace);
+    Sint32 buf_size = POLYBUFFERSIZE;
+    Sint32 num_entries = (buf_size << 1) / sizeof(ModelFace);
     EditorInModel::pPolyBufEntry =
         (ModelFace *)DoubleBuffer[0].Polys;
     EditorInModel::pMaxBufEntry =
@@ -125,7 +125,7 @@ void EditorInModel::KillModelInfo()
             face = Faces;
             next_face = face->next;
 
-            if ((u32)face < (u32)EditorInModel::pMaxBufEntry)
+            if ((Uint32)face < (Uint32)EditorInModel::pMaxBufEntry)
             {
                 // Within pre-allocated buffer, don't free
             }
@@ -154,17 +154,17 @@ void EditorInModel::KillModelInfo()
  * @param pModel  Source model data.
  * @param model_index  Editor piece index; also used to look up the piece flags.
  */
-void EditorInModel::SetData(SModel *pModel, s32 model_index)
+void EditorInModel::SetData(SModel *pModel, Sint32 model_index)
 {
     mModel = pModel;
     mIndex = model_index;
 
-    s16 xmax = ModelMaximum(pModel->Box.vx);
-    s16 xmin = ModelMinimum(pModel->Box.vx);
+    Sint16 xmax = ModelMaximum(pModel->Box.vx);
+    Sint16 xmin = ModelMinimum(pModel->Box.vx);
     {
-        s32 cellsize = LevelGenerator::GridCellWidth;
-        s32 cells = (xmax - xmin) / cellsize;
-        s32 diff = (xmax - xmin) % cellsize;
+        Sint32 cellsize = LevelGenerator::GridCellWidth;
+        Sint32 cells = (xmax - xmin) / cellsize;
+        Sint32 diff = (xmax - xmin) % cellsize;
         w = cells;
         if (diff > cellsize - 4)
         {
@@ -172,12 +172,12 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
         }
     }
 
-    s16 ymax = ModelMaximum(mModel->Box.vy);
-    s16 ymin = ModelMinimum(mModel->Box.vy);
+    Sint16 ymax = ModelMaximum(mModel->Box.vy);
+    Sint16 ymin = ModelMinimum(mModel->Box.vy);
     {
-        s32 cellsize = LevelGenerator::GridCellHeight;
-        s32 cells = (ymax - ymin) / cellsize;
-        s32 diff = (ymax - ymin) % cellsize;
+        Sint32 cellsize = LevelGenerator::GridCellHeight;
+        Sint32 cells = (ymax - ymin) / cellsize;
+        Sint32 diff = (ymax - ymin) % cellsize;
         h = cells;
         if (diff > cellsize - 4)
         {
@@ -185,12 +185,12 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
         }
     }
 
-    s16 zmax = ModelMaximum(mModel->Box.vz);
-    s16 zmin = ModelMinimum(mModel->Box.vz);
+    Sint16 zmax = ModelMaximum(mModel->Box.vz);
+    Sint16 zmin = ModelMinimum(mModel->Box.vz);
     {
-        s32 cellsize = LevelGenerator::GridCellWidth;
-        s32 cells = (zmax - zmin) / cellsize;
-        s32 diff = (zmax - zmin) % cellsize;
+        Sint32 cellsize = LevelGenerator::GridCellWidth;
+        Sint32 cells = (zmax - zmin) / cellsize;
+        Sint32 diff = (zmax - zmin) % cellsize;
         l = cells;
         if (diff > cellsize - 4)
         {
@@ -214,9 +214,9 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
     ModelFace *last_face = 0;
     SModel *sourceModel = mModel;
     char *pFace = (char *)&sourceModel->Vertices[sourceModel->NumVertices + sourceModel->NumNormals];
-    s32 NumFaces = sourceModel->NumFaces;
+    Sint32 NumFaces = sourceModel->NumFaces;
 
-    for (s32 j = 0; j < NumFaces; j++)
+    for (Sint32 j = 0; j < NumFaces; j++)
     {
         ModelFace *face = NewModelFace();
         face->next = 0;
@@ -231,7 +231,7 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
         last_face = face;
 
         const M3dFaceHeader &header = M3dFace_Header(pFace);
-        u16 flags = header.flags;
+        Uint16 flags = header.flags;
         face->outputSize = sizeof(M3dFaceHeader);
         if ((flags & M3dFace_Textured) != 0)
         {
@@ -239,11 +239,11 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
         }
         if ((flags & M3dFace_GouraudLighting) == M3dFace_GouraudLighting)
         {
-            face->outputSize += 2 * sizeof(u32);
+            face->outputSize += 2 * sizeof(Uint32);
         }
         if ((flags & M3dFace_TextureWindow) != 0)
         {
-            face->outputSize += sizeof(u32);
+            face->outputSize += sizeof(Uint32);
         }
 
         memcpy(face->vertexNumber, header.vertexIndices,
@@ -252,19 +252,19 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
 
         SVector *point = face->verts;
         ModelPoint *verts = ModelVertices(mModel);
-        for (s32 i = 0; i < 4; i++)
+        for (Sint32 i = 0; i < 4; i++)
         {
-            s32 index = face->vertexNumber[i];
+            Sint32 index = face->vertexNumber[i];
             point[i].vx = verts[index].vx;
             point[i].vz = verts[index].vz;
             point[i].vy = verts[index].vy;
         }
 
-        s32 x = point[0].vx;
-        s32 z = point[0].vz;
+        Sint32 x = point[0].vx;
+        Sint32 z = point[0].vz;
         char plane = 3;
-        s32 d;
-        for (s32 i = 1; i < 4; i++)
+        Sint32 d;
+        for (Sint32 i = 1; i < 4; i++)
         {
             d = point[i].vx - x;
             if (d < -1 || d > 1)
@@ -301,7 +301,7 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
                 face->numVerts = 3;
             }
 
-            for (s32 i = 0; i < face->numVerts; i++)
+            for (Sint32 i = 0; i < face->numVerts; i++)
             {
                 SVector temp = point[i];
                 if (plane != 1)
@@ -328,13 +328,13 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
             }
 
             point[face->numVerts] = point[0];
-            s32 dir =
+            Sint32 dir =
                 (point[1].vx - point[0].vx) * (point[2].vy - point[1].vy) -
                 (point[1].vy - point[0].vy) * (point[2].vx - point[1].vx);
             if (dir < 0) { dir = 0; } else { dir = 2; }
             face->orientation |= dir;
 
-            for (s32 i = 0; i < face->numVerts; i++)
+            for (Sint32 i = 0; i < face->numVerts; i++)
             {
                 if (dir == 0)
                 {
@@ -359,16 +359,16 @@ void EditorInModel::SetData(SModel *pModel, s32 model_index)
 void EditorInModel::SetTransparency(bool on)
 {
     SModel *meshData = mModel;
-    u16 NumVertices = meshData->NumVertices;
-    u16 NumNormals = meshData->NumNormals;
+    Uint16 NumVertices = meshData->NumVertices;
+    Uint16 NumNormals = meshData->NumNormals;
     ModelFace *face = Faces;
-    s32 offset = ModelFaceOffset(NumVertices, NumNormals);
+    Sint32 offset = ModelFaceOffset(NumVertices, NumNormals);
     char *pFace = (char *)meshData + offset;
 
     while (face != 0)
     {
-        u16 &flags = M3dFace_Header(pFace).flags;
-        u16 newFlags;
+        Uint16 &flags = M3dFace_Header(pFace).flags;
+        Uint16 newFlags;
         if ((flags & M3dFace_TransparencyMask) != 0)
         {
             if (on)
@@ -392,15 +392,15 @@ void EditorInModel::SetTransparency(bool on)
 void EditorOutModel::Init(void)
 {
     {
-        s32 i = 0;
-        s32 lightLocationY = -1000;
-        s32 lightVectorY = 0x1000;
-        s32 *lightBase = (s32 *)LightVect;
-        s32 *lightVz = lightBase + 2;
-        s32 *lightVy = lightBase + 1;
+        Sint32 i = 0;
+        Sint32 lightLocationY = -1000;
+        Sint32 lightVectorY = 0x1000;
+        Sint32 *lightBase = (Sint32 *)LightVect;
+        Sint32 *lightVz = lightBase + 2;
+        Sint32 *lightVy = lightBase + 1;
         Vector *lightVect = LightVect;
-        s32 *lightLoc = (s32 *)LightLoc;
-        s32 *lightLocY = lightLoc + 1;
+        Sint32 *lightLoc = (Sint32 *)LightLoc;
+        Sint32 *lightLocY = lightLoc + 1;
 
         lightLoc[0] = -2040;
         lightLoc[2] = 2040;
@@ -429,13 +429,13 @@ void EditorOutModel::Init(void)
     EditorOutModel::FallOff = 10;
 
     {
-        s32 i;
+        Sint32 i;
 
         EditorOutModel::IntensityLookup =
-            (u8 *)Mem_New(1024, 1, 1);
+            (Uint8 *)Mem_New(1024, 1, 1);
         for (i = 0; i < 1024; i++)
         {
-            s32 color =
+            Sint32 color =
                 (0x3ff - ((0x3ff - i) * EditorOutModel::FallOff) / 10) >> 2;
             if (color < 0)
                 color = 0;
@@ -444,20 +444,20 @@ void EditorOutModel::Init(void)
     }
 
     {
-        s32 i;
+        Sint32 i;
 
         EditorOutModel::MixLookup =
-            (u8 *)Mem_New(256, 1, 1);
+            (Uint8 *)Mem_New(256, 1, 1);
         for (i = 0; i < 256; i++)
         {
             (EditorOutModel::MixLookup)[i] =
-                (u8)(((i - 128) * EditorOutModel::DaMix + 0x3200) / 100);
+                (Uint8)(((i - 128) * EditorOutModel::DaMix + 0x3200) / 100);
         }
     }
 
     {
-        s32 i;
-        s32 freeArea;
+        Sint32 i;
+        Sint32 freeArea;
         ModelFace2 *faceBuf;
 
         EditorOutModel::FaceBuf =
@@ -498,7 +498,7 @@ ModelFace2 *EditorOutModel::NewFace(void)
 {
     ModelFace2 *face;
 
-    for (s32 count = 2000; count != 0; count--)
+    for (Sint32 count = 2000; count != 0; count--)
     {
         if (FaceBuf[CurrentFace].area == -9999)
         {
@@ -526,12 +526,12 @@ ModelFace2 *EditorOutModel::NewFace(void)
  * @param source  Source editor model whose live faces are copied.
  * @param id  Model identifier; not used by this constructor.
  */
-EditorOutModel::EditorOutModel(EditorInModel *source, s32 id)
+EditorOutModel::EditorOutModel(EditorInModel *source, Sint32 id)
 {
     EditorInModel *inModel = source;
     ModelFace *source_face;
     ModelFace2 *last_face;
-    s32 i;
+    Sint32 i;
 
     SourceModel = inModel;
 
@@ -589,7 +589,7 @@ EditorOutModel::~EditorOutModel()
     ModelFace2 *faceInit = Faces;
     if (faceInit != 0)
     {
-        s32 sentinel = -9999;
+        Sint32 sentinel = -9999;
         ModelFace2 *face;
         do
         {
@@ -637,7 +637,7 @@ void EditorOutModel::RestoreFaces(void)
  * @param neighbor  Adjacent model whose faces are tested against this one's.
  * @param orientation  Side-orientation mask selected by RemoveAllHiddenFaces.
  */
-void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orientation)
+void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, Sint32 orientation)
 {
     EditorOutModel *model1 = this;
     EditorOutModel *model2 = neighbor;
@@ -651,15 +651,15 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orienta
         {
             for (face2 = model2->Faces; face2 != 0; face2 = face2->next)
             {
-                u8 facing = orientation;
+                Uint8 facing = orientation;
                 ModelFace2 *face[2];
                 EditorOutModel *model[2];
                 FP *fp_list[2];
-                s32 orientation[2];
-                s32 i;
-                s32 index;
-                s32 orig_area;
-                s32 sub_area;
+                Sint32 orientation[2];
+                Sint32 i;
+                Sint32 index;
+                Sint32 orig_area;
+                Sint32 sub_area;
 
                 ResetFPList();
 
@@ -688,7 +688,7 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orienta
                         FP *fp;
                         FP *last_fp;
                         FP *next;
-                        s32 i;
+                        Sint32 i;
 
                         fp_list[index] = 0;
                         last_fp = 0;
@@ -785,15 +785,15 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orienta
                 if (!face2->alive)
                     continue;
 
-                u8 facing = orientation;
+                Uint8 facing = orientation;
                 ModelFace2 *face[2];
                 EditorOutModel *model[2];
                 FP *fp_list[2];
-                s32 orientation[2];
-                s32 i;
-                s32 index;
-                s32 orig_area;
-                s32 sub_area;
+                Sint32 orientation[2];
+                Sint32 i;
+                Sint32 index;
+                Sint32 orig_area;
+                Sint32 sub_area;
 
                 ResetFPList();
 
@@ -822,7 +822,7 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orienta
                         FP *fp;
                         FP *last_fp;
                         FP *next;
-                        s32 i;
+                        Sint32 i;
 
                         fp_list[index] = 0;
                         last_fp = 0;
@@ -919,7 +919,7 @@ void EditorOutModel::RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orienta
  */
 void EditorOutModel::RemoveAllHiddenFaces(void)
 {
-    s32 i;
+    Sint32 i;
 
     if ((SourceModel->flags & PieceKeepFaces) != 0)
         return;
@@ -976,15 +976,15 @@ void EditorOutModel::RemoveAllHiddenFaces(void)
  * @param game_build  Whether dead faces are omitted from the output.
  * @return Total serialized model size in bytes.
  */
-s32 EditorOutModel::SetModelDataSize(bool game_build)
+Sint32 EditorOutModel::SetModelDataSize(bool game_build)
 {
     ModelFace2 *out_face = Faces;
-    u16 normalCount = NumNormals;
+    Uint16 normalCount = NumNormals;
     ModelFace *source_face = SourceModel->Faces;
-    u16 vertexCount = NumVertices;
-    s32 size_of_faces = 0;
+    Uint16 vertexCount = NumVertices;
+    Sint32 size_of_faces = 0;
     NumFaces = 0;
-    s32 size_to_faces = ModelFaceOffset(vertexCount, normalCount);
+    Sint32 size_to_faces = ModelFaceOffset(vertexCount, normalCount);
 
     for (; source_face; source_face = source_face->next)
     {
@@ -1029,13 +1029,13 @@ s32 EditorOutModel::SetModelDataSize(bool game_build)
  * @param game_build  Whether dead faces are omitted instead of marked invisible.
  * @return The model's serialized size, as stored by SetModelDataSize.
  */
-s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
+Sint32 EditorOutModel::CreateModelData(char *pData, bool game_build)
 {
     SModel *pModel;
-    s32 size_to_faces;
+    Sint32 size_to_faces;
     SModel *outbuf;
     ModelBounds *bounds;
-    s32 xmax, xmin, zmax, zmin;
+    Sint32 xmax, xmin, zmax, zmin;
     ModelPoint *vertex;
     ModelPoint *normal;
     char *pFace;
@@ -1043,14 +1043,14 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
     ModelFace2 *test_face;
     bool copy_it;
     bool make_invisible;
-    u8 *pColor;
-    s32 vert;
-    s32 color;
-    s32 lt;
+    Uint8 *pColor;
+    Sint32 vert;
+    Sint32 color;
+    Sint32 lt;
     Vector light;
     CVector VSqd;
-    s32 r_squared;
-    s32 add_color;
+    Sint32 r_squared;
+    Sint32 add_color;
 
     // 1. Copy mesh header + vertex/normal data
     // Store output buffer pointer in model
@@ -1110,9 +1110,9 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
     }
     // 3. Rotate vertex positions (X and Z) based on rotation
     {
-        s32 i;
-        s16 x;
-        s16 z;
+        Sint32 i;
+        Sint16 x;
+        Sint16 z;
 
         vertex = ModelVertices(outbuf);
         for (i = 0; i < NumVertices; i++)
@@ -1143,9 +1143,9 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
 
     // 4. Rotate normal directions (same logic, starting after vertices)
     {
-        s32 i;
-        s16 x;
-        s16 z;
+        Sint32 i;
+        Sint16 x;
+        Sint16 z;
 
         normal = vertex + NumVertices;
         for (i = 0; i < NumNormals; i++)
@@ -1209,7 +1209,7 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
             M3dFaceHeader &header = M3dFace_Header(pData);
             pColor = M3dFace_Intensities(header);
 
-            u16 &flags = header.flags;
+            Uint16 &flags = header.flags;
             if (make_invisible)
                 flags &= ~M3dFace_TransparencyMask;
             flags |= M3dFace_Gouraud;
@@ -1217,7 +1217,7 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
             // --------------------------------------------------------
             // Per-vertex lighting: 4 vertices × 4 lights
             // --------------------------------------------------------
-            const u8 *indices = header.vertexIndices;
+            const Uint8 *indices = header.vertexIndices;
             for (vert = 0; vert < 4; vert++)
             {
                 color = 0;
@@ -1292,7 +1292,7 @@ s32 EditorOutModel::CreateModelData(char *pData, bool game_build)
 void EditorOutModel::UnhideSharedFaces(
     bool unhide,
     EditorOutModel *wire_model,
-    u8 against)
+    Uint8 against)
 {
     char *pFaceData;
     ModelFace *face1;
@@ -1307,7 +1307,7 @@ void EditorOutModel::UnhideSharedFaces(
 
         if (!unhide)
         {
-            for (s32 j = 0; j < NumFaces; j++)
+            for (Sint32 j = 0; j < NumFaces; j++)
             {
                 M3dFaceHeader &header = M3dFace_Header(pFaceData);
                 if (face1_info != 0 && face1_info->sourceFace == face1)
@@ -1323,7 +1323,7 @@ void EditorOutModel::UnhideSharedFaces(
         }
         else
         {
-            for (s32 j = 0; j < NumFaces; j++)
+            for (Sint32 j = 0; j < NumFaces; j++)
             {
                 M3dFaceHeader &header = M3dFace_Header(pFaceData);
                 bool is_hidden_face = false;
@@ -1371,9 +1371,9 @@ RailPoint::RailPoint()
  */
 bool RailPoint::Compare(RailPoint *point)
 {
-    s32 dx = Pos.vx - point->Pos.vx;
-    s32 dy = Pos.vy - point->Pos.vy;
-    s32 dz = Pos.vz - point->Pos.vz;
+    Sint32 dx = Pos.vx - point->Pos.vx;
+    Sint32 dy = Pos.vy - point->Pos.vy;
+    Sint32 dz = Pos.vz - point->Pos.vz;
 
     if (dx >= -6 && dx <= 6 && dy >= -6 && dy <= 6 && dz >= -6 && dz <= 6)
         return 1;
@@ -1396,9 +1396,9 @@ RailString::RailString()
  */
 RailString::~RailString()
 {
-    s32 i = 0;
+    Sint32 i = 0;
     RailPoint *point = PointList;
-    s32 count = NumPoints;
+    Sint32 count = NumPoints;
     while (i < count)
     {
         RailPoint *next_point = point->Next;
@@ -1458,7 +1458,7 @@ void RailString::MakeCCW(void)
 {
     SVector center;
     RailPoint *a;
-    s32 cross;
+    Sint32 cross;
     RailPoint *last;
 
     if (IsLoop != 0)
@@ -1518,7 +1518,7 @@ void RailString::MakeCCW(void)
  */
 void RailString::CopyString(
     RailString *from,
-    s32 xoff, s32 yoff, s32 zoff, s32 rot)
+    Sint32 xoff, Sint32 yoff, Sint32 zoff, Sint32 rot)
 {
     RailPoint *last_copy = 0;
     RailPoint *source;
@@ -1527,7 +1527,7 @@ void RailString::CopyString(
     IsLoop = from->IsLoop;
     source = from->PointList;
 
-    for (s32 i = 0; i < from->NumPoints; i++)
+    for (Sint32 i = 0; i < from->NumPoints; i++)
     {
         copy = new RailPoint;
 
@@ -1725,7 +1725,7 @@ bool RailString::MergeString(
         return 0;
 
     {
-        s32 j;
+        Sint32 j;
 
         to_first = to_last = 0;
         scanning = false;
@@ -1735,7 +1735,7 @@ bool RailString::MergeString(
         {
             bool is_shared = false;
             {
-                s32 i;
+                Sint32 i;
 
                 b = from;
                 for (i = 0; i < string_from->NumPoints; i++)
@@ -1771,7 +1771,7 @@ bool RailString::MergeString(
         return 0;
 
     {
-        s32 j;
+        Sint32 j;
 
         scanning = false;
         b = from;
@@ -1783,7 +1783,7 @@ bool RailString::MergeString(
             a = to;
             bool is_shared = false;
             {
-                s32 i;
+                Sint32 i;
 
                 for (i = 0; i < NumPoints; i++)
                 {
@@ -1903,7 +1903,7 @@ RailString *RailString::SplitString(void)
         return 0;
 
     {
-        s32 j;
+        Sint32 j;
 
         scanning = false;
         first1 = 0;
@@ -1921,7 +1921,7 @@ RailString *RailString::SplitString(void)
 
             if (!a->IsDoubleLink)
             {
-                s32 i;
+                Sint32 i;
 
                 for (i = 0; i < NumPoints; i++)
                 {
@@ -2025,7 +2025,7 @@ RailString *RailString::SplitString(void)
  *
  * @return Number of points encountered before the list ends or wraps to its head.
  */
-s32 RailString::CountPoints(void)
+Sint32 RailString::CountPoints(void)
 {
     RailPoint *point = PointList;
 
@@ -2126,10 +2126,10 @@ void RailInfo::Clear()
  *
  * @return Number of rail strings in the collection.
  */
-s32 RailInfo::CountStrings()
+Sint32 RailInfo::CountStrings()
 {
     RailString *string = StringList;
-    s32 count = 0;
+    Sint32 count = 0;
     while (string != 0)
     {
         string = string->Next;
@@ -2143,10 +2143,10 @@ s32 RailInfo::CountStrings()
  *
  * @return Combined number of rail points.
  */
-s32 RailInfo::CountPoints()
+Sint32 RailInfo::CountPoints()
 {
     RailString *string = StringList;
-    s32 count = 0;
+    Sint32 count = 0;
     while (string != 0)
     {
         count += string->CountPoints();

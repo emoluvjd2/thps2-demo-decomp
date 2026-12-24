@@ -10,10 +10,10 @@
  */
 enum {
     Bmp8FileHeaderBytes = 14,
-    Bmp8WidthWord = (Bmp8FileHeaderBytes + 4) / sizeof(u16),
-    Bmp8HeightWord = (Bmp8FileHeaderBytes + 8) / sizeof(u16),
-    Bmp8DepthWord = (Bmp8FileHeaderBytes + 14) / sizeof(u16),
-    Bmp8ColorCountWord = (Bmp8FileHeaderBytes + 32) / sizeof(u16),
+    Bmp8WidthWord = (Bmp8FileHeaderBytes + 4) / sizeof(Uint16),
+    Bmp8HeightWord = (Bmp8FileHeaderBytes + 8) / sizeof(Uint16),
+    Bmp8DepthWord = (Bmp8FileHeaderBytes + 14) / sizeof(Uint16),
+    Bmp8ColorCountWord = (Bmp8FileHeaderBytes + 32) / sizeof(Uint16),
     Bmp8PaletteOffset = Bmp8FileHeaderBytes + 40,
     Bmp8PaletteEntryBytes = 4,
     Bmp8PaletteSize = 256

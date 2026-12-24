@@ -10,6 +10,6 @@ char *strstr(char *pHay, char *pNeedle);
 void LowerCase(char *p);
 
 /** Reports whether the current character is a space or horizontal tab. */
-s32 WhiteSpace(char *p);
+Sint32 WhiteSpace(char *p);
 
 #endif // STRLIB_H

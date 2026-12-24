@@ -8,7 +8,7 @@ struct Font;
 
 /** Base state and non-pure operations shared by all font text effects. */
 struct TextEffect : CClass {
-    s32 mEnabled;
+    Sint32 mEnabled;
 
     /** Construct a disabled text effect. */
     TextEffect();
@@ -29,17 +29,17 @@ struct TextEffect : CClass {
     virtual void update() = 0;
 
     /** Apply the effect's screen-position adjustment. */
-    virtual void getScreenPos(s32 *pX, s32 *pY);
+    virtual void getScreenPos(Sint32 *pX, Sint32 *pY);
 
     /** Apply the effect's color adjustment. */
-    virtual void getColor(u8 *pR, u8 *pG,
-                          u8 *pB);
+    virtual void getColor(Uint8 *pR, Uint8 *pG,
+                          Uint8 *pB);
 
     /** Report whether the effect has finished. */
-    virtual s32 handleComplete() = 0;
+    virtual Sint32 handleComplete() = 0;
 
     /** Run the effect after drawing one character. */
-    virtual void PostEffect(s32 oldX, s32 oldY, s32 screenX, s32 screenY);
+    virtual void PostEffect(Sint32 oldX, Sint32 oldY, Sint32 screenX, Sint32 screenY);
 
     /** Disable the effect. */
     void disable();

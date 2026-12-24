@@ -33,13 +33,13 @@ struct SString {
     /** Leaves the entry uninitialized. */
     SString() {}
 
-    s32 End;
-    u16 X;
-    u16 Y;
+    Sint32 End;
+    Uint16 X;
+    Uint16 Y;
     char *pString;
-    u32 CodeBGR;
-    u8 Is3d;
-    u8 BigText;
+    Uint32 CodeBGR;
+    Uint8 Is3d;
+    Uint8 BigText;
     struct CVector Pos;
 };
 
@@ -55,12 +55,12 @@ SString StringBuffer[100];
 static SAnimFrame *FontAnim = 0;
 SAnimFrame *BigFontAnim = 0;
 enum { TexturedQuadCode = 0x2C };
-static u32 CodeVal = TexturedQuadCode << 24;
+static Uint32 CodeVal = TexturedQuadCode << 24;
 
 // Globals
 
 /** Character-to-frame mapping for the small font. */
-u8 Mapping[128] = {
+Uint8 Mapping[128] = {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -86,16 +86,16 @@ u8 Mapping[128] = {
  *
  * @param Num  Number to write.
  */
-void WriteNumber(s32 Num) {
-    s32 PrintZeros = 0;
+void WriteNumber(Sint32 Num) {
+    Sint32 PrintZeros = 0;
     if (Num < 0) {
         Num = -Num;
         *pNumberStrings++ = '-';
     }
-    s32 PowerTen = 1000000000;
+    Sint32 PowerTen = 1000000000;
     do {
         if (Num >= PowerTen) {
-            s32 digit = Num / PowerTen;
+            Sint32 digit = Num / PowerTen;
             PrintZeros = 1;
             *pNumberStrings++ = digit + '0';
             Num = Num - digit * PowerTen;
@@ -139,9 +139,9 @@ void Font_Reset(void) {
  * @param b        Blue component of the text colour.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
-void Font_String(u16 X, u16 Y, char *pString,
-                 u8 r, u8 g, u8 b,
-                 u8 BigText) {
+void Font_String(Uint16 X, Uint16 Y, char *pString,
+                 Uint8 r, Uint8 g, Uint8 b,
+                 Uint8 BigText) {
     BufferPos->End = 0;
     BufferPos->X = X;
     BufferPos->Y = Y;
@@ -166,9 +166,9 @@ void Font_String(u16 X, u16 Y, char *pString,
  * @param b        Blue component of the text colour.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
-void Font_Number(u16 X, u16 Y, s32 Num,
-                 u8 r, u8 g, u8 b,
-                 u8 BigText) {
+void Font_Number(Uint16 X, Uint16 Y, Sint32 Num,
+                 Uint8 r, Uint8 g, Uint8 b,
+                 Uint8 BigText) {
     BufferPos->End = 0;
     BufferPos->X = X;
     BufferPos->Y = Y;
@@ -193,13 +193,13 @@ void Font_Display(void) {
     SString *pStringInfo;
     char *CurrentChar;
     POLY_FT4 *apoly;
-    s32 LetterFrame;
-    s32 Width;
-    s32 Height;
-    s32 LetterX;
-    s32 LetterY;
+    Sint32 LetterFrame;
+    Sint32 Width;
+    Sint32 Height;
+    Sint32 LetterX;
+    Sint32 LetterY;
     CVector camera_pos;
-    u32 ColourInfo;
+    Uint32 ColourInfo;
 
     enum { PositionFractionBits = 12 };
 
@@ -219,7 +219,7 @@ void Font_Display(void) {
         CurrentChar = pStringInfo->pString;
         if (pStringInfo->Is3d) {
             CVector Temp;
-            u32 y0x0;
+            Uint32 y0x0;
 
             // 3D text: transform position to screen coordinates
             Temp = (pStringInfo->Pos - camera_pos) >> PositionFractionBits;
@@ -260,7 +260,7 @@ void Font_Display(void) {
             if (LetterFrame != UCHAR_MAX) {
                 SAnimFrame *pFrame;
                 Texture *stored;
-                u8 *newppoly;
+                Uint8 *newppoly;
 
                 pFrame = &FontAnim[LetterFrame];
                 stored = pFrame->pTexture;
@@ -272,23 +272,23 @@ void Font_Display(void) {
                 // Claim the next POLY_FT4 from the primitive buffer, stopping
                 // if it would run past the end.
                 apoly = (POLY_FT4 *)pPoly;
-                newppoly = (u8 *)(apoly + 1);
+                newppoly = (Uint8 *)(apoly + 1);
                 if (newppoly > PolyBufferEnd) return;
 
                 apoly = new (apoly) POLY_FT4;
 
                 // The first word after the DMA tag holds the RGB bytes and GPU command.
-                u32 &command = pPoly[1];
-                const u32 packetWords = sizeof(*apoly) / sizeof(*pPoly);
+                Uint32 &command = pPoly[1];
+                const Uint32 packetWords = sizeof(*apoly) / sizeof(*pPoly);
                 pPoly += packetWords;
                 apoly->tag = (packetWords - 1) << 24;
                 command = ColourInfo;
 
                 // Copy all four UVs and the texture's palette and page.
-                memcpy(&apoly->u0, &stored->u0, sizeof(u32));
-                memcpy(&apoly->u1, &stored->u1, sizeof(u32));
-                memcpy(&apoly->u2, &stored->u2, sizeof(u32));
-                memcpy(&apoly->u3, &stored->u3, sizeof(u16));
+                memcpy(&apoly->u0, &stored->u0, sizeof(Uint32));
+                memcpy(&apoly->u1, &stored->u1, sizeof(Uint32));
+                memcpy(&apoly->u2, &stored->u2, sizeof(Uint32));
+                memcpy(&apoly->u3, &stored->u3, sizeof(Uint16));
                 Width = apoly->u1 - apoly->u0;
                 Height = apoly->v2 - apoly->v0;
 
@@ -332,7 +332,7 @@ void Font_Display(void) {
 }
 
 /** Character-to-frame mapping for the large message font. */
-u8 BigFont_Mapping[256] = {
+Uint8 BigFont_Mapping[256] = {
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,

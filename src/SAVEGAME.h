@@ -9,38 +9,38 @@ struct SGameState
 {
     char TrigFileName[9];
     char RestartName[50];
-    u8 pad1;
-    u8 pad2;
-    u8 pad3;
-    u8 WeaponsGot;
-    u8 CurrentWeapon;
-    s32 Ammo[8];
-    s32 Health;
-    s32 SmartBombs;
-    s32 Lives;
+    Uint8 pad1;
+    Uint8 pad2;
+    Uint8 pad3;
+    Uint8 WeaponsGot;
+    Uint8 CurrentWeapon;
+    Sint32 Ammo[8];
+    Sint32 Health;
+    Sint32 SmartBombs;
+    Sint32 Lives;
 };
 
 /** Front-end preferences persisted with the gameplay state. */
 struct SPreferences
 {
-    s32 Difficulty;
-    s32 SFXLevel;
-    s32 MidiLevel;
-    s32 XALevel;
-    u8 DigitalSelectWeapon;
-    u8 DigitalCrouch;
-    u8 DigitalJump;
-    u8 DigitalSmartBomb;
-    u8 AnalogueSelectWeapon;
-    u8 AnalogueCrouch;
-    u8 AnalogueJump;
-    u8 AnalogueSmartBomb;
+    Sint32 Difficulty;
+    Sint32 SFXLevel;
+    Sint32 MidiLevel;
+    Sint32 XALevel;
+    Uint8 DigitalSelectWeapon;
+    Uint8 DigitalCrouch;
+    Uint8 DigitalJump;
+    Uint8 DigitalSmartBomb;
+    Uint8 AnalogueSelectWeapon;
+    Uint8 AnalogueCrouch;
+    Uint8 AnalogueJump;
+    Uint8 AnalogueSmartBomb;
 };
 
 /** Complete save-game record passed between the front end and gameplay. */
 struct SSaveGame
 {
-    u32 Checksum;
+    Uint32 Checksum;
     SGameState State;
     SPreferences Preferences;
 };

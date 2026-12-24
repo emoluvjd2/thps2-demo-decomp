@@ -55,9 +55,9 @@ The source went through a cleanup as well.
 - `goto` went from 336 uses to 46. In 15 of them no other form has matched
   yet. The other 31 read as the original's own, such as retry loops and
   shared exits.
-- Integer types use the short names `u8`, `s8`, `u16`, `s16`, `u32` and
-  `s32`. `MAIN.SYM` records the game's own names as `Uint8` to `Sint32`.
-  `long` and plain `char` keep their names because they are distinct types.
+- Sized integers use the game's own names, `Uint8`, `Sint8`, `Uint16`,
+  `Sint16`, `Uint32` and `Sint32`, as `MAIN.SYM` records them. `long` and
+  plain `char` keep their names because they are distinct types.
 
 About 1,000 casts and 174 `do`/`while` loops still need review.
 

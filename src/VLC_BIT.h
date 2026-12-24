@@ -22,7 +22,7 @@ void DecDCTvlcBuild3(void);
  * @param output Destination buffer used when starting a frame.
  * @return Zero when the frame is complete, or one when another call is needed.
  */
-s32 DecDCTvlc3(const u32 *bitstream, u32 *output);
+Sint32 DecDCTvlc3(const Uint32 *bitstream, Uint32 *output);
 
 #ifdef __cplusplus
 }

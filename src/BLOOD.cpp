@@ -13,7 +13,7 @@
  * Initialize an empty blood-particle manager.
  */
 Blood::Blood() {
-    for (s32 i = 0; i < Capacity; ++i) {
+    for (Sint32 i = 0; i < Capacity; ++i) {
         mBloodStack[i] = 0;
     }
     mBloodCount = 0;
@@ -32,7 +32,7 @@ Blood::~Blood() {
  * count and age.
  */
 void Blood::Reset() {
-    for (s32 i = 0; i < mBloodCount; ++i) {
+    for (Sint32 i = 0; i < mBloodCount; ++i) {
         delete mBloodStack[i];
         mBloodStack[i] = 0;
     }
@@ -53,7 +53,7 @@ void Blood::Update(CBruce *pBruce) {
     return;
 
     // Carry the live blood along with the skater.
-    for (s32 i = 0; i < mBloodCount; ++i) {
+    for (Sint32 i = 0; i < mBloodCount; ++i) {
         CBit *pBit = mBloodStack[i];
         pBit->mPos.vx += pBruce->mVel.vx;
         pBit->mPos.vz += pBruce->mVel.vz;

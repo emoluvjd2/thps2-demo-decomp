@@ -18,22 +18,22 @@ enum FlashConstants {
 };
 
 /** Colour steps use unsigned division even though the frame count is signed. */
-static const u32 FlashIntensityUnit = 1 << FlashFractionBits;
+static const Uint32 FlashIntensityUnit = 1 << FlashFractionBits;
 
 /** Current flash priority, panel slot and countdowns. */
-static u8 CurrentImportance = 0;
-static s32 FlashSort = 0;
-static s32 FlashCountdown = 0;
-static s32 Fading = 0;
-static s32 FadeCountdown = 0;
+static Uint8 CurrentImportance = 0;
+static Sint32 FlashSort = 0;
+static Sint32 FlashCountdown = 0;
+static Sint32 Fading = 0;
+static Sint32 FadeCountdown = 0;
 
 /** Current flash colour and its per-frame colour steps, in 16.16 fixed point. */
-static u32 CurrentR;
-static u32 CurrentG;
-static u32 CurrentB;
-static u32 dR;
-static u32 dG;
-static u32 dB;
+static Uint32 CurrentR;
+static Uint32 CurrentG;
+static Uint32 CurrentB;
+static Uint32 dR;
+static Uint32 dG;
+static Uint32 dB;
 
 // Functions
 
@@ -53,7 +53,7 @@ void Flash_Reset(void)
  *
  * @return Nonzero once the fade countdown reaches zero.
  */
-s32 Flash_FadeFinished(void)
+Sint32 Flash_FadeFinished(void)
 {
     return FadeCountdown == 0;
 }
@@ -69,8 +69,8 @@ s32 Flash_FadeFinished(void)
  * @param Sort  Panel ordering-table slot used to draw the flash.
  */
 void Flash_Screen(
-    u8 StartR, u8 StartG, u8 StartB,
-    s32 Frames, u8 Importance, s32 Sort)
+    Uint8 StartR, Uint8 StartG, Uint8 StartB,
+    Sint32 Frames, Uint8 Importance, Sint32 Sort)
 {
     if (Importance >= CurrentImportance && Frames != 0)
     {
@@ -92,9 +92,9 @@ void Flash_Screen(
  * @param Frames  Number of frames over which the fade grows.
  * @param Sort  Panel ordering-table slot used to draw the fade.
  */
-void Flash_Fade(s32 Frames, s32 Sort)
+void Flash_Fade(Sint32 Frames, Sint32 Sort)
 {
-    s32 step = FlashFullIntensity / Frames;
+    Sint32 step = FlashFullIntensity / Frames;
     Fading = 1;
     FadeCountdown = Frames;
     CurrentImportance = FlashMaximumImportance;
@@ -157,21 +157,21 @@ void Flash_Update(void)
  */
 void Flash_Display(void)
 {
-    u32 *OTPos;
+    Uint32 *OTPos;
     POLY_F4 *aPoly;
     DR_TPAGE *ptpage;
-    u8 *newppoly;
+    Uint8 *newppoly;
 
     if (FlashCountdown != 0 || Fading != 0)
     {
         aPoly = (POLY_F4 *)pPoly;
         OTPos = &pDoubleBuffer->PanelOT[FlashSort];
         ptpage = (DR_TPAGE *)(aPoly + 1);
-        newppoly = (u8 *)(ptpage + 1);
+        newppoly = (Uint8 *)(ptpage + 1);
 
         if (newppoly <= PolyBufferEnd)
         {
-            pPoly = (u32 *)newppoly;
+            pPoly = (Uint32 *)newppoly;
             new (aPoly) POLY_F4;
             new (ptpage) DR_TPAGE;
 

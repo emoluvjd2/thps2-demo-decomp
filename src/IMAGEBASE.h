@@ -8,19 +8,19 @@
 struct Image : CClass {
     bool Transparent;
     bool Shaded;
-    s32 TransType;
-    u8 R;
-    u8 G;
-    u8 B;
-    u8 JustX;
-    u8 JustY;
-    s32 Scale;
+    Sint32 TransType;
+    Uint8 R;
+    Uint8 G;
+    Uint8 B;
+    Uint8 JustX;
+    Uint8 JustY;
+    Sint32 Scale;
 
     /** Initialize the common image rendering state. */
     Image();
 
     /** Draw the image at the requested screen position. */
-    virtual void draw(s32 x, s32 y) {}
+    virtual void draw(Sint32 x, Sint32 y) {}
 };
 
 #endif // IMAGEBASE_INC_H

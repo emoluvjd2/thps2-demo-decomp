@@ -11,14 +11,14 @@
 
 /** Fixed-point quaternion derived from the shared polymorphic CClass. */
 struct CQuat : CClass {
-    s32 x;
-    s32 y;
-    s32 z;
-    s32 w;
+    Sint32 x;
+    Sint32 y;
+    Sint32 z;
+    Sint32 w;
     /** Construct the fixed-point identity quaternion. */
     CQuat() : x(0), y(0), z(0), w(0x1000) {}
     /** Initialize the four fixed-point quaternion components. */
-    CQuat(s32 a, s32 b, s32 c, s32 d) : x(a), y(b), z(c), w(d) {}
+    CQuat(Sint32 a, Sint32 b, Sint32 c, Sint32 d) : x(a), y(b), z(c), w(d) {}
     void Unit();
     /** Compose this quaternion with another fixed-point rotation. */
     CQuat &operator*=(const CQuat &q);
@@ -26,7 +26,7 @@ struct CQuat : CClass {
 
 /** Normalize a fixed-point quaternion in place. */
 inline void CQuat::Unit() {
-    s32 mag = SquareRoot0(x * x + y * y + z * z + w * w);
+    Sint32 mag = SquareRoot0(x * x + y * y + z * z + w * w);
     if (mag == 0) {
         mag = 1;
     }
@@ -38,10 +38,10 @@ inline void CQuat::Unit() {
 
 /** Compose this fixed-point quaternion with another quaternion. */
 inline CQuat &CQuat::operator*=(const CQuat &q) {
-    s32 tempx;
-    s32 tempy;
-    s32 tempz;
-    s32 tempw;
+    Sint32 tempx;
+    Sint32 tempy;
+    Sint32 tempz;
+    Sint32 tempw;
 
     tempw = w * q.w - x * q.x - y * q.y - z * q.z;
     tempx = w * q.x + x * q.w + y * q.z - z * q.y;

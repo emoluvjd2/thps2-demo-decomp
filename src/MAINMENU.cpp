@@ -31,11 +31,11 @@ struct MainMenuScreen : ScreenElementList {
     MainMenuScreen();
     ~MainMenuScreen();
     /** Begin the preload phase for a selected menu command. */
-    void InitEndProcess(s32 returnValue);
+    void InitEndProcess(Sint32 returnValue);
     /** Draw and advance the active preload phase. */
-    s32 EndProcess();
+    Sint32 EndProcess();
     /** Accept the current wheel selection when input is triggered. */
-    bool isDone(s32 *returnValue);
+    bool isDone(Sint32 *returnValue);
     /** Draw the menu elements and their full-screen background. */
     void draw();
     /** Update every child element in the main-menu screen. */
@@ -53,29 +53,29 @@ struct MainMenuScreen : ScreenElementList {
 /** Rotating menu-wheel element and selection state. */
 struct WheelElementList : ScreenElementList {
     /** Construct the rotating wheel at its home and screen coordinates. */
-    WheelElementList(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
+    WheelElementList(Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY);
     ~WheelElementList();
     /** Advance wheel input and child screen elements. */
     void update();
     /** Draw the wheel and its child screen elements. */
-    void draw(s32 x, s32 y);
+    void draw(Sint32 x, Sint32 y);
 
     RotateSprite *Wheel;
-    s32 CurrentRot;
-    s32 TargetRot;
-    s32 NumSlots;
+    Sint32 CurrentRot;
+    Sint32 TargetRot;
+    Sint32 NumSlots;
     /** Selected wheel slot. */
-    s32 Slot;
+    Sint32 Slot;
 };
 
 /** Remembered wheel slot. */
-u8 MainMenu_LastSelection = 2;
+Uint8 MainMenu_LastSelection = 2;
 
 /**
  * Per-slot wheel rotation (0x1000 is a full turn) and the front-end command
  * the slot selects; -1 marks a slot that cannot be accepted.
  */
-s32 RotMap[7][2] = {
+Sint32 RotMap[7][2] = {
         {0, MENU_MULTIPLAYER},
         {3437, MENU_DISABLED},
         {2902, MENU_SINGLE_SESSION},
@@ -92,9 +92,9 @@ s32 RotMap[7][2] = {
  *
  * @return The front-end command selected from RotMap.
  */
-s32 MainMenu_Main(void)
+Sint32 MainMenu_Main(void)
 {
-    u32 oldSkyColor = Db_SkyColor;
+    Uint32 oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
     Db_UpdateSky();
     Spool_RemoveUnusedTextures();
@@ -106,8 +106,8 @@ s32 MainMenu_Main(void)
     Pad_ClearTriggers(&Pad[0]);
     Pad_ClearTriggers(&Pad[1]);
 
-    s32 return_value = MENU_DISABLED;
-    s32 Finishing = 0;
+    Sint32 return_value = MENU_DISABLED;
+    Sint32 Finishing = 0;
 
     while (1)
     {
@@ -161,7 +161,7 @@ s32 MainMenu_Main(void)
  *
  * @param return_value Selected front-end command.
  */
-void MainMenuScreen::InitEndProcess(s32 return_value)
+void MainMenuScreen::InitEndProcess(Sint32 return_value)
 {
     if (return_value == MENU_FREE_SKATE || return_value == MENU_CAREER ||
         return_value == MENU_SINGLE_SESSION)
@@ -175,9 +175,9 @@ void MainMenuScreen::InitEndProcess(s32 return_value)
  *
  * @return Zero while idle or the current loader-completion state.
  */
-s32 MainMenuScreen::EndProcess()
+Sint32 MainMenuScreen::EndProcess()
 {
-    s32 result;
+    Sint32 result;
     if (!FinishUp)
     {
         result = 0;
@@ -275,7 +275,7 @@ void MainMenuScreen::update()
  * @param return_value Receives the selected front-end command.
  * @return True when a valid command is accepted, otherwise false.
  */
-bool MainMenuScreen::isDone(s32 *return_value)
+bool MainMenuScreen::isDone(Sint32 *return_value)
 {
     SControl *pad = Pad;
     if (pad->X.Triggered == 0)
@@ -289,8 +289,8 @@ bool MainMenuScreen::isDone(s32 *return_value)
     pad->Start.Triggered = 0;
 
     WheelElementList *wheel = mWheel;
-    s32 sel = wheel->Slot;
-    s32 key = RotMap[sel][1];
+    Sint32 sel = wheel->Slot;
+    Sint32 key = RotMap[sel][1];
     *return_value = key;
 
     if (key == MENU_DISABLED)
@@ -313,7 +313,7 @@ bool MainMenuScreen::isDone(s32 *return_value)
  * @param screenY  Y the wheel starts at, or -1 to start at homeY.
  */
 WheelElementList::WheelElementList(
-    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
+    Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY)
     : ScreenElementList(homeX, homeY, screenX, screenY)
 {
     // Create the rotating wheel sprite.
@@ -328,10 +328,10 @@ WheelElementList::WheelElementList(
     addItem(item);
 
     // Restore the previous selection and its target angle.
-    s32 lastSel = MainMenu_LastSelection;
+    Sint32 lastSel = MainMenu_LastSelection;
     NumSlots = 7;
     Slot = lastSel;
-    s32 entry = RotMap[lastSel][0];
+    Sint32 entry = RotMap[lastSel][0];
     TargetRot = entry;
     CurrentRot = entry;
 }
@@ -359,8 +359,8 @@ void WheelElementList::update()
         SFX_PlayX(233, MenuSoundVolume, 0);
         pad->Left.Triggered = 0;
 
-        s32 idx = Slot;
-        s32 maxItems = NumSlots;
+        Sint32 idx = Slot;
+        Sint32 maxItems = NumSlots;
         idx = idx + 1;
         Slot = idx;
         if (idx >= maxItems)
@@ -368,10 +368,10 @@ void WheelElementList::update()
             Slot = 0;
         }
 
-        s32 newIdx = Slot;
-        s32 targetRot = RotMap[newIdx][0];
-        s32 curRot = CurrentRot;
-        s32 diff = targetRot - curRot;
+        Sint32 newIdx = Slot;
+        Sint32 targetRot = RotMap[newIdx][0];
+        Sint32 curRot = CurrentRot;
+        Sint32 diff = targetRot - curRot;
         TargetRot = targetRot;
         if (diff > 0)
         {
@@ -388,19 +388,19 @@ void WheelElementList::update()
         SFX_PlayX(233, MenuSoundVolume, 0);
         pad->Right.Triggered = 0;
 
-        s32 idx = Slot;
+        Sint32 idx = Slot;
         idx = idx - 1;
         Slot = idx;
         if (idx < 0)
         {
-            s32 maxItems = NumSlots;
+            Sint32 maxItems = NumSlots;
             Slot = maxItems - 1;
         }
 
-        s32 newIdx = Slot;
-        s32 targetRot = RotMap[newIdx][0];
-        s32 curRot = CurrentRot;
-        s32 diff = targetRot - curRot;
+        Sint32 newIdx = Slot;
+        Sint32 targetRot = RotMap[newIdx][0];
+        Sint32 curRot = CurrentRot;
+        Sint32 diff = targetRot - curRot;
         TargetRot = targetRot;
         if (diff < 0)
         {
@@ -409,9 +409,9 @@ void WheelElementList::update()
     }
 
     // Approach the target in two speeds, then snap within a single slow step.
-    s32 target = TargetRot;
-    s32 current = CurrentRot;
-    s32 diff = target - current;
+    Sint32 target = TargetRot;
+    Sint32 current = CurrentRot;
+    Sint32 diff = target - current;
 
     if (diff < -FastThreshold)
     {
@@ -438,18 +438,18 @@ void WheelElementList::update()
     current = CurrentRot;
     if (current >= FullTurn)
     {
-        s32 wrapped = current - FullTurn;
+        Sint32 wrapped = current - FullTurn;
         CurrentRot = wrapped;
-        s32 t = TargetRot;
+        Sint32 t = TargetRot;
         TargetRot = t - FullTurn;
     }
 
     current = CurrentRot;
     if (current < 0)
     {
-        s32 wrapped = current + FullTurn;
+        Sint32 wrapped = current + FullTurn;
         CurrentRot = wrapped;
-        s32 t = TargetRot;
+        Sint32 t = TargetRot;
         TargetRot = t + FullTurn;
     }
 
@@ -462,12 +462,12 @@ void WheelElementList::update()
  * @param x  X offset added to the wheel's screen position.
  * @param y  Y offset added to the wheel's screen position.
  */
-void WheelElementList::draw(s32 x, s32 y)
+void WheelElementList::draw(Sint32 x, Sint32 y)
 {
     ScreenElementList::draw(x, y);
     RotateSprite *wheel = Wheel;
-    s32 screenX = mScreenX;
-    s32 screenY = mScreenY;
-    s32 rotation = CurrentRot;
+    Sint32 screenX = mScreenX;
+    Sint32 screenY = mScreenY;
+    Sint32 rotation = CurrentRot;
     wheel->draw(screenX + x, screenY + y, rotation);
 }

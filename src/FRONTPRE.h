@@ -9,15 +9,15 @@ enum { FrontPreFileNameLength = 32 };
 /** Loads and fades in the PRE archive needed by a front-end screen. */
 struct FrontPreLoader : CClass {
     char mFileName[FrontPreFileNameLength];
-    s32 mSpoolID;
-    s32 mTimeout;
-    s32 mFade;
-    s32 mActive;
+    Sint32 mSpoolID;
+    Sint32 mTimeout;
+    Sint32 mFade;
+    Sint32 mActive;
 
     FrontPreLoader();
     ~FrontPreLoader();
-    s32 BeginLoad(s32 whichScreen);
-    s32 DoneLoading();
+    Sint32 BeginLoad(Sint32 whichScreen);
+    Sint32 DoneLoading();
 };
 
 #endif // FRONTPRE_H

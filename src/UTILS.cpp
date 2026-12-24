@@ -44,27 +44,27 @@ enum {
 };
 
 /** Each explosion uses the same slot in all five arrays. */
-static const s32 ExplosionCapacity = 3;
+static const Sint32 ExplosionCapacity = 3;
 CVector ExplosionCentre[ExplosionCapacity];
-s32 ExplosionType[ExplosionCapacity];
-s32 ExplosionRadius[ExplosionCapacity];
-s32 ExplosionDamage[ExplosionCapacity];
-s32 ExplosionPriority[ExplosionCapacity];
-s32 ExplosionStackIndex = 0;
+Sint32 ExplosionType[ExplosionCapacity];
+Sint32 ExplosionRadius[ExplosionCapacity];
+Sint32 ExplosionDamage[ExplosionCapacity];
+Sint32 ExplosionPriority[ExplosionCapacity];
+Sint32 ExplosionStackIndex = 0;
 
 /** Display timing and interrupt state. */
-volatile u32 GameFade = 0;
-volatile u32 Vblanks = 0;
-volatile u32 Xblanks = 0;
-u32 LastVblanks = 0;
-s32 DoDisplayDraw = 0;
-s32 DoVblankProcessing = 1;
-s32 VblankUpdateBar = 0;
+volatile Uint32 GameFade = 0;
+volatile Uint32 Vblanks = 0;
+volatile Uint32 Xblanks = 0;
+Uint32 LastVblanks = 0;
+Sint32 DoDisplayDraw = 0;
+Sint32 DoVblankProcessing = 1;
+Sint32 VblankUpdateBar = 0;
 
 // Random-number generator state.
-static s32 RandSeed;
-static s32 RandA;
-static s32 RandB;
+static Sint32 RandSeed;
+static Sint32 RandA;
+static Sint32 RandB;
 
 // Functions
 
@@ -125,7 +125,7 @@ void Utils_VblankProcessing(void)
  * DB.cpp's definition does not have. Every Tony Hawk build does. The result
  * is never read.
  */
-s32 Db_Vblank(void);
+Sint32 Db_Vblank(void);
 
 /**
  * Service display and sound every vertical blank. Vblanks tracks elapsed
@@ -154,9 +154,9 @@ void MyVSync(void)
  *
  * @param Time Number of vblanks to wait.
  */
-void Pause(s32 Time)
+void Pause(Sint32 Time)
 {
-    const s32 Until = Vblanks + Time;
+    const Sint32 Until = Vblanks + Time;
     while (Vblanks < Until)
     {
     }
@@ -167,7 +167,7 @@ void Pause(s32 Time)
  *
  * @param a Initial seed.
  */
-void Utils_InitialRand(s32 a)
+void Utils_InitialRand(Sint32 a)
 {
     RandSeed = a;
     RandA = RandInitialMultiplier;
@@ -180,7 +180,7 @@ void Utils_InitialRand(s32 a)
  * @param n Exclusive upper bound.
  * @return Scaled pseudo-random value.
  */
-s32 Rnd(s32 n)
+Sint32 Rnd(Sint32 n)
 {
     RandSeed = RandSeed * RandA + RandB;
     RandA = (RandA ^ RandSeed) + (RandSeed >> 4);
@@ -196,7 +196,7 @@ s32 Rnd(s32 n)
  * @param in Source vector.
  * @param a Fixed-angle rotation.
  */
-void Utils_RotateY(CVector &ans, const CVector &in, s32 a)
+void Utils_RotateY(CVector &ans, const CVector &in, Sint32 a)
 {
     a &= SinCosAngleMask;
     // Sine and cosine of the angle come from the same table entry.
@@ -216,7 +216,7 @@ void Utils_RotateY(CVector &ans, const CVector &in, s32 a)
 void Utils_CalcUnit(CVector &Unit, const CVector &Vec)
 {
     CVector u(Vec.vx >> 12, Vec.vy >> 12, Vec.vz >> 12);
-    s32 l;
+    Sint32 l;
 
     gte_ldlvl(&u);
     gte_sqr0();
@@ -243,7 +243,7 @@ void Utils_CalcUnit(CVector &Unit, const CVector &Vec)
  * @param r Vector magnitude.
  * @param a Direction angles.
  */
-void Utils_GetVecFromMagDir(CVector &v, s32 r, const CSVector &a)
+void Utils_GetVecFromMagDir(CVector &v, Sint32 r, const CSVector &a)
 {
     v.vx = -(((r * SinCosTable[a.vx & SinCosAngleMask].Cos) >> 12) *
              SinCosTable[a.vy & SinCosAngleMask].Sin);
@@ -259,7 +259,7 @@ void Utils_GetVecFromMagDir(CVector &v, s32 r, const CSVector &a)
  * @param b Second position.
  * @return Distance in whole world units.
  */
-u32 Utils_Dist(const CVector &a, const CVector &b)
+Uint32 Utils_Dist(const CVector &a, const CVector &b)
 {
     CVector u;
     u.vx = (a.vx - b.vx) >> 12;
@@ -275,10 +275,10 @@ u32 Utils_Dist(const CVector &a, const CVector &b)
  * @param b Second position.
  * @return XZ-plane distance in whole world units.
  */
-u32 Utils_XZDist(const CVector &a, const CVector &b)
+Uint32 Utils_XZDist(const CVector &a, const CVector &b)
 {
-    s32 x = (a.vx - b.vx) >> 12;
-    s32 z = (a.vz - b.vz) >> 12;
+    Sint32 x = (a.vx - b.vx) >> 12;
+    Sint32 z = (a.vz - b.vz) >> 12;
     return M3dMaths_SquareRoot0(SquaredLength(x, z));
 }
 
@@ -289,7 +289,7 @@ u32 Utils_XZDist(const CVector &a, const CVector &b)
  * @param b Second position.
  * @return Approximate distance in whole world units.
  */
-u32 Utils_CrapDist(const CVector &a, const CVector &b)
+Uint32 Utils_CrapDist(const CVector &a, const CVector &b)
 {
     CVector u;
     u.vx = a.vx - b.vx;
@@ -341,11 +341,11 @@ u32 Utils_CrapDist(const CVector &a, const CVector &b)
  * @param To Target position.
  * @return Horizontal distance to the target.
  */
-s32 Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
+Sint32 Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
 {
-    s32 dx = (To.vx - From.vx) >> 12;
-    s32 dy = (To.vy - From.vy) >> 12;
-    s32 dz = (To.vz - From.vz) >> 12;
+    Sint32 dx = (To.vx - From.vx) >> 12;
+    Sint32 dy = (To.vy - From.vy) >> 12;
+    Sint32 dz = (To.vz - From.vz) >> 12;
 
     if (dz != 0)
     {
@@ -363,10 +363,10 @@ s32 Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
         Dir.vy = (dx <= 0) ? UtilsQuarterTurn : -UtilsQuarterTurn;
     }
 
-    u32 d = M3dMaths_SquareRoot0(SquaredLength(dx, dz));
+    Uint32 d = M3dMaths_SquareRoot0(SquaredLength(dx, dz));
     if (d != 0)
     {
-        const u32 vertical = dy;
+        const Uint32 vertical = dy;
         if (dy > 0)
         {
             Dir.vx = catan((vertical << 12) / d);
@@ -397,7 +397,7 @@ s32 Utils_CalcAim(CSVector &Dir, const CVector &From, const CVector &To)
  * @param accfactor Acceleration scale.
  */
 void Utils_TurnTowards(CSVector Current, CSVector &AngVel, CSVector &AngAcc,
-                       CSVector Ideal, s32 accfactor)
+                       CSVector Ideal, Sint32 accfactor)
 {
     CSVector angdiff;
     angdiff.vx = Ideal.vx - Current.vx;
@@ -448,7 +448,7 @@ void Utils_ClearExplosionStack(void)
  * @param MaxLen Maximum bytes to compare, with zero treated as unlimited.
  * @return Nonzero when the bounded strings are equal.
  */
-s32 Utils_CompareStrings(const char *pA, const char *pB, u32 MaxLen)
+Sint32 Utils_CompareStrings(const char *pA, const char *pB, Uint32 MaxLen)
 {
     char lettera, letterb;
     if (!pA && !pB)
@@ -492,11 +492,11 @@ void Utils_CopyString(const char *pSource, char *pDest)
  * @param a Fixed-point cosine.
  * @return Fixed-angle result.
  */
-s32 Utils_ArcCos(s32 a)
+Sint32 Utils_ArcCos(Sint32 a)
 {
-    s32 flag = 0;
-    s32 d;
-    s32 t;
+    Sint32 flag = 0;
+    Sint32 d;
+    Sint32 t;
 
     if (a < 0)
     {
@@ -509,7 +509,7 @@ s32 Utils_ArcCos(s32 a)
 
     do
     {
-        s32 c = SinCosTable[t].Cos;
+        Sint32 c = SinCosTable[t].Cos;
         if (a < c)
         {
             t += d;
@@ -539,20 +539,20 @@ s32 Utils_ArcCos(s32 a)
  * @param pos1 Ray end.
  * @return Nonzero when no item blocks the ray.
  */
-s32 Utils_LineOfSight(const CVector &pos0, const CVector &pos1)
+Sint32 Utils_LineOfSight(const CVector &pos0, const CVector &pos1)
 {
     SLineInfo line_info;
 
     {
-        s32 _x = pos0.vx;
-        s32 _y = pos0.vy;
-        s32 _z = pos0.vz;
+        Sint32 _x = pos0.vx;
+        Sint32 _y = pos0.vy;
+        Sint32 _z = pos0.vz;
         setVector(&line_info.StartCoords, _x, _y, _z);
     }
     {
-        s32 _x = pos1.vx;
-        s32 _y = pos1.vy;
-        s32 _z = pos1.vz;
+        Sint32 _x = pos1.vx;
+        Sint32 _y = pos1.vy;
+        Sint32 _z = pos1.vz;
         setVector(&line_info.EndCoords, _x, _y, _z);
     }
 
@@ -574,7 +574,7 @@ s32 Utils_LineOfSight(const CVector &pos0, const CVector &pos1)
  * @param below Distance to search below the point.
  * @return Fixed-point floor height, or -1 when no upward-facing floor is hit.
  */
-s32 Utils_GetGroundHeight(const CVector &pos, s32 above, s32 below)
+Sint32 Utils_GetGroundHeight(const CVector &pos, Sint32 above, Sint32 below)
 {
     SLineInfo line_info;
 
@@ -603,9 +603,9 @@ s32 Utils_GetGroundHeight(const CVector &pos, s32 above, s32 below)
  * @param use_die Call each body's Die when true; otherwise delete the body.
  * @return Number of affected bodies.
  */
-s32 Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list, bool use_die)
+Sint32 Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list, bool use_die)
 {
-    s32 killed = 0;
+    Sint32 killed = 0;
     while (p_list)
     {
         CBody *p_next = (CBody *)p_list->mNextItem;
@@ -639,9 +639,9 @@ s32 Utils_KillObjectsInBox(const CVector &min, const CVector &max, CBody *p_list
  * @param max Inclusive upper bounds.
  * @return Number of affected bodies.
  */
-s32 Utils_KillEverythingInBox(const CVector &min, const CVector &max)
+Sint32 Utils_KillEverythingInBox(const CVector &min, const CVector &max)
 {
-    s32 killed;
+    Sint32 killed;
     killed = Utils_KillObjectsInBox(min, max,
                                     BaddyList, true) +
              Utils_KillObjectsInBox(
@@ -665,16 +665,16 @@ s32 Utils_KillEverythingInBox(const CVector &min, const CVector &max)
  */
 void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visible, bool in)
 {
-    s32 minvx = min.vx;
-    s32 minvy = min.vy;
-    s32 minvz = min.vz;
-    s32 maxvx = max.vx;
-    s32 maxvy = max.vy;
-    s32 maxvz = max.vz;
+    Sint32 minvx = min.vx;
+    Sint32 minvy = min.vy;
+    Sint32 minvz = min.vz;
+    Sint32 maxvx = max.vx;
+    Sint32 maxvy = max.vy;
+    Sint32 maxvz = max.vz;
     // The renderer selects one hide bit per camera.
     enum { HideFromFirstCamera = 1, HideFromSecondCamera = 1 << 6 };
-    s32 SetFlags;
-    s32 ClearFlags;
+    Sint32 SetFlags;
+    Sint32 ClearFlags;
 
     if (pCurrentPlayer == 0 || GNumberOfPlayers == 1 || GGame == GAME_HORSE)
     {
@@ -705,9 +705,9 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
         SPSXRegion *region = &PSXRegion[p_item->Region];
         if (region->Usable != 0)
         {
-            s32 posvx = p_item->Position.vx;
-            s32 posvy = p_item->Position.vy;
-            s32 posvz = p_item->Position.vz;
+            Sint32 posvx = p_item->Position.vx;
+            Sint32 posvy = p_item->Position.vy;
+            Sint32 posvz = p_item->Position.vz;
 
             if (in)
             {
@@ -854,20 +854,20 @@ void Utils_SetVisibilityInBox(const CVector &min, const CVector &max, bool visib
  * @param far Distance at which the sound becomes inaudible.
  * @return Packed left/right 12-bit attenuation plus the rear-channel flag.
  */
-u32 Utils_CalculateSpatialAttenuation(const CVector &pos, s32 near, s32 far)
+Uint32 Utils_CalculateSpatialAttenuation(const CVector &pos, Sint32 near, Sint32 far)
 {
     enum { FullVolume = 4095, RightChannelShift = 16 };
-    const u32 RearChannel = 1 << 31;
-    s32 vol;
+    const Uint32 RearChannel = 1 << 31;
+    Sint32 vol;
 
     // Convert the listener position to 20.12, keeping the low word on each axis.
-    const u32 fixedUnit = ONE;
+    const Uint32 fixedUnit = ONE;
     CVector cam_pos(
         MikeCamera[Camera_CurrentMikeCamera].Position.vx * fixedUnit,
         MikeCamera[Camera_CurrentMikeCamera].Position.vy * fixedUnit,
         MikeCamera[Camera_CurrentMikeCamera].Position.vz * fixedUnit);
 
-    s32 d = Utils_CrapDist(pos, cam_pos);
+    Sint32 d = Utils_CrapDist(pos, cam_pos);
     if (d <= near)
         return FullVolume | (FullVolume << RightChannelShift);
     if (d >= far)
@@ -889,16 +889,16 @@ u32 Utils_CalculateSpatialAttenuation(const CVector &pos, s32 near, s32 far)
     if (!(centre.vx | centre.vz))
         return vol | (vol << RightChannelShift);
 
-    s16 heading = (UtilsQuarterTurn - ratan2(centre.vz, centre.vx)) & SinCosAngleMask;
-    u32 behind = 0;
+    Sint16 heading = (UtilsQuarterTurn - ratan2(centre.vz, centre.vx)) & SinCosAngleMask;
+    Uint32 behind = 0;
     if (heading > UtilsQuarterTurn && heading < 3 * UtilsQuarterTurn)
     {
         behind = RearChannel;
         vol -= vol >> 4;
     }
 
-    u32 left;
-    u32 right;
+    Uint32 left;
+    Uint32 right;
     if (heading < UtilsHalfTurn)
     {
         left = vol - ((vol * SinCosTable[heading].Sin) >> 12);

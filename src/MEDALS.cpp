@@ -44,19 +44,19 @@ SLight Medal_DefaultLight = {
 
 /** Stores the trigger, drop, hover and wobble state of a medal. */
 struct CMedal : CBody {
-    u8 mHasNode;
-    u8 mIs3d;
-    u8 mDropping;
-    u8 mDropForever;
-    u8 mHoverHeight;
-    u16 mNodeIndex;
-    s32 mGroundY;
+    Uint8 mHasNode;
+    Uint8 mIs3d;
+    Uint8 mDropping;
+    Uint8 mDropForever;
+    Uint8 mHoverHeight;
+    Uint16 mNodeIndex;
+    Sint32 mGroundY;
     CVector mOrgPos;
-    u16 mT;
-    u16 mMaxWobbleAmplitude;
-    u16 mWobbleAmplitude;
-    u16 mWobbleSpeed;
-    u16 mLifetime;
+    Uint16 mT;
+    Uint16 mMaxWobbleAmplitude;
+    Uint16 mWobbleAmplitude;
+    Uint16 mWobbleSpeed;
+    Uint16 mLifetime;
 
     CMedal(EMedalType t, const CVector &Pos, const CVector &Vel);
     virtual ~CMedal();
@@ -67,7 +67,7 @@ struct CMedal : CBody {
 
 /** Read one packed word for the scalar GTE transfer macros. */
 #define MEDAL_PACKED_WORD(value, index) \
-    ((const s32 *)&(value))[index]
+    ((const Sint32 *)&(value))[index]
 
 /**
  * Initializes a hovering medal. The signature and body are inferred from
@@ -151,7 +151,7 @@ void CMedal::AI()
  * @param yvel Initial and maximum wobble amplitude.
  * @return The initialized power-up.
  */
-CPowerUp *Medal_Create(EMedalType t, s32 x, s32 y, s32 z, s32 Size, s32 yvel)
+CPowerUp *Medal_Create(EMedalType t, Sint32 x, Sint32 y, Sint32 z, Sint32 Size, Sint32 yvel)
 {
     CPowerUp *Medal;
     SVECTOR vec;

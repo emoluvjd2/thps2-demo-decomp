@@ -7,6 +7,6 @@
 struct Item;
 
 /** Shatter an environmental item or its struck face after an explosion. */
-void Exp_HitEnvItem(Item *pItem, u32 *pFace, s32 damage);
+void Exp_HitEnvItem(Item *pItem, Uint32 *pFace, Sint32 damage);
 
 #endif // EXP_INC_H

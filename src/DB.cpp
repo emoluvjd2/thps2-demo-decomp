@@ -18,17 +18,17 @@
 #include "MEM.h"
 
 /** Nonzero while a background image replaces the clear colour. */
-s32 Db_Background = 0;
-u32 Db_SkyColor = 0;
-s32 POLYBUFFERSIZE = 0;
+Sint32 Db_Background = 0;
+Uint32 Db_SkyColor = 0;
+Sint32 POLYBUFFERSIZE = 0;
 /** Number of entries in the current ordering table. */
-s32 CurrentOTSize = 0;
+Sint32 CurrentOTSize = 0;
 SDoubleBuffer *pDoubleBuffer;
 /** The display buffer not being built. */
 SDoubleBuffer *pOtherBuffer;
 /** Global ordering-table pointer. */
-u32 *OrderingTable;
-u32 *pPoly;
+Uint32 *OrderingTable;
+Uint32 *pPoly;
 /** The display buffer Db_WaitRender waits on. */
 SDoubleBuffer *pVB;
 
@@ -50,7 +50,7 @@ SDoubleBuffer DoubleBuffer[DbBufferCount] = {{0}};
  *
  * @return Number of entries in each display ordering table.
  */
-s32 Db_OTSize(void)
+Sint32 Db_OTSize(void)
 {
     return CurrentOTSize;
 }
@@ -93,7 +93,7 @@ void Db_CallBack(void)
         return;
     }
 
-    for (s32 i = 0; i < DbBufferCount; i++)
+    for (Sint32 i = 0; i < DbBufferCount; i++)
     {
         if (DoubleBuffer[i].Rendering != 0)
         {
@@ -108,11 +108,11 @@ void Db_CallBack(void)
  */
 void Db_Vblank(void)
 {
-    for (s32 i = 0; i < DbBufferCount; i++)
+    for (Sint32 i = 0; i < DbBufferCount; i++)
     {
         if (DoubleBuffer[i].FlipNow)
         {
-            s32 &lastVblanks = DoubleBuffer[i].LastVblanks;
+            Sint32 &lastVblanks = DoubleBuffer[i].LastVblanks;
             // The demo reads the interrupt clock on either side of the flip.
             // Only the second read timestamps the completed display change.
             (void)Vblanks;
@@ -124,7 +124,7 @@ void Db_Vblank(void)
         }
     }
 
-    for (s32 i = 0; i < DbBufferCount; i++)
+    for (Sint32 i = 0; i < DbBufferCount; i++)
     {
         if (DoubleBuffer[i].RenderNow &&
             !DoubleBuffer[i].Rendering &&
@@ -221,15 +221,15 @@ void Db_Init(void)
     if (DoubleBuffer[0].Polys == 0)
     {
         DoubleBuffer[0].Polys =
-            (u8 *)Mem_New(POLYBUFFERSIZE * 2, 1, 1);
+            (Uint8 *)Mem_New(POLYBUFFERSIZE * 2, 1, 1);
         DoubleBuffer[1].Polys = DoubleBuffer[0].Polys + POLYBUFFERSIZE;
 
         DoubleBuffer[0].PanelOT =
-            (u32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+            (Uint32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
         DoubleBuffer[0].OrderingTable = DoubleBuffer[0].PanelOT + DbPanelEntries;
 
         DoubleBuffer[1].PanelOT =
-            (u32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
+            (Uint32 *)Mem_New((Db_OTSize() << 2) | 2, 1, 1);
         DoubleBuffer[1].OrderingTable = DoubleBuffer[1].PanelOT + DbPanelEntries;
     }
 
@@ -252,7 +252,7 @@ void Db_Init(void)
     PutDrawEnv(&DoubleBuffer[0].Draw);
     PutDispEnv(&DoubleBuffer[0].Disp);
 
-    for (s32 i = 0; i < DbBufferCount; i++)
+    for (Sint32 i = 0; i < DbBufferCount; i++)
     {
         DoubleBuffer[i].Visible = 0;
         DoubleBuffer[i].Rendering = 0;

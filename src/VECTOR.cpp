@@ -26,7 +26,7 @@
  * @return Length in whole units; the components are shifted down from 12-bit
  *         fixed point before they are squared.
  */
-s32 CVector::Length() const {
+Sint32 CVector::Length() const {
     CVector u;
     u.vx = vx >> 12;
     u.vy = vy >> 12;
@@ -43,10 +43,10 @@ s32 CVector::Length() const {
  * the length again, not to Z divided by the length.
  */
 void CVector::Normalize() {
-    s32 length = Length();
-    s32 normalizedY = vy / length;
-    s32 normalizedX = vx / length;
-    s32 normalizedZ = normalizedY / length;
+    Sint32 length = Length();
+    Sint32 normalizedY = vy / length;
+    Sint32 normalizedX = vx / length;
+    Sint32 normalizedZ = normalizedY / length;
     vx = normalizedX;
     vy = normalizedY;
     vz = normalizedZ;
@@ -97,7 +97,7 @@ CVector &CVector::operator-=(const CVector &a) {
  * @param a Scalar multiplier.
  * @return This vector after multiplication.
  */
-CVector &CVector::operator*=(const s32 &a) {
+CVector &CVector::operator*=(const Sint32 &a) {
     vx *= a;
     vy *= a;
     vz *= a;
@@ -111,7 +111,7 @@ CVector &CVector::operator*=(const s32 &a) {
  * @param a Divisor applied to all components.
  * @return This vector after division.
  */
-CVector &CVector::operator/=(const s32 &a) {
+CVector &CVector::operator/=(const Sint32 &a) {
     vx /= a;
     vy /= a;
     vz /= a;
@@ -125,7 +125,7 @@ CVector &CVector::operator/=(const s32 &a) {
  * @param a Number of bits to shift.
  * @return This vector after shifting.
  */
-CVector &CVector::operator>>=(const s32 &a) {
+CVector &CVector::operator>>=(const Sint32 &a) {
     vx >>= a;
     vy >>= a;
     vz >>= a;
@@ -139,7 +139,7 @@ CVector &CVector::operator>>=(const s32 &a) {
  * @param a Number of bits to shift.
  * @return This vector after shifting.
  */
-CVector &CVector::operator<<=(const s32 &a) {
+CVector &CVector::operator<<=(const Sint32 &a) {
     vx <<= a;
     vy <<= a;
     vz <<= a;
@@ -195,7 +195,7 @@ CVector operator-(const CVector &a, const CVector &b) {
 
 
 /** Returns a vector with every component multiplied by scalar. */
-CVector operator*(const CVector &a, const s32 &scalar) {
+CVector operator*(const CVector &a, const Sint32 &scalar) {
     CVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -205,7 +205,7 @@ CVector operator*(const CVector &a, const s32 &scalar) {
 
 
 /** Returns a vector with every component multiplied by scalar. */
-CVector operator*(const s32 &scalar, const CVector &a) {
+CVector operator*(const Sint32 &scalar, const CVector &a) {
     CVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -215,7 +215,7 @@ CVector operator*(const s32 &scalar, const CVector &a) {
 
 
 /** Returns a vector with every component divided by scalar. */
-CVector operator/(const CVector &a, const s32 &scalar) {
+CVector operator/(const CVector &a, const Sint32 &scalar) {
     CVector ans;
     ans.vx = a.vx / scalar;
     ans.vy = a.vy / scalar;
@@ -225,7 +225,7 @@ CVector operator/(const CVector &a, const s32 &scalar) {
 
 
 /** Returns a vector with every component shifted right by scalar bits. */
-CVector operator>>(const CVector &a, const s32 &scalar) {
+CVector operator>>(const CVector &a, const Sint32 &scalar) {
     CVector ans;
     ans.vx = a.vx >> scalar;
     ans.vy = a.vy >> scalar;
@@ -235,7 +235,7 @@ CVector operator>>(const CVector &a, const s32 &scalar) {
 
 
 /** Returns a vector with every component shifted left by scalar bits. */
-CVector operator<<(const CVector &a, const s32 &scalar) {
+CVector operator<<(const CVector &a, const Sint32 &scalar) {
     CVector ans;
     ans.vx = a.vx << scalar;
     ans.vy = a.vy << scalar;
@@ -258,9 +258,9 @@ CVector CVector::operator-() const {
  * Restricts each angle component to its low 12 bits.
  */
 void CSVector::Mask() {
-    u16 x = vx;
-    u16 y = vy;
-    u16 z = vz;
+    Uint16 x = vx;
+    Uint16 y = vy;
+    Uint16 z = vz;
     vx = x & 0xFFF;
     vy = y & 0xFFF;
     vz = z & 0xFFF;
@@ -297,7 +297,7 @@ CSVector &CSVector::operator+=(const CSVector &a) {
  * @param a Divisor applied to all components.
  * @return This vector after division.
  */
-CSVector &CSVector::operator/=(const s32 &a) {
+CSVector &CSVector::operator/=(const Sint32 &a) {
     vx /= a;
     vy /= a;
     vz /= a;
@@ -331,7 +331,7 @@ CSVector operator-(const CSVector &a, const CSVector &b) {
 
 
 /** Returns a compact vector with every component multiplied by scalar. */
-CSVector operator*(const s32 &scalar, const CSVector &a) {
+CSVector operator*(const Sint32 &scalar, const CSVector &a) {
     CSVector ans;
     ans.vx = a.vx * scalar;
     ans.vy = a.vy * scalar;
@@ -341,7 +341,7 @@ CSVector operator*(const s32 &scalar, const CSVector &a) {
 
 
 /** Returns a compact vector with every component shifted right by scalar bits. */
-CSVector operator>>(const CSVector &a, const s32 &scalar) {
+CSVector operator>>(const CSVector &a, const Sint32 &scalar) {
     CSVector ans;
     ans.vx = a.vx >> scalar;
     ans.vy = a.vy >> scalar;

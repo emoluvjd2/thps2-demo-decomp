@@ -8,8 +8,8 @@
 struct RailPoint : CClass {
     SVector Pos;
     struct RailPoint *Next;
-    s32 ModelIndex;
-    s32 Material;
+    Sint32 ModelIndex;
+    Sint32 Material;
     bool IsDoubleLink;
 
     /** Constructs an unlinked rail point with default flags. */

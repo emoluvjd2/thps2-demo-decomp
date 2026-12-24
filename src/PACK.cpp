@@ -8,22 +8,22 @@
 // Pack list heads, packing options, and usage statistics
 TSPack *Pack_pFree = 0;
 TSPack *Pack_pFull = 0;
-s32 TotSlots = 0;
-s32 Pack_NoBottom = 0;
-s32 Pack_NoRight = 0;
-s32 Pack_Width = 0;
+Sint32 TotSlots = 0;
+Sint32 Pack_NoBottom = 0;
+Sint32 Pack_NoRight = 0;
+Sint32 Pack_Width = 0;
 EPackInitType LastPackInitType = PACK512x240;
-s32 TotalPackUsage = 0;
-s32 ZapCalls = 0;
+Sint32 TotalPackUsage = 0;
+Sint32 ZapCalls = 0;
 
 // Prototypes
-s32 Pack_Merge(TSPack *pMerge);
+Sint32 Pack_Merge(TSPack *pMerge);
 
 /**
  * The pack counter charges the full block header. Mem_New reuses one
  * word of that header, so the counter can exceed the heap charge.
  */
-static const s32 PackSlotCharge = sizeof(TSPack) + sizeof(SBlockHeader);
+static const Sint32 PackSlotCharge = sizeof(TSPack) + sizeof(SBlockHeader);
 
 /**
  * Allocate one pack-list entry and account for its heap block.
@@ -73,7 +73,7 @@ TSPack *Pack_New(TSPack **ppHead)
  * @param H  Rectangle height.
  * @return The new free-list entry.
  */
-TSPack *Pack_NewFree(s32 X, s32 Y, s32 W, s32 H)
+TSPack *Pack_NewFree(Sint32 X, Sint32 Y, Sint32 W, Sint32 H)
 {
     TSPack *pNew = Pack_New(&Pack_pFree);
     pNew->X = X;
@@ -92,7 +92,7 @@ TSPack *Pack_NewFree(s32 X, s32 Y, s32 W, s32 H)
  * @param H  Rectangle height.
  * @return The new occupied-list entry.
  */
-TSPack *Pack_NewFull(s32 X, s32 Y, s32 W, s32 H)
+TSPack *Pack_NewFull(Sint32 X, Sint32 Y, Sint32 W, Sint32 H)
 {
     TSPack *pNew = Pack_New(&Pack_pFull);
     pNew->X = X;
@@ -170,14 +170,14 @@ void Pack_Init640x480(void)
  *                  recursive calls but not stored.
  * @return The allocated pack record, or null when no suitable region exists.
  */
-TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned, u32 checksum)
+TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32 BPP, Sint32 Aligned, Uint32 checksum)
 {
     TSPack *pBest;
     TSPack *pPack;
     TSPack *pNew;
-    s32 OX, OY, OW, OH;
-    s32 Over;
-    s32 W;
+    Sint32 OX, OY, OW, OH;
+    Sint32 Over;
+    Sint32 W;
 
     W = WW;
 
@@ -190,12 +190,12 @@ TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned,
         }
         if (Aligned > 0)
         {
-            s32 NewX;
-            s32 NewY;
-            s32 OldX;
-            s32 OldY;
-            s32 OldW;
-            s32 OldH;
+            Sint32 NewX;
+            Sint32 NewY;
+            Sint32 OldX;
+            Sint32 OldY;
+            Sint32 OldW;
+            Sint32 OldH;
 
             pPack = Pack_Pack(Type, WW, H, X, Y, BPP, -1, checksum);
             W = WW;
@@ -294,7 +294,7 @@ TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned,
     pBest = 0;
     for (; pPack; pPack = pPack->pNext)
     {
-        s32 RightEdge;
+        Sint32 RightEdge;
 
         if (BPP == 16)
             RightEdge = (pPack->X & -0x40) + 256;
@@ -337,7 +337,7 @@ TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned,
         // PASS 2: Reverse/right-aligned scan
         for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
         {
-            s32 RightEdge;
+            Sint32 RightEdge;
 
             if (BPP == 16)
                 RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 256;
@@ -380,8 +380,8 @@ TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned,
             if (Aligned == -1)
                 return 0;
 
-            s32 AlignedX;
-            s32 AlignedW;
+            Sint32 AlignedX;
+            Sint32 AlignedW;
 
             for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
             {
@@ -511,7 +511,7 @@ TSPack *Pack_Pack(s32 Type, s32 WW, s32 H, s32 *X, s32 *Y, s32 BPP, s32 Aligned,
  * @param X  VRAM X coordinate of the occupied rectangle.
  * @param Y  VRAM Y coordinate of the occupied rectangle.
  */
-void Pack_Unpack(s16 X, s16 Y)
+void Pack_Unpack(Sint16 X, Sint16 Y)
 {
     TSPack *pToFree = Pack_pFull;
     while (pToFree)
@@ -520,8 +520,8 @@ void Pack_Unpack(s16 X, s16 Y)
         {
             if (pToFree->Y == Y)
             {
-                s32 w = pToFree->W;
-                s32 h = pToFree->H;
+                Sint32 w = pToFree->W;
+                Sint32 h = pToFree->H;
                 Pack_Remove(&Pack_pFull, pToFree);
                 TSPack *newSlot = Pack_NewFree(X, Y, w, h);
                 Pack_Merge(newSlot);
@@ -544,10 +544,10 @@ void Pack_Unpack(s16 X, s16 Y)
  */
 TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
 {
-    s32 x;
-    s32 y;
-    s32 w;
-    s32 h;
+    Sint32 x;
+    Sint32 y;
+    Sint32 w;
+    Sint32 h;
 
     if (p_first->Y == p_second->Y)
     {
@@ -619,10 +619,10 @@ TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
  * @param p_merge Free rectangle to merge repeatedly.
  * @return Nonzero when at least one merge occurred.
  */
-s32 Pack_Merge(TSPack *p_merge)
+Sint32 Pack_Merge(TSPack *p_merge)
 {
-    s32 merged = 0;
-    s32 worth_continuing;
+    Sint32 merged = 0;
+    Sint32 worth_continuing;
 
     do
     {
@@ -672,7 +672,7 @@ s32 Pack_Merge(TSPack *p_merge)
  * @param w  Rectangle width.
  * @param h  Rectangle height.
  */
-void Pack_Zap(s32 x, s32 y, s32 w, s32 h)
+void Pack_Zap(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
 {
     TSPack *p_loop;
 
@@ -711,7 +711,7 @@ REDO:
         {
             if (x < p_loop->X)
             {
-                s32 half = p_loop->X - x;
+                Sint32 half = p_loop->X - x;
                 Pack_Zap(x, y, half, h);
                 x += half;
                 w -= half;
@@ -719,7 +719,7 @@ REDO:
             }
             else if (p_loop->X + p_loop->W < x + w)
             {
-                s32 half = p_loop->X + p_loop->W - x;
+                Sint32 half = p_loop->X + p_loop->W - x;
                 Pack_Zap(x, y, half, h);
                 x += half;
                 w -= half;
@@ -727,7 +727,7 @@ REDO:
             }
             else if (y < p_loop->Y)
             {
-                s32 half = p_loop->Y - y;
+                Sint32 half = p_loop->Y - y;
                 Pack_Zap(x, y, w, half);
                 y += half;
                 h -= half;
@@ -735,7 +735,7 @@ REDO:
             }
             else if (p_loop->Y + p_loop->H < y + h)
             {
-                s32 half = p_loop->Y + p_loop->H - y;
+                Sint32 half = p_loop->Y + p_loop->H - y;
                 Pack_Zap(x, y, w, half);
                 y += half;
                 h -= half;
@@ -745,14 +745,14 @@ REDO:
 
         if (w >= h)
         {
-            s32 half = w / 2;
+            Sint32 half = w / 2;
             Pack_Zap(x, y, half, h);
             x += half;
             w -= half;
         }
         else
         {
-            s32 half = h / 2;
+            Sint32 half = h / 2;
             Pack_Zap(x, y, w, half);
             y += half;
             h -= half;
@@ -767,7 +767,7 @@ REDO:
 void Pack_DefragmentFully(void)
 {
     TSPack *p_loop;
-    s32 Changes;
+    Sint32 Changes;
 
     if (Pack_pFree != 0)
     {

@@ -10,13 +10,13 @@
 
 // Globals
 CTrickOb *TrickObList = 0;
-u16 DarkenTimer[3] = {1800, 600, 900};
-static s32 MapX = 256;
-static s32 MapY = 220;
-static s32 MapScale = 128;
-s32 Missed = 0;
-s32 TrickPlayer;
-s32 TrickScore;
+Uint16 DarkenTimer[3] = {1800, 600, 900};
+static Sint32 MapX = 256;
+static Sint32 MapY = 220;
+static Sint32 MapScale = 128;
+Sint32 Missed = 0;
+Sint32 TrickPlayer;
+Sint32 TrickScore;
 
 // Functions
 
@@ -53,14 +53,14 @@ void TrickOb_DeleteAll(void)
  * @param Node  Index of the trick's trigger node in OffsetList.
  * @param DelayLevel  Delay tier; not read.
  */
-CTrickOb::CTrickOb(u16 Node, u16 DelayLevel)
+CTrickOb::CTrickOb(Uint16 Node, Uint16 DelayLevel)
 {
     mpNext = TrickObList;
     TrickObList = this;
     mState = 0;
     mNode = Node;
     mpItem = 0;
-    u16 *pNode = (u16 *)OffsetList[Node];
+    Uint16 *pNode = (Uint16 *)OffsetList[Node];
     mChecksum = Trig_TrickObjectChecksum(pNode);
 }
 
@@ -94,7 +94,7 @@ CTrickOb::~CTrickOb()
  * @param Score  Score of the trick.
  * @return Unspecified; the function has no return statement.
  */
-s32 TrickOb_TrickedOnItem(Item *pItem, void *pB, s32 Score)
+Sint32 TrickOb_TrickedOnItem(Item *pItem, void *pB, Sint32 Score)
 {
 }
 
@@ -103,7 +103,7 @@ s32 TrickOb_TrickedOnItem(Item *pItem, void *pB, s32 Score)
  *
  * @param NodeIndex  Index of the trigger node in OffsetList.
  */
-void TrickOb_DarkenNode(s32 NodeIndex)
+void TrickOb_DarkenNode(Sint32 NodeIndex)
 {
     CTrickOb *pTrickOb;
 
@@ -153,8 +153,8 @@ void TrickOb_Update(void)
 
         if (GGame == GAME_GRAFFITI)
         {
-            const u32 phase = Xblanks * 4;
-            s32 Red = phase % (2 * GRAFFITI_PEAK(pTrickOb->mScore));
+            const Uint32 phase = Xblanks * 4;
+            Sint32 Red = phase % (2 * GRAFFITI_PEAK(pTrickOb->mScore));
             if (Red > GRAFFITI_PEAK(pTrickOb->mScore))
                 Red = 2 * GRAFFITI_PEAK(pTrickOb->mScore) - Red;
 
@@ -165,7 +165,7 @@ void TrickOb_Update(void)
         }
         else
         {
-            s32 Red = (Xblanks >> 1) & 63;
+            Sint32 Red = (Xblanks >> 1) & 63;
             if (Red > 32)
                 Red = 64 - Red;
             pItem->RGB = (pItem->RGB & 0xffffff00) | (Red + 32);

@@ -7,7 +7,7 @@
 /** Circular point used by the face-clipping polygon routines. */
 struct FP {
     Vector pt;
-    u8 in;
+    Uint8 in;
     FP *next;
     FP *next2;
 };
@@ -25,10 +25,10 @@ FP *NewFP(void);
 void ResetFPList(void);
 
 /** Returns the area enclosed by a circular point list. */
-s32 GetArea(FP *list);
+Sint32 GetArea(FP *list);
 
 /** Returns the area shared by two coplanar circular point lists. */
-s32 GetEmbeddedArea(FP *points1, FP *points2);
+Sint32 GetEmbeddedArea(FP *points1, FP *points2);
 
 enum FaceRemovalConstant {
     FaceRemovalPoolCapacity = 40
@@ -37,6 +37,6 @@ enum FaceRemovalConstant {
 // Face-point pool: next free point, pool base and points in use.
 extern FP *FPBuf;
 extern FP *CurrentFP;
-extern s32 NumUsedFps;
+extern Sint32 NumUsedFps;
 
 #endif // FACEREMOVAL_INC_H

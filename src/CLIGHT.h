@@ -8,24 +8,24 @@
 
 /** Dynamic non-rendered light owning an optional wobbling glow. */
 struct CLight : CNonRenderedBit {
-    s32 mInnerRadius;
-    s32 mFringeRadius;
-    u8 mr0;
-    u8 mg0;
-    u8 mb0;
-    u8 mr1;
-    u8 mg1;
-    u8 mb1;
-    u8 mOn;
-    s32 mAmp;
-    s32 mClipDist;
+    Sint32 mInnerRadius;
+    Sint32 mFringeRadius;
+    Uint8 mr0;
+    Uint8 mg0;
+    Uint8 mb0;
+    Uint8 mr1;
+    Uint8 mg1;
+    Uint8 mb1;
+    Uint8 mOn;
+    Sint32 mAmp;
+    Sint32 mClipDist;
     CWobblyGlow *mpGlow;
 
     /** Construct one dynamic light from its node and glow parameters. */
-    CLight(const CVector &Pos, s32 Node, s32 ClipDist,
-           s32 InnerRadius, s32 FringeRadius, s32 Amp,
-           u8 r0, u8 g0, u8 b0,
-           u8 r1, u8 g1, u8 b1);
+    CLight(const CVector &Pos, Sint32 Node, Sint32 ClipDist,
+           Sint32 InnerRadius, Sint32 FringeRadius, Sint32 Amp,
+           Uint8 r0, Uint8 g0, Uint8 b0,
+           Uint8 r1, Uint8 g1, Uint8 b1);
     /** Destroy the owned glow and the non-rendered-light base. */
     virtual ~CLight();
     /** Update visibility and the owned glow. */

@@ -4,15 +4,15 @@
 #include "TYPES.h"
 
 /** Maximum number of PSX files queued at once. */
-const s32 SpoolQueueCapacity = 20;
+const Sint32 SpoolQueueCapacity = 20;
 
 /** One pending spool request in the packed global queue. */
 typedef struct SQueue {
     char Name[13];
-    u8 Occupied;
-    u8 FileType;
-    u8 Region;
-    u8 KeepTextures;
+    Uint8 Occupied;
+    Uint8 FileType;
+    Uint8 Region;
+    Uint8 KeepTextures;
 } SQueue;
 
 /** Twenty-entry packed queue of pending spool requests, defined by SPOOL.cpp. */

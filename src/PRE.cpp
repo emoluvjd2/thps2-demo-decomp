@@ -31,7 +31,7 @@ void PRE_Cleanup(void)
 /** Mark every archive slot empty and clear its name. */
 PREManager::PREManager()
 {
-    for (s32 i = 0; i < SlotCount; i++)
+    for (Sint32 i = 0; i < SlotCount; i++)
     {
         mPre[i] = 0;
         strcpy(mPreName[i], "");
@@ -41,7 +41,7 @@ PREManager::PREManager()
 /** Release every loaded archive owned by this manager. */
 PREManager::~PREManager()
 {
-    for (s32 i = 0; i < SlotCount; i++)
+    for (Sint32 i = 0; i < SlotCount; i++)
     {
         if (mPre[i] != 0)
         {
@@ -65,7 +65,7 @@ void PREManager::loadPRE(char *pre_name)
  */
 void PREManager::spoolPRE(char *pre_name)
 {
-    s32 slot = 0;
+    Sint32 slot = 0;
     while (slot < SlotCount && mPre[slot] != 0)
     {
         slot++;
@@ -93,7 +93,7 @@ void PREManager::spoolPRE(char *pre_name)
 /** Register an already-loaded archive in the first free manager slot. */
 void PREManager::spoolPREData(char *pDataBuffer, char *pre_name)
 {
-    s32 slot = 0;
+    Sint32 slot = 0;
     while (slot < SlotCount && mPre[slot] != 0)
     {
         slot++;
@@ -112,7 +112,7 @@ void PREManager::spoolPREData(char *pDataBuffer, char *pre_name)
 /** Free the named archive and clear its slot. */
 void PREManager::unloadPRE(char *pre_name)
 {
-    s32 slot;
+    Sint32 slot;
     for (slot = 0; slot < SlotCount; slot++)
     {
         if (strcmp(mPreName[slot], pre_name) == 0)
@@ -139,10 +139,10 @@ void PREManager::unloadPRE(char *pre_name)
  * @param size  Receives the file's length in bytes when it is found.
  * @return Pointer to the file's data inside the archive, or 0.
  */
-char *PREManager::getFile(char *filename, s32 *size)
+char *PREManager::getFile(char *filename, Sint32 *size)
 {
     char *ptr = 0;
-    for (s32 i = 0; i < SlotCount; i++)
+    for (Sint32 i = 0; i < SlotCount; i++)
     {
         if (mPre[i] != 0)
         {
@@ -153,7 +153,7 @@ char *PREManager::getFile(char *filename, s32 *size)
 }
 
 /** PRE names and payloads each end on a word boundary. */
-static const s32 ArchiveAlignmentMask = sizeof(s32) - 1;
+static const Sint32 ArchiveAlignmentMask = sizeof(Sint32) - 1;
 
 /**
  * Find a file inside one archive buffer.
@@ -166,21 +166,21 @@ static const s32 ArchiveAlignmentMask = sizeof(s32) - 1;
  * @param size  Receives the file's length in bytes when it is found.
  * @return Pointer to the file's data, or 0 when the archive does not contain it.
  */
-char *PREManager::parsePRE(char *pre, char *filename, s32 *size)
+char *PREManager::parsePRE(char *pre, char *filename, Sint32 *size)
 {
     char *ptr = pre;
-    s32 num_files = *(const s32 *)ptr;
-    s32 length;
+    Sint32 num_files = *(const Sint32 *)ptr;
+    Sint32 length;
     ptr += sizeof(num_files);
 
-    for (s32 i = 0; i < num_files; i++)
+    for (Sint32 i = 0; i < num_files; i++)
     {
         char *name = ptr;
-        s32 offs = strlen(name) + 1;
+        Sint32 offs = strlen(name) + 1;
         offs = (offs + ArchiveAlignmentMask) & ~ArchiveAlignmentMask;
         ptr += offs;
 
-        length = *(const s32 *)ptr;
+        length = *(const Sint32 *)ptr;
         ptr += sizeof(length);
 
         if (strcmp(name, filename) == 0)
@@ -198,7 +198,7 @@ char *PREManager::parsePRE(char *pre, char *filename, s32 *size)
 /** Return whether the named archive is loaded, searching slots up to the first empty one. */
 bool PREManager::inPRE(char *pre_name)
 {
-    for (s32 slot = 0; slot < SlotCount; slot++)
+    for (Sint32 slot = 0; slot < SlotCount; slot++)
     {
         if (mPre[slot] != 0 && strcmp(pre_name, mPreName[slot]) == 0)
             return true;

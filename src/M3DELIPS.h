@@ -16,13 +16,13 @@ void M3dElips_RenderShadow(
 
 /** Renders a camera-facing quad around a transformed model ellipsoid. */
 void M3dElips_RenderEllipsoid(
-    SModel *pModel, MATRIX *pTransform, u32 Rgb, s32 Scale,
-    s32 OTPushback, Texture *pTex);
+    SModel *pModel, MATRIX *pTransform, Uint32 Rgb, Sint32 Scale,
+    Sint32 OTPushback, Texture *pTex);
 
 /**
  * Smallest light-vector and plane-normal dot product at which
  * M3dElips_RenderShadow still draws a shadow.
  */
-extern s32 M3dElips_MinDotProd;
+extern Sint32 M3dElips_MinDotProd;
 
 #endif // M3DELIPS_INC_H

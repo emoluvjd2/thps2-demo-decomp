@@ -15,17 +15,17 @@
 #include <LIBGPU.H>
 
 bool TransparentPalForEditor = false;
-s32 TotalPaletteUsage = 0;
+Sint32 TotalPaletteUsage = 0;
 S_Pal *pPaletteList = 0;
-s32 Pal16X = 0;
-s32 Pal16Y = 0;
-s32 Pal256X = 0;
-s32 Pal256Y = 0;
+Sint32 Pal16X = 0;
+Sint32 Pal16Y = 0;
+Sint32 Pal256X = 0;
+Sint32 Pal256Y = 0;
 
-static u8 Free16Slots[Palette16SlotCount];
-static u8 Free256Slots[Palette256SlotCount];
-u8 HasTrans16[Palette16SlotCount] = {};
-u8 HasTrans256[Palette256SlotCount] = {};
+static Uint8 Free16Slots[Palette16SlotCount];
+static Uint8 Free256Slots[Palette256SlotCount];
+Uint8 HasTrans16[Palette16SlotCount] = {};
+Uint8 HasTrans256[Palette256SlotCount] = {};
 
 // Functions
 
@@ -44,7 +44,7 @@ u8 HasTrans256[Palette256SlotCount] = {};
  * are free for loading new palette data.
  */
 void Pal_Init(void) {
-    s32 i;
+    Sint32 i;
     RECT rec;
 
     // Clear palette linked list
@@ -110,7 +110,7 @@ void Pal_Init(void) {
  * @param checksum  Checksum identifying the palette.
  * @return Newly allocated palette record.
  */
-S_Pal *NewPaletteEntry(u32 checksum) {
+S_Pal *NewPaletteEntry(Uint32 checksum) {
     S_Pal *pNew;
 
     pNew = (S_Pal *)Mem_New(sizeof(S_Pal), 0, 1);
@@ -159,7 +159,7 @@ void RemovePaletteEntry(S_Pal *pEntry) {
  * @param checksum  Checksum of the palette to find.
  * @return Matching palette record, or null when absent.
  */
-S_Pal *Pal_FindPaletteEntry(u32 checksum) {
+S_Pal *Pal_FindPaletteEntry(Uint32 checksum) {
     S_Pal *pSearch;
 
     for (pSearch = pPaletteList;
@@ -207,8 +207,8 @@ void Pal_RemoveUnusedPalettes(void) {
  *
  * @return Index of the reserved slot, or 256 when none was free.
  */
-s32 GetFree16Slot(void) {
-    s32 i;
+Sint32 GetFree16Slot(void) {
+    Sint32 i;
 
     i = 0;
     while (i < Palette16SlotCount && Free16Slots[i] == 0) {
@@ -227,8 +227,8 @@ s32 GetFree16Slot(void) {
  *
  * @param clut  Palette CLUT (color lookup table) address.
  */
-void Free16Slot(u16 clut) {
-    s32 i;
+void Free16Slot(Uint16 clut) {
+    Sint32 i;
 
     for (i = 0; i < Palette16SlotCount; i++) {
         if (GetClut(Pal16X, Pal16Y + i) == clut) {
@@ -246,8 +246,8 @@ void Free16Slot(u16 clut) {
  *
  * @return Index of the reserved slot, or 75 when none was free.
  */
-s32 GetFree256Slot(void) {
-    s32 i;
+Sint32 GetFree256Slot(void) {
+    Sint32 i;
 
     i = 0;
     while (i < Palette256SlotCount && Free256Slots[i] == 0) {
@@ -266,8 +266,8 @@ s32 GetFree256Slot(void) {
  *
  * @param clut  Palette CLUT (color lookup table) address.
  */
-void Free256Slot(u16 clut) {
-    s32 i;
+void Free256Slot(Uint16 clut) {
+    Sint32 i;
 
     for (i = 0; i < Palette256SlotCount; i++) {
         if (GetClut(Pal256X, Pal256Y + i) == clut) {
@@ -287,8 +287,8 @@ void Free256Slot(u16 clut) {
  * @param clut  Palette CLUT (color lookup table) address.
  * @return Index of the slot with that CLUT, or 75 when none matches.
  */
-s32 Get256SlotNumber(u16 clut) {
-    s32 i;
+Sint32 Get256SlotNumber(Uint16 clut) {
+    Sint32 i;
 
     for (i = 0; i < Palette256SlotCount; i++) {
         if (GetClut(Pal256X, Pal256Y + i) == clut) {
@@ -317,17 +317,17 @@ s32 Get256SlotNumber(u16 clut) {
  * @return Newly allocated and resident palette record.
  */
 S_Pal *Pal_LoadPalette(
-    u32 checksum, u32 *pData, u8 flags, s32 Remap) {
+    Uint32 checksum, Uint32 *pData, Uint8 flags, Sint32 Remap) {
     S_Pal *pNew;
-    s32 transparent_encountered;
-    u16 *pEntry;
+    Sint32 transparent_encountered;
+    Uint16 *pEntry;
     RECT rec;
-    s32 entries;
-    s32 transparent_index;
+    Sint32 entries;
+    Sint32 transparent_index;
 
     pNew = NewPaletteEntry(checksum);
     transparent_encountered = 0;
-    pEntry = (u16 *)pData;
+    pEntry = (Uint16 *)pData;
     entries = Palette256ColourCount;
     pNew->flags = flags;
     rec.h = 1;
@@ -337,7 +337,7 @@ S_Pal *Pal_LoadPalette(
     }
 
     {
-        s32 i;
+        Sint32 i;
         transparent_index = 0;
         for (i = 0; i < entries; i++, pEntry++) {
             if ((*pEntry & 0x7FFF) == 0x7c1f) {
@@ -356,11 +356,11 @@ S_Pal *Pal_LoadPalette(
 
     // Swap transparent color to index 0
     if (Remap != 0 && transparent_encountered != 0) {
-        u16 tmp;
+        Uint16 tmp;
         tmp = *pData;
-        u16 transColor = *PAL_COLOUR_AT_INDEX(pData, transparent_index);
+        Uint16 transColor = *PAL_COLOUR_AT_INDEX(pData, transparent_index);
         *PAL_COLOUR_AT_INDEX(pData, transparent_index) = tmp;
-        *(u16 *)pData = transColor;
+        *(Uint16 *)pData = transColor;
         pNew->RemapIndex = transparent_index;
     } else {
         pNew->RemapIndex = 0;
@@ -368,8 +368,8 @@ S_Pal *Pal_LoadPalette(
 
     // If no transparent found, set STP bit on all colors
     if (transparent_encountered == 0) {
-        pEntry = (u16 *)pData;
-        for (s32 i = 0; i < entries; i++) {
+        pEntry = (Uint16 *)pData;
+        for (Sint32 i = 0; i < entries; i++) {
             *pEntry = *pEntry | 0x8000;
             pEntry = pEntry + 1;
         }
@@ -378,8 +378,8 @@ S_Pal *Pal_LoadPalette(
     if (entries == Palette16ColourCount) {
         pNew->slot = GetFree16Slot();
         rec.x = Pal16X;
-        rec.y = (s16)(Pal16Y + pNew->slot);
-        pNew->Clut = (u16)(((Pal16Y + pNew->slot) << 6) | ((Pal16X >> 4) & 0x3F));
+        rec.y = (Sint16)(Pal16Y + pNew->slot);
+        pNew->Clut = (Uint16)(((Pal16Y + pNew->slot) << 6) | ((Pal16X >> 4) & 0x3F));
         if (transparent_encountered != 0) {
             HasTrans16[pNew->slot] = 1;
         } else {
@@ -388,8 +388,8 @@ S_Pal *Pal_LoadPalette(
     } else {
         pNew->slot = GetFree256Slot();
         rec.x = Pal256X;
-        rec.y = (s16)(Pal256Y + pNew->slot);
-        pNew->Clut = (u16)(((Pal256Y + pNew->slot) << 6) | ((Pal256X >> 4) & 0x3F));
+        rec.y = (Sint16)(Pal256Y + pNew->slot);
+        pNew->Clut = (Uint16)(((Pal256Y + pNew->slot) << 6) | ((Pal256X >> 4) & 0x3F));
         if (transparent_encountered != 0) {
             HasTrans256[pNew->slot] = 1;
         } else {
@@ -423,13 +423,13 @@ void Pal_CopyToMemory(S_Pal *p_pal, void *p_buffer) {
         rc.x = Pal16X;
         rc.w = Palette16ColourCount;
         rc.h = 1;
-        rc.y = (s16)(Pal16Y + p_pal->slot);
+        rc.y = (Sint16)(Pal16Y + p_pal->slot);
     } else {
         // 256-color palette
         rc.x = Pal256X;
         rc.w = Palette256ColourCount;
         rc.h = 1;
-        rc.y = (s16)(Pal256Y + p_pal->slot);
+        rc.y = (Sint16)(Pal256Y + p_pal->slot);
     }
     StoreImage(&rc, (unsigned long *)p_buffer);
 }

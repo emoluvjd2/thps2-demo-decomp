@@ -61,7 +61,7 @@ void LowerCase(char *p) {
  * @param p Character position to inspect.
  * @return One for a space or tab; otherwise zero.
  */
-s32 WhiteSpace(char *p) {
+Sint32 WhiteSpace(char *p) {
     if (*p == ' ' || *p == '\t') {
         return 1;
     }

@@ -23,24 +23,24 @@ enum {
     CrowdNonCompetitionGasp = 223
 };
 
-static const s32 CrowdVoiceCount = 1;
-static const s32 CrowdReactionThreshold = SfxUnityGain / 8;
+static const Sint32 CrowdVoiceCount = 1;
+static const Sint32 CrowdReactionThreshold = SfxUnityGain / 8;
 
 /** Runtime state for one ambient crowd voice. */
 struct SCrowd {
-    s32 Voice;
-    s32 VolL;
-    s32 VolR;
-    s32 TargetL;
-    s32 TargetR;
-    s32 Pitch;
+    Sint32 Voice;
+    Sint32 VolL;
+    Sint32 VolR;
+    Sint32 TargetL;
+    Sint32 TargetR;
+    Sint32 Pitch;
 };
 
 SCrowd Crowd[CrowdVoiceCount] = {};
 
-s32 Crowd_Bored = 0;
+Sint32 Crowd_Bored = 0;
 
-void Crowd_Boo(s32 volume);
+void Crowd_Boo(Sint32 volume);
 
 /** Crowd set-up; does nothing. */
 void Crowd_Init(void)
@@ -56,7 +56,7 @@ void Crowd_Start(void)
         return;
 
     Crowd_Bored = 0;
-    for (s32 i = 0; i < CrowdVoiceCount; ++i)
+    for (Sint32 i = 0; i < CrowdVoiceCount; ++i)
     {
         Crowd[i].Voice = SFX_PlayX(CrowdAmbience, 0, 0);
         printf("Pitch = %d \n", SFX_GetVoicePitch(Crowd[i].Voice));
@@ -70,7 +70,7 @@ void Crowd_Stop(void)
     if (!Levels[GLevel].Crowd || GGame != GAME_CAREER)
         return;
 
-    for (s32 i = 0; i < CrowdVoiceCount; ++i)
+    for (Sint32 i = 0; i < CrowdVoiceCount; ++i)
     {
         if (Crowd[i].Voice != 0)
         {
@@ -88,7 +88,7 @@ void Crowd_Stop(void)
  * @param Step Maximum change for this update.
  * @return Nonzero when the input had not yet reached the target.
  */
-s32 Crowd_MoveTowards(s32 &Value, s32 Target, s32 Step)
+Sint32 Crowd_MoveTowards(Sint32 &Value, Sint32 Target, Sint32 Step)
 {
     if (Value == Target)
         return 0;
@@ -113,7 +113,7 @@ void Crowd_Update(void)
     if (!Levels[GLevel].Crowd || GGame != GAME_CAREER)
         return;
 
-    for (s32 i = 0; i < CrowdVoiceCount; ++i)
+    for (Sint32 i = 0; i < CrowdVoiceCount; ++i)
     {
         if (Crowd[i].Voice != 0)
         {
@@ -142,9 +142,9 @@ void Crowd_Update(void)
  *
  * @param Score Score awarded by the current trick.
  */
-void Crowd_Cheer(s32 Score)
+void Crowd_Cheer(Sint32 Score)
 {
-    s32 Volume;
+    Sint32 Volume;
 
     if (Score == 0 || !Levels[GLevel].Crowd || GNumberOfPlayers >= 2)
         return;
@@ -154,7 +154,7 @@ void Crowd_Cheer(s32 Score)
         if (Score > 15000)
         {
             // At 50,000 points the reaction reaches full volume.
-            s32 Volume = (Score * (SfxUnityGain / 8)) / 6250;
+            Sint32 Volume = (Score * (SfxUnityGain / 8)) / 6250;
             if (Volume > SfxUnityGain)
                 Volume = SfxUnityGain;
             SFX_PlayX(CrowdNonCompetitionCheer, Volume, 0);
@@ -193,9 +193,9 @@ void Crowd_Cheer(s32 Score)
  *
  * @param Speed Bail speed used to scale the reaction volume.
  */
-void Crowd_Oww(s32 Speed)
+void Crowd_Oww(Sint32 Speed)
 {
-    s32 Volume;
+    Sint32 Volume;
     if (!Levels[GLevel].Crowd || GGame != GAME_CAREER)
         return;
 
@@ -217,9 +217,9 @@ void Crowd_Oww(s32 Speed)
  *
  * @param Score Score awarded by the current trick.
  */
-void Crowd_Ahh(s32 Score)
+void Crowd_Ahh(Sint32 Score)
 {
-    s32 Volume;
+    Sint32 Volume;
 
     if (!Levels[GLevel].Crowd || GNumberOfPlayers >= 2)
         return;
@@ -229,7 +229,7 @@ void Crowd_Ahh(s32 Score)
         if (Score > 15000)
         {
             // At 50,000 points the reaction reaches full volume.
-            s32 Volume = (Score * (SfxUnityGain / 8)) / 6250;
+            Sint32 Volume = (Score * (SfxUnityGain / 8)) / 6250;
             if (Volume > SfxUnityGain)
                 Volume = SfxUnityGain;
             SFX_PlayX(CrowdNonCompetitionGasp, Volume, 0);
@@ -265,12 +265,12 @@ void Crowd_Ahh(s32 Score)
  *
  * @param Volume Base reaction volume before left/right randomization.
  */
-void Crowd_Boo(s32 Volume)
+void Crowd_Boo(Sint32 Volume)
 {
     if (!Levels[GLevel].Crowd || GGame != GAME_CAREER)
         return;
 
-    s16 vl = Volume * (Rnd(20) + 90) / 100;
-    s16 vr = Volume * (Rnd(20) + 90) / 100;
+    Sint16 vl = Volume * (Rnd(20) + 90) / 100;
+    Sint16 vr = Volume * (Rnd(20) + 90) / 100;
     SFX_PlayLR(CrowdBoo, vl, vr, 0);
 }

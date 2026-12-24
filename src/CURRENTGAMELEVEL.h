@@ -6,6 +6,6 @@
 /**
  * Gameplay level currently loaded; defined by MAIN.cpp.
  */
-extern s32 CurrentGameLevel;
+extern Sint32 CurrentGameLevel;
 
 #endif // CURRENTGAMELEVEL_INC_H

@@ -40,10 +40,10 @@
  * @param g1  Fringe colour green.
  * @param b1  Fringe colour blue.
  */
-CLight::CLight(const CVector &Pos, s32 Node, s32 ClipDist,
-               s32 InnerRadius, s32 FringeRadius, s32 Amp,
-               u8 r0, u8 g0, u8 b0,
-               u8 r1, u8 g1, u8 b1)
+CLight::CLight(const CVector &Pos, Sint32 Node, Sint32 ClipDist,
+               Sint32 InnerRadius, Sint32 FringeRadius, Sint32 Amp,
+               Uint8 r0, Uint8 g0, Uint8 b0,
+               Uint8 r1, Uint8 g1, Uint8 b1)
 {
     mPos = Pos;
     mClipDist = ClipDist;
@@ -82,13 +82,13 @@ void CLight::Move()
 {
     if (mOn)
     {
-        s32 dx = (mPos.vx - MechList->mPos.vx) >> 12;
+        Sint32 dx = (mPos.vx - MechList->mPos.vx) >> 12;
         if (dx < 0)
             dx = -dx;
-        s32 dz = (mPos.vz - MechList->mPos.vz) >> 12;
+        Sint32 dz = (mPos.vz - MechList->mPos.vz) >> 12;
         if (dz < 0)
             dz = -dz;
-        s32 Dist;
+        Sint32 Dist;
         if (dx < dz)
         {
             Dist = dz + dx / 2;

@@ -7,6 +7,6 @@
  * Region numbers occupying the two streamed environment slots, defined by
  * SPOOL.cpp.
  */
-extern s32 EnvRegions[2];
+extern Sint32 EnvRegions[2];
 
 #endif // ENVREGIONS_INC_H

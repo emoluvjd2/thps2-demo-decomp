@@ -9,7 +9,7 @@ struct SPreferences;
 struct SSaveGame;
 
 /** Whether gameplay is currently paused by the front end. */
-extern s32 GamePaused;
+extern Sint32 GamePaused;
 
 /** Memory-card payload selected by the front end. */
 enum ELoadAction
@@ -126,7 +126,7 @@ enum EMemCardState
 void Front_PrintDemo(void);
 
 /** Show a full-screen image briefly; the int result is never set. */
-s32 Front_DisplayScreen(char *name);
+Sint32 Front_DisplayScreen(char *name);
 
 /** Clear video memory to black. */
 void Front_ClearScreen(void);
@@ -174,8 +174,8 @@ void Front_SaveGameState(void);
 void Front_LoadGame(SSaveGame *game);
 
 /** Decode the shared front-end button actions for one frame. */
-void Front_GetButtons(s32 &activated, s32 &goBack, s32 &anyButton,
-                      s32 &start);
+void Front_GetButtons(Sint32 &activated, Sint32 &goBack, Sint32 &anyButton,
+                      Sint32 &start);
 
 /** Select which payload the memory-card loader should read. */
 void Front_SetLoadAction(ELoadAction LoadAction);
@@ -190,7 +190,7 @@ void Front_SetSJISName(char *SJISName);
 EPausedStatus Front_MemCardUpdate(void);
 
 /** Initialize the memory-card menus for one save or load operation. */
-void Front_InitMemCardMenus(s32 Resolution, EMemCardState StartState,
+void Front_InitMemCardMenus(Sint32 Resolution, EMemCardState StartState,
                             EPausedStatus ReturnToState);
 
 /** Draw the active low-resolution memory-card menu. */
@@ -203,7 +203,7 @@ void Front_ClearGVideoRestartData(void);
 void ClearSoftReset(void);
 
 /** Tell the loading screen which level is about to load; does nothing. */
-void LoadingScreen_SetCurrentLevel(s32 level, s32 mode, s32 unused);
+void LoadingScreen_SetCurrentLevel(Sint32 level, Sint32 mode, Sint32 unused);
 
 /** Run the loading screen; does nothing. */
 void LoadingScreen_Main(void);
@@ -212,7 +212,7 @@ void LoadingScreen_Main(void);
 void Horse_Reset(void);
 
 /** Draw both players' HORSE words with the letter counts in pNumLetters. */
-void Horse_DisplayWords(s32 *pNumLetters);
+void Horse_DisplayWords(Sint32 *pNumLetters);
 
 /** Return true during a single-player competition. */
 bool InCompetition(void);

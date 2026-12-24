@@ -12,11 +12,11 @@
  */
 struct SCamera
 {
-    u32 Style;
+    Uint32 Style;
     VECTOR Position;
     VECTOR Focus;
-    s32 Distance;
-    s32 Height;
+    Sint32 Distance;
+    Sint32 Height;
     SVECTOR Angles;
     MATRIX Transform;
     MATRIX Inverse;

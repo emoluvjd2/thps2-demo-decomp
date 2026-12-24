@@ -7,6 +7,6 @@
  * Animation frame that emits head blood for each skater model, defined by
  * MECH.cpp.
  */
-extern s16 HeadBloodAtFrame[14];
+extern Sint16 HeadBloodAtFrame[14];
 
 #endif // HEADBLOODATFRAME_INC_H

@@ -5,21 +5,21 @@
 
 /** Absolute face UVs with the palette and texture page packed for the GPU. */
 typedef struct SAbsTex {
-    u8 u0, v0;
-    u16 clut;
-    u8 u1, v1;
-    u16 tpage;
-    u8 u2, v2;
-    u8 u3, v3;
+    Uint8 u0, v0;
+    Uint16 clut;
+    Uint8 u1, v1;
+    Uint16 tpage;
+    Uint8 u2, v2;
+    Uint8 u3, v3;
 } SAbsTex;
 
 /** Relative UVs. The loader resolves the first word through the checksum table. */
 typedef struct SRelTex {
-    u32 Checksum;
-    u8 u0, v0;
-    u8 u1, v1;
-    u8 u2, v2;
-    u8 u3, v3;
+    Uint32 Checksum;
+    Uint8 u0, v0;
+    Uint8 u1, v1;
+    Uint8 u2, v2;
+    Uint8 u3, v3;
 } SRelTex;
 
 /** Both texture representations occupy the same three words of a model face. */

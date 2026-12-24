@@ -4,6 +4,6 @@
 #include "TYPES.h"
 
 /** MikeCamera entry used by the active render pass, defined by CAMERA.cpp. */
-extern u32 Camera_CurrentMikeCamera;
+extern Uint32 Camera_CurrentMikeCamera;
 
 #endif // CAMERASELECTION_INC_H

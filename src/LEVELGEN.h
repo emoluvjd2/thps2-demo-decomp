@@ -14,7 +14,7 @@
 #include "TRANSPARENTPALFOREDITOR.h"
 
 /** Number of cells along each side of the shared editor grid. */
-extern s32 GridSize;
+extern Sint32 GridSize;
 
 /** Editor maps share a square footprint and five vertical piece slots. */
 enum EditorGridLayout
@@ -25,15 +25,15 @@ enum EditorGridLayout
 
 /** One five-slot cell in the editor's compact piece grid. */
 struct GridCell {
-    s16 modelIndex[EditorSlots];
-    u8 rot[EditorSlots];
-    u8 numUsedSlots;
+    Sint16 modelIndex[EditorSlots];
+    Uint8 rot[EditorSlots];
+    Uint8 numUsedSlots;
 };
 
 /** One generated-level zone and its indexed item list. */
 struct ZoneCell {
-    u8 num;
-    u16 item[48];
+    Uint8 num;
+    Uint16 item[48];
 };
 
 /** One five-slot cell in the generated model occupancy map. */

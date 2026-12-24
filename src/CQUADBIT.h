@@ -16,24 +16,24 @@ struct CQuadBit : CBit {
     struct CVector mTweenPosB;
     struct CVector mTweenPosC;
     struct CVector mTweenPosD;
-    u32 mCodeBGR;
+    Uint32 mCodeBGR;
     Texture *mpTexture;
-    u8 mFlags;
+    Uint8 mFlags;
 
     /** Construct a four-corner world-space particle. */
     CQuadBit();
     ~CQuadBit();
     /** Select the texture frame used by this world-space quad. */
-    void SetTexture(char *animName, s32 frame);
+    void SetTexture(char *animName, Sint32 frame);
     /** Enable one or more quad-rendering flags. */
-    void FlagOn(u8 flag);
+    void FlagOn(Uint8 flag);
     /** Enable semi-transparent primitive rendering. */
     void SetSemiTransparent();
     /** Assign a grayscale transparency value to the quad. */
-    void SetTransparency(u8 transparency);
+    void SetTransparency(Uint8 transparency);
     void OrientUsing(const struct CVector &position,
                      const SVECTOR &normal,
-                     s32 dx, s32 dy, s32 angle);
+                     Sint32 dx, Sint32 dy, Sint32 angle);
 };
 
 #endif // THPS2_CQUADBIT_H

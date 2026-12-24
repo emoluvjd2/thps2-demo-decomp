@@ -20,7 +20,7 @@
  * @param screenX  Starting screen X, or -1 to start at home.
  * @param screenY  Starting screen Y, or -1 to start at home.
  */
-ScreenElement::ScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY) {
+ScreenElement::ScreenElement(Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY) {
     mHomeX = homeX;
     mHomeY = homeY;
     if (screenX == -1) {
@@ -49,7 +49,7 @@ ScreenElement::~ScreenElement() {
  *
  * @return Always -1.
  */
-s32 ScreenElement::width() {
+Sint32 ScreenElement::width() {
     return -1;
 }
 
@@ -65,11 +65,11 @@ void ScreenElement::update() {
         mDelay--;
     } else {
         // Interpolate X
-        s32 distX = mHomeX - mScreenX;
+        Sint32 distX = mHomeX - mScreenX;
         if (distX >= -1 && distX <= 1) {
             mScreenX = mHomeX;
         } else {
-            s32 add = distX >> 2;
+            Sint32 add = distX >> 2;
             if (add == 0) {
                 add = distX >> 1;
             }
@@ -77,11 +77,11 @@ void ScreenElement::update() {
         }
 
         // Interpolate Y
-        s32 distY = mHomeY - mScreenY;
+        Sint32 distY = mHomeY - mScreenY;
         if (distY >= -1 && distY <= 1) {
             mScreenY = mHomeY;
         } else {
-            s32 add = distY >> 2;
+            Sint32 add = distY >> 2;
             if (add == 0) {
                 add = distY >> 1;
             }
@@ -115,7 +115,7 @@ void ScreenElement::SnapToHomeX() {
  *
  * @return Screen X the element is drawn at, before any parent offset.
  */
-s32 ScreenElement::GetScreenX() {
+Sint32 ScreenElement::GetScreenX() {
     return mScreenX;
 }
 
@@ -124,7 +124,7 @@ s32 ScreenElement::GetScreenX() {
  *
  * @return Screen Y the element is drawn at, before any parent offset.
  */
-s32 ScreenElement::GetScreenY() {
+Sint32 ScreenElement::GetScreenY() {
     return mScreenY;
 }
 
@@ -137,9 +137,9 @@ s32 ScreenElement::GetScreenY() {
  * @param screenY  Starting screen Y, or -1 to start at home.
  */
 ScreenElementList::ScreenElementList(
-    s32 homeX, s32 homeY, s32 screenX, s32 screenY)
+    Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY) {
-    s32 i = 0;
+    Sint32 i = 0;
     ScreenElement **ptr = mpItem;
     do {
         *ptr = 0;
@@ -153,7 +153,7 @@ ScreenElementList::ScreenElementList(
  * Delete every element the list holds.
  */
 ScreenElementList::~ScreenElementList() {
-    s32 i = 0;
+    Sint32 i = 0;
     ScreenElement **ptr = mpItem;
     do {
         ScreenElement *item = *ptr;
@@ -169,7 +169,7 @@ ScreenElementList::~ScreenElementList() {
  * @param pScreenElement  Element to add; the list deletes it when destroyed.
  */
 void ScreenElementList::addItem(ScreenElement *pScreenElement) {
-    s32 i = 0;
+    Sint32 i = 0;
     ScreenElement **ptr = mpItem;
     do {
         if (*ptr == 0) {
@@ -186,9 +186,9 @@ void ScreenElementList::addItem(ScreenElement *pScreenElement) {
  * Update every element in the list, then move the list itself towards home.
  */
 void ScreenElementList::update() {
-    s32 count = mCount;
+    Sint32 count = mCount;
     if (count > 0) {
-        s32 i = 0;
+        Sint32 i = 0;
         ScreenElement **ptr = mpItem;
         do {
             ScreenElement *item = *ptr;
@@ -207,17 +207,17 @@ void ScreenElementList::update() {
  * @param x  X offset added to the list's screen position.
  * @param y  Y offset added to the list's screen position.
  */
-void ScreenElementList::draw(s32 x, s32 y) {
+void ScreenElementList::draw(Sint32 x, Sint32 y) {
     if (mHide != 0) return;
-    s32 count = mCount;
+    Sint32 count = mCount;
     if (count <= 0) return;
-    s32 i = 0;
+    Sint32 i = 0;
     ScreenElement **ptr = mpItem;
     do {
         ScreenElement *item = *ptr;
         ptr++;
-        s32 sx = mScreenX + x;
-        s32 sy = mScreenY + y;
+        Sint32 sx = mScreenX + x;
+        Sint32 sy = mScreenY + y;
         item->draw(sx, sy);
         count = mCount;
         i++;
@@ -235,10 +235,10 @@ void ScreenElementList::draw(s32 x, s32 y) {
  * @param screenY  Starting screen Y, or -1 to start at home.
  */
 TextScreenElement::TextScreenElement(
-    char *pString, Font *pFont, s32 homeX, s32 homeY,
-    s32 screenX, s32 screenY)
+    char *pString, Font *pFont, Sint32 homeX, Sint32 homeY,
+    Sint32 screenX, Sint32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY) {
-    s32 len = strlen(pString);
+    Sint32 len = strlen(pString);
     char *buf = (char *)Mem_New(len + 1, 0, 1);
     mpString = buf;
     strcpy(buf, pString);
@@ -259,7 +259,7 @@ TextScreenElement::~TextScreenElement() {
  */
 void TextScreenElement::setString(char *pString) {
     Mem_Delete(mpString);
-    s32 len = strlen(pString);
+    Sint32 len = strlen(pString);
     char *buf = (char *)Mem_New(len + 1, 0, 1);
     mpString = buf;
     strcpy(buf, pString);
@@ -271,7 +271,7 @@ void TextScreenElement::setString(char *pString) {
  * @param x  X offset added to the element's screen position.
  * @param y  Y offset added to the element's screen position.
  */
-void TextScreenElement::draw(s32 x, s32 y) {
+void TextScreenElement::draw(Sint32 x, Sint32 y) {
     if (mDelay > 0) return;
     if (mHide != 0) return;
     Font *font = mpFont;
@@ -283,7 +283,7 @@ void TextScreenElement::draw(s32 x, s32 y) {
  *
  * @return Rendered width of the string in the element's font.
  */
-s32 TextScreenElement::width() {
+Sint32 TextScreenElement::width() {
     return mpFont->width(mpString);
 }
 
@@ -300,8 +300,8 @@ s32 TextScreenElement::width() {
  * @param justX  Horizontal justification for the sprite image.
  */
 SpriteScreenElement::SpriteScreenElement(
-    char *pFileName, s32 homeX, s32 homeY,
-    s32 screenX, s32 screenY, s32 justY, s32 justX)
+    char *pFileName, Sint32 homeX, Sint32 homeY,
+    Sint32 screenX, Sint32 screenY, Sint32 justY, Sint32 justX)
     : ScreenElement(homeX, homeY, screenX, screenY) {
     Sprite2 *sprite = new Sprite2(pFileName, 1, 64, 64);
     mSprite = sprite;
@@ -322,13 +322,13 @@ SpriteScreenElement::~SpriteScreenElement() {
  * @param x  X offset added to the element's screen position.
  * @param y  Y offset added to the element's screen position.
  */
-void SpriteScreenElement::draw(s32 x, s32 y) {
+void SpriteScreenElement::draw(Sint32 x, Sint32 y) {
     if (mDelay > 0) return;
     if (mHide != 0) return;
     Sprite2 *sprite = mSprite;
-    s32 sx = mScreenX + x;
-    s32 sy = mScreenY + y;
-    s32 scale = mDrawFirst;
+    Sint32 sx = mScreenX + x;
+    Sint32 sy = mScreenY + y;
+    Sint32 scale = mDrawFirst;
     sprite->draw(sx, sy, scale);
 }
 
@@ -337,6 +337,6 @@ void SpriteScreenElement::draw(s32 x, s32 y) {
  *
  * @return Sprite width in screen pixels.
  */
-s32 SpriteScreenElement::width() {
+Sint32 SpriteScreenElement::width() {
     return mSprite->screenWidth();
 }

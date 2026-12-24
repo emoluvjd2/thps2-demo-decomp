@@ -6,10 +6,10 @@
 
 /** One articulated-model link containing its part, parent part, pivot and parent link. */
 typedef struct SLink {
-    u16 Part;
-    u16 ParentPart;
+    Uint16 Part;
+    Uint16 ParentPart;
     SVector Pivot;
-    u16 ParentLink;
+    Uint16 ParentLink;
 } SLink;
 
 /** One joint's angles and displacement. */

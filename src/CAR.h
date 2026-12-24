@@ -17,6 +17,6 @@ struct SVideoInfo;
 #include "SOUNDLEVELS.h"
 
 /** Traffic-car engine volume, as a percentage of SFXLEVEL. */
-extern s32 CarVol;
+extern Sint32 CarVol;
 
 #endif // CAR_INC_H

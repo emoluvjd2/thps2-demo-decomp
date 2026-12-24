@@ -8,19 +8,19 @@
 /** Expanding flat-ripple effect state. */
 struct CFlatRipple : CPolyLine
 {
-    u8 mR;
-    u8 mG;
-    u8 mB;
-    s32 mMaxRadius;
-    s32 mRadius;
-    s32 mGrowRate;
-    s32 mAngle;
+    Uint8 mR;
+    Uint8 mG;
+    Uint8 mB;
+    Sint32 mMaxRadius;
+    Sint32 mRadius;
+    Sint32 mGrowRate;
+    Sint32 mAngle;
 
     /** Build a flat ripple and initialize its ring segments. */
     CFlatRipple(
-        const CVector &position, s32 maxRadius,
-        u8 red, u8 green, u8 blue,
-        s32 numSegments, s32 growRate);
+        const CVector &position, Sint32 maxRadius,
+        Uint8 red, Uint8 green, Uint8 blue,
+        Sint32 numSegments, Sint32 growRate);
     /** Destroy the ripple and its inherited line-segment storage. */
     virtual ~CFlatRipple();
     /** Expand, fade, and rebuild this ripple for one frame. */

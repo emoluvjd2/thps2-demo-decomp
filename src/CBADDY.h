@@ -15,56 +15,56 @@ struct CSmokeJet;
  * in BADDY.cpp.
  */
 struct CBaddy : CSuper {
-    u32 mMode;
-    u8 mDoScript;
-    u8 mReadHooks;
-    u8 mApplyGravity;
-    u8 mHit;
-    u8 mInputSignal;
-    u8 mDeathPulseSent;
-    u8 mComplexSurfaceInterval;
-    u8 mComplexSurfaceTimer;
-    u16 mInputFlagsCopy;
-    u16 mSubType;
-    u16 mVerticalCompliance;
-    u32 mSpecificFlags;
-    u16 *mpScript;
-    u16 *mpScriptLabel[8];
-    u16 mBaddyAttributes[6];
-    u16 *mpWeaponAttributes;
-    u8 mWeapons;
-    u8 mAttributesPerWeapon;
-    u8 mCollisionOn;
-    s16 mGroundToOrigin;
-    s16 mOriginToEye;
-    s16 mRegister[6];
-    u16 mPattern;
-    u16 mSubPattern;
-    u16 mWaitTimer;
-    u32 mDeadChecksum;
+    Uint32 mMode;
+    Uint8 mDoScript;
+    Uint8 mReadHooks;
+    Uint8 mApplyGravity;
+    Uint8 mHit;
+    Uint8 mInputSignal;
+    Uint8 mDeathPulseSent;
+    Uint8 mComplexSurfaceInterval;
+    Uint8 mComplexSurfaceTimer;
+    Uint16 mInputFlagsCopy;
+    Uint16 mSubType;
+    Uint16 mVerticalCompliance;
+    Uint32 mSpecificFlags;
+    Uint16 *mpScript;
+    Uint16 *mpScriptLabel[8];
+    Uint16 mBaddyAttributes[6];
+    Uint16 *mpWeaponAttributes;
+    Uint8 mWeapons;
+    Uint8 mAttributesPerWeapon;
+    Uint8 mCollisionOn;
+    Sint16 mGroundToOrigin;
+    Sint16 mOriginToEye;
+    Sint16 mRegister[6];
+    Uint16 mPattern;
+    Uint16 mSubPattern;
+    Uint16 mWaitTimer;
+    Uint32 mDeadChecksum;
     struct CVector mTargetPos;
-    u32 mLoopingSound;
-    s32 mLoopingSoundUpdate;
+    Uint32 mLoopingSound;
+    Sint32 mLoopingSoundUpdate;
     CBruce *mpCreatedByPlayer;
 
     /** Initialize the common scripted-baddy state. */
     CBaddy();
     /** Consume and resolve the next unsigned script value. */
-    u16 GetScriptValue();
+    Uint16 GetScriptValue();
     /** Send this baddy's configured death pulse once. */
     void SendDeathPulse();
     /** Advance the script cursor to the matching endif token. */
     void SkipToEndif();
     /** Executes script commands from the supplied command stream. */
-    void ParseScript(u16 *pScript);
+    void ParseScript(Uint16 *pScript);
     /** Enter the scripted baddy's dead state. */
     virtual void Die();
     /** Execute one scripted baddy command. */
-    virtual s32 ExecuteCommand(u16 command);
+    virtual Sint32 ExecuteCommand(Uint16 command);
     /** Store one script-visible baddy variable. */
-    virtual void SetVariable(u16 variable);
+    virtual void SetVariable(Uint16 variable);
     /** Read one script-visible baddy variable. */
-    virtual s16 GetVariable(u16 variable);
+    virtual Sint16 GetVariable(Uint16 variable);
     virtual ~CBaddy();
 };
 
@@ -76,21 +76,21 @@ struct SRainEntry {
 
 /** Script-only actor extension that owns weather and smoke effects. */
 struct CScriptOnlyBaddy : CBaddy {
-    u16 mWeatherData;
+    Uint16 mWeatherData;
     SRainEntry *mpWeather;
     struct CSmokeJet *mpSmokeJet;
-    u32 mLoopingSound;
-    s32 mLoopingSoundUpdate;
-    s32 mLoopingSoundVol;
+    Uint32 mLoopingSound;
+    Sint32 mLoopingSoundUpdate;
+    Sint32 mLoopingSoundVol;
 
     /** Initialize a script-only actor from one trigger record. */
-    CScriptOnlyBaddy(s16 *pInfo, s32 nodeIndex);
+    CScriptOnlyBaddy(Sint16 *pInfo, Sint32 nodeIndex);
     /** Advance script-only actor state and effects. */
     virtual void AI();
     /** Execute one script-only command. */
-    virtual s32 ExecuteCommand(u16 command);
+    virtual Sint32 ExecuteCommand(Uint16 command);
     /** Assign one script-only variable. */
-    virtual void SetVariable(u16 variable);
+    virtual void SetVariable(Uint16 variable);
     virtual ~CScriptOnlyBaddy();
 };
 

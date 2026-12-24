@@ -21,6 +21,6 @@ void HiRes_DrawOTag(void);
 void HiRes_TitleScreen(void);
 
 /** Selects the requested level and skater, then launches gameplay. */
-void kickIt(s32 Selected, s32 guy);
+void kickIt(Sint32 Selected, Sint32 guy);
 
 #endif // HIRES_H

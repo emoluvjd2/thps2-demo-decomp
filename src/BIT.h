@@ -45,18 +45,18 @@ void Bit_SetSparkTrajectory(const CSVector &trajectory);
 void Bit_SetSparkTrajectoryCone(const CSVector &cone);
 
 /** Convert a magnitude into a randomized velocity using the spark settings. */
-void Bit_CalculateSparkVelocity(CVector &velocity, s32 magnitude);
+void Bit_CalculateSparkVelocity(CVector &velocity, Sint32 magnitude);
 
 /** Set the size assigned to subsequently constructed sparks. */
-void Bit_SetSparkSize(u32 size);
+void Bit_SetSparkSize(Uint32 size);
 
 /** Set the initial colour assigned to subsequently constructed sparks. */
 void Bit_SetSparkRGB(
-    u8 r, u8 g, u8 b);
+    Uint8 r, Uint8 g, Uint8 b);
 
 /** Set the per-frame colour fade assigned to new sparks. */
 void Bit_SetSparkFadeRGB(
-    u8 r, u8 g, u8 b);
+    Uint8 r, Uint8 g, Uint8 b);
 
 /** Heads of the transient-effect lists traversed by the bit system. */
 extern CNonRenderedBit *NonRenderedBitList;
@@ -74,14 +74,14 @@ extern CGPolyLine *GPolyLineList;
 extern CGLine *GLineList;
 
 /** Number of live transient bit effects. */
-extern s32 BitCount;
+extern Sint32 BitCount;
 
 /** Texture used by projected blob shadows. */
 extern Texture *pShadowTexture;
 
 /** Cache selection and heap use across all transient effects. */
-extern s32 UseCacheForBits;
-extern s32 TotalBitUsage;
+extern Sint32 UseCacheForBits;
+extern Sint32 TotalBitUsage;
 
 /** Nonzero when newly constructed sparks use semi-transparency. */
 extern bool SparkSemiTrans;

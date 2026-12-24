@@ -13,22 +13,22 @@
 struct CBit {
     struct CBit *mPrevious;
     struct CBit *mNext;
-    s16 mAge;
-    u16 mLifetime;
+    Sint16 mAge;
+    Uint16 mLifetime;
     struct CVector mTweenPos;
     struct CVector mPos;
     struct CVector mVel;
     struct CVector mAcc;
     struct CFriction mFric;
-    u8 mDead;
-    u16 mFrigDeltaZ;
-    u8 mProtected;
-    u8 mType;
+    Uint8 mDead;
+    Uint16 mFrigDeltaZ;
+    Uint8 mProtected;
+    Uint8 mType;
 
     /** Construct the base transient-bit state. */
     CBit();
     /** Allocate zero-initialized storage from the transient-bit heap. */
-    static void *operator new(u32 size) throw();
+    static void *operator new(Uint32 size) throw();
     /** Destroy the dynamic particle type through the owning allocator. */
     virtual ~CBit();
     /** Insert this bit at the head of a transient-bit list. */

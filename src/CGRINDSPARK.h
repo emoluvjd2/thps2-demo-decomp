@@ -12,7 +12,7 @@ struct CGrindSpark : CGLine {
     CBody *mpParent;
 
     /** Initialize a spark relative to the parent body. */
-    CGrindSpark(CBody *pParent, CVector &pos, s32 vel, s32 gravity, s32 life);
+    CGrindSpark(CBody *pParent, CVector &pos, Sint32 vel, Sint32 gravity, Sint32 life);
     /** Destroy the spark and detach its generated line. */
     virtual ~CGrindSpark();
     /** Advance the spark endpoints, velocity, and lifetime. */

@@ -21,8 +21,8 @@ struct Blood : CClass {
     /** Per-frame blood update for a skater; does nothing. */
     void Update(CBruce *bruce);
     struct CBit *mBloodStack[Capacity];
-    s32 mBloodCount;
-    s32 mAge;
+    Sint32 mBloodCount;
+    Sint32 mAge;
 };
 
 #endif // BLOOD_INC_H

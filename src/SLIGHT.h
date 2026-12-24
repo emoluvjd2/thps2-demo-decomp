@@ -8,11 +8,11 @@
  * Direction, colour, and ambient terms consumed by the PSX GTE lighting path.
  */
 struct SLight {
-    s16 LightMatrix[3][3];
-    u16 Pad1;
-    s16 ColorMatrix[3][3];
-    u16 Pad2;
-    s32 BackColor[3];
+    Sint16 LightMatrix[3][3];
+    Uint16 Pad1;
+    Sint16 ColorMatrix[3][3];
+    Uint16 Pad2;
+    Sint32 BackColor[3];
 };
 
 #endif // SLIGHT_INC_H

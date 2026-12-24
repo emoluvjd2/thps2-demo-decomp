@@ -55,10 +55,10 @@ enum EShakeType
 
 /** An animated value whose progress is read from an owning timer. */
 template<class T> struct AnimParam : CClass {
-    u32 *mTimer;
+    Uint32 *mTimer;
     T mParam;
     /** Bind the owning timer and default-construct the animated value. */
-    AnimParam(u32 *t) : mTimer(t), mParam() {}
+    AnimParam(Uint32 *t) : mTimer(t), mParam() {}
     /** Destroy the animated value, then the CClass base. */
     virtual ~AnimParam() {}
 };
@@ -73,7 +73,7 @@ struct CamPos : CClass {
     bool lock_mStickO;
     CQuat mStickO;
     CVector mStickOffset;
-    s16 mStickLength;
+    Sint16 mStickLength;
     /** Whether to calculate the lens orientation. */
     bool calc_mLenseO;
     CQuat mLenseO;
@@ -89,12 +89,12 @@ struct CamPos : CClass {
     CamPos();
     ~CamPos();
     /** Draw this camera-pose record's tracked values. */
-    void Display(u16 x, u16 y, u8 r,
-                 u8 g, u8 b);
+    void Display(Uint16 x, Uint16 y, Uint8 r,
+                 Uint8 g, Uint8 b);
     /** Draw the shared headings for camera-pose debug values. */
-    static void DisplayLabels(u16 x, u16 y,
-                              u8 r, u8 g,
-                              u8 b);
+    static void DisplayLabels(Uint16 x, Uint16 y,
+                              Uint8 r, Uint8 g,
+                              Uint8 b);
 };
 
 /**
@@ -104,19 +104,19 @@ struct CamPos : CClass {
  */
 struct CCamera : CBody {
     /** Enables the camera's tweak controls. */
-    static s32 Tweaking;
+    static Sint32 Tweaking;
     /** Selected row in the camera tweak menu. */
-    static u16 TweakRow;
+    static Uint16 TweakRow;
     /** Selected camera-position column in the camera tweak menu. */
-    static u16 TweakCol;
+    static Uint16 TweakCol;
 
-    u16 mMikeIndex;
+    Uint16 mMikeIndex;
     CamPos mPosA;
     CamPos mLastPos;
     CamPos mCurrentPos;
     CamPos mPosB;
-    u32 mCamPosDelta;
-    u32 mCamPosRate;
+    Uint32 mCamPosDelta;
+    Uint32 mCamPosRate;
     CBody *mTripod;
     CBody *mOldTripod;
     /** Whether the camera should calculate its tripod position. */
@@ -126,23 +126,23 @@ struct CCamera : CBody {
     bool new_focus;
     CVector mTripodPos;
     CVector mTripodPosIncrement;
-    u32 mTripodTime;
+    Uint32 mTripodTime;
     CBody *mFocus;
     /** Whether the camera should calculate its focus position. */
     bool mCalcFocus;
     CVector mOldFocusPos;
     CVector mFocusPos;
     CVector mFocusPosIncrement;
-    u32 mFocusTime;
-    s32 mZoom;
-    u16 mZoomTime;
-    s32 mZoomIncrement;
+    Uint32 mFocusTime;
+    Sint32 mZoom;
+    Uint16 mZoomTime;
+    Sint32 mZoomIncrement;
     /** Whether the camera is following a rail. */
     bool mOnRail;
     CVector mRailStart;
     CVector mRailEnd;
-    s16 mPitchDamper;
-    s16 mTripodPosYDamper;
+    Sint16 mPitchDamper;
+    Sint16 mTripodPosYDamper;
     CVector mUp;
     CQuat mO;
     CQuat mDesiredO;
@@ -155,64 +155,64 @@ struct CCamera : CBody {
     CVector mPosOffset;
     CVector mDesiredPos;
     CVector mDesiredFocusPos;
-    s32 mCollisionRayLR;
-    s32 mCollisionRayBack;
-    s16 mCollisionAngLR;
-    s16 mCollisionAngBack;
-    s16 mCollisionBack;
-    s32 saved_mCollisionRayLR;
-    s32 saved_mCollisionRayBack;
-    s16 saved_mCollisionAngLR;
-    s16 saved_mCollisionAngBack;
-    s16 saved_mCollisionBack;
+    Sint32 mCollisionRayLR;
+    Sint32 mCollisionRayBack;
+    Sint16 mCollisionAngLR;
+    Sint16 mCollisionAngBack;
+    Sint16 mCollisionBack;
+    Sint32 saved_mCollisionRayLR;
+    Sint32 saved_mCollisionRayBack;
+    Sint16 saved_mCollisionAngLR;
+    Sint16 saved_mCollisionAngBack;
+    Sint16 saved_mCollisionBack;
     CSVector mShakeAmplitude;
     CFriction mShakeDecay;
     CSVector mShakeSpeed;
     ECameraMode mCameraMode;
     ECameraModeIncDir mCameraModeIncDir;
-    s32 mBossCamSpinRate;
-    u32 mTimer;
+    Sint32 mBossCamSpinRate;
+    Uint32 mTimer;
     AnimParam<CQuat> testQuat;
-    s16 mColAngBuffer[8];
-    s16 mPrevColAngBuffer[8];
-    u8 mColCheckIndex;
-    u32 mColCheckCycleCounter;
-    s32 mDownDist;
-    s32 mCompIntroTimer;
+    Sint16 mColAngBuffer[8];
+    Sint16 mPrevColAngBuffer[8];
+    Uint8 mColCheckIndex;
+    Uint32 mColCheckCycleCounter;
+    Sint32 mDownDist;
+    Sint32 mCompIntroTimer;
     /** Whether the competition-intro camera should run at increased speed. */
     bool mSpeedUpIntro;
     CVector mCompIntroEndPos;
-    s32 extra_YRot;
+    Sint32 extra_YRot;
     CVector mVFront;
     CVector mOldVFront;
-    s32 prev_speed_lag_dist;
+    Sint32 prev_speed_lag_dist;
     /** Whether the camera is handling a big-air transition. */
     bool big_air;
-    s32 big_air_timer;
-    s32 big_air_end_timer;
-    s32 big_air_mph;
-    s32 new_hang_time;
-    s32 in_pool_timer;
-    s32 jump_acc;
-    s32 jump_uptimer;
-    s32 max_jump_dist;
-    s32 max_jump_dist2;
-    s32 jump_timer;
-    s32 max_timer;
-    s32 landing_timer;
-    s32 landing_pos;
-    s32 turn_delay_timer;
+    Sint32 big_air_timer;
+    Sint32 big_air_end_timer;
+    Sint32 big_air_mph;
+    Sint32 new_hang_time;
+    Sint32 in_pool_timer;
+    Sint32 jump_acc;
+    Sint32 jump_uptimer;
+    Sint32 max_jump_dist;
+    Sint32 max_jump_dist2;
+    Sint32 jump_timer;
+    Sint32 max_timer;
+    Sint32 landing_timer;
+    Sint32 landing_pos;
+    Sint32 turn_delay_timer;
     CVector vFront;
-    u32 mSpeed;
-    s32 mSpeedBuffer[6];
-    s16 mStoppedExtraYRot;
+    Uint32 mSpeed;
+    Sint32 mSpeedBuffer[6];
+    Sint16 mStoppedExtraYRot;
     VECTOR real_cam_offset;
     CQuat old_orientation;
     VECTOR old_offset;
-    s32 loose_cam_timer;
+    Sint32 loose_cam_timer;
 
     /** Attach a camera to its tripod body and register it with a mike. */
-    CCamera(CBody *tripod, u16 mike_index);
+    CCamera(CBody *tripod, Uint16 mike_index);
     /** Detach from the camera list and release this camera's slot. */
     virtual ~CCamera();
     /** Select a camera mode. */
@@ -224,17 +224,17 @@ struct CCamera : CBody {
     /** Place the tripod at a fixed point and refresh the focus. */
     void SetTripodPosition(const CVector &position);
     /** Set the side collision-ray setting; zero turns the side probes off. */
-    void SetCollisionRayLR(s32 ray);
+    void SetCollisionRayLR(Sint32 ray);
     /** Store the rear collision-ray setting. */
-    void SetCollisionRayBack(s32 ray);
+    void SetCollisionRayBack(Sint32 ray);
     /** Set the left/right collision response angle. */
-    void SetCollisionAngLR(s16 angle);
+    void SetCollisionAngLR(Sint16 angle);
     /** Set the rear collision response angle. */
-    void SetCollisionAngBack(s16 angle);
+    void SetCollisionAngBack(Sint16 angle);
     /** Apply a camera-shake envelope from a world-space source. */
     void Shake(const CVector &position, EShakeType magnitude);
     /** Select a complex camera mode; not implemented. */
-    void SetComplexMode(u16 mode);
+    void SetComplexMode(Uint16 mode);
     /** Copy this camera into the active render-camera record. */
     void LoadIntoMikeCamera();
     /** Rebuild tracking orientation from the followed body. */
@@ -242,23 +242,23 @@ struct CCamera : CBody {
     /** Pull the camera in front of any surface between it and its focus. */
     void ReactToCollision();
     /** Move toward the desired position, slerping the orientation. */
-    void MoveToDesiredPos(u32 normal_slerp);
+    void MoveToDesiredPos(Uint32 normal_slerp);
     /** Set the camera angle over a frame count; not implemented. */
-    void SetCamAngle(s16 angle, u16 frames);
+    void SetCamAngle(Sint16 angle, Uint16 frames);
     /** Set the horizontal camera distance over time; not implemented. */
-    void SetCamXZDistance(u16 distance, u16 frames);
+    void SetCamXZDistance(Uint16 distance, Uint16 frames);
     /** Set the vertical camera distance over a frame count; not implemented. */
-    void SetCamYDistance(s16 distance, u16 frames);
+    void SetCamYDistance(Sint16 distance, Uint16 frames);
     /** Set the horizontal camera offset over a frame count; not implemented. */
-    void SetCamXOffset(s16 offset, u16 frames);
+    void SetCamXOffset(Sint16 offset, Uint16 frames);
     /** Set the vertical camera offset over a frame count; not implemented. */
-    void SetCamYOffset(s16 offset, u16 frames);
+    void SetCamYOffset(Sint16 offset, Uint16 frames);
     /** Set the depth camera offset over a frame count; not implemented. */
-    void SetCamZOffset(s16 offset, u16 frames);
+    void SetCamZOffset(Sint16 offset, Uint16 frames);
     /** Set the projection zoom over the requested frame count. */
-    void SetZoom(u16 zoom, u16 time);
+    void SetZoom(Uint16 zoom, Uint16 time);
     /** Return the current fixed-point projection zoom. */
-    s32 GetZoom();
+    Sint32 GetZoom();
     /** Update the camera tweak menu. */
     void TweakMenu();
     /** Update tracking, tweak controls, and shake response each frame. */
@@ -286,7 +286,7 @@ private:
 
     /** Smooth a ray's correction over its two most recent samples. */
     template<CollisionRay ray>
-    s16 CollisionAngle() const {
+    Sint16 CollisionAngle() const {
         return (mPrevColAngBuffer[ray] + mColAngBuffer[ray]) >> 1;
     }
 };

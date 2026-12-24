@@ -28,7 +28,7 @@ enum ETipOccurance {
 /** One trick tip: when it may be shown, and its message lines. */
 struct CTrickTipText {
     ETipOccurance mOccurance;
-    u8 mLineCount;
+    Uint8 mLineCount;
     char *mLine1;
     char *mLine2;
     char *mLine3;
@@ -36,49 +36,49 @@ struct CTrickTipText {
 
 /** Persistent counters and display state for the trick-tip system. */
 struct CTrickTipMonitor : CClass {
-    s32 mShowAsNeededQueue[6];
-    s32 mShowAsNeededIndex;
-    s32 mShowAfterBailQueue[6];
-    s32 mShowAfterBailIndex;
-    s32 mShowAtStartQueue[6];
-    s32 mShowAtStartIndex;
-    u32 mTimer;
-    u32 mLastTipTime;
-    u32 mJumpTimer;
+    Sint32 mShowAsNeededQueue[6];
+    Sint32 mShowAsNeededIndex;
+    Sint32 mShowAfterBailQueue[6];
+    Sint32 mShowAfterBailIndex;
+    Sint32 mShowAtStartQueue[6];
+    Sint32 mShowAtStartIndex;
+    Uint32 mTimer;
+    Uint32 mLastTipTime;
+    Uint32 mJumpTimer;
     CBruce *pSkater;
     char mTipLine1Buf[40];
     char *mTipLine1;
     char *mTipLine2;
     char *mTipLine3;
     char *mTipLine4;
-    u32 mTipTimer;
-    s32 mOldBails;
-    s32 mOldPerpendicularBails;
-    s32 mOldTrickBails;
-    s32 mOldRailBails;
-    s32 mOldJumps;
-    s32 mOldWeakJumps;
-    s32 mOldAirs;
-    s32 mOldTricks;
-    s32 mOldRails;
-    s32 mOldAirPolys;
-    s32 mOldAirPolyBreaks;
-    s32 mOldBigAirs;
-    s32 mOldGrinds;
-    s32 mBailCounter;
-    s32 mPerpendicularBailCounter;
-    s32 mTrickBailCounter;
-    s32 mRailBailCounter;
-    s32 mJumpCounter;
-    s32 mWeakJumpCounter;
-    s32 mAirCounter;
-    s32 mTrickCounter;
-    s32 mRailCounter;
-    s32 mAirPolyCounter;
-    s32 mAirPolyBreakCounter;
-    s32 mBigAirCounter;
-    s32 mGrindCounter;
-    s32 mHoldingForwardCounter;
+    Uint32 mTipTimer;
+    Sint32 mOldBails;
+    Sint32 mOldPerpendicularBails;
+    Sint32 mOldTrickBails;
+    Sint32 mOldRailBails;
+    Sint32 mOldJumps;
+    Sint32 mOldWeakJumps;
+    Sint32 mOldAirs;
+    Sint32 mOldTricks;
+    Sint32 mOldRails;
+    Sint32 mOldAirPolys;
+    Sint32 mOldAirPolyBreaks;
+    Sint32 mOldBigAirs;
+    Sint32 mOldGrinds;
+    Sint32 mBailCounter;
+    Sint32 mPerpendicularBailCounter;
+    Sint32 mTrickBailCounter;
+    Sint32 mRailBailCounter;
+    Sint32 mJumpCounter;
+    Sint32 mWeakJumpCounter;
+    Sint32 mAirCounter;
+    Sint32 mTrickCounter;
+    Sint32 mRailCounter;
+    Sint32 mAirPolyCounter;
+    Sint32 mAirPolyBreakCounter;
+    Sint32 mBigAirCounter;
+    Sint32 mGrindCounter;
+    Sint32 mHoldingForwardCounter;
     bool mOkayToShow;
 };
 
@@ -166,14 +166,14 @@ static CTrickTipMonitor TrickTipMonitor;
  * Draws the active trick-tip text panel and clears it when its timer expires.
  */
 void TrickTips_Display(void) {
-    u16 xpos = TrickTipsPanelX;
+    Uint16 xpos = TrickTipsPanelX;
 
     if (TrickTipMonitor.mTipLine1 != 0) {
-        if ((u16)(TrickTipsDisplayFrames -
+        if ((Uint16)(TrickTipsDisplayFrames -
                              TrickTipMonitor.mTipTimer) <
             TrickTipsSlideFrames) {
             xpos -= (TrickTipsSlideFrames -
-                     (u16)(TrickTipsDisplayFrames -
+                     (Uint16)(TrickTipsDisplayFrames -
                                       TrickTipMonitor.mTipTimer)) *
                 TrickTipsSlideDistance;
         }
@@ -265,7 +265,7 @@ void TrickTips_Init(void) {
 }
 
 /** Returns the career bitfield bank containing a trick-tip index. */
-static inline s32 TrickTips_GetBank(s32 tip)
+static inline Sint32 TrickTips_GetBank(Sint32 tip)
 {
     if (tip < 32)
     {
@@ -282,9 +282,9 @@ static inline s32 TrickTips_GetBank(s32 tip)
  *
  * @return Its index in TRICKTIP, or -1 when every tip has been used.
  */
-static inline s32 TrickTips_FirstUnusedTip(void)
+static inline Sint32 TrickTips_FirstUnusedTip(void)
 {
-    for (s32 i = 0; i < TrickTipsDescriptorCount; i++)
+    for (Sint32 i = 0; i < TrickTipsDescriptorCount; i++)
     {
         if (TRICKTIP[i].mOccurance == 0 &&
             ((GCareer.Options.TrickTipUsed[TrickTips_GetBank(i)] >>
@@ -302,20 +302,20 @@ static inline s32 TrickTips_FirstUnusedTip(void)
  * A tip is shown as a tip the first time and as a reminder the second time;
  * after that it is not shown again.
  */
-static inline void TrickTips_ShowTip(CTrickTipMonitor &monitor, s32 tip)
+static inline void TrickTips_ShowTip(CTrickTipMonitor &monitor, Sint32 tip)
 {
     if (monitor.mTimer == 0 ||
         monitor.mLastTipTime + TrickTipsReminderDelay <= monitor.mTimer)
     {
         monitor.mLastTipTime = monitor.mTimer;
 
-        s32 bank = TrickTips_GetBank(tip);
-        s32 bit = 1 << (tip - bank * 32);
+        Sint32 bank = TrickTips_GetBank(tip);
+        Sint32 bit = 1 << (tip - bank * 32);
         if (GCareer.Options.TrickTipsEnabled &&
             ((Levels[GLevel].TrickTipMask[bank] >> (tip - bank * 32)) & 1) == 0)
         {
-            s32 tip_mask = GCareer.Options.TrickTipMask[bank] & bit;
-            s32 tip_used = GCareer.Options.TrickTipUsed[bank] & bit;
+            Sint32 tip_mask = GCareer.Options.TrickTipMask[bank] & bit;
+            Sint32 tip_used = GCareer.Options.TrickTipUsed[bank] & bit;
 
             GCareer.Options.TrickTipUsed[bank] |= bit;
             if (tip_mask == 0)
@@ -360,7 +360,7 @@ void TrickTips_Update(void)
 
         if (monitor.mTimer == 0)
         {
-            s32 tip;
+            Sint32 tip;
 
             tip = TrickTips_FirstUnusedTip();
 
@@ -369,9 +369,9 @@ void TrickTips_Update(void)
                  monitor.mLastTipTime + TrickTipsReminderDelay <=
                  monitor.mTimer))
             {
-                s32 tip_mask;
-                s32 tip_used;
-                s32 tip_bank;
+                Sint32 tip_mask;
+                Sint32 tip_used;
+                Sint32 tip_bank;
                 monitor.mLastTipTime = monitor.mTimer;
 
                 if (tip < 32)
@@ -389,7 +389,7 @@ void TrickTips_Update(void)
                 {
                     tip_mask = GCareer.Options.TrickTipMask[tip_bank];
                     tip_used = GCareer.Options.TrickTipUsed[tip_bank];
-                    s32 bit = 1 << (tip - tip_bank * 32);
+                    Sint32 bit = 1 << (tip - tip_bank * 32);
                     GCareer.Options.TrickTipUsed[tip_bank] = tip_used | bit;
                     tip_mask &= bit;
                     tip_used &= bit;

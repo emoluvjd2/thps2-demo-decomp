@@ -13,9 +13,9 @@ struct ModelFace
 {
     char vertexNumber[4];
     SVector verts[5];
-    s8 orientation;
+    Sint8 orientation;
     char numVerts;
-    u8 outputSize;
+    Uint8 outputSize;
     ModelFace *next;
 };
 
@@ -25,20 +25,20 @@ struct RailInfo;
 struct EditorInModel : CClass {
     ModelFace *Faces;
     SModel *mModel;
-    u8 mIndex;
-    s32 w;
-    s32 h;
-    s32 l;
-    s32 xleft;
-    s32 xright;
-    s32 ztop;
-    s32 zbottom;
-    s32 yoff;
-    s32 railXOff;
-    s32 railYOff;
-    s32 railZOff;
+    Uint8 mIndex;
+    Sint32 w;
+    Sint32 h;
+    Sint32 l;
+    Sint32 xleft;
+    Sint32 xright;
+    Sint32 ztop;
+    Sint32 zbottom;
+    Sint32 yoff;
+    Sint32 railXOff;
+    Sint32 railYOff;
+    Sint32 railZOff;
     RailInfo *railInfo;
-    u8 flags;
+    Uint8 flags;
 
     /** Most recently issued entry in the preallocated source-face pool. */
     static ModelFace *pPolyBufEntry;
@@ -57,7 +57,7 @@ struct EditorInModel : CClass {
     /** Releases this source model's faces and generated rail metadata. */
     void KillModelInfo(void);
     /** Derives the source model's dimensions, faces and rail metadata. */
-    void SetData(SModel *pModel, s32 model_index);
+    void SetData(SModel *pModel, Sint32 model_index);
     /** Toggles transparency bits on every face in this source model. */
     void SetTransparency(bool on);
 };

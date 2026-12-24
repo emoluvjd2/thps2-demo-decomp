@@ -24,13 +24,13 @@
 
 struct tag_S_Pal;
 
-s32 M3dElips_MinDotProd = 1024;
+Sint32 M3dElips_MinDotProd = 1024;
 
 // The maths routines take matrix storage as unsigned 16-bit words.
-#define M3dElips_MatrixWords(matrix) ((u16 *)(matrix))
+#define M3dElips_MatrixWords(matrix) ((Uint16 *)(matrix))
 #define M3dElips_VectorComponents(vector) ((Vec *)(vector))
 
-#define M3dElips_PackedWord(firstByte) (*(u32 *)&(firstByte))
+#define M3dElips_PackedWord(firstByte) (*(Uint32 *)&(firstByte))
 
 /**
  * Projects an ellipsoid along the supplied light vector onto a plane, builds
@@ -49,18 +49,18 @@ s32 M3dElips_MinDotProd = 1024;
 void M3dElips_RenderShadow(
     SModel *pModel, MATRIX *pTransform, CSVector *pNormal,
     CVector *pPoint, SVECTOR *pLightVec, CVECTOR rgb) {
-    s16 a;
-    s16 b;
-    s16 c;
-    s16 d;
-    s16 Mag_d_m;
-    s32 d12;
-    s32 k;
-    s32 n_dot_l;
-    s16 R[3][3];
-    s16 RT[3][3];
-    s16 d_Ainv[3][3];
-    s16 M[3][3];
+    Sint16 a;
+    Sint16 b;
+    Sint16 c;
+    Sint16 d;
+    Sint16 Mag_d_m;
+    Sint32 d12;
+    Sint32 k;
+    Sint32 n_dot_l;
+    Sint16 R[3][3];
+    Sint16 RT[3][3];
+    Sint16 d_Ainv[3][3];
+    Sint16 M[3][3];
     Vec t;
     Vec v;
     Vec d_m;
@@ -74,17 +74,17 @@ void M3dElips_RenderShadow(
     Vec Vertex;
     CVector d_m_Squared;
     POLY_FT4 *pQuad;
-    u32 OTPos;
-    s32 t1;
-    s32 t2;
-    s32 t3;
+    Uint32 OTPos;
+    Sint32 t1;
+    Sint32 t2;
+    Sint32 t3;
 
-    const s16 xmax = ModelMaximum(pModel->Box.vx);
-    const s16 xmin = ModelMinimum(pModel->Box.vx);
-    const s16 ymax = ModelMaximum(pModel->Box.vy);
-    const s16 ymin = ModelMinimum(pModel->Box.vy);
-    const s16 zmax = ModelMaximum(pModel->Box.vz);
-    const s16 zmin = ModelMinimum(pModel->Box.vz);
+    const Sint16 xmax = ModelMaximum(pModel->Box.vx);
+    const Sint16 xmin = ModelMinimum(pModel->Box.vx);
+    const Sint16 ymax = ModelMaximum(pModel->Box.vy);
+    const Sint16 ymin = ModelMinimum(pModel->Box.vy);
+    const Sint16 zmax = ModelMaximum(pModel->Box.vz);
+    const Sint16 zmin = ModelMinimum(pModel->Box.vz);
 
     a = ((xmax - xmin) >> 1) * 5 >> 2;
     b = ((ymax - ymin) >> 1) * 11 >> 3;
@@ -239,21 +239,21 @@ void M3dElips_RenderShadow(
     }
 
     pQuad = BeginPrimitive<POLY_FT4>();
-    if ((u8 *)pPoly > PolyBufferEnd) {
-        pPoly = (u32 *)pQuad;
+    if ((Uint8 *)pPoly > PolyBufferEnd) {
+        pPoly = (Uint32 *)pQuad;
         return;
     }
 
-    const u32 shadowCommand = 0x2E << 24;
-    const u32 color = (M3dElips_PackedWord(rgb.r) & 0x00ffffff) | shadowCommand;
+    const Uint32 shadowCommand = 0x2E << 24;
+    const Uint32 color = (M3dElips_PackedWord(rgb.r) & 0x00ffffff) | shadowCommand;
     memcpy(&pQuad->r0, &color, sizeof(P_CODE));
     setlen(pQuad, 9);
 
     {
-        u32 t0 = M3dElips_PackedWord(ProjectedVertices[0].X);
-        u32 t1 = M3dElips_PackedWord(ProjectedVertices[1].X);
-        u32 t2 = M3dElips_PackedWord(ProjectedVertices[2].X);
-        u32 t3 = M3dElips_PackedWord(ProjectedVertices[3].X);
+        Uint32 t0 = M3dElips_PackedWord(ProjectedVertices[0].X);
+        Uint32 t1 = M3dElips_PackedWord(ProjectedVertices[1].X);
+        Uint32 t2 = M3dElips_PackedWord(ProjectedVertices[2].X);
+        Uint32 t3 = M3dElips_PackedWord(ProjectedVertices[3].X);
         memcpy(&pQuad->x0, &t0, sizeof(t0));
         memcpy(&pQuad->x1, &t1, sizeof(t1));
         memcpy(&pQuad->x2, &t2, sizeof(t2));
@@ -285,18 +285,18 @@ void M3dElips_RenderShadow(
  * @param pTex Texture applied to the generated quad.
  */
 void M3dElips_RenderEllipsoid(
-    SModel *pModel, MATRIX *pTransform, u32 Rgb, s32 Scale,
-    s32 OTPushback, Texture *pTex) {
-    s16 a;
-    s16 b;
-    s16 c;
-    s16 d;
-    s16 Mag_d_m;
-    s32 d12;
-    s32 k;
-    s16 R[3][3];
-    s16 RT[3][3];
-    s16 d_Ainv[3][3];
+    SModel *pModel, MATRIX *pTransform, Uint32 Rgb, Sint32 Scale,
+    Sint32 OTPushback, Texture *pTex) {
+    Sint16 a;
+    Sint16 b;
+    Sint16 c;
+    Sint16 d;
+    Sint16 Mag_d_m;
+    Sint32 d12;
+    Sint32 k;
+    Sint16 R[3][3];
+    Sint16 RT[3][3];
+    Sint16 d_Ainv[3][3];
     Vec l;
     Vec t;
     Vec v;
@@ -308,14 +308,14 @@ void M3dElips_RenderEllipsoid(
     Vec Centre;
     CVector d_m_Squared;
     POLY_FT4 *pQuad;
-    u32 OTPos;
+    Uint32 OTPos;
 
-    const s16 xmax = ModelMaximum(pModel->Box.vx);
-    const s16 xmin = ModelMinimum(pModel->Box.vx);
-    const s16 ymax = ModelMaximum(pModel->Box.vy);
-    const s16 ymin = ModelMinimum(pModel->Box.vy);
-    const s16 zmax = ModelMaximum(pModel->Box.vz);
-    const s16 zmin = ModelMinimum(pModel->Box.vz);
+    const Sint16 xmax = ModelMaximum(pModel->Box.vx);
+    const Sint16 xmin = ModelMinimum(pModel->Box.vx);
+    const Sint16 ymax = ModelMaximum(pModel->Box.vy);
+    const Sint16 ymin = ModelMinimum(pModel->Box.vy);
+    const Sint16 zmax = ModelMaximum(pModel->Box.vz);
+    const Sint16 zmin = ModelMinimum(pModel->Box.vz);
 
     a = ((xmax - xmin) >> 1) * Scale >> 12;
     b = ((ymax - ymin) >> 1) * Scale >> 12;
@@ -434,8 +434,8 @@ void M3dElips_RenderEllipsoid(
     }
 
     pQuad = BeginPrimitive<POLY_FT4>();
-    if ((u8 *)pPoly > PolyBufferEnd) {
-        pPoly = (u32 *)pQuad;
+    if ((Uint8 *)pPoly > PolyBufferEnd) {
+        pPoly = (Uint32 *)pQuad;
     } else {
         memcpy(&pQuad->r0, &Rgb, sizeof(P_CODE));
         setPolyFT4(pQuad);

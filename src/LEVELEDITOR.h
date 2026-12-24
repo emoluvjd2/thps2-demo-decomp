@@ -41,7 +41,7 @@ struct LevelEditor : CClass {
     /** Advances the level editor's menus. */
     void UpdateMenu();
 #endif
-    s32 NewTheme;
+    Sint32 NewTheme;
     struct TextMenuWrapper *Wrapper;
     enum EnumMenuState MenuState;
     enum EnumMenuState LastMenuState;
@@ -53,9 +53,9 @@ struct LevelEditor : CClass {
     struct EditorCamera *mCamera;
     struct Cursor *mCursor;
     struct SViewport mViewPort;
-    s32 mTime;
-    s32 mRegion;
-    s32 mPadWait;
+    Sint32 mTime;
+    Sint32 mRegion;
+    Sint32 mPadWait;
 };
 
 /** Piece palette for the current theme and category. */
@@ -68,50 +68,50 @@ struct SelectManager : CClass {
     /** Advances selector animation, prompts, and remaining-piece text. */
     void Update();
     /** Select and refresh one editor piece. */
-    void SetPiece(s32 piece);
+    void SetPiece(Sint32 piece);
     /** Move the piece selection within the active category. */
-    void ChangePiece(s32 direction);
+    void ChangePiece(Sint32 direction);
     /** Select a category and its first piece. */
-    void SetCategory(s32 category);
+    void SetCategory(Sint32 category);
     /** Move the category selection with wrapping. */
-    void ChangeCategory(s32 direction);
+    void ChangeCategory(Sint32 direction);
     /** Open or hide the selector menu. */
     void SetMenuState(bool turnOn);
     /** Return the active piece index for the current theme and category. */
-    s32 GetPieceIndex();
+    Sint32 GetPieceIndex();
     /** Store the active editor theme. */
-    void SetTheme(s32 theme);
+    void SetTheme(Sint32 theme);
     ~SelectManager();
 #endif
-    s32 WindowTop;
-    s32 WindowTarget;
-    s32 WindowHeight;
-    s32 WindowMidpoint;
+    Sint32 WindowTop;
+    Sint32 WindowTarget;
+    Sint32 WindowHeight;
+    Sint32 WindowMidpoint;
     char CatString[2][40];
-    s32 CatStringX[2];
-    s32 CatStringY[2];
+    Sint32 CatStringX[2];
+    Sint32 CatStringY[2];
     char PieceString[4][40];
-    s32 PieceStringX[4];
-    s32 PieceStringY[4];
-    s32 OldPiecesRemaining;
-    s32 Blink;
+    Sint32 PieceStringX[4];
+    Sint32 PieceStringY[4];
+    Sint32 OldPiecesRemaining;
+    Sint32 Blink;
     bool NotInDemo;
     Sprite2 *LeftButton;
-    s32 LeftX;
+    Sint32 LeftX;
     Sprite2 *RightButton;
-    s32 RightX;
+    Sint32 RightX;
     struct ScreenElement *PromptItem[4];
-    s32 Theme;
-    s32 Category;
-    s32 Piece;
+    Sint32 Theme;
+    Sint32 Category;
+    Sint32 Piece;
     Sprite2 *GridSprt;
     Sprite2 *IconSprt[256];
-    s32 NumPieces;
-    s32 NumCategories;
-    s32 FirstPieceInCategory;
-    s32 NumPiecesInCategory;
-    s32 PieceToUnpack;
-    u8 UnpackCount;
+    Sint32 NumPieces;
+    Sint32 NumCategories;
+    Sint32 FirstPieceInCategory;
+    Sint32 NumPiecesInCategory;
+    Sint32 PieceToUnpack;
+    Uint8 UnpackCount;
     Font TheFont;
     Font PromptFont;
 };
@@ -122,7 +122,7 @@ struct EditorCamera : CClass {
     /** Constructs the editor camera and its owned runtime bodies. */
     EditorCamera();
     /** Stores the editor camera's target position. */
-    void SetTarget(s32 x, s32 y, s32 z);
+    void SetTarget(Sint32 x, Sint32 y, Sint32 z);
     /** Advances to the next editor camera view type. */
     void SwitchType();
     /** Begins the next editor camera quarter-turn. */
@@ -130,7 +130,7 @@ struct EditorCamera : CClass {
     /** Updates the editor camera's rotation, tripod, and focus. */
     void Update();
     /** Maps a directional press into camera-relative space. */
-    s32 TranslatePress(s32 press);
+    Sint32 TranslatePress(Sint32 press);
     /** Return the vector from the camera-type offset point to the target, >> 12. */
     SVector GetCameraTargetVector();
     ~EditorCamera();
@@ -144,9 +144,9 @@ struct EditorCamera : CClass {
         HIGH_ABOVE = 3,
     } ViewType;
     ViewType Type;
-    s32 Rot;
-    s32 TargetRot;
-    s32 Change;
+    Sint32 Rot;
+    Sint32 TargetRot;
+    Sint32 Change;
     CBody *CamTri;
     CCamera *Camera;
     struct CVector Tripod;
@@ -156,23 +156,23 @@ struct EditorCamera : CClass {
 /** One piece model shown by the placement cursor, with its grid placement. */
 struct CursorModel {
     struct Item item;
-    s32 index;
-    s32 rot;
-    s32 XRot;
-    s32 YRot;
-    s32 ZRot;
-    s32 WRot;
-    s32 HRot;
-    s32 LRot;
-    s32 X;
-    s32 Y;
-    s32 Z;
-    s32 W;
-    s32 H;
-    s32 L;
-    s32 ScreenX;
-    s32 ScreenY;
-    s32 ScreenZ;
+    Sint32 index;
+    Sint32 rot;
+    Sint32 XRot;
+    Sint32 YRot;
+    Sint32 ZRot;
+    Sint32 WRot;
+    Sint32 HRot;
+    Sint32 LRot;
+    Sint32 X;
+    Sint32 Y;
+    Sint32 Z;
+    Sint32 W;
+    Sint32 H;
+    Sint32 L;
+    Sint32 ScreenX;
+    Sint32 ScreenY;
+    Sint32 ScreenZ;
 };
 
 /**
@@ -182,51 +182,51 @@ struct CursorModel {
 struct Cursor : CClass {
     CursorModel Models[4];
     EditorOutModel *SortList[1200];
-    s32 LatestModel;
-    s8 CameraDirX;
-    s8 CameraDirZ;
+    Sint32 LatestModel;
+    Sint8 CameraDirX;
+    Sint8 CameraDirZ;
     bool ResortGrid;
-    s32 Piece;
-    s32 Rot;
-    s32 XRot;
-    s32 YRot;
-    s32 ZRot;
-    s32 WRot;
-    s32 HRot;
-    s32 LRot;
-    s32 X;
-    s32 Y;
-    s32 Z;
-    s32 W;
-    s32 H;
-    s32 L;
-    s32 StartAngle;
-    s32 TargetAngle;
-    s32 StartScreenX;
-    s32 StartScreenZ;
-    s32 TargetScreenX;
-    s32 TargetScreenZ;
-    s32 Gradient;
+    Sint32 Piece;
+    Sint32 Rot;
+    Sint32 XRot;
+    Sint32 YRot;
+    Sint32 ZRot;
+    Sint32 WRot;
+    Sint32 HRot;
+    Sint32 LRot;
+    Sint32 X;
+    Sint32 Y;
+    Sint32 Z;
+    Sint32 W;
+    Sint32 H;
+    Sint32 L;
+    Sint32 StartAngle;
+    Sint32 TargetAngle;
+    Sint32 StartScreenX;
+    Sint32 StartScreenZ;
+    Sint32 TargetScreenX;
+    Sint32 TargetScreenZ;
+    Sint32 Gradient;
     bool NewLocation;
-    s32 CameraX;
-    s32 CameraZ;
-    s32 StartCameraX;
-    s32 StartCameraZ;
-    s32 TargetCameraX;
-    s32 TargetCameraZ;
-    s32 Angle;
-    s32 ScreenX;
-    s32 ScreenY;
-    s32 ScreenZ;
+    Sint32 CameraX;
+    Sint32 CameraZ;
+    Sint32 StartCameraX;
+    Sint32 StartCameraZ;
+    Sint32 TargetCameraX;
+    Sint32 TargetCameraZ;
+    Sint32 Angle;
+    Sint32 ScreenX;
+    Sint32 ScreenY;
+    Sint32 ScreenZ;
     LevelGenerator *Ed;
     SVector CamVect;
 
     Cursor(LevelGenerator &ed);
     ~Cursor();
-    bool SetPiece(s32 piece);
-    void Rotate(s32 dir);
-    bool Move(s32 x, s32 y, s32 z);
-    bool Move(s32 dir);
+    bool SetPiece(Sint32 piece);
+    void Rotate(Sint32 dir);
+    bool Move(Sint32 x, Sint32 y, Sint32 z);
+    bool Move(Sint32 dir);
     void SetPosition();
     void Update();
     void Draw();
@@ -243,10 +243,10 @@ struct Cursor : CClass {
 #include "GENERATELEVEL.h"
 
 /** Active theme index used while rebuilding a generated level. */
-extern s32 GenerateThemeNumber;
+extern Sint32 GenerateThemeNumber;
 
 /** Remaining budget for placing pieces in a demo park. */
-extern s32 PiecesRemaining;
+extern Sint32 PiecesRemaining;
 
 /** Runs the interactive level editor until the user exits it. */
 void LevelEditor_Main(void);

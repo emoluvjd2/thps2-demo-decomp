@@ -24,7 +24,7 @@ void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket);
  * Resolve a numbered model hook into world space.
  * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
  */
-void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, s32 Hook);
+void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, Sint32 Hook);
 /**
  * Resolve an explicit model hook into world space.
  * @param pResult Caller-owned CVector passed through the demo's VECTOR * interface.
@@ -34,14 +34,14 @@ void M3dUtils_GetDynamicHookPosition(
 /** Build the current interpolated model pose. */
 void M3dUtils_InBetween(CSuper *pSuper);
 /** Interpolate packed animation vectors into TweenBuffer. */
-void M3dUtils_InterpolateVectors(s32 NumVectors, s32 Interval,
-    u32 *pAnimFile, Item *pItem, s32 Part, s32 NumParts);
+void M3dUtils_InterpolateVectors(Sint32 NumVectors, Sint32 Interval,
+    Uint32 *pAnimFile, Item *pItem, Sint32 Part, Sint32 NumParts);
 /** Convert a rotation matrix to Euler angles. */
 void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix);
 /** Find the closest points on two fixed-point line segments. */
-s32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
-    CVector *L2Start, CVector *L2End, CVector *PointL1, s32 *t1,
-    CVector *PointL2, s32 *t2);
+Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
+    CVector *L2Start, CVector *L2End, CVector *PointL1, Sint32 *t1,
+    CVector *PointL2, Sint32 *t2);
 /** Normalize a fixed-point vector in place. */
 void M3dUtils_NormaliseVector(CVector *pV);
 #endif

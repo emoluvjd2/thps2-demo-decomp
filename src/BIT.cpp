@@ -46,8 +46,8 @@
 
 /** General world-space particle polygon. */
 struct CGenPoly : CBit {
-    u16 mGouraud;
-    u16 mPad;
+    Uint16 mGouraud;
+    Uint16 mPad;
     SVECTOR mPosA;
     SVECTOR mPosB;
     SVECTOR mPosC;
@@ -57,15 +57,15 @@ struct CGenPoly : CBit {
     struct CVector mWorldPosC;
     struct CVector mWorldPosD;
     struct CSVector mAngles;
-    u32 mClutV0U0;
-    u32 mTPageV1U1;
-    u16 mV2U2;
-    u16 mV3U3;
-    u32 mB0G0R0;
-    u32 mPadB1G1R1;
-    u32 mPadB2G2R2;
-    u32 mPadB3G3R3;
-    u32 mTexWin;
+    Uint32 mClutV0U0;
+    Uint32 mTPageV1U1;
+    Uint16 mV2U2;
+    Uint16 mV3U3;
+    Uint32 mB0G0R0;
+    Uint32 mPadB1G1R1;
+    Uint32 mPadB2G2R2;
+    Uint32 mPadB3G3R3;
+    Uint32 mTexWin;
 
     ~CGenPoly();
 };
@@ -86,8 +86,8 @@ struct CGenPoly : CBit {
 
 /** Flat particle retired by its animation frame. */
 struct CSimpleAnim : CFlatBit {
-    s32 mDie;
-    s32 mDieFrame;
+    Sint32 mDie;
+    Sint32 mDieFrame;
 
     ~CSimpleAnim();
     /** Advance the animation; retire it at mDieFrame, or hold or loop it. */
@@ -112,8 +112,8 @@ struct CFrag : CFlatBit {
 
 /** Special-display ribbon with interpolated vertex colours. */
 struct CGouraudRibbon : CSpecialDisplay {
-    s32 mTrail;
-    s32 mNumPoints;
+    Sint32 mTrail;
+    Sint32 mNumPoints;
     struct SRibbonPoint *mpPoints;
 
     ~CGouraudRibbon();
@@ -136,40 +136,40 @@ struct CGouraudRibbon : CSpecialDisplay {
  */
 struct SClipLineBuf {
     struct CVector Input[2];
-    u32 Output[2];
-    s32 ClipFraction[2];
-    s32 Depth[2];
-    s32 PlaneDistance[2][6];
+    Uint32 Output[2];
+    Sint32 ClipFraction[2];
+    Sint32 Depth[2];
+    Sint32 PlaneDistance[2][6];
 };
 
 /** Scratchpad projection record used by both ribbon display routines. */
 struct SCalcBuffer {
-    s32 Pos;
-    s32 NormalX;
-    s32 NormalY;
+    Sint32 Pos;
+    Sint32 NormalX;
+    Sint32 NormalY;
     long Zed;
-    s32 ScrWidth;
-    s32 ScrWidthB;
-    s32 Bad;
+    Sint32 ScrWidth;
+    Sint32 ScrWidthB;
+    Sint32 Bad;
 };
 
 /** Bytes allocated for bit effects and their buffers, plus four per block. */
-s32 TotalBitUsage = 0;
+Sint32 TotalBitUsage = 0;
 
 /** Number of live transient bit effects. */
-s32 BitCount = 0;
+Sint32 BitCount = 0;
 
 /** Enable the transient bit-effect cache by default. */
-s32 UseCacheForBits = 1;
+Sint32 UseCacheForBits = 1;
 
 /** The PlayStation trigonometry table covers a full turn in 4096 steps. */
-static const u32 BitFullTurn = SinCosAngleMask + 1;
+static const Uint32 BitFullTurn = SinCosAngleMask + 1;
 
 /** World positions use 20.12 fixed point. Camera positions are integral here. */
 enum { PositionFractionBits = 12 };
 
 /** Return the fixed-point sine of an angle in units of 1/4096 turn. */
-static inline s16 Sine(u32 angle)
+static inline Sint16 Sine(Uint32 angle)
 {
     return SinCosTable[angle & SinCosAngleMask].Sin;
 }
@@ -183,7 +183,7 @@ static char *AnimNames[] = {
     "smtile",
     "Buttons",
 };
-static const s32 QuickAnimationCount = sizeof(AnimNames) / sizeof(AnimNames[0]);
+static const Sint32 QuickAnimationCount = sizeof(AnimNames) / sizeof(AnimNames[0]);
 SAnimFrame *QuickAnimLookup[QuickAnimationCount] = {};
 
 /**
@@ -192,7 +192,7 @@ SAnimFrame *QuickAnimLookup[QuickAnimationCount] = {};
 Texture *pShadowTexture = 0;
 CSVector SparkTrajectory;
 CSVector SparkTrajectoryCone;
-u32 SparkSize = 1;
+Uint32 SparkSize = 1;
 bool SparkSemiTrans = true;
 CVECTOR SparkRGB = {128, 128, 128, 0};
 CVECTOR SparkFadeRGB = {4, 4, 4, 8};
@@ -211,16 +211,16 @@ enum {
 };
 
 /** Set the semi-transparency bit in the GPU command byte of a packed colour. */
-static const u32 BitSemiTransparent = BitSemiTransparentFlag << 24;
+static const Uint32 BitSemiTransparent = BitSemiTransparentFlag << 24;
 
 /** Flat textured quads start with neutral modulation on every channel. */
-static const u32 BitDefaultFT4 = (BitFT4Code << 24) | 0x808080;
-static const u32 BitRGBMask = 0x00FFFFFF;
-static const u32 BitCommandMask = ~BitRGBMask;
+static const Uint32 BitDefaultFT4 = (BitFT4Code << 24) | 0x808080;
+static const Uint32 BitRGBMask = 0x00FFFFFF;
+static const Uint32 BitCommandMask = ~BitRGBMask;
 
 /** Semi-transparent Gouraud triangles and quads, with RGB in the low bytes. */
-static const u32 BitTranslucentG3 = (BitG3Code << 24) | BitSemiTransparent;
-static const u32 BitTranslucentG4 = (BitG4Code << 24) | BitSemiTransparent;
+static const Uint32 BitTranslucentG3 = (BitG3Code << 24) | BitSemiTransparent;
+static const Uint32 BitTranslucentG4 = (BitG4Code << 24) | BitSemiTransparent;
 
 /** Effect-list heads and the draw-tpage primitive Bit_Init builds. */
 CNonRenderedBit *NonRenderedBitList;
@@ -246,7 +246,7 @@ DR_TPAGE StoredTPagePrim;
  * @param yx  Receives the packed projected screen coordinates.
  * @return Projected depth.
  */
-long Transform(const CVector &Pos, s32 &yx)
+long Transform(const CVector &Pos, Sint32 &yx)
 {
     CVector Temp;
     Temp.vx = (Pos.vx >> PositionFractionBits) - MikeCamera[Camera_CurrentMikeCamera].Position.vx;
@@ -282,7 +282,7 @@ void Bit_Init(void)
     GLineList = 0;
     SpecialDisplayList = 0;
     SetDrawTPage(&StoredTPagePrim, 1, 1, GetTPage(0, 1, 0, 0));
-    for (s32 i = 0; i < QuickAnimationCount; ++i)
+    for (Sint32 i = 0; i < QuickAnimationCount; ++i)
     {
         QuickAnimLookup[i] = Spool_FindAnim(AnimNames[i]);
     }
@@ -384,7 +384,7 @@ void Bit_RemoveDeadBits(void)
  * @param size  Size of the bit object in bytes.
  * @return Zero-initialized storage allocated for the bit object.
  */
-void *CBit::operator new(u32 size) throw()
+void *CBit::operator new(Uint32 size) throw()
 {
     void *pnew;
     // The demo still tests the cache flag, but both paths allocate on heap 0.
@@ -396,8 +396,8 @@ void *CBit::operator new(u32 size) throw()
     size = (size + 3) & ~3;
     TotalBitUsage += size + MemAllocationOverhead;
 
-    u32 *p = (u32 *)pnew;
-    for (s32 i = 0; i < size / sizeof(*p); ++i)
+    Uint32 *p = (Uint32 *)pnew;
+    for (Sint32 i = 0; i < size / sizeof(*p); ++i)
         *p++ = 0;
     return pnew;
 }
@@ -546,7 +546,7 @@ CFT4Bit::~CFT4Bit()
  *
  * @param s  New fixed-point scale.
  */
-void CFT4Bit::SetScale(u16 s)
+void CFT4Bit::SetScale(Uint16 s)
 {
     mScale = s;
 }
@@ -566,7 +566,7 @@ void CFT4Bit::SetSemiTransparent()
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CFT4Bit::SetTint(u8 r, u8 g, u8 b)
+void CFT4Bit::SetTint(Uint8 r, Uint8 g, Uint8 b)
 {
     mCodeBGR = (mCodeBGR & BitCommandMask) |
                (b << 16) | (g << 8) | r;
@@ -577,7 +577,7 @@ void CFT4Bit::SetTint(u8 r, u8 g, u8 b)
  *
  * @param decay  Amount subtracted from each tint channel per update.
  */
-void CFT4Bit::SetTransDecay(s32 decay)
+void CFT4Bit::SetTransDecay(Sint32 decay)
 {
     mTransDecay = decay;
 }
@@ -602,24 +602,24 @@ void CFT4Bit::SetAnim(char *pName)
  *
  * @param frame  Animation frame index.
  */
-void CFT4Bit::SetFrame(s32 frame)
+void CFT4Bit::SetFrame(Sint32 frame)
 {
     mFrame = frame;
     mFrameFrac = 0;
-    mpPSXFrame = mpPSXAnim + (s8)frame;
+    mpPSXFrame = mpPSXAnim + (Sint8)frame;
 }
 
 /** Read the signed whole-frame index from the high byte of the 8.8 position. */
-static inline s8 CurrentBitFrame(const CFT4Bit &bit)
+static inline Sint8 CurrentBitFrame(const CFT4Bit &bit)
 {
     return bit.mFrame;
 }
 
 /** Add the time-scaled increment to the signed 8.8 frame position. */
-static inline s16 AdvanceBitFrame(const CFT4Bit &bit)
+static inline Sint16 AdvanceBitFrame(const CFT4Bit &bit)
 {
-    const s32 increment = bit.mAnimSpeed * TimeScale;
-    s16 frame = bit.mFrame * OneFrame;
+    const Sint32 increment = bit.mAnimSpeed * TimeScale;
+    Sint16 frame = bit.mFrame * OneFrame;
     frame |= bit.mFrameFrac;
     return frame + (increment >> FrameFractionBits);
 }
@@ -629,8 +629,8 @@ static inline s16 AdvanceBitFrame(const CFT4Bit &bit)
  */
 void CFT4Bit::IncFrame()
 {
-    const s16 frame = AdvanceBitFrame(*this);
-    const s32 nextFrame = frame >> FrameFractionBits;
+    const Sint16 frame = AdvanceBitFrame(*this);
+    const Sint32 nextFrame = frame >> FrameFractionBits;
     mFrame = nextFrame;
     mFrameFrac = frame;
     mpPSXFrame = mpPSXAnim + nextFrame;
@@ -642,14 +642,14 @@ void CFT4Bit::IncFrame()
  */
 void CFT4Bit::IncFrameWithWrap()
 {
-    const s16 frame = AdvanceBitFrame(*this);
-    const s32 nextFrame = frame >> FrameFractionBits;
+    const Sint16 frame = AdvanceBitFrame(*this);
+    const Sint32 nextFrame = frame >> FrameFractionBits;
     mFrame = nextFrame;
     mFrameFrac = frame;
     // Preserve the fractional byte when the whole frame wraps.
     if (nextFrame >= mNumFrames)
         mFrame = 0;
-    const s8 index = mFrame;
+    const Sint8 index = mFrame;
     mpPSXFrame = mpPSXAnim + index;
 }
 
@@ -658,10 +658,10 @@ void CFT4Bit::IncFrameWithWrap()
  */
 void CFT4Bit::ChooseRandomFrame()
 {
-    s32 frame = Rnd(mNumFrames);
+    Sint32 frame = Rnd(mNumFrames);
     mFrame = frame;
     SAnimFrame *basePtr = mpPSXAnim;
-    mpPSXFrame = basePtr + (s8)frame;
+    mpPSXFrame = basePtr + (Sint8)frame;
 }
 
 /**
@@ -672,7 +672,7 @@ void CFT4Bit::ChooseRandomFrame()
  * @param die  Nonzero to destroy a bit whose scale was already zero.
  * @return 1 if the scale was zero on entry, otherwise 0.
  */
-s32 CFT4Bit::Shrink(s32 die)
+Sint32 CFT4Bit::Shrink(Sint32 die)
 {
     if (mScale == 0)
     {
@@ -694,7 +694,7 @@ s32 CFT4Bit::Shrink(s32 die)
  * @param die  Nonzero to destroy the bit once its tint reaches black.
  * @return 1 when fading is complete; otherwise 0.
  */
-s32 CFT4Bit::Fade(s32 die)
+Sint32 CFT4Bit::Fade(Sint32 die)
 {
     if ((mCodeBGR & BitRGBMask) == 0)
     {
@@ -704,9 +704,9 @@ s32 CFT4Bit::Fade(s32 die)
     else
     {
         // Unpack just the three colour bytes, leaving the GPU command intact.
-        u8 r = mCodeBGR;
-        u8 g = mCodeBGR >> 8;
-        u8 b = mCodeBGR >> 16;
+        Uint8 r = mCodeBGR;
+        Uint8 g = mCodeBGR >> 8;
+        Uint8 b = mCodeBGR >> 16;
         if (r < mTransDecay) r = 0;
         else r -= mTransDecay;
         if (g < mTransDecay) g = 0;
@@ -743,7 +743,7 @@ CQuadBit::~CQuadBit()
  * @param pAnimName  Animation name.
  * @param Frame  Animation frame index.
  */
-void CQuadBit::SetTexture(char *pAnimName, s32 Frame)
+void CQuadBit::SetTexture(char *pAnimName, Sint32 Frame)
 {
     mpTexture = Spool_FindAnim(pAnimName)[Frame].pTexture;
 }
@@ -753,7 +753,7 @@ void CQuadBit::SetTexture(char *pAnimName, s32 Frame)
  *
  * @param b  Flag bits to set.
  */
-void CQuadBit::FlagOn(u8 b)
+void CQuadBit::FlagOn(Uint8 b)
 {
     mFlags = mFlags | b;
 }
@@ -771,7 +771,7 @@ void CQuadBit::SetSemiTransparent()
  *
  * @param t  Grayscale intensity copied into all three tint channels.
  */
-void CQuadBit::SetTransparency(u8 t)
+void CQuadBit::SetTransparency(Uint8 t)
 {
     mCodeBGR = (mCodeBGR & BitCommandMask) |
                (t << 16) | (t << 8) | t;
@@ -788,10 +788,10 @@ void CQuadBit::SetTransparency(u8 t)
  * @param Angle  Unused.
  */
 void CQuadBit::OrientUsing(const CVector &Position, const SVECTOR &Normal,
-                           s32 dx, s32 dy, s32 Angle)
+                           Sint32 dx, Sint32 dy, Sint32 Angle)
 {
-    s32 l1;
-    s32 l2;
+    Sint32 l1;
+    Sint32 l2;
     CVector b1;
     CVector b2;
 
@@ -849,7 +849,7 @@ CChunkBit::CChunkBit(const CSVector &a, const CSVector &b, const CSVector &c)
     cprod.vy = ca.vz * ba.vx - ca.vx * ba.vz;
     cprod.vz = ca.vx * ba.vy - ca.vy * ba.vx;
     Utils_CalcUnit(norm, cprod);
-    s32 mul = Rnd(96) + 128;
+    Sint32 mul = Rnd(96) + 128;
     mPosD.vx = (norm.vx * mul) >> 12;
     mPosD.vy = (norm.vy * mul) >> 12;
     mPosD.vz = (norm.vz * mul) >> 12;
@@ -865,7 +865,7 @@ CChunkBit::~CChunkBit()
 }
 
 /** Scale each channel by a 12-bit fraction before packing the GPU colour. */
-static inline u32 ShadeChunk(u8 r, u8 g, u8 b, s32 mul)
+static inline Uint32 ShadeChunk(Uint8 r, Uint8 g, Uint8 b, Sint32 mul)
 {
     return (((b * mul) >> 12) << 16) |
            (((g * mul) >> 12) << 8) |
@@ -880,10 +880,10 @@ static inline u32 ShadeChunk(u8 r, u8 g, u8 b, s32 mul)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CChunkBit::SetRGB(u8 r, u8 g, u8 b)
+void CChunkBit::SetRGB(Uint8 r, Uint8 g, Uint8 b)
 {
     mB0G0R0 = (b << 16) | (g << 8) | r;
-    s32 mul = Rnd(ONE);
+    Sint32 mul = Rnd(ONE);
     mB1G1R1 = ShadeChunk(r, g, b, mul);
     mul = Rnd(ONE);
     mB2G2R2 = ShadeChunk(r, g, b, mul);
@@ -892,7 +892,7 @@ void CChunkBit::SetRGB(u8 r, u8 g, u8 b)
 }
 
 /** Pack the UV bytes with the optional palette or texture page. */
-static inline u32 ChunkUV(u8 u, u8 v, u32 page = 0)
+static inline Uint32 ChunkUV(Uint8 u, Uint8 v, Uint32 page = 0)
 {
     return (page << 16) | (v << 8) | u;
 }
@@ -910,9 +910,9 @@ static inline u32 ChunkUV(u8 u, u8 v, u32 page = 0)
  * @param u2  Third vertex U coordinate.
  * @param v2  Third vertex V coordinate.
  */
-void CChunkBit::SetUVs(u16 Clut, u16 TPage,
-                      u8 u0, u8 v0, u8 u1, u8 v1,
-                      u8 u2, u8 v2)
+void CChunkBit::SetUVs(Uint16 Clut, Uint16 TPage,
+                      Uint8 u0, Uint8 v0, Uint8 u1, Uint8 v1,
+                      Uint8 u2, Uint8 v2)
 {
     mClutV0U0 = ChunkUV(u0, v0, Clut);
     mTPageV1U1 = ChunkUV(u1, v1, TPage);
@@ -954,10 +954,10 @@ void CChunkBit::CalculateWorldCoords()
  * @param NumPoints  Number of points around half of the glow ring.
  * @param NumFringes  Number of outer fringe rings.
  */
-CGlow::CGlow(u32 NumPoints, u32 NumFringes)
+CGlow::CGlow(Uint32 NumPoints, Uint32 NumFringes)
     : CBit()
 {
-    s32 numSections = NumPoints * 2;
+    Sint32 numSections = NumPoints * 2;
     mNumSections = numSections;
     mNumFringes = NumFringes;
     mStepAngle = BitFullTurn / numSections;
@@ -966,7 +966,7 @@ CGlow::CGlow(u32 NumPoints, u32 NumFringes)
         numSections * sizeof(SSection) + numSections * NumFringes * sizeof(SFringeQuad), 0, 1);
     TotalBitUsage += Mem_GetBlockSize(mpSections) + MemAllocationOverhead;
     mpFringes = (SFringeQuad *)(mpSections + mNumSections);
-    for (s32 i = 0; i < mNumSections * mNumFringes; i++)
+    for (Sint32 i = 0; i < mNumSections * mNumFringes; i++)
     {
         mpFringes[i].CodeBGR = BitTranslucentG4;
     }
@@ -990,11 +990,11 @@ CGlow::CGlow(u32 NumPoints, u32 NumFringes)
  * @param b1  Blue component of the section colour at the inner ring's edge.
  */
 CGlow::CGlow(
-    const CVector &Pos, s32 InnerRadius, s32 FringeRadius,
-    u8 r0, u8 g0, u8 b0, u8 r1, u8 g1, u8 b1)
+    const CVector &Pos, Sint32 InnerRadius, Sint32 FringeRadius,
+    Uint8 r0, Uint8 g0, Uint8 b0, Uint8 r1, Uint8 g1, Uint8 b1)
     : CBit()
 {
-    const s32 spokes = 8;
+    const Sint32 spokes = 8;
     mNumSections = spokes;
     mStepAngle = BitFullTurn / spokes;
     mNumFringes = 1;
@@ -1008,24 +1008,24 @@ CGlow::CGlow(
 
     mPos = Pos;
 
-    for (s32 i = 0; i < mNumSections; i++)
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         mpSections[i].Radius = InnerRadius;
     }
 
-    u32 bb = b0 << 16;
-    u32 gg = (g0 << 8) | BitTranslucentG3;
-    u32 color = bb | gg;
+    Uint32 bb = b0 << 16;
+    Uint32 gg = (g0 << 8) | BitTranslucentG3;
+    Uint32 color = bb | gg;
     mCentreCodeBGR = color | r0;
 
-    u32 PadBGR = (b1 << 16) | (g1 << 8) | r1;
-    for (s32 i = 0; i < mNumSections; i++)
+    Uint32 PadBGR = (b1 << 16) | (g1 << 8) | r1;
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         mpSections[i].PadBGR = PadBGR;
     }
 
     // The single fringe ring: one quad per spoke.
-    for (s32 i = 0; i < mNumSections; i++)
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         mpFringes[i].Width = FringeRadius;
         mpFringes[i].CodeBGR = BitTranslucentG4;
@@ -1049,9 +1049,9 @@ CGlow::~CGlow()
  *
  * @param Radius  Radius assigned to every glow section.
  */
-void CGlow::SetRadius(s32 Radius)
+void CGlow::SetRadius(Sint32 Radius)
 {
-    for (s32 i = 0; i < mNumSections; ++i)
+    for (Sint32 i = 0; i < mNumSections; ++i)
         mpSections[i].Radius = Radius;
 }
 
@@ -1061,10 +1061,10 @@ void CGlow::SetRadius(s32 Radius)
  * @param Fringe  Fringe ring index.
  * @param Width  New width for each segment in the ring.
  */
-void CGlow::SetFringeWidth(u32 Fringe, u32 Width)
+void CGlow::SetFringeWidth(Uint32 Fringe, Uint32 Width)
 {
     SFringeQuad *pFringe = &mpFringes[Fringe * mNumSections];
-    for (s32 i = 0; i < mNumSections; ++i)
+    for (Sint32 i = 0; i < mNumSections; ++i)
         pFringe[i].Width = Width;
 }
 
@@ -1075,7 +1075,7 @@ void CGlow::SetFringeWidth(u32 Fringe, u32 Width)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CGlow::SetCentreRGB(u8 r, u8 g, u8 b)
+void CGlow::SetCentreRGB(Uint8 r, Uint8 g, Uint8 b)
 {
     mCentreCodeBGR = BitTranslucentG3 | (b << 16) | (g << 8) | r;
 }
@@ -1087,10 +1087,10 @@ void CGlow::SetCentreRGB(u8 r, u8 g, u8 b)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CGlow::SetRGB(u8 r, u8 g, u8 b)
+void CGlow::SetRGB(Uint8 r, Uint8 g, Uint8 b)
 {
-    u32 PadBGR = (b << 16) | (g << 8) | r;
-    for (s32 i = 0; i < mNumSections; ++i)
+    Uint32 PadBGR = (b << 16) | (g << 8) | r;
+    for (Sint32 i = 0; i < mNumSections; ++i)
         mpSections[i].PadBGR = PadBGR;
 }
 
@@ -1103,11 +1103,11 @@ void CGlow::SetRGB(u8 r, u8 g, u8 b)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CGlow::SetFringeRGB(u32 Fringe, u8 r, u8 g, u8 b)
+void CGlow::SetFringeRGB(Uint32 Fringe, Uint8 r, Uint8 g, Uint8 b)
 {
-    u32 CodeBGR = BitTranslucentG4 | (b << 16) | (g << 8) | r;
+    Uint32 CodeBGR = BitTranslucentG4 | (b << 16) | (g << 8) | r;
     SFringeQuad *pFringe = &mpFringes[Fringe * mNumSections];
-    for (s32 i = 0; i < mNumSections; i++)
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         pFringe[i].CodeBGR = CodeBGR;
     }
@@ -1122,12 +1122,12 @@ void CGlow::SetFringeRGB(u32 Fringe, u8 r, u8 g, u8 b)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CGlow::SetRadialRGB(s32 Spoke, u8 r, u8 g, u8 b)
+void CGlow::SetRadialRGB(Sint32 Spoke, Uint8 r, Uint8 g, Uint8 b)
 {
-    u32 CodeBGR = BitTranslucentG4 | (b << 16) | (g << 8) | r;
+    Uint32 CodeBGR = BitTranslucentG4 | (b << 16) | (g << 8) | r;
     mpSections[Spoke].PadBGR = CodeBGR;
     SFringeQuad *pFringe = mpFringes + Spoke;
-    for (s32 i = 0; i < mNumFringes; ++i)
+    for (Sint32 i = 0; i < mNumFringes; ++i)
     {
         pFringe->CodeBGR = CodeBGR;
         pFringe += mNumSections;
@@ -1152,20 +1152,20 @@ void CGlow::SetRadialRGB(s32 Spoke, u8 r, u8 g, u8 b)
  */
 CWobblyGlow::CWobblyGlow(
     const CVector &Pos,
-    s32 InnerRadius,
-    s32 FringeRadius,
-    s32 Amp,
-    u8 r0,
-    u8 g0,
-    u8 b0,
-    u8 r1,
-    u8 g1,
-    u8 b1)
+    Sint32 InnerRadius,
+    Sint32 FringeRadius,
+    Sint32 Amp,
+    Uint8 r0,
+    Uint8 g0,
+    Uint8 b0,
+    Uint8 r1,
+    Uint8 g1,
+    Uint8 b1)
     : CGlow(Pos, InnerRadius, FringeRadius, r0, g0, b0, r1, g1, b1)
 {
     mInnerRadius = InnerRadius;
     mAmplitude = InnerRadius * Amp / 256;
-    for (s32 i = 0; i < mNumSections; i++)
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         mT[i] = Rnd(BitFullTurn);
         mInc[i] = 50 + Rnd(50);
@@ -1178,7 +1178,7 @@ CWobblyGlow::CWobblyGlow(
  */
 void CWobblyGlow::Move()
 {
-    for (s32 i = 0; i < mNumSections; i++)
+    for (Sint32 i = 0; i < mNumSections; i++)
     {
         mT[i] += mInc[i];
         mpSections[i].Radius = mInnerRadius + mAmplitude * Sine(mT[i]) / ONE;
@@ -1264,31 +1264,31 @@ void Bit_SetSparkTrajectoryCone(const CSVector &cone)
  * @param velocity  Receives the generated spark velocity.
  * @param magnitude  Requested velocity magnitude.
  */
-void Bit_CalculateSparkVelocity(CVector &velocity, s32 magnitude)
+void Bit_CalculateSparkVelocity(CVector &velocity, Sint32 magnitude)
 {
     CSVector angles = SparkTrajectory;
 
     if (SparkTrajectoryCone.vx != 0)
     {
-        s32 r = Rnd(SparkTrajectoryCone.vx);
-        u16 cur = angles.vx;
-        s16 half = SparkTrajectoryCone.vx >> 1;
+        Sint32 r = Rnd(SparkTrajectoryCone.vx);
+        Uint16 cur = angles.vx;
+        Sint16 half = SparkTrajectoryCone.vx >> 1;
         angles.vx = cur + (r - half);
     }
 
     if (SparkTrajectoryCone.vy != 0)
     {
-        s32 r = Rnd(SparkTrajectoryCone.vy);
-        u16 cur = angles.vy;
-        s16 half = SparkTrajectoryCone.vy >> 1;
+        Sint32 r = Rnd(SparkTrajectoryCone.vy);
+        Uint16 cur = angles.vy;
+        Sint16 half = SparkTrajectoryCone.vy >> 1;
         angles.vy = cur + (r - half);
     }
 
     if (SparkTrajectoryCone.vz != 0)
     {
-        s32 r = Rnd(SparkTrajectoryCone.vz);
-        u16 cur = angles.vz;
-        s16 half = SparkTrajectoryCone.vz >> 1;
+        Sint32 r = Rnd(SparkTrajectoryCone.vz);
+        Uint16 cur = angles.vz;
+        Sint16 half = SparkTrajectoryCone.vz >> 1;
         angles.vz = cur + (r - half);
     }
 
@@ -1301,7 +1301,7 @@ void Bit_CalculateSparkVelocity(CVector &velocity, s32 magnitude)
  *
  * @param size  Spark width and height.
  */
-void Bit_SetSparkSize(u32 size)
+void Bit_SetSparkSize(Uint32 size)
 {
     SparkSize = (size << 16) | size;
 }
@@ -1313,7 +1313,7 @@ void Bit_SetSparkSize(u32 size)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void Bit_SetSparkRGB(u8 r, u8 g, u8 b)
+void Bit_SetSparkRGB(Uint8 r, Uint8 g, Uint8 b)
 {
     SparkRGB.r = r;
     SparkRGB.g = g;
@@ -1328,7 +1328,7 @@ void Bit_SetSparkRGB(u8 r, u8 g, u8 b)
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void Bit_SetSparkFadeRGB(u8 r, u8 g, u8 b)
+void Bit_SetSparkFadeRGB(Uint8 r, Uint8 g, Uint8 b)
 {
     SparkFadeRGB.r = r;
     SparkFadeRGB.g = g;
@@ -1347,19 +1347,19 @@ enum { PixelSizeMask = 0xf, SinglePixel = 1 };
  * @param gravity  Vertical acceleration applied each update.
  * @param life  Exclusive upper bound for the randomized lifetime.
  */
-CSpark::CSpark(CVector &pos, s32 vel, s32 gravity, s32 life)
+CSpark::CSpark(CVector &pos, Sint32 vel, Sint32 gravity, Sint32 life)
 {
-    s32 sizeMode = SparkSize & PixelSizeMask;
+    Sint32 sizeMode = SparkSize & PixelSizeMask;
     if (sizeMode == SinglePixel)
     {
         code = BitTile1Code;
-        tag = (sizeof(TILE_1) / sizeof(u32) - 1) << 24;
+        tag = (sizeof(TILE_1) / sizeof(Uint32) - 1) << 24;
         mWidthHeight = SinglePixel;
     }
     else
     {
         code = BitTileCode;
-        tag = (sizeof(TILE) / sizeof(u32) - 1) << 24;
+        tag = (sizeof(TILE) / sizeof(Uint32) - 1) << 24;
         mWidthHeight = SparkSize;
     }
     r0 = SparkRGB.r;
@@ -1372,7 +1372,7 @@ CSpark::CSpark(CVector &pos, s32 vel, s32 gravity, s32 life)
     Bit_CalculateSparkVelocity(mVel, vel);
     mAcc.vy = gravity;
     mFric.Set(3, 3, 3);
-    s32 rndResult = Rnd(life);
+    Sint32 rndResult = Rnd(life);
     mLifetime = rndResult;
     if (SparkSemiTrans)
     {
@@ -1394,10 +1394,10 @@ CSpark::~CSpark()
  */
 void CSpark::Move()
 {
-    s32 x = mPos.vx + mVel.vx;
-    s32 y = mPos.vy + mVel.vy;
-    s32 z = mPos.vz + mVel.vz;
-    s32 floor = mFloorY;
+    Sint32 x = mPos.vx + mVel.vx;
+    Sint32 y = mPos.vy + mVel.vy;
+    Sint32 z = mPos.vz + mVel.vz;
+    Sint32 floor = mFloorY;
     if (floor != 0 && floor < y)
     {
         mPos.vy = floor;
@@ -1469,7 +1469,7 @@ void CSimpleAnim::Move()
  */
 CMotionBlur::CMotionBlur(
     const CVector &pos, CVector &vel, char *pAnimName,
-    s32 initialscale, s32 scaledecay, s32 transdecay)
+    Sint32 initialscale, Sint32 scaledecay, Sint32 transdecay)
 {
     mPos = pos;
     mVel = vel;
@@ -1547,7 +1547,7 @@ void CFrag::Move()
     mVel.vy -= mVel.vy >> mFric.vy;
     mVel.vz -= mVel.vz >> mFric.vz;
 
-    const s8 frame = ++mFrame;
+    const Sint8 frame = ++mFrame;
     if (frame >= mNumFrames)
     {
         mFrame = mNumFrames - 1;
@@ -1598,9 +1598,9 @@ void CRibbonBit::Move()
  * @param scale Initial segment scale.
  * @param semitrans Nonzero to enable semi-transparency on every segment.
  */
-CRibbon::CRibbon(const CVector &pos, s32 numbits, s32 pointsperbit,
-                 char *pMiddleAnimName, char *pEndAnimName, s32 scale,
-                 s32 semitrans)
+CRibbon::CRibbon(const CVector &pos, Sint32 numbits, Sint32 pointsperbit,
+                 char *pMiddleAnimName, char *pEndAnimName, Sint32 scale,
+                 Sint32 semitrans)
 {
     mNumBits = numbits;
     mPointsPerBit = pointsperbit - 1;
@@ -1608,7 +1608,7 @@ CRibbon::CRibbon(const CVector &pos, s32 numbits, s32 pointsperbit,
     mPoints = (CVector *)Mem_New(mNumPoints * sizeof(CVector), 0, 1);
     TotalBitUsage += Mem_GetBlockSize(mPoints) + MemAllocationOverhead;
 
-    for (s32 i = 0; i < mNumPoints; i++)
+    for (Sint32 i = 0; i < mNumPoints; i++)
     {
         mPoints[i] = pos;
     }
@@ -1616,9 +1616,9 @@ CRibbon::CRibbon(const CVector &pos, s32 numbits, s32 pointsperbit,
     mBits = (CRibbonBit **)Mem_New(numbits * sizeof(CRibbonBit *), 0, 1);
     TotalBitUsage += Mem_GetBlockSize(mBits) + MemAllocationOverhead;
 
-    for (s32 i = mNumBits - 1; i >= 0; i--)
+    for (Sint32 i = mNumBits - 1; i >= 0; i--)
     {
-        u16 childScale = scale;
+        Uint16 childScale = scale;
         mBits[i] = new CRibbonBit();
         mBits[i]->mProtected = 1;
         mBits[i]->SetAnim(pMiddleAnimName);
@@ -1637,7 +1637,7 @@ CRibbon::CRibbon(const CVector &pos, s32 numbits, s32 pointsperbit,
  */
 CRibbon::~CRibbon()
 {
-    for (s32 i = 0; i < mNumBits; ++i)
+    for (Sint32 i = 0; i < mNumBits; ++i)
         delete mBits[i];
 
     TotalBitUsage -= Mem_GetBlockSize(mBits) + MemAllocationOverhead;
@@ -1653,10 +1653,10 @@ CRibbon::~CRibbon()
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CRibbon::SetTint(u8 r, u8 g, u8 b)
+void CRibbon::SetTint(Uint8 r, Uint8 g, Uint8 b)
 {
-    s32 i = 0;
-    s32 count = mNumBits;
+    Sint32 i = 0;
+    Sint32 count = mNumBits;
     if (count > 0)
     {
         do
@@ -1673,10 +1673,10 @@ void CRibbon::SetTint(u8 r, u8 g, u8 b)
  *
  * @param Scale  Scale assigned to each child ribbon bit.
  */
-void CRibbon::SetScale(s32 Scale)
+void CRibbon::SetScale(Sint32 Scale)
 {
-    s32 i = 0;
-    s32 count = mNumBits;
+    Sint32 i = 0;
+    Sint32 count = mNumBits;
     if (count > 0)
     {
         do
@@ -1701,8 +1701,8 @@ void CRibbon::SetPos(CVector &pos)
         mCurrent = 0;
 
     mPoints[mCurrent] = pos;
-    s32 p = mCurrent;
-    for (s32 i = mNumBits - 1; i >= 0; i--)
+    Sint32 p = mCurrent;
+    for (Sint32 i = mNumBits - 1; i >= 0; i--)
     {
         mBits[i]->mEndPosB = mPoints[p];
         p -= mPointsPerBit;
@@ -1725,20 +1725,20 @@ void CRibbon::SetPos(CVector &pos)
  * @param b  Blue component (0-255) of the newest segment.
  */
 CSmokeTrail::CSmokeTrail(
-    CVector &pos, s32 numbits, s32 r, s32 g, s32 b)
+    CVector &pos, Sint32 numbits, Sint32 r, Sint32 g, Sint32 b)
     : CRibbon(pos, numbits, 2,
               "Ribbon",
               "Ribbon", 400, 1)
 {
-    s32 count = mNumBits;
-    s32 decr = r / count;
-    s32 decg = g / count;
-    s32 decb = b / count;
+    Sint32 count = mNumBits;
+    Sint32 decr = r / count;
+    Sint32 decg = g / count;
+    Sint32 decb = b / count;
 
-    for (s32 i = 0; i < count; ++i)
+    for (Sint32 i = 0; i < count; ++i)
     {
-        s32 next = i + 1;
-        s32 k = count - next;
+        Sint32 next = i + 1;
+        Sint32 k = count - next;
         mBits[i]->SetTint(r - k * decr, g - k * decg, b - k * decb);
         mBits[i]->SetTransDecay(8);
         count = mNumBits;
@@ -1759,15 +1759,15 @@ CSmokeTrail::~CSmokeTrail()
  */
 void CSmokeTrail::Move()
 {
-    s32 active = mFadeAway;
-    s32 die = 1;
+    Sint32 active = mFadeAway;
+    Sint32 die = 1;
     if (active != 0)
     {
-        s32 count = mNumBits;
-        for (s32 i = 0; i < count; i++)
+        Sint32 count = mNumBits;
+        for (Sint32 i = 0; i < count; i++)
         {
             CRibbonBit *child = mBits[i];
-            s32 result = child->Fade(0);
+            Sint32 result = child->Fade(0);
             if (result == 0)
             {
                 die = 0;
@@ -1797,17 +1797,17 @@ void CSmokeTrail::Move()
  * @param dz  Largest Z offset of a corner from Pos, in whole world units.
  */
 CGlassBit::CGlassBit(
-    const CVector &Pos, const CVector &Vel, s32 GroundY,
-    u8 r, u8 g, u8 b, s32 dx, s32 dy, s32 dz)
+    const CVector &Pos, const CVector &Vel, Sint32 GroundY,
+    Uint8 r, Uint8 g, Uint8 b, Sint32 dx, Sint32 dy, Sint32 dz)
 {
     AttachTo(&GlassList);
-    s32 u = dx * 2 + 1;
-    s32 v = dy * 2 + 1;
-    s32 w = dz * 2 + 1;
+    Sint32 u = dx * 2 + 1;
+    Sint32 v = dy * 2 + 1;
+    Sint32 w = dz * 2 + 1;
 
     mPos = Pos;
 
-    s32 rnd = Rnd(u);
+    Sint32 rnd = Rnd(u);
     mPosA.vx = Pos.vx + (rnd - dx) * ONE;
     rnd = Rnd(v);
     mPosA.vy = Pos.vy + (rnd - dy) * ONE;
@@ -1853,9 +1853,9 @@ CGlassBit::~CGlassBit()
  */
 void CGlassBit::Move()
 {
-    s32 vx = mVel.vx;
-    s32 vy = mVel.vy;
-    s32 vz = mVel.vz;
+    Sint32 vx = mVel.vx;
+    Sint32 vy = mVel.vy;
+    Sint32 vz = mVel.vz;
 
     mPosA.vx += vx;
     mPosA.vy += vy;
@@ -1962,16 +1962,16 @@ void Bit_Move(void)
 }
 
 /** Return the polygon cursor in bytes for packet capacity checks. */
-static inline u8 *PolyBytes()
+static inline Uint8 *PolyBytes()
 {
-    return (u8 *)pPoly;
+    return (Uint8 *)pPoly;
 }
 
 /** Commit or rewind the polygon cursor at a whole-packet boundary. */
 template<class Packet>
 static inline void SetPrimitiveCursor(Packet *next)
 {
-    pPoly = (u32 *)next;
+    pPoly = (Uint32 *)next;
 }
 
 /** View uninitialized packet storage at the current cursor or after a preceding packet. */
@@ -1990,7 +1990,7 @@ static inline Effect *NextBitInList(const Effect *bit)
 
 /** Display lists reuse the scratchpad for their working buffers. */
 template<class Entry>
-static inline Entry *BitScratch(u32 wordOffset = 0)
+static inline Entry *BitScratch(Uint32 wordOffset = 0)
 {
     return (Entry *)getScratchAddr(wordOffset);
 }
@@ -2000,25 +2000,25 @@ template<class Packet>
 static inline void BeginBitPrimitive(Packet *packet)
 {
     new (packet) Packet;
-    packet->tag = (sizeof(Packet) / sizeof(u32) - 1) << 24;
+    packet->tag = (sizeof(Packet) / sizeof(Uint32) - 1) << 24;
 }
 
 /** Write the first vertex's RGB and command as a single GPU colour word. */
 template<class Packet>
-static inline void WriteBitColor(Packet *packet, u32 color)
+static inline void WriteBitColor(Packet *packet, Uint32 color)
 {
     memcpy(&packet->r0, &color, sizeof(P_CODE));
 }
 
 /** Set both colours along the inner edge of a glow quad. */
-static inline void WriteInnerGlowEdge(POLY_G4 *poly, u32 color)
+static inline void WriteInnerGlowEdge(POLY_G4 *poly, Uint32 color)
 {
     memcpy(&poly->r2, &color, sizeof(P_CODE));
     memcpy(&poly->r3, &poly->r2, sizeof(P_CODE));
 }
 
 /** Fade RGB without disturbing the command or padding byte. */
-static inline void FadeGlowColor(u8 &red, u8 &green, u8 &blue, s32 fade)
+static inline void FadeGlowColor(Uint8 &red, Uint8 &green, Uint8 &blue, Sint32 fade)
 {
     red = red * fade >> 8;
     green = green * fade >> 8;
@@ -2026,17 +2026,17 @@ static inline void FadeGlowColor(u8 &red, u8 &green, u8 &blue, s32 fade)
 }
 
 /** The starting colour follows the start position and includes the line command. */
-static inline u32 ReadStartColor(const CGPolyLine *line)
+static inline Uint32 ReadStartColor(const CGPolyLine *line)
 {
-    u32 color;
+    Uint32 color;
     memcpy(&color, &line->mStartR, sizeof(color));
     return color;
 }
 
 /** Keep the command byte when an endpoint becomes the next segment's start. */
-static inline u32 ReadSegmentColor(const SLineSeg *segment)
+static inline Uint32 ReadSegmentColor(const SLineSeg *segment)
 {
-    u32 color;
+    Uint32 color;
     memcpy(&color, &segment->r, sizeof(color));
     return color;
 }
@@ -2053,8 +2053,8 @@ static inline void SetPixelHeader(Tile *tile, const CPixel *pixel)
 /** Copy the saved texture-page command into a new packet. */
 static inline void SetBitTexturePage(DR_TPAGE *packet)
 {
-    u32 a = StoredTPagePrim.tag;
-    u32 b = StoredTPagePrim.code[0];
+    Uint32 a = StoredTPagePrim.tag;
+    Uint32 b = StoredTPagePrim.code[0];
     new (packet) DR_TPAGE;
     packet->tag = a;
     packet->code[0] = b;
@@ -2062,7 +2062,7 @@ static inline void SetBitTexturePage(DR_TPAGE *packet)
 
 /** Keep both endpoints in packed XY format for flat and Gouraud lines. */
 template<class Line>
-static inline void WriteLinePositions(Line *line, const u32 &a, const u32 &b)
+static inline void WriteLinePositions(Line *line, const Uint32 &a, const Uint32 &b)
 {
     memcpy(&line->x0, &a, sizeof(a));
     memcpy(&line->x1, &b, sizeof(b));
@@ -2072,13 +2072,13 @@ static inline void WriteLinePositions(Line *line, const u32 &a, const u32 &b)
 template<class Bit>
 static inline void SetQuadHeader(POLY_FT4 *packet, const Bit *bit)
 {
-    packet->tag = (sizeof(POLY_FT4) / sizeof(u32) - 1) << 24;
+    packet->tag = (sizeof(POLY_FT4) / sizeof(Uint32) - 1) << 24;
     WriteBitColor(packet, bit->mCodeBGR);
 }
 
 /** Fill the three projected vertices of a chunk face. */
-static inline void WriteChunkPositions(POLY_FT3 *packet, const u32 &a,
-                                       const u32 &b, const u32 &c)
+static inline void WriteChunkPositions(POLY_FT3 *packet, const Uint32 &a,
+                                       const Uint32 &b, const Uint32 &c)
 {
     memcpy(&packet->x0, &a, sizeof(a));
     memcpy(&packet->x1, &b, sizeof(b));
@@ -2104,10 +2104,10 @@ static inline void InsetQuadUV(POLY_FT4 *packet)
 
 /** Prepend one visible face to its depth bucket and advance the packet cursor. */
 static inline void SubmitChunkFace(
-    u32 *bucket, POLY_FT3 *&packet, const CChunkBit *chunk, const u32 &bgr,
-    const u32 &a, const u32 &b, const u32 &c)
+    Uint32 *bucket, POLY_FT3 *&packet, const CChunkBit *chunk, const Uint32 &bgr,
+    const Uint32 &a, const Uint32 &b, const Uint32 &c)
 {
-    const u32 texturedTriangle = BitFT3Code << 24;
+    const Uint32 texturedTriangle = BitFT3Code << 24;
     BeginBitPrimitive(packet);
     WriteBitColor(packet, bgr | texturedTriangle);
     SetChunkTexture(packet, chunk);
@@ -2120,7 +2120,7 @@ static inline void SubmitChunkFace(
 }
 
 /** One vertical pixel in a packed GPU position. Use unsigned arithmetic for negative offsets. */
-static const u32 PackedYUnit = 1 << 16;
+static const Uint32 PackedYUnit = 1 << 16;
 
 /** Projected scale uses 7 fractional bits. Post-scale and rotation use 12. */
 enum {
@@ -2132,14 +2132,14 @@ enum {
  * Add both projected offsets to the packed screen origin. Each product
  * carries seven bits from scale and twelve from the rotation table.
  */
-static inline u32 FlatBitCorner(u32 origin, u32 projectedX, u32 projectedY)
+static inline Uint32 FlatBitCorner(Uint32 origin, Uint32 projectedX, Uint32 projectedY)
 {
-    const u32 divisor = FlatScaleOne * ONE;
+    const Uint32 divisor = FlatScaleOne * ONE;
     return origin + projectedX / divisor + (projectedY / divisor) * PackedYUnit;
 }
 
 /** Read the signed X coordinate from the low half of a projected position. */
-static inline s16 ScreenX(s32 xy)
+static inline Sint16 ScreenX(Sint32 xy)
 {
     return xy;
 }
@@ -2153,7 +2153,7 @@ void Bit_Display(void)
 {
     // The SDK packs the semi-transparency mode into texture-page bits 5 and 6.
     enum { BlendMask = getTPage(0, 3, 0, 0) };
-    const u8 semiTransparentTriangle = BitF3Code | BitSemiTransparentFlag;
+    const Uint8 semiTransparentTriangle = BitF3Code | BitSemiTransparentFlag;
     // Glow vertices can extend 100 pixels beyond each edge of the display.
     enum {
         GlowMargin = 100,
@@ -2170,7 +2170,7 @@ void Bit_Display(void)
 
     CVector Temp;
     CVector camera_pos;
-    s32 GTEZedLimit;
+    Sint32 GTEZedLimit;
     CSpecialDisplay *pSpecial;
     CGlow *pGlow;
     CGPolyLine *pGPolyLine;
@@ -2201,32 +2201,32 @@ void Bit_Display(void)
          pGlow != 0;
          pGlow = NextBitInList(pGlow))
     {
-        u32 y0x0;
+        Uint32 y0x0;
         VECTOR RotCoords;
         CVector Centre = (pGlow->mPos >> PositionFractionBits) - camera_pos;
         gte_ldlv0(&Centre);
         gte_rtps();
 
         DR_TPAGE *ptpage = NextBitPrimitive<DR_TPAGE>();
-        u8 *newppoly = PolyBytes() + sizeof(*ptpage);
+        Uint8 *newppoly = PolyBytes() + sizeof(*ptpage);
         if (PolyBufferEnd < newppoly)
             return;
         SetPrimitiveCursor(newppoly);
         SetBitTexturePage(ptpage);
 
-        s32 n = pGlow->mNumSections;
-        s32 Step = pGlow->mStepAngle;
-        s32 Ang = pGlow->mAngle;
+        Sint32 n = pGlow->mNumSections;
+        Sint32 Step = pGlow->mStepAngle;
+        Sint32 Ang = pGlow->mAngle;
         SSection *pSection = pGlow->mpSections;
-        s16 CentreX;
-        s16 CentreY;
+        Sint16 CentreX;
+        Sint16 CentreY;
         gte_stlvnl(&RotCoords);
         // Zero depth passes this test. The PS1 returns a quotient on division
         // by zero, although the same operation is undefined in portable C++.
         if (RotCoords.vz < 0 || RotCoords.vz > GlowMaxDepth)
             continue;
 
-        s32 RGBFade = 0;
+        Sint32 RGBFade = 0;
         if (RotCoords.vz < GlowFadeDepth)
             RGBFade = (RotCoords.vz * UCHAR_MAX) / GlowFadeDepth + 1;
 
@@ -2257,18 +2257,18 @@ void Bit_Display(void)
             CentreY == GteScreenMin || CentreY == GteScreenMax)
             continue;
 
-        u32 *OTPos = &pDoubleBuffer->ViewportOT[Db_DepthIndex(RotCoords.vz)];
+        Uint32 *OTPos = &pDoubleBuffer->ViewportOT[Db_DepthIndex(RotCoords.vz)];
         // Each radial buffer holds the inner vertex and one vertex per fringe.
         DVECTOR *pBufA = BitScratch<DVECTOR>();
         DVECTOR *pBufB = BitScratch<DVECTOR>(1) + pGlow->mNumFringes;
         // The last section provides the starting edge for section zero.
-        const s32 startRadius =
+        const Sint32 startRadius =
             pSection[n - 1].Radius * GlowProjection / RotCoords.vz;
-        s32 RadA;
-        s32 MSin = SinCosTable[Ang & SinCosAngleMask].Sin * GlowHorizontalScale / GlowScaleOne;
-        s32 MCos = SinCosTable[Ang & SinCosAngleMask].Cos;
-        s32 x = CentreX + startRadius * MSin / ONE;
-        s32 y = CentreY - startRadius * MCos / ONE;
+        Sint32 RadA;
+        Sint32 MSin = SinCosTable[Ang & SinCosAngleMask].Sin * GlowHorizontalScale / GlowScaleOne;
+        Sint32 MCos = SinCosTable[Ang & SinCosAngleMask].Cos;
+        Sint32 x = CentreX + startRadius * MSin / ONE;
+        Sint32 y = CentreY - startRadius * MCos / ONE;
         if (x > GlowRight)
             x = GlowRight;
         if (x < -GlowMargin)
@@ -2280,9 +2280,9 @@ void Bit_Display(void)
         pBufA[0].vx = x;
         pBufA[0].vy = y;
 
-        s32 Rad = pSection[n - 1].Radius;
+        Sint32 Rad = pSection[n - 1].Radius;
         SFringeQuad *pFringe = pGlow->mpFringes + n - 1;
-        for (s32 f = 0; f < pGlow->mNumFringes; ++f)
+        for (Sint32 f = 0; f < pGlow->mNumFringes; ++f)
         {
             Rad += pFringe->Width;
             RadA = (Rad * GlowProjection) / RotCoords.vz;
@@ -2302,9 +2302,9 @@ void Bit_Display(void)
         }
 
         Ang += Step;
-        for (s32 i = 0; i < n; ++i)
+        for (Sint32 i = 0; i < n; ++i)
         {
-            s32 DoDisplay = (pGlow->mMask >> i) & 1;
+            Sint32 DoDisplay = (pGlow->mMask >> i) & 1;
             if (i == n - 1)
                 Ang = pGlow->mAngle;
 
@@ -2325,13 +2325,13 @@ void Bit_Display(void)
             pBufB[0].vx = x;
             pBufB[0].vy = y;
 
-            u32 b = pGlow->mSkipTriangles;
+            Uint32 b = pGlow->mSkipTriangles;
             if (!b)
             {
                 if (DoDisplay)
                 {
                     POLY_G3 *aGou = NextBitPrimitive<POLY_G3>();
-                    u8 *newppoly = PolyBytes() + sizeof(*aGou);
+                    Uint8 *newppoly = PolyBytes() + sizeof(*aGou);
                     if (PolyBufferEnd < newppoly)
                         return;
                     SetPrimitiveCursor(newppoly);
@@ -2356,7 +2356,7 @@ void Bit_Display(void)
 
             Rad = pSection->Radius;
             pFringe = pGlow->mpFringes + i;
-            for (s32 f = 0; f < pGlow->mNumFringes; ++f)
+            for (Sint32 f = 0; f < pGlow->mNumFringes; ++f)
             {
                 Rad += pFringe->Width;
                 RadA = (Rad * GlowProjection) / RotCoords.vz;
@@ -2376,18 +2376,18 @@ void Bit_Display(void)
                 if (DoDisplay)
                 {
                     POLY_G4 *aGou = NextBitPrimitive<POLY_G4>();
-                    u8 *newppoly = PolyBytes() + sizeof(*aGou);
+                    Uint8 *newppoly = PolyBytes() + sizeof(*aGou);
                     if (PolyBufferEnd < newppoly)
                         return;
                     SetPrimitiveCursor(newppoly);
                     BeginBitPrimitive(aGou);
                     // Both vertices on each edge share the complete colour word.
-                    u32 CodeBGR = pFringe->CodeBGR;
+                    Uint32 CodeBGR = pFringe->CodeBGR;
                     WriteBitColor(aGou, CodeBGR);
                     memcpy(&aGou->r1, &aGou->r0, sizeof(P_CODE));
                     if (f != 0)
                     {
-                        u32 PadBGR = (pFringe - n)->CodeBGR;
+                        Uint32 PadBGR = (pFringe - n)->CodeBGR;
                         WriteInnerGlowEdge(aGou, PadBGR);
                     }
                     else
@@ -2429,7 +2429,7 @@ void Bit_Display(void)
          pGPolyLine != 0;
          pGPolyLine = NextBitInList(pGPolyLine))
     {
-        u32 LastBGR;
+        Uint32 LastBGR;
         SLineSeg *pSeg;
 
         LastBGR = ReadStartColor(pGPolyLine);
@@ -2438,17 +2438,17 @@ void Bit_Display(void)
         clip_buffer->Input[0].vz = pGPolyLine->mStart.vz;
         pSeg = pGPolyLine->mSegs;
 
-        for (s32 i = 0; i < pGPolyLine->mNumSegs; ++pSeg, ++i)
+        for (Sint32 i = 0; i < pGPolyLine->mNumSegs; ++pSeg, ++i)
         {
-            u32 NewBGR = ReadSegmentColor(pSeg);
+            Uint32 NewBGR = ReadSegmentColor(pSeg);
             clip_buffer->Input[1].vx = pSeg->End.vx;
             clip_buffer->Input[1].vy = pSeg->End.vy;
             clip_buffer->Input[1].vz = pSeg->End.vz;
-            s32 sort = M3dAsm_ClipLine(clip_buffer);
+            Sint32 sort = M3dAsm_ClipLine(clip_buffer);
             if (sort >= 0)
             {
                 DR_TPAGE *ptpage = NextBitPrimitive<DR_TPAGE>();
-                u8 *newppoly = PolyBytes() + sizeof(*ptpage);
+                Uint8 *newppoly = PolyBytes() + sizeof(*ptpage);
                 LINE_G2 *aline = NextBitPrimitive<LINE_G2>(newppoly);
                 newppoly += sizeof(*aline);
                 if (PolyBufferEnd < newppoly)
@@ -2459,7 +2459,7 @@ void Bit_Display(void)
                 WriteBitColor(aline, LastBGR);
                 memcpy(&aline->r1, &NewBGR, sizeof(P_CODE));
 
-                u32 *otpos;
+                Uint32 *otpos;
                 if (pGPolyLine->mForcedPriority != 0)
                     otpos = pDoubleBuffer->ViewportOT +
                             pGPolyLine->mForcedPriority;
@@ -2490,17 +2490,17 @@ void Bit_Display(void)
         clip_buffer->Input[0].vz = pPolyLine->mStart.vz;
         SLineSeg *pSeg = pPolyLine->mSegs;
 
-        for (s32 i = 0; i < pPolyLine->mNumSegs; ++pSeg, ++i)
+        for (Sint32 i = 0; i < pPolyLine->mNumSegs; ++pSeg, ++i)
         {
-            u32 CodeBGR = ReadSegmentColor(pSeg);
+            Uint32 CodeBGR = ReadSegmentColor(pSeg);
             clip_buffer->Input[1].vx = pSeg->End.vx;
             clip_buffer->Input[1].vy = pSeg->End.vy;
             clip_buffer->Input[1].vz = pSeg->End.vz;
-            s32 sort = M3dAsm_ClipLine(clip_buffer);
+            Sint32 sort = M3dAsm_ClipLine(clip_buffer);
             if (sort >= 0)
             {
                 DR_TPAGE *ptpage = NextBitPrimitive<DR_TPAGE>();
-                u8 *newppoly = PolyBytes() + sizeof(*ptpage);
+                Uint8 *newppoly = PolyBytes() + sizeof(*ptpage);
                 LINE_F2 *aline = NextBitPrimitive<LINE_F2>(newppoly);
                 newppoly += sizeof(*aline);
                 if (PolyBufferEnd < newppoly)
@@ -2510,7 +2510,7 @@ void Bit_Display(void)
                 BeginBitPrimitive(aline);
                 WriteBitColor(aline, CodeBGR);
 
-                u32 *otpos;
+                Uint32 *otpos;
                 if (pPolyLine->mForcedPriority != 0)
                     otpos = pDoubleBuffer->ViewportOT + pPolyLine->mForcedPriority;
                 else
@@ -2535,24 +2535,24 @@ void Bit_Display(void)
          pFlatBit = NextBitInList(pFlatBit))
     {
         long zed;
-        u32 y0x0;
+        Uint32 y0x0;
         POLY_FT4 *apoly;
-        u8 *newppoly;
-        u32 Scale;
+        Uint8 *newppoly;
+        Uint32 Scale;
         const Texture *stored;
-        u32 foo1;
-        u32 foo2;
-        u32 foo3;
-        u16 foo4;
-        s16 Angle;
-        u32 *ptr;
-        u8 Flipped;
-        s32 OffX;
-        s32 OffY;
-        u32 Width;
-        u32 Height;
-        u32 x_post_scale;
-        u32 y_post_scale;
+        Uint32 foo1;
+        Uint32 foo2;
+        Uint32 foo3;
+        Uint16 foo4;
+        Sint16 Angle;
+        Uint32 *ptr;
+        Uint8 Flipped;
+        Sint32 OffX;
+        Sint32 OffY;
+        Uint32 Width;
+        Uint32 Height;
+        Uint32 x_post_scale;
+        Uint32 y_post_scale;
 
         Temp.vx = (pFlatBit->mPos.vx >> PositionFractionBits) - camera_pos.vx;
         Temp.vy = (pFlatBit->mPos.vy >> PositionFractionBits) - camera_pos.vy;
@@ -2588,12 +2588,12 @@ void Bit_Display(void)
 
         gte_stsxy(&y0x0);
         stored = pFlatBit->mpPSXFrame->pTexture;
-        u32 textureUV0;
+        Uint32 textureUV0;
         ReadQuadTextureWords(stored, textureUV0, foo2, foo3);
         foo4 = ReadLastTextureUV(stored);
 
         // A zero CLUT keeps the palette supplied by the texture.
-        if (const u32 clut = pFlatBit->mCLUT)
+        if (const Uint32 clut = pFlatBit->mCLUT)
         {
             foo1 = (textureUV0 & USHRT_MAX) | (clut << 16);
             memcpy(&apoly->u0, &foo1, sizeof(foo1));
@@ -2626,14 +2626,14 @@ void Bit_Display(void)
         // Both paths calculate the post-scales, but only the rotated quad uses them.
         x_post_scale = pFlatBit->mPostScale & USHRT_MAX;
         y_post_scale = pFlatBit->mPostScale >> 16;
-        const u32 projectedScaleX = Scale * x_post_scale;
-        const u32 projectedScaleY = Scale * y_post_scale;
+        const Uint32 projectedScaleX = Scale * x_post_scale;
+        const Uint32 projectedScaleY = Scale * y_post_scale;
         if (Angle == 0)
         {
             // Keep the signed 16-bit X displacement. Y wraps in the high halfword.
-            s32 X1 = (Scale * OffX) << (16 - FlatScaleShift);
+            Sint32 X1 = (Scale * OffX) << (16 - FlatScaleShift);
             X1 >>= 16;
-            s32 Y1 = Scale * OffY / FlatScaleOne;
+            Sint32 Y1 = Scale * OffY / FlatScaleOne;
             // Add the packed offset as one word, including any carry out of X.
             y0x0 += Y1 * PackedYUnit + X1;
             Width = Scale * Width / FlatScaleOne;
@@ -2661,19 +2661,19 @@ void Bit_Display(void)
         }
         else
         {
-            s32 sin = SinCosTable[Angle & SinCosAngleMask].Sin;
-            s32 cos = SinCosTable[Angle & SinCosAngleMask].Cos;
-            s32 xsin = OffX * sin;
-            s32 ysin = OffY * sin;
-            s32 xcos = OffX * cos;
-            s32 ycos = OffY * cos;
+            Sint32 sin = SinCosTable[Angle & SinCosAngleMask].Sin;
+            Sint32 cos = SinCosTable[Angle & SinCosAngleMask].Cos;
+            Sint32 xsin = OffX * sin;
+            Sint32 ysin = OffY * sin;
+            Sint32 xcos = OffX * cos;
+            Sint32 ycos = OffY * cos;
             // The unsigned frame bytes promote to int before multiplying by sin or cos.
-            s32 xwsin = xsin + frame.Width * sin;
-            s32 yhsin = ysin + frame.Height * sin;
-            s32 xwcos = xcos + frame.Width * cos;
-            s32 yhcos = ycos + frame.Height * cos;
-            u32 x_scale = projectedScaleX / ONE;
-            u32 y_scale = projectedScaleY / ONE;
+            Sint32 xwsin = xsin + frame.Width * sin;
+            Sint32 yhsin = ysin + frame.Height * sin;
+            Sint32 xwcos = xcos + frame.Width * cos;
+            Sint32 yhcos = ycos + frame.Height * cos;
+            Uint32 x_scale = projectedScaleX / ONE;
+            Uint32 y_scale = projectedScaleY / ONE;
 
             if (!Flipped)
             {
@@ -2719,7 +2719,7 @@ void Bit_Display(void)
         long zed;
         POLY_F3 *aGou;
         DR_TPAGE *ptpage;
-        u8 *newppoly;
+        Uint8 *newppoly;
 
         STemp.vx = (pGlass->mPosA.vx >> PositionFractionBits) - camera_pos.vx;
         STemp.vy = (pGlass->mPosA.vy >> PositionFractionBits) - camera_pos.vy;
@@ -2754,7 +2754,7 @@ void Bit_Display(void)
         gte_stsxy3(&aGou->x0, &aGou->x1, &aGou->x2);
         gte_stlvnl2(&zed);
 
-        u32 *OTPos = &pDoubleBuffer->ViewportOT[Db_DepthIndex(zed)];
+        Uint32 *OTPos = &pDoubleBuffer->ViewportOT[Db_DepthIndex(zed)];
         addPrim(OTPos, aGou);
         addPrim(OTPos, ptpage);
     }
@@ -2763,8 +2763,8 @@ void Bit_Display(void)
          pGLine != 0;
          pGLine = NextBitInList(pGLine))
     {
-        u32 y0x01;
-        u32 y0x02;
+        Uint32 y0x01;
+        Uint32 y0x02;
         long zed;
         long zed2;
 
@@ -2786,7 +2786,7 @@ void Bit_Display(void)
             {
                 gte_stsxy(&y0x02);
                 LINE_G2 *aline = NextBitPrimitive<LINE_G2>();
-                u8 *newppoly = PolyBytes() + sizeof(*aline);
+                Uint8 *newppoly = PolyBytes() + sizeof(*aline);
                 if (PolyBufferEnd < newppoly)
                     return;
                 SetPrimitiveCursor(newppoly);
@@ -2812,7 +2812,7 @@ void Bit_Display(void)
         long MaxZed;
         const Texture *stored;
         POLY_FT4 *apoly;
-        u8 *newppoly;
+        Uint8 *newppoly;
 
         if (pQuad->mpTexture == 0)
             continue;
@@ -2899,15 +2899,15 @@ void Bit_Display(void)
         long ZedC;
         long ZedD;
         long MaxZed = -1;
-        u32 y0x0A;
-        u32 y0x0B;
-        u32 y0x0C;
-        u32 y0x0D;
+        Uint32 y0x0A;
+        Uint32 y0x0B;
+        Uint32 y0x0C;
+        Uint32 y0x0D;
         POLY_FT3 *aft3poly;
         DR_TWIN *pWinOff;
         DR_TWIN *pWinOn;
-        u8 *newppoly;
-        u32 *pOTPos;
+        Uint8 *newppoly;
+        Uint32 *pOTPos;
 
         // Reserve room for both texture windows and all four triangular faces.
         newppoly = PolyBytes() + 2 * sizeof(DR_TWIN) + 4 * sizeof(POLY_FT3);
@@ -3036,7 +3036,7 @@ void Bit_Display(void)
         if ((pPixel->mWidthHeight & PixelSizeMask) == SinglePixel)
         {
             TILE_1 *atile = NextBitPrimitive<TILE_1>();
-            u8 *newppoly = PolyBytes() + sizeof(*atile);
+            Uint8 *newppoly = PolyBytes() + sizeof(*atile);
             if (PolyBufferEnd < newppoly)
                 return;
             SetPrimitiveCursor(newppoly);
@@ -3056,7 +3056,7 @@ void Bit_Display(void)
         else
         {
             TILE *atile = NextBitPrimitive<TILE>();
-            u8 *newppoly = PolyBytes() + sizeof(*atile);
+            Uint8 *newppoly = PolyBytes() + sizeof(*atile);
             if (PolyBufferEnd < newppoly)
                 return;
             SetPrimitiveCursor(newppoly);
@@ -3076,17 +3076,17 @@ void Bit_Display(void)
         }
     }
 
-    s32 Loop1x = 0;
-    s32 Loop1y = 0;
-    s32 Loop2x = 0;
-    s32 Loop2y = 0;
-    s32 StoredA1x = 0;
-    s32 StoredA1y = 0;
-    s32 StoredA2x = 0;
-    s32 StoredA2y = 0;
-    s32 StoredAx = 0;
-    s32 StoredAy = 0;
-    s32 Broken = 0;
+    Sint32 Loop1x = 0;
+    Sint32 Loop1y = 0;
+    Sint32 Loop2x = 0;
+    Sint32 Loop2y = 0;
+    Sint32 StoredA1x = 0;
+    Sint32 StoredA1y = 0;
+    Sint32 StoredA2x = 0;
+    Sint32 StoredA2y = 0;
+    Sint32 StoredAx = 0;
+    Sint32 StoredAy = 0;
+    Sint32 Broken = 0;
     CLinked2EndedBit *pLinked2EndedBit;
     for (pLinked2EndedBit = Linked2EndedBitList;
          pLinked2EndedBit != 0;
@@ -3094,28 +3094,28 @@ void Bit_Display(void)
     {
         const Texture *stored;
         long zed;
-        u32 Width;
-        s32 dA;
-        s32 Ax;
-        s32 Ay;
-        s32 NeedToTransformA;
+        Uint32 Width;
+        Sint32 dA;
+        Sint32 Ax;
+        Sint32 Ay;
+        Sint32 NeedToTransformA;
         POLY_FT4 *apoly;
-        u8 *newppoly;
-        s32 By0x0;
-        s32 Bx;
-        s32 By;
-        s32 dB;
-        s32 A1x;
-        s32 A1y;
-        s32 A2x;
-        s32 A2y;
-        s32 B1x;
-        s32 B1y;
-        s32 B2x;
-        s32 B2y;
-        s32 dy;
-        s32 dx;
-        s32 d;
+        Uint8 *newppoly;
+        Sint32 By0x0;
+        Sint32 Bx;
+        Sint32 By;
+        Sint32 dB;
+        Sint32 A1x;
+        Sint32 A1y;
+        Sint32 A2x;
+        Sint32 A2y;
+        Sint32 B1x;
+        Sint32 B1y;
+        Sint32 B2x;
+        Sint32 B2y;
+        Sint32 dy;
+        Sint32 dx;
+        Sint32 d;
 
         NeedToTransformA =
             ((pLinked2EndedBit->mBitFlags & CLinked2EndedBit::StartRibbonLoop) != 0) || Broken;
@@ -3123,7 +3123,7 @@ void Bit_Display(void)
         if (NeedToTransformA)
         {
             Temp = (pLinked2EndedBit->mEndPosA >> PositionFractionBits) - camera_pos;
-            s32 Ay0x0;
+            Sint32 Ay0x0;
             gte_ldlv0(&Temp);
             gte_rtps();
             stored = pLinked2EndedBit->mpPSXFrame->pTexture;
@@ -3191,8 +3191,8 @@ void Bit_Display(void)
 
         if (NeedToTransformA)
         {
-            s32 dydA = dy * dA;
-            s32 dxdA = dx * dA;
+            Sint32 dydA = dy * dA;
+            Sint32 dxdA = dx * dA;
             dydA /= d;
             dxdA /= d;
             A1x = Ax + dydA;
@@ -3225,8 +3225,8 @@ void Bit_Display(void)
         }
         else
         {
-            s32 dydB = dy * dB;
-            s32 dxdB = dx * dB;
+            Sint32 dydB = dy * dB;
+            Sint32 dxdB = dx * dB;
             dydB /= d;
             dxdB /= d;
             B1x = Bx + dydB;
@@ -3303,8 +3303,8 @@ CGouraudRibbon::~CGouraudRibbon()
 }
 
 /** A unit normal has six fractional bits on both ribbon types. */
-static const s32 RibbonNormalShift = 6;
-static const s32 RibbonNormalOne = 1 << RibbonNormalShift;
+static const Sint32 RibbonNormalShift = 6;
+static const Sint32 RibbonNormalOne = 1 << RibbonNormalShift;
 
 /**
  * Derive the normalized screen-space normal of the segment between two
@@ -3316,18 +3316,18 @@ static const s32 RibbonNormalOne = 1 << RibbonNormalShift;
  * @param UnitY Receives the normalized vertical component.
  * @param ClosenessLimit Minimum approximate segment length required for normalization.
  */
-static void CalcScreenNormal(SCalcBuffer *pBuf, s32 &UnitX, s32 &UnitY, s32 ClosenessLimit)
+static void CalcScreenNormal(SCalcBuffer *pBuf, Sint32 &UnitX, Sint32 &UnitY, Sint32 ClosenessLimit)
 {
     if (pBuf->Bad == 0 && pBuf[1].Bad == 0)
     {
-        s32 xa = ScreenX(pBuf[0].Pos);
-        s32 ya = pBuf[0].Pos >> 16;
-        s32 xb = ScreenX(pBuf[1].Pos);
-        s32 yb = pBuf[1].Pos >> 16;
+        Sint32 xa = ScreenX(pBuf[0].Pos);
+        Sint32 ya = pBuf[0].Pos >> 16;
+        Sint32 xb = ScreenX(pBuf[1].Pos);
+        Sint32 yb = pBuf[1].Pos >> 16;
         // Measure the segment at 320 pixels wide, then scale the normal back.
-        const s32 referenceWidth = 320;
-        s32 dx = xb - xa;
-        s32 dy = yb - ya;
+        const Sint32 referenceWidth = 320;
+        Sint32 dx = xb - xa;
+        Sint32 dy = yb - ya;
         dx = dx * referenceWidth / DbScreenWidth;
         UnitX = dy;
         UnitY = -dx;
@@ -3339,7 +3339,7 @@ static void CalcScreenNormal(SCalcBuffer *pBuf, s32 &UnitX, s32 &UnitY, s32 Clos
         {
             dy = -dy;
         }
-        s32 l;
+        Sint32 l;
         if (dy < dx)
         {
             l = dx + dy / 2;
@@ -3361,8 +3361,8 @@ static void CalcScreenNormal(SCalcBuffer *pBuf, s32 &UnitX, s32 &UnitY, s32 Clos
 }
 
 /** Copy a screen coordinate pair into the selected vertex. */
-template<s32 vertex, class Packet>
-static inline void WriteRibbonXY(Packet *packet, s32 xy)
+template<Sint32 vertex, class Packet>
+static inline void WriteRibbonXY(Packet *packet, Sint32 xy)
 {
     switch (vertex)
     {
@@ -3374,8 +3374,8 @@ static inline void WriteRibbonXY(Packet *packet, s32 xy)
 }
 
 /** Copy a complete RGB word, including the command or padding byte. */
-template<s32 vertex, class Packet>
-static inline void WriteRibbonColor(Packet *packet, u32 color)
+template<Sint32 vertex, class Packet>
+static inline void WriteRibbonColor(Packet *packet, Uint32 color)
 {
     switch (vertex)
     {
@@ -3394,9 +3394,9 @@ enum ERibbonColor { RibbonMain, RibbonEdge };
  * padding after blue. The first vertex receives its command separately.
  */
 template<ERibbonColor band>
-static inline u32 RibbonColor(const SRibbonPoint *point)
+static inline Uint32 RibbonColor(const SRibbonPoint *point)
 {
-    u32 color;
+    Uint32 color;
     memcpy(&color, band == RibbonEdge ? &point->rB : &point->r, sizeof(color));
     return color;
 }
@@ -3410,20 +3410,20 @@ void CGouraudRibbon::Display()
 {
     SRibbonPoint *pPoint;
     SCalcBuffer *pBuf;
-    s32 LastNormalX;
-    s32 LastNormalY;
+    Sint32 LastNormalX;
+    Sint32 LastNormalY;
     SCalcBuffer *pLastBuf;
     SRibbonPoint *pLastPoint;
-    s32 x;
-    s32 y;
-    s32 dx;
-    s32 dy;
-    s32 LastTop;
-    s32 LastBottom;
+    Sint32 x;
+    Sint32 y;
+    Sint32 dx;
+    Sint32 dy;
+    Sint32 LastTop;
+    Sint32 LastBottom;
 
     pBuf = BitScratch<SCalcBuffer>();
     {
-        s32 i;
+        Sint32 i;
         pPoint = mpPoints;
         for (i = 0; i < mNumPoints; pBuf++, pPoint++, i++)
         {
@@ -3447,12 +3447,12 @@ void CGouraudRibbon::Display()
     pBuf->NormalY = LastNormalY;
 
     {
-        s32 i = 1;
+        Sint32 i = 1;
         pBuf = BitScratch<SCalcBuffer>() + 1;
         while (i < mNumPoints - 1)
         {
-            s32 TempX;
-            s32 TempY;
+            Sint32 TempX;
+            Sint32 TempY;
             CalcScreenNormal(pBuf, TempX, TempY, 2);
             pBuf->NormalX = (TempX + LastNormalX) / 2;
             pBuf->NormalY = (TempY + LastNormalY) / 2;
@@ -3478,10 +3478,10 @@ void CGouraudRibbon::Display()
     pPoint = pLastPoint + 1;
     pBuf++;
     {
-        s32 i = 1;
+        Sint32 i = 1;
         while (i < mNumPoints)
         {
-            u32 *pOTPos;
+            Uint32 *pOTPos;
             if ((pBuf->NormalX | pBuf->NormalY) &&
                 (pLastBuf->NormalX | pLastBuf->NormalY))
             {
@@ -3490,12 +3490,12 @@ void CGouraudRibbon::Display()
                 dy = (pBuf->NormalY * pBuf->ScrWidth) >> RibbonNormalShift;
                 x = ScreenX(pBuf->Pos);
                 y = pBuf->Pos >> 16;
-                s32 NewTop = ((y + dy) * PackedYUnit) | ((x + dx) & USHRT_MAX);
-                s32 NewBottom = ((y - dy) * PackedYUnit) | ((x - dx) & USHRT_MAX);
+                Sint32 NewTop = ((y + dy) * PackedYUnit) | ((x + dx) & USHRT_MAX);
+                Sint32 NewBottom = ((y - dy) * PackedYUnit) | ((x - dx) & USHRT_MAX);
                 POLY_G4 *pTopPoly = NextBitPrimitive<POLY_G4>();
                 POLY_G4 *pBottomPoly = pTopPoly + 1;
                 DR_TPAGE *ptpage = NextBitPrimitive<DR_TPAGE>(pBottomPoly + 1);
-                u8 *newppoly = NextBitPrimitive<u8>(ptpage) + sizeof(*ptpage);
+                Uint8 *newppoly = NextBitPrimitive<Uint8>(ptpage) + sizeof(*ptpage);
 
                 if (PolyBufferEnd < newppoly)
                     goto SEEYA;
@@ -3503,11 +3503,11 @@ void CGouraudRibbon::Display()
                 SetBitTexturePage(ptpage);
                 SetPrimitiveCursor(newppoly);
 
-                const u32 black = 0;
+                const Uint32 black = 0;
                 if (mTrail > 2)
                 {
                     POLY_G4 *pTrail = NextBitPrimitive<POLY_G4>();
-                    u8 *newppoly = PolyBytes() + sizeof(*pTrail);
+                    Uint8 *newppoly = PolyBytes() + sizeof(*pTrail);
                     if (PolyBufferEnd < newppoly)
                         goto SEEYA;
                     SetPrimitiveCursor(newppoly);
@@ -3562,7 +3562,7 @@ SEEYA:
     {
         pBuf = BitScratch<SCalcBuffer>();
         pPoint = mpPoints;
-        for (s32 i = 0; i < mNumPoints; pPoint++, pBuf++, i++)
+        for (Sint32 i = 0; i < mNumPoints; pPoint++, pBuf++, i++)
         {
             if (mTrail == 1)
             {
@@ -3586,13 +3586,13 @@ SEEYA:
  * @param LeaveTrail  Trail setting kept in mTrail; CTexturedRibbon::Display
  *                    does not read it.
  */
-CTexturedRibbon::CTexturedRibbon(s32 NumPoints, s32 LeaveTrail)
+CTexturedRibbon::CTexturedRibbon(Sint32 NumPoints, Sint32 LeaveTrail)
     : CSpecialDisplay()
 {
     mNumPoints = NumPoints;
     mpPoints = (SRibbonPoint *)Mem_New(NumPoints * sizeof(SRibbonPoint), 0, 1);
     TotalBitUsage += Mem_GetBlockSize(mpPoints) + MemAllocationOverhead;
-    for (s32 i = 0; i < mNumPoints; i++)
+    for (Sint32 i = 0; i < mNumPoints; i++)
     {
         mpPoints[i].Width = mpPoints[i].WidthB = 0;
     }
@@ -3615,7 +3615,7 @@ CTexturedRibbon::~CTexturedRibbon()
  * @param Checksum  Checksum identifying the texture in the texture checksum
  *                  hash table.
  */
-void CTexturedRibbon::SetTexture(u32 Checksum)
+void CTexturedRibbon::SetTexture(Uint32 Checksum)
 {
     Texture *texEntry = Spool_FindTextureEntry(Checksum);
     mpTex = texEntry;
@@ -3627,32 +3627,32 @@ void CTexturedRibbon::SetTexture(u32 Checksum)
  */
 void CTexturedRibbon::Display()
 {
-    const u8 semiTransparentTexturedQuad = BitGT4Code | BitSemiTransparentFlag;
+    const Uint8 semiTransparentTexturedQuad = BitGT4Code | BitSemiTransparentFlag;
     enum { WindowSize = 64, WindowMask = WindowSize - 1, BandWidth = WindowSize / 4 };
-    const u32 quadTag = (sizeof(POLY_GT4) / sizeof(u32) - 1) << 24;
+    const Uint32 quadTag = (sizeof(POLY_GT4) / sizeof(Uint32) - 1) << 24;
     SRibbonPoint *pPoint;
     SCalcBuffer *pBuf;
-    s32 LastNormalX;
-    s32 LastNormalY;
+    Sint32 LastNormalX;
+    Sint32 LastNormalY;
     SCalcBuffer *pLastBuf;
     SRibbonPoint *pLastPoint;
-    s32 x;
-    s32 y;
-    s32 dx;
-    s32 dy;
-    s32 dxB;
-    s32 dyB;
-    s32 LastTop;
-    s32 LastBottom;
-    s32 LastTopB;
-    s32 LastBottomB;
-    s32 voff;
+    Sint32 x;
+    Sint32 y;
+    Sint32 dx;
+    Sint32 dy;
+    Sint32 dxB;
+    Sint32 dyB;
+    Sint32 LastTop;
+    Sint32 LastBottom;
+    Sint32 LastTopB;
+    Sint32 LastBottomB;
+    Sint32 voff;
 
     if (mDontDisplay == 0)
     {
         pBuf = BitScratch<SCalcBuffer>();
         {
-            s32 i;
+            Sint32 i;
             pPoint = mpPoints;
             for (i = 0; i < mNumPoints; pBuf++, pPoint++, i++)
             {
@@ -3675,7 +3675,7 @@ void CTexturedRibbon::Display()
         LastNormalX = 0;
         pBuf = BitScratch<SCalcBuffer>();
         {
-            s32 i;
+            Sint32 i;
             LastNormalY = 0;
             for (i = 0; i < mNumPoints - 1; pBuf++, i++)
             {
@@ -3690,7 +3690,7 @@ void CTexturedRibbon::Display()
             }
         }
         {
-            s32 i;
+            Sint32 i;
 
         pBuf->NormalX = LastNormalX;
         pBuf->NormalY = LastNormalY;
@@ -3714,12 +3714,12 @@ void CTexturedRibbon::Display()
             pBuf++;
             for (i = 1; i < mNumPoints;)
             {
-            u32 *pOTPos;
+            Uint32 *pOTPos;
             if ((pBuf->NormalX | pBuf->NormalY) != 0)
             {
                 if ((pLastBuf->NormalX | pLastBuf->NormalY) != 0)
                 {
-                s32 MinZ = pLastBuf->Zed;
+                Sint32 MinZ = pLastBuf->Zed;
                 if (pBuf->Zed < MinZ)
                     MinZ = pBuf->Zed;
 
@@ -3730,11 +3730,11 @@ void CTexturedRibbon::Display()
                 dxB = (pBuf->NormalX * pBuf->ScrWidthB) >> RibbonNormalShift;
                 dyB = (pBuf->NormalY * pBuf->ScrWidthB) >> RibbonNormalShift;
 
-                s32 NewTop = ((y + dy) * PackedYUnit) | ((x + dx) & USHRT_MAX);
-                s32 NewBottom = ((y - dy) * PackedYUnit) | ((x - dx) & USHRT_MAX);
+                Sint32 NewTop = ((y + dy) * PackedYUnit) | ((x + dx) & USHRT_MAX);
+                Sint32 NewBottom = ((y - dy) * PackedYUnit) | ((x - dx) & USHRT_MAX);
                 pOTPos = &pDoubleBuffer->ViewportOT[Db_DepthIndex(MinZ)];
-                s32 NewTopB = ((y + dyB) * PackedYUnit) | ((x + dxB) & USHRT_MAX);
-                s32 NewBottomB = ((y - dyB) * PackedYUnit) | ((x - dxB) & USHRT_MAX);
+                Sint32 NewTopB = ((y + dyB) * PackedYUnit) | ((x + dxB) & USHRT_MAX);
+                Sint32 NewBottomB = ((y - dyB) * PackedYUnit) | ((x - dxB) & USHRT_MAX);
 
                 if (mWibble != 0 && mNumPoints / 2 <= i)
                 {
@@ -3755,7 +3755,7 @@ void CTexturedRibbon::Display()
                 DR_TWIN *pWinOn = NextBitPrimitive<DR_TWIN>(pBottomPolyB + 1);
                 DR_TWIN *pWinOff = pWinOn + 1;
                 DR_TPAGE *ptpage = NextBitPrimitive<DR_TPAGE>(pWinOff + 1);
-                u8 *newppoly = NextBitPrimitive<u8>(ptpage) + sizeof(*ptpage);
+                Uint8 *newppoly = NextBitPrimitive<Uint8>(ptpage) + sizeof(*ptpage);
                 if (PolyBufferEnd < newppoly)
                     return;
 
@@ -3783,8 +3783,8 @@ void CTexturedRibbon::Display()
                     pTopPolyB->tpage = pBottomPolyB->tpage =
                         mpTex->tpage;
 
-                s32 u;
-                s32 v;
+                Sint32 u;
+                Sint32 v;
                 u = mpTex->u0 + (mU & WindowMask);
                 v = mpTex->v0 + (voff & WindowMask);
 

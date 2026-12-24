@@ -13,42 +13,42 @@
 #include <STDIO.H>
 
 // XA tracks are interleaved in groups of eight channels.
-static const s32 XAGroupCount = 1;
-static const s32 XAChannelsPerGroup = 8;
-static const s32 XASectorsPerUnit = 8;
-static const s32 XAUnusedTrack = -1;
+static const Sint32 XAGroupCount = 1;
+static const Sint32 XAChannelsPerGroup = 8;
+static const Sint32 XASectorsPerUnit = 8;
+static const Sint32 XAUnusedTrack = -1;
 
 /** Length of each channel's track in each XA group, in units of 8 sectors; -1 marks an unused channel. */
-s32 XAGroupSectorLengths[XAGroupCount][XAChannelsPerGroup] = {{
+Sint32 XAGroupSectorLengths[XAGroupCount][XAChannelsPerGroup] = {{
     2251, 2250, XAUnusedTrack, XAUnusedTrack,
     XAUnusedTrack, XAUnusedTrack, XAUnusedTrack, XAUnusedTrack,
 }};
 
 // Starting offset of each XA group within COMPILED.XA, in units of 8 sectors.
-s32 XAGroupStartingSector[XAGroupCount] = {0};
+Sint32 XAGroupStartingSector[XAGroupCount] = {0};
 
 /* XA playback state. */
-s32 Redbook_XACurrentPriority = -1;
-s32 Redbook_XAStartSector = 0;
-s32 Redbook_XACompleteTimer = 0;
+Sint32 Redbook_XACurrentPriority = -1;
+Sint32 Redbook_XAStartSector = 0;
+Sint32 Redbook_XACompleteTimer = 0;
 bool Redbook_XACheckSectorOnVSync = false;
 bool Redbook_XAModeSet = false;
-s32 Redbook_XAPaused = 0;
+Sint32 Redbook_XAPaused = 0;
 bool Redbook_XAValid = false;
-s32 Redbook_XACurrentGroup = 0;
-s32 Redbook_XACurrentChannel = 0;
-s32 Redbook_XATryAgain = 0;
-s32 Redbook_XASeeking = 0;
-s32 Redbook_XAFadeScale = 255;
-s32 Redbook_XAFading = 0;
+Sint32 Redbook_XACurrentGroup = 0;
+Sint32 Redbook_XACurrentChannel = 0;
+Sint32 Redbook_XATryAgain = 0;
+Sint32 Redbook_XASeeking = 0;
+Sint32 Redbook_XAFadeScale = 255;
+Sint32 Redbook_XAFading = 0;
 
-static void Redbook_InitialRand(s32 a);
-static s32 Redbook_Rnd(s32 n);
-bool Redbook_XAPlay(s32 group, s32 channel);
+static void Redbook_InitialRand(Sint32 a);
+static Sint32 Redbook_Rnd(Sint32 n);
+bool Redbook_XAPlay(Sint32 group, Sint32 channel);
 
-static s32 RandSeed;
-static s32 RandA;
-static s32 RandB;
+static Sint32 RandSeed;
+static Sint32 RandA;
+static Sint32 RandB;
 
 // Functions
 
@@ -57,7 +57,7 @@ static s32 RandB;
  *
  * @param a  Initial generator state.
  */
-static void Redbook_InitialRand(s32 a) {
+static void Redbook_InitialRand(Sint32 a) {
     RandSeed = a;
     RandA = RandInitialMultiplier;
     RandB = RandInitialIncrement;
@@ -69,7 +69,7 @@ static void Redbook_InitialRand(s32 a) {
  * @param n  Exclusive upper bound.
  * @return A pseudo-random value from 0 to n - 1.
  */
-static s32 Redbook_Rnd(s32 n) {
+static Sint32 Redbook_Rnd(Sint32 n) {
     RandSeed = RandSeed * RandA + RandB;
     RandA = (RandA ^ RandSeed) + (RandSeed >> 4);
     RandB -= RandIncrementStep;
@@ -81,7 +81,7 @@ static s32 Redbook_Rnd(s32 n) {
  * Select the CD-ROM mode used for XA playback.
  */
 void Redbook_SetXAMode(void) {
-    u8 mode;
+    Uint8 mode;
     mode = 200;
     CdControl(14, &mode, CdControlComeback);
     if (CdControlComeback[0]) {
@@ -103,8 +103,8 @@ void Redbook_XAAllow(bool allow) {
  * active the fade scale drops straight to zero.
  */
 void Redbook_XAUpdateVolume(void) {
-    s32 vl;
-    s32 vr;
+    Sint32 vl;
+    Sint32 vr;
     CdlATV atv;
 
     if (Redbook_XAFading) {
@@ -166,9 +166,9 @@ void Redbook_XAInit(void) {
  * @return Whether playback started seeking (see Redbook_XAPlay).
  */
 bool Redbook_XAPlayRandom(void) {
-    s32 group;
-    s32 channel;
-    s32 track;
+    Sint32 group;
+    Sint32 channel;
+    Sint32 track;
     do {
         track = Redbook_Rnd(XAGroupCount * XAChannelsPerGroup);
         group = track;
@@ -187,7 +187,7 @@ bool Redbook_XASeek(void) {
     CdlLOC pos;
     CdIntToPos(Redbook_XACurrentSector, &pos);
     CdControl(17, 0, CdControlComeback);
-    s32 diff = CdPosToInt((CdlLOC *)&CdControlComeback[5]) -
+    Sint32 diff = CdPosToInt((CdlLOC *)&CdControlComeback[5]) -
         Redbook_XACurrentSector;
     if (diff < 0) {
         diff = -diff;
@@ -195,7 +195,7 @@ bool Redbook_XASeek(void) {
     if (diff >= 17) {
         return false;
     }
-    CdControl(27, (u8 *)&pos, CdControlComeback);
+    CdControl(27, (Uint8 *)&pos, CdControlComeback);
     if (!CdControlComeback[0]) {
         return false;
     }
@@ -212,7 +212,7 @@ bool Redbook_XASeek(void) {
  * @param channel  Channel within the group.
  * @return true once playback has started seeking; false when it must retry.
  */
-bool Redbook_XAPlay(s32 group, s32 channel) {
+bool Redbook_XAPlay(Sint32 group, Sint32 channel) {
     CdlFILTER filter;
     CdlLOC pos;
 
@@ -260,12 +260,12 @@ bool Redbook_XAPlay(s32 group, s32 channel) {
          */
         filter.file = 1;
         filter.chan = channel;
-        CdControl(13, (u8 *)&filter, CdControlComeback);
+        CdControl(13, (Uint8 *)&filter, CdControlComeback);
         if (!CdControlComeback[0]) {
             goto try_again;
         }
         CdIntToPos(Redbook_XACurrentSector, &pos);
-        CdControlF(22, (u8 *)&pos);
+        CdControlF(22, (Uint8 *)&pos);
         if (!CdControlComeback[0]) {
             goto try_again;
         }
@@ -297,8 +297,8 @@ void Redbook_XAStop(void) {
  */
 void Redbook_XANextTrack(void) {
     Redbook_XAStop();
-    s32 group = Redbook_XACurrentGroup;
-    s32 channel = Redbook_XACurrentChannel;
+    Sint32 group = Redbook_XACurrentGroup;
+    Sint32 channel = Redbook_XACurrentChannel;
     do {
         channel = channel + 1;
         if (channel >= XAChannelsPerGroup) {
@@ -331,8 +331,8 @@ void Redbook_XAPause(bool pauseIt) {
         CdlLOC pos;
         CdIntToPos(Redbook_XACurrentSector, &pos);
         do {
-        } while (CdControl(2, (u8 *)&pos, 0) == 0);
-        CdControl(27, (u8 *)&pos, CdControlComeback);
+        } while (CdControl(2, (Uint8 *)&pos, 0) == 0);
+        CdControl(27, (Uint8 *)&pos, CdControlComeback);
         CdControlF(12, 0);
     }
     Redbook_XAPaused = pauseIt;
@@ -366,7 +366,7 @@ void Redbook_XAUpdate(void) {
 
     if (!Redbook_XACheckSectorOnVSync) return;
 
-    s32 ret = CdSync(1, CdControlComeback);
+    Sint32 ret = CdSync(1, CdControlComeback);
     if (ret == 5) {
         Redbook_XACheckSectorOnVSync = 0;
         printf("CdlDiskError!\n");
@@ -380,7 +380,7 @@ void Redbook_XAUpdate(void) {
         return;
     }
 
-    s32 lastCmd = CdLastCom();
+    Sint32 lastCmd = CdLastCom();
     if (lastCmd != 17) {
         CdControlF(17, 0);
         return;
@@ -410,11 +410,11 @@ void Redbook_XABeginFade(void) {
 }
 
 /** End and current sector of the playing XA track. */
-s32 Redbook_XAEndSector = 0;
-s32 Redbook_XACurrentSector = 0;
+Sint32 Redbook_XAEndSector = 0;
+Sint32 Redbook_XACurrentSector = 0;
 
 /** CD command result: status bytes, then a CdlLOC position from byte 5. */
-u8 CdControlComeback[8] = {0};
+Uint8 CdControlComeback[8] = {0};
 
 /**
  * Copy the active XA selection into a song-position record.
@@ -422,9 +422,9 @@ u8 CdControlComeback[8] = {0};
  * @param pSongPos  Record receiving the current group, channel, and sector.
  */
 void Redbook_XARemember(SONG_POS *pSongPos) {
-    s32 group = Redbook_XACurrentGroup;
-    s32 channel = Redbook_XACurrentChannel;
-    s32 sector = Redbook_XACurrentSector;
+    Sint32 group = Redbook_XACurrentGroup;
+    Sint32 channel = Redbook_XACurrentChannel;
+    Sint32 sector = Redbook_XACurrentSector;
     pSongPos->group = group;
     pSongPos->channel = channel;
     pSongPos->sector = sector;

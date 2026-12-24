@@ -10,6 +10,6 @@
  * @param line Source line that produced the message.
  * @param file Source file that produced the message.
  */
-void Debug_String(char *p, s32 line, char *file);
+void Debug_String(char *p, Sint32 line, char *file);
 
 #endif // DEBUG_INC_H

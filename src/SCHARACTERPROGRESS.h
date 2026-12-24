@@ -5,7 +5,7 @@
 #include "TYPES.h"
 
 /** Ordinary career levels award one tape for each of the five goals. */
-static const s32 CareerOrdinaryGoalCount = 5;
+static const Sint32 CareerOrdinaryGoalCount = 5;
 
 /** Persistent goal, medal, and earnings state for one skater. */
 struct SCharacterProgress
@@ -16,8 +16,8 @@ struct SCharacterProgress
     char NumGold;
     char GoalMask[8];
     char Medals[9];
-    s32 CareerEarnings;
-    s32 Cash;
+    Sint32 CareerEarnings;
+    Sint32 Cash;
 };
 
 #endif // SCHARACTERPROGRESS_INC_H

@@ -6,24 +6,24 @@
 
 /** Linked runtime texture descriptor managed by the spooler. */
 typedef struct Texture {
-    u8 u0;
-    u8 v0;
-    u16 clut;
-    u8 u1;
-    u8 v1;
-    u16 tpage;
-    u8 u2;
-    u8 v2;
-    u8 u3;
-    u8 v3;
-    u32 TexWin;
-    u16 Usage;
-    u8 InVRAM : 4;
-    u8 IsTiling : 4;
-    u32 Checksum;
+    Uint8 u0;
+    Uint8 v0;
+    Uint16 clut;
+    Uint8 u1;
+    Uint8 v1;
+    Uint16 tpage;
+    Uint8 u2;
+    Uint8 v2;
+    Uint8 u3;
+    Uint8 v3;
+    Uint32 TexWin;
+    Uint16 Usage;
+    Uint8 InVRAM : 4;
+    Uint8 IsTiling : 4;
+    Uint32 Checksum;
     S_Pal *pPalette;
-    u16 x;
-    u16 y;
+    Uint16 x;
+    Uint16 y;
     struct Texture *pNext;
     struct Texture *pPrevious;
 } STexture;

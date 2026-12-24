@@ -4,6 +4,6 @@
 #include "TYPES.h"
 
 /** CD interrupt flag from the Psy-Q movie streaming library. */
-extern s32 StCdIntrFlag;
+extern Sint32 StCdIntrFlag;
 
 #endif // STCDINTRFLAG_INC_H

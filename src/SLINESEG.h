@@ -7,10 +7,10 @@
 /** One coloured endpoint in a rendered polyline. */
 typedef struct SLineSeg {
     struct CVector End;
-    u8 r;
-    u8 g;
-    u8 b;
-    u8 code;
+    Uint8 r;
+    Uint8 g;
+    Uint8 b;
+    Uint8 code;
 
     enum { SemiTransparent = 2 };
 

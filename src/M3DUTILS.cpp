@@ -41,20 +41,20 @@ SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS] = {};
  */
 void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket) {
     // The hook array follows the packet's four-byte header.
-    u16 *pData = (u16 *)pPacket + 2;
+    Uint16 *pData = (Uint16 *)pPacket + 2;
     PSXRegion[pSuper->mRegion].pHooks = (SHook *)pData;
 }
 
 /** Convert to 20.12, keeping the signed low word even when the shift wraps. */
-static inline s32 ToFixed(u32 value)
+static inline Sint32 ToFixed(Uint32 value)
 {
     return value << M3DUTILS_FIXED_SHIFT;
 }
 
 /** Scale a hook offset by 1/16 using the PSX's signed shift and 32-bit wraparound. */
-static inline s32 HookCoordinate(u32 coordinate, u32 origin)
+static inline Sint32 HookCoordinate(Uint32 coordinate, Uint32 origin)
 {
-    const s32 offset = coordinate - origin;
+    const Sint32 offset = coordinate - origin;
     return origin + (offset >> 4);
 }
 
@@ -84,12 +84,12 @@ static inline void TransformHookPosition(VECTOR *pResult, CSuper *pSuper,
 
 /** Resolve one hook's transform from a stored pose, a tween or a full frame. */
 static inline SMatrix *ResolveHookTransform(CSuper *pSuper,
-    u32 *pAnimFile, s32 Anim, s32 Part)
+    Uint32 *pAnimFile, Sint32 Anim, Sint32 Part)
 {
     if (pSuper->mFlags & M3dItem_UsePoseBuffer)
         return &pSuper->mpPoseBuffer[Part];
 
-    const s32 gap = AnimFile_KeyGap(pAnimFile, Anim);
+    const Sint32 gap = AnimFile_KeyGap(pAnimFile, Anim);
     if (gap) {
         M3dUtils_InterpolateVectors(
             M3DUTILS_ROWS_PER_PART, gap + 1, pAnimFile,
@@ -112,11 +112,11 @@ static inline SMatrix *ResolveHookTransform(CSuper *pSuper,
  * @param pSuper Animated item that owns the hook.
  * @param Hook Index in the region's hook array.
  */
-void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, s32 Hook) {
+void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, Sint32 Hook) {
     SMatrix *pAnimTransform;
-    s32 Anim;
-    s32 Part;
-    u32 *pAnimFile;
+    Sint32 Anim;
+    Sint32 Part;
+    Uint32 *pAnimFile;
     SHook *pHook;
 
     pHook = &PSXRegion[pSuper->mRegion].pHooks[Hook];
@@ -147,9 +147,9 @@ void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, s32 Hook) {
  */
 void M3dUtils_GetDynamicHookPosition(VECTOR *pResult, CSuper *pSuper, SHook *pHook) {
     SMatrix *pAnimTransform;
-    s32 Anim;
-    s32 Part;
-    u32 *pAnimFile;
+    Sint32 Anim;
+    Sint32 Part;
+    Uint32 *pAnimFile;
 
     Part = pHook->Part;
     pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
@@ -168,9 +168,9 @@ void M3dUtils_GetDynamicHookPosition(VECTOR *pResult, CSuper *pSuper, SHook *pHo
  */
 void M3dUtils_InBetween(CSuper *pSuper)
 {
-    u32 *pAnimFile;
-    s32 NumParts;
-    s32 Interval;
+    Uint32 *pAnimFile;
+    Sint32 NumParts;
+    Sint32 Interval;
 
     pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
     Interval = AnimFile_KeyGap(pAnimFile, pSuper->mAnim) + 1;
@@ -186,8 +186,8 @@ void M3dUtils_InBetween(CSuper *pSuper)
 }
 
 /** Locate one part's transform in a keyframe, viewed as packed vectors. */
-static inline const CSVector *KeyframePart(const SMatrix *pAnims, s32 Frame,
-    s32 Interval, s32 Part, s32 NumParts)
+static inline const CSVector *KeyframePart(const SMatrix *pAnims, Sint32 Frame,
+    Sint32 Interval, Sint32 Part, Sint32 NumParts)
 {
     return (const CSVector *)(pAnims + NumParts * Frame / Interval + Part);
 }
@@ -209,21 +209,21 @@ static inline const CSVector *KeyframePart(const SMatrix *pAnims, s32 Frame,
  * @param Part First model part to interpolate.
  * @param NumParts Number of parts in each keyframe.
  */
-void M3dUtils_InterpolateVectors(s32 NumVectors, s32 Interval,
-    u32 *pAnimFile, Item *pItem, s32 Part, s32 NumParts) {
+void M3dUtils_InterpolateVectors(Sint32 NumVectors, Sint32 Interval,
+    Uint32 *pAnimFile, Item *pItem, Sint32 Part, Sint32 NumParts) {
     // Earlier builds subtracted two CSVector rows into dAnim. In this demo
     // the local survives in MAIN.SYM, but the deltas go straight to the GTE.
     CSVector dAnim;
     const SMatrix *pAnims;
-    s32 Alpha;
-    s32 Frame0;
-    s32 Frame1;
-    s32 Frame;
-    s32 NumFrames;
-    s32 i;
+    Sint32 Alpha;
+    Sint32 Frame0;
+    Sint32 Frame1;
+    Sint32 Frame;
+    Sint32 NumFrames;
+    Sint32 i;
 
     const CSuper *pSuper = M3d_GetSuper(pItem);
-    s32 Anim = pSuper->mAnim;
+    Sint32 Anim = pSuper->mAnim;
     NumFrames = AnimFile_FrameCount(pAnimFile, Anim);
     pAnims = AnimFile_Matrices(pAnimFile, Anim);
     Frame = pSuper->mFrame;
@@ -267,12 +267,12 @@ void M3dUtils_InterpolateVectors(s32 NumVectors, s32 Interval,
         gte_lddp(Alpha);
         for (i = 0; i < NumVectors; i++) {
             // Snapshot the first frame, then form each component delta.
-            s32 p0x = pAnim0->vx;
-            s32 p0y = pAnim0->vy;
-            s32 p0z = pAnim0->vz;
-            s32 dx = pAnim1->vx - p0x;
-            s32 dy = pAnim1->vy - p0y;
-            s32 dz = pAnim1->vz - p0z;
+            Sint32 p0x = pAnim0->vx;
+            Sint32 p0y = pAnim0->vy;
+            Sint32 p0z = pAnim0->vz;
+            Sint32 dx = pAnim1->vx - p0x;
+            Sint32 dy = pAnim1->vy - p0y;
+            Sint32 dz = pAnim1->vz - p0z;
 
             // IR1-3 use the signed low halves of the deltas. For example,
             // a step from 30000 to -30000 gives a delta of 5536 in IR1.
@@ -301,11 +301,11 @@ void M3dUtils_InterpolateVectors(s32 NumVectors, s32 Interval,
  * @param pMatrix Rotation matrix to decompose.
  */
 void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix) {
-    s32 r02 = pMatrix->m[0][2];
-    s32 r10 = pMatrix->m[1][0];
-    s32 r11 = pMatrix->m[1][1];
-    s32 r12 = pMatrix->m[1][2];
-    s32 r22 = pMatrix->m[2][2];
+    Sint32 r02 = pMatrix->m[0][2];
+    Sint32 r10 = pMatrix->m[1][0];
+    Sint32 r11 = pMatrix->m[1][1];
+    Sint32 r12 = pMatrix->m[1][2];
+    Sint32 r22 = pMatrix->m[2][2];
 
     pAngles->vx = ratan2(
         -r12, M3dMaths_SquareRoot0(SquaredLength(r02, r22)));
@@ -318,7 +318,7 @@ void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix) {
  * demo shifts the divisor instead. The direct path can return a negative
  * value when bit 19 of the numerator becomes the sign bit.
  */
-static inline void SetSegmentParameter(s32 *t, s32 numerator, s32 denominator)
+static inline void SetSegmentParameter(Sint32 *t, Sint32 numerator, Sint32 denominator)
 {
     if (denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT)
         *t = numerator / (denominator >> M3DUTILS_FIXED_SHIFT);
@@ -348,9 +348,9 @@ static inline void SetSegmentParameter(s32 *t, s32 numerator, s32 denominator)
  * @param t2 Receives the second segment's fixed-point parameter.
  * @return Distance between the two selected points.
  */
-s32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
-    CVector *L2Start, CVector *L2End, CVector *PointL1, s32 *t1,
-    CVector *PointL2, s32 *t2) {
+Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
+    CVector *L2Start, CVector *L2End, CVector *PointL1, Sint32 *t1,
+    CVector *PointL2, Sint32 *t2) {
     CVector DL1;
     CVector DL2;
     CVector DStart;
@@ -361,10 +361,10 @@ s32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     CVector CrossProd;
     CVector ApproachVec;
     SVECTOR VShifted;
-    s32 Numerator;
-    s32 Denominator;
-    s32 Shift;
-    s32 ExtraShift;
+    Sint32 Numerator;
+    Sint32 Denominator;
+    Sint32 Shift;
+    Sint32 ExtraShift;
 
     DL1 = (*L1End - *L1Start) >> M3DUTILS_FIXED_SHIFT;
     DL2 = (*L2End - *L2Start) >> M3DUTILS_FIXED_SHIFT;
@@ -504,7 +504,7 @@ s32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
  */
 void M3dUtils_NormaliseVector(CVector * pV) {
     CVector VSqd;
-    s32 Magnitude;
+    Sint32 Magnitude;
 
     while (pV->vx > M3DUTILS_GTE_SAFE_COMPONENT ||
            pV->vx < -M3DUTILS_GTE_SAFE_COMPONENT ||

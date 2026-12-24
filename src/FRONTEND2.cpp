@@ -23,8 +23,8 @@
 #include "FRONTEND2.h"
 
 /** Sound bank entry and volume change per shell update. */
-static const s32 ShellMusicLoop = 157;
-static const s32 ShellFadeStep = 136;
+static const Sint32 ShellMusicLoop = 157;
+static const Sint32 ShellFadeStep = 136;
 
 /** Screens the shell loop moves between. */
 enum EWhichScreen {
@@ -43,24 +43,24 @@ enum EWhichScreen {
 // Globals
 
 /** Voice handle for the looping front-end music track. */
-s32 FrontEnd2_MusicLoopVoice = 0;
+Sint32 FrontEnd2_MusicLoopVoice = 0;
 /** Front-end screen currently selected by the shell loop. */
 EWhichScreen WhichScreen;
 /** Front-end screen to return to after the active selection flow. */
 EWhichScreen LastScreen;
 /** Game mode selected by the front-end flow. */
-s32 FrontEnd2_GameMode;
+Sint32 FrontEnd2_GameMode;
 /** Level selected by the active front-end flow. */
-s32 FrontEnd2_SelectedLevel;
+Sint32 FrontEnd2_SelectedLevel;
 /** Whether the active front-end path is selecting a second player. */
 bool FrontEnd2_TwoPlayer;
 /** Current volume of the looping front-end music track. */
-s32 FrontEnd2_MusicLoopCurrentVol;
+Sint32 FrontEnd2_MusicLoopCurrentVol;
 /** Requested volume of the looping front-end music track. */
-s32 FrontEnd2_MusicLoopDesiredVol;
+Sint32 FrontEnd2_MusicLoopDesiredVol;
 
 // Prototypes
-void LaunchTheDamnGame(s32 selected_level, s32 mode);
+void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode);
 
 // Functions
 
@@ -92,7 +92,7 @@ void FrontEnd2_Main(void) {
     Create_InitSystem();
 
     for (;;) {
-        s32 choice;
+        Sint32 choice;
 
         switch (WhichScreen) {
         case MAIN_MENU:
@@ -225,7 +225,7 @@ void FrontEnd2_Main(void) {
  * @param mode  Game mode assigned to the new session; modes 1 to 3 are
  *              single-player and every other mode sets two players.
  */
-void LaunchTheDamnGame(s32 selected_level, s32 mode) {
+void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode) {
     PRE_Cleanup();
     Spooler::Cleanup();
 
@@ -240,7 +240,7 @@ void LaunchTheDamnGame(s32 selected_level, s32 mode) {
 
     DemoTimer = 1000;
     GGame = mode;
-    s32 players = 2;
+    Sint32 players = 2;
     if (mode >= GAME_CAREER && mode <= GAME_SINGLE_SESSION)
         players = 1;
     GNumberOfPlayers = players;
@@ -258,7 +258,7 @@ void LaunchTheDamnGame(s32 selected_level, s32 mode) {
     Spooler::Init();
     SFX_Init("shell.vab");
 
-    u32 voice = FrontEnd2_MusicLoopVoice;
+    Uint32 voice = FrontEnd2_MusicLoopVoice;
     FrontEnd2_MusicLoopCurrentVol = 0;
     FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
     if (voice != 0)

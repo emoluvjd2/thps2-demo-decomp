@@ -7,12 +7,12 @@
 
 /** Single-colour pixel particle linked into PixelList. */
 struct CPixel : CBit {
-    u32 tag;
-    u8 r0;
-    u8 g0;
-    u8 b0;
-    u8 code;
-    u32 mWidthHeight;
+    Uint32 tag;
+    Uint8 r0;
+    Uint8 g0;
+    Uint8 b0;
+    Uint8 code;
+    Uint32 mWidthHeight;
 
     CPixel();
     ~CPixel();

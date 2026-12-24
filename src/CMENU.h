@@ -8,46 +8,46 @@
 /** Display and animation state for one front-end menu entry. */
 struct SEntry {
     char *pString;
-    s16 CurrentScale;
-    s16 TargetScale;
-    s16 HiScale;
-    s16 LowScale;
-    u8 Clearance;
-    u8 Visible;
-    u8 Enabled;
-    u8 HiR;
-    u8 HiG;
-    u8 HiB;
-    u8 LowR;
-    u8 LowG;
-    u8 LowB;
-    u8 FadeUpCounter;
+    Sint16 CurrentScale;
+    Sint16 TargetScale;
+    Sint16 HiScale;
+    Sint16 LowScale;
+    Uint8 Clearance;
+    Uint8 Visible;
+    Uint8 Enabled;
+    Uint8 HiR;
+    Uint8 HiG;
+    Uint8 HiB;
+    Uint8 LowR;
+    Uint8 LowG;
+    Uint8 LowB;
+    Uint8 FadeUpCounter;
 };
 
 /** Front-end text menu of up to fifteen entries with an optional cursor line. */
 struct CMenu : CClass {
-    u8 mJustification;
-    u8 mRep;
-    u8 mLine;
-    u8 mHasCursor;
-    u8 mCursorLine;
-    u8 mNumLines;
-    s32 mX;
-    s32 mY;
-    s32 mLineSep;
+    Uint8 mJustification;
+    Uint8 mRep;
+    Uint8 mLine;
+    Uint8 mHasCursor;
+    Uint8 mCursorLine;
+    Uint8 mNumLines;
+    Sint32 mX;
+    Sint32 mY;
+    Sint32 mLineSep;
     struct SEntry mEntry[15];
 
     /** All front-end menus start centered with a larger selected line. */
-    CMenu(s32 x = 256, s32 y = 0, u8 justification = 0,
-          s32 highScale = 335, s32 lowScale = 256, s32 lineSeparation = 22);
+    CMenu(Sint32 x = 256, Sint32 y = 0, Uint8 justification = 0,
+          Sint32 highScale = 335, Sint32 lowScale = 256, Sint32 lineSeparation = 22);
     /** Destroy the menu, leaving its entry text with the caller. */
     virtual ~CMenu();
     /** Center the visible entries vertically. */
     void CentreY();
     /** Select one menu line. */
-    void SetLine(u8 line);
+    void SetLine(Uint8 line);
     /** Find an entry by its displayed text. */
-    s32 FindEntry(const char *text);
+    Sint32 FindEntry(const char *text);
     /** Append a visible, enabled menu entry. */
     void AddEntry(const char *text);
     /** Make the named entry visible. */
@@ -55,9 +55,9 @@ struct CMenu : CClass {
     /** Hide the named entry. */
     void EntryOff(const char *text);
     /** Report whether the named entry is visible. */
-    s32 IsEntryOn(const char *text);
+    Sint32 IsEntryOn(const char *text);
     /** Compare text with the selected entry. */
-    s32 ChoiceIs(const char *text);
+    Sint32 ChoiceIs(const char *text);
     /** Draw the visible entries. */
     void Display();
     /** Advance menu input and selection animation. */

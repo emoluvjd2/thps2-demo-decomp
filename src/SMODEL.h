@@ -22,9 +22,9 @@ enum SModelFlags
 enum { SModel_NoNextLOD = 0xffff };
 
 /** The packed face list follows the 28-byte header, vertices and normals. */
-static inline s32 ModelFaceOffset(s32 vertexCount, s32 normalCount)
+static inline Sint32 ModelFaceOffset(Sint32 vertexCount, Sint32 normalCount)
 {
-    const s32 headerSize = sizeof(SModel) - sizeof(SVECTOR);
+    const Sint32 headerSize = sizeof(SModel) - sizeof(SVECTOR);
     return headerSize + (vertexCount + normalCount) * sizeof(SVECTOR);
 }
 

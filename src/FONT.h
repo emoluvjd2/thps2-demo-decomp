@@ -12,14 +12,14 @@ void Font_Init(void);
 void Font_Reset(void);
 
 /** Queues one string for immediate-mode font rendering. */
-void Font_String(u16 x, u16 y, char *text,
-                 u8 red, u8 green, u8 blue,
-                 u8 bigText);
+void Font_String(Uint16 x, Uint16 y, char *text,
+                 Uint8 red, Uint8 green, Uint8 blue,
+                 Uint8 bigText);
 
 /** Queues one integer for immediate-mode font rendering. */
-void Font_Number(u16 x, u16 y, s32 number,
-                 u8 red, u8 green, u8 blue,
-                 u8 bigText);
+void Font_Number(Uint16 x, Uint16 y, Sint32 number,
+                 Uint8 red, Uint8 green, Uint8 blue,
+                 Uint8 bigText);
 
 /** Draws the queued font strings. */
 void Font_Display(void);

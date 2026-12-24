@@ -11,10 +11,10 @@
 enum { StatBoost = 3 };
 
 /** Add the base rating in an unsigned word so fixed-point scaling wraps. */
-static const u32 KickSpeedRating = 17;
+static const Uint32 KickSpeedRating = 17;
 
 /** Scale the unsigned rating, then divide the signed low word toward zero. */
-#define PHYSICS_RATED_SPEED(rating) (s32(((rating) << 12) * 45) / 28)
+#define PHYSICS_RATED_SPEED(rating) (Sint32(((rating) << 12) * 45) / 28)
 
 #define PHYSICS_HAS_STAT_BOOST(skater) \
     ((skater)->mMagicTime != 0 || Cheat_Fire != 0)
@@ -28,11 +28,11 @@ static const u32 KickSpeedRating = 17;
          ? (overrideValue)                                          \
          : Stats[(skater)->mSkaterType].stat                        \
                + (PHYSICS_HAS_STAT_BOOST(skater) ? StatBoost : 0u)  \
-               + u8((skater)->mpBoardStats->boardStat))
+               + Uint8((skater)->mpBoardStats->boardStat))
 
 /** Interpret the points as a signed stat for comparisons and display. */
 #define PHYSICS_EFFECTIVE_STAT(skater, overrideValue, stat, boardStat) \
-    s32(PHYSICS_STAT_POINTS(skater, overrideValue, stat, boardStat))
+    Sint32(PHYSICS_STAT_POINTS(skater, overrideValue, stat, boardStat))
 
 /** Convert a skater and board speed rating to fixed-point units. */
 #define PHYSICS_SPEED_LIMIT(skater, base)                              \

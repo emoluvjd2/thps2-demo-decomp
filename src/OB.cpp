@@ -37,7 +37,7 @@ CVector ZeroVector(0, 0, 0);
 CSVector ZeroSVector(0, 0, 0);
 
 /** Distance beyond which environmental objects may be suspended. */
-u32 SuspendDistance = 13000;
+Uint32 SuspendDistance = 13000;
 
 // Functions
 
@@ -47,12 +47,12 @@ u32 SuspendDistance = 13000;
  * @param size  Number of bytes to allocate.
  * @return Newly allocated, zero-filled storage.
  */
-void *CItem::operator new(u32 size) throw()
+void *CItem::operator new(Uint32 size) throw()
 {
     void *pnew = Mem_New(size, 0, 1);
-    u32 *p = (u32 *)pnew;
-    u32 words = (size + 3) >> 2;
-    s32 i = 0;
+    Uint32 *p = (Uint32 *)pnew;
+    Uint32 words = (size + 3) >> 2;
+    Sint32 i = 0;
     while (i < words) {
         *p = 0;
         i++;
@@ -116,7 +116,7 @@ enum {
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  */
-void CItem::Flash(s32 frames, u8 r, u8 g, u8 b)
+void CItem::Flash(Sint32 frames, Uint8 r, Uint8 g, Uint8 b)
 {
     if (frames == 0)
     {
@@ -143,7 +143,7 @@ void CItem::Flash(s32 frames, u8 r, u8 g, u8 b)
     mFlash_dB = (128 - b) / frames;
     if ((mStoredRGB & FlashColorSaved) == 0)
     {
-        const u32 saved = (mRGB & 0xffffff) | FlashColorSaved;
+        const Uint32 saved = (mRGB & 0xffffff) | FlashColorSaved;
         mStoredRGB = saved;
         if ((mFlags & M3dItem_UseRGB) != 0)
         {
@@ -163,10 +163,10 @@ void CItem::FlashUpdate()
     {
         mFlashTimer--;
 
-        u32 color = mRGB;
-        s32 r = color & 0xff;
-        s32 g = (color >> 8) & 0xff;
-        s32 b = (color >> 16) & 0xff;
+        Uint32 color = mRGB;
+        Sint32 r = color & 0xff;
+        Sint32 g = (color >> 8) & 0xff;
+        Sint32 b = (color >> 16) & 0xff;
         r += mFlash_dR;
         g += mFlash_dG;
         b += mFlash_dB;
@@ -258,8 +258,8 @@ void CBody::DeleteFrom(CBody **ppList) {
  * @param p_info  Cursor into the packed object data.
  * @return Cursor immediately after the consumed position words.
  */
-s16 *CBody::SquirtPos(s16 *p_info) {
-    const u32 *position = (const u32 *)p_info;
+Sint16 *CBody::SquirtPos(Sint16 *p_info) {
+    const Uint32 *position = (const Uint32 *)p_info;
     mPos.vx = mTweenPos.vx = position[0] * ONE;
     mPos.vy = mTweenPos.vy = position[1] * ONE;
     mPos.vz = mTweenPos.vz = position[2] * ONE;
@@ -272,7 +272,7 @@ s16 *CBody::SquirtPos(s16 *p_info) {
  * @param p_info  Cursor into the packed object data.
  * @return Cursor immediately after the consumed angle words.
  */
-s16 *CBody::SquirtAngles(s16 *p_info) {
+Sint16 *CBody::SquirtAngles(Sint16 *p_info) {
     mAngles.vx = *p_info++;
     mAngles.vy = *p_info++;
     mAngles.vz = *p_info;
@@ -357,7 +357,7 @@ void CBody::UpdateShadow() {
                 mShadowPos, up,
                 mShadowScale, mShadowScale, 0);
         }
-        s32 trans = ((mShadowThreshold - mShadowDist) * 128) / mShadowThreshold;
+        Sint32 trans = ((mShadowThreshold - mShadowDist) * 128) / mShadowThreshold;
         if (trans < 0) {
             trans = 0;
         }
@@ -383,8 +383,8 @@ void CBody::Die() {
  *
  * @return 1 when the dead flag is set, otherwise 0.
  */
-s32 CBody::IsDead() const {
-    const u32 dead = mCBodyFlags & MarkedDead;
+Sint32 CBody::IsDead() const {
+    const Uint32 dead = mCBodyFlags & MarkedDead;
     return dead != 0;
 }
 
@@ -396,7 +396,7 @@ s32 CBody::IsDead() const {
  * @param whathit  Kind of hit.
  * @return Always 1.
  */
-s32 CBody::Hit(s32 Damage, const CVector &knock, s32 whathit) {
+Sint32 CBody::Hit(Sint32 Damage, const CVector &knock, Sint32 whathit) {
     return 1;
 }
 
@@ -441,7 +441,7 @@ CSuper::~CSuper() {
  * @param to2  Frame to turn back toward on reaching the target, or 0 or less
  *             to finish there.
  */
-void CSuper::RunAnim(s32 anim, s32 from, s32 to, s32 to2) {
+void CSuper::RunAnim(Sint32 anim, Sint32 from, Sint32 to, Sint32 to2) {
     mAnim = anim;
     if (mAnim >= PSXRegion[mRegion].pAnimFile[AnimFile_NumAnims])
         mAnim = 46;
@@ -487,7 +487,7 @@ void CSuper::RunAnim(s32 anim, s32 from, s32 to, s32 to2) {
  * @param anim  Animation index.
  * @param animdir  Initial playback direction.
  */
-void CSuper::CycleAnim(s32 anim, s8 animdir) {
+void CSuper::CycleAnim(Sint32 anim, Sint8 animdir) {
     mAnim = anim;
     mNumFrames = AnimFile_PlaybackFrames(PSXRegion[mRegion].pAnimFile, mAnim);
     mAnimMode = AnimCycle;
@@ -507,12 +507,12 @@ void CSuper::CycleAnim(s32 anim, s8 animdir) {
  */
 void CSuper::UpdateFrame() {
     // Keep the stored target byte when swapping endpoints. Comparisons use signed frames.
-    u8 target;
+    Uint8 target;
     bool beforeTarget;
-    s32 speed;
-    s32 AdjustedSpeed;
-    s32 f;
-    s32 frame;
+    Sint32 speed;
+    Sint32 AdjustedSpeed;
+    Sint32 f;
+    Sint32 frame;
 
     if (mAnimMode == AnimRunToTarget || mAnimMode == AnimHold) {
         if ((mAnimDir == 1 &&
@@ -533,15 +533,15 @@ void CSuper::UpdateFrame() {
 
     // Scale the 16.16 playback rate with the signed low word of the product.
     speed = mAnimSpeed;
-    const s32 scaled = speed * TimeScale;
+    const Sint32 scaled = speed * TimeScale;
     AdjustedSpeed = scaled >> 8;
-    const u32 mode = mAnimMode;
-    const u8 rawDirection = mAnimDir;
+    const Uint32 mode = mAnimMode;
+    const Uint8 rawDirection = mAnimDir;
     if (mode == AnimHold || mode == AnimPingPong) {
         AdjustedSpeed = 0;
     }
 
-    const s32 dir = s8(rawDirection);
+    const Sint32 dir = Sint8(rawDirection);
     f = (mFrame << 16) | mFrameFrac;
     if (dir == 1) {
         f = f + AdjustedSpeed;
@@ -568,7 +568,7 @@ void CSuper::UpdateFrame() {
                 return;
             }
         }
-        mFrame = s8(target);
+        mFrame = Sint8(target);
         return;
 
     case AnimBounce:
@@ -585,20 +585,20 @@ void CSuper::UpdateFrame() {
             }
         }
         {
-            u8 oldDirection = mAnimDir;
-            u8 oldStart = mStartFrame;
-            mFrame = s8(target);
-            mStartFrame = s8(target);
+            Uint8 oldDirection = mAnimDir;
+            Uint8 oldStart = mStartFrame;
+            mFrame = Sint8(target);
+            mStartFrame = Sint8(target);
             mAnimDir = -oldDirection;
             mTargetFrame = oldStart;
         }
         return;
 
     case AnimPingPong: {
-        s32 dif = mPingPongEnd - mPingPongStart;
+        Sint32 dif = mPingPongEnd - mPingPongStart;
         if (dif > 0) {
-            s32 width = dif * 2;
-            s32 x =
+            Sint32 width = dif * 2;
+            Sint32 x =
                 ((XFrames - mPingPongFrame) /
                  (2 * AnimationFrameUnit / speed)) % width;
             if (dif < x) {
@@ -606,8 +606,8 @@ void CSuper::UpdateFrame() {
             }
             mFrame = mPingPongStart + x;
         } else {
-            s32 width;
-            s32 x;
+            Sint32 width;
+            Sint32 x;
             dif = -dif;
             width = dif * 2;
             x = ((XFrames - mPingPongFrame) /
@@ -638,7 +638,7 @@ void CSuper::UpdateFrame() {
  * @param modelId  Index of the part in the model hierarchy.
  * @param animOrder  Index of the same-named part in the animation hierarchy.
  */
-void CSuper::SetAnimOrder(u8 modelId, u8 animOrder) {
+void CSuper::SetAnimOrder(Uint8 modelId, Uint8 animOrder) {
     mAnimOrder[modelId] = animOrder;
     mUseAnimOrder = 1;
 }
@@ -653,12 +653,12 @@ void CSuper::SetAnimOrder(u8 modelId, u8 animOrder) {
  * @param modelPartCount  Number of model hierarchy names.
  */
 void CSuper::CalculateAnimOrder(
-    char **pAnimHierarchy, s32 animPartCount,
-    char **pModelHierarchy, s32 modelPartCount) {
-    s32 i;
+    char **pAnimHierarchy, Sint32 animPartCount,
+    char **pModelHierarchy, Sint32 modelPartCount) {
+    Sint32 i;
 
     for (i = 0; i < modelPartCount; i++) {
-        s32 j;
+        Sint32 j;
 
         for (j = 0; j < animPartCount; j++) {
             if (strcmp(pModelHierarchy[i], pAnimHierarchy[j]) == 0) {
@@ -694,9 +694,9 @@ void CBody::InterleaveAI() {
         }
     }
 
-    s32 cnt = mAICount + 1;
+    Sint32 cnt = mAICount + 1;
     mAICount = cnt;
-    if ((u8)cnt >= mAIFrequency) {
+    if ((Uint8)cnt >= mAIFrequency) {
         mAICount = 0;
         mPos = mNewPos;
         mOldPos = mPos;
@@ -771,7 +771,7 @@ void Ob_AI(CBody ** ppBody) {
             pBody->FlashUpdate();
         }
 
-        u16 flags = pBody->mCBodyFlags;
+        Uint16 flags = pBody->mCBodyFlags;
         if ((flags & CBody::MarkedDead) != 0) {
             if ((flags & CBody::PendingDeletion) != 0) {
                 delete pBody;
@@ -781,11 +781,11 @@ void Ob_AI(CBody ** ppBody) {
             }
         }
         else {
-            u32 dist = Utils_CrapDist(
+            Uint32 dist = Utils_CrapDist(
                 ((CBody *)GSkater[0])->mPos, pBody->mPos);
 
             if (GNumberOfPlayers == 2) {
-                u32 dist2 = Utils_CrapDist(
+                Uint32 dist2 = Utils_CrapDist(
                     ((CBody *)GSkater[1])->mPos, pBody->mPos);
                 if (dist2 < dist) {
                     dist = dist2;
@@ -821,7 +821,7 @@ void Ob_QuickAI(CBody ** ppBody) {
 
     if (pBody) pNext = (CBody *)pBody->mNextItem;
     while (pBody) {
-        u16 flags = pBody->mCBodyFlags;
+        Uint16 flags = pBody->mCBodyFlags;
 
         if (flags & CBody::MarkedDead) {
             if (flags & CBody::PendingDeletion) {
@@ -851,9 +851,9 @@ void Ob_MaybeUnSuspendOrCull(void)
     CBody *pNext = (CBody *)pBody->mNextItem;
     for (;;) {
         if ((pBody->mCBodyFlags & CBody::SuspendByDistance) != 0) {
-            u32 dist = Utils_CrapDist(MechList->mPos, pBody->mPos);
+            Uint32 dist = Utils_CrapDist(MechList->mPos, pBody->mPos);
             if (GNumberOfPlayers == 2) {
-                u32 dist2 = Utils_CrapDist(
+                Uint32 dist2 = Utils_CrapDist(
                     (MechList->mNextItem)->mPos, pBody->mPos);
                 if (dist2 < dist) {
                     dist = dist2;

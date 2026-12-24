@@ -10,19 +10,19 @@ struct CGlassBit : CBit {
     struct CVector mPosA;
     struct CVector mPosB;
     struct CVector mPosC;
-    s32 mGroundY;
-    u8 mDefaultR;
-    u8 mDefaultG;
-    u8 mDefaultB;
-    u8 mR;
-    u8 mG;
-    u8 mB;
-    u8 mFadeRate;
+    Sint32 mGroundY;
+    Uint8 mDefaultR;
+    Uint8 mDefaultG;
+    Uint8 mDefaultB;
+    Uint8 mR;
+    Uint8 mG;
+    Uint8 mB;
+    Uint8 mFadeRate;
 
     /** Construct a moving glass triangle with randomized corners. */
-    CGlassBit(const CVector &Pos, const CVector &Vel, s32 GroundY,
-              u8 r, u8 g, u8 b,
-              s32 dx, s32 dy, s32 dz);
+    CGlassBit(const CVector &Pos, const CVector &Vel, Sint32 GroundY,
+              Uint8 r, Uint8 g, Uint8 b,
+              Sint32 dx, Sint32 dy, Sint32 dz);
     ~CGlassBit();
     /** Advance fragment physics and its bounce/fade lifecycle. */
     void Move();

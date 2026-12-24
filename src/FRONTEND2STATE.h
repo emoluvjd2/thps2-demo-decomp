@@ -6,10 +6,10 @@
 /* Front-end game selections and music-loop voice, defined by FRONTEND2.cpp. */
 
 /** Game mode selected by the front-end flow. */
-extern s32 FrontEnd2_GameMode;
+extern Sint32 FrontEnd2_GameMode;
 
 /** Voice handle for the looping front-end music track. */
-extern s32 FrontEnd2_MusicLoopVoice;
+extern Sint32 FrontEnd2_MusicLoopVoice;
 
 /** Whether the active front-end path is selecting a second player. */
 extern bool FrontEnd2_TwoPlayer;

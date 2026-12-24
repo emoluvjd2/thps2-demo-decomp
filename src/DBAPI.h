@@ -5,23 +5,23 @@
 #include "TYPES.h"
 
 /** Dimensions of the gameplay display in pixels. */
-static const s32 DbScreenWidth = 512;
-static const s32 DbScreenHeight = 240;
+static const Sint32 DbScreenWidth = 512;
+static const Sint32 DbScreenHeight = 240;
 
 /** Each viewport gets its own depth range after the two panel entries. */
-static const s32 DbPanelEntries = 2;
-static const s32 DbViewportEntries = 4096;
+static const Sint32 DbPanelEntries = 2;
+static const Sint32 DbViewportEntries = 4096;
 
 /** GPU polygon cursors use the buffer address with the high bit cleared. */
-static const u32 DbCachedAddressMask = 0x7FFFFFFF;
+static const Uint32 DbCachedAddressMask = 0x7FFFFFFF;
 
 /** Packed clear colour installed in both display-buffer draw environments. */
-extern u32 Db_SkyColor;
+extern Uint32 Db_SkyColor;
 
 /** Current write cursor in the active polygon command buffer. */
-extern u32 *pPoly;
+extern Uint32 *pPoly;
 
-s32 Db_OTSize(void);
+Sint32 Db_OTSize(void);
 void Db_UpdateSky(void);
 void Db_WaitRender(void);
 void Db_Render(void);

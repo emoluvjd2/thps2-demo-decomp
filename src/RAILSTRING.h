@@ -12,7 +12,7 @@ struct RailString : CClass {
     struct RailPoint *PointList;
     struct RailString *Next;
     bool IsLoop;
-    s32 NumPoints;
+    Sint32 NumPoints;
 
     /** Constructs an empty rail string. */
     RailString();
@@ -23,13 +23,13 @@ struct RailString : CClass {
     /** Ensures a closed rail string has counter-clockwise winding. */
     void MakeCCW(void);
     /** Copies and transforms every point from another rail string. */
-    void CopyString(RailString *from, s32 xoff, s32 yoff, s32 zoff, s32 rot);
+    void CopyString(RailString *from, Sint32 xoff, Sint32 yoff, Sint32 zoff, Sint32 rot);
     /** Merges a compatible rail string into this string. */
     bool MergeString(RailString *string_from, bool debugify);
     /** Splits a doubly linked closed string into two strings. */
     RailString *SplitString(void);
     /** Recounts the points and recomputes the bounds. */
-    s32 CountPoints(void);
+    Sint32 CountPoints(void);
 };
 
 #endif // RAILSTRING_INC_H

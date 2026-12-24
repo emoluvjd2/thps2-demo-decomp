@@ -59,16 +59,16 @@
 #include "FRONTEND2.h"
 
 struct _StitchEntry {
-    s16 initialSourceStitch;
-    s16 initialBuildStitch;
-    s16 buildIndex;
+    Sint16 initialSourceStitch;
+    Sint16 initialBuildStitch;
+    Sint16 buildIndex;
 };
 
 struct _SpoolerEntry {
-    u32 checksum;
+    Uint32 checksum;
     char filename[32];
-    s32 spoolID;
-    s32 texPart;
+    Sint32 spoolID;
+    Sint32 texPart;
 };
 
 struct SPart {
@@ -77,7 +77,7 @@ struct SPart {
 };
 
 struct SGroup {
-    u8 Num;
+    Uint8 Num;
     char *pSearch;
 };
 
@@ -86,15 +86,15 @@ struct SManualStitchPart {
 };
 
 struct MySkaterTextureInfo : CClass {
-    u32 mChecksum;
+    Uint32 mChecksum;
     RECT mUVRect;
-    u32 mPart[120];
-    s32 mPartCount;
+    Uint32 mPart[120];
+    Sint32 mPartCount;
 
     /** Initialize one texture-info record for the supplied asset checksum. */
-    MySkaterTextureInfo(u32 checksum);
+    MySkaterTextureInfo(Uint32 checksum);
     /** Record a body part that uses this texture. */
-    void AddBodyPart(s32 partNum);
+    void AddBodyPart(Sint32 partNum);
     /** Copy the source texture's UV rectangle. */
     void SetTextureInfo(Texture *pTexture);
 };
@@ -156,12 +156,12 @@ SManualStitchPart ManualStitchPart[4] = {
     {"_pelvis"}, {"_stomach"}, {"_chest"}, {"_head"},
 };
 
-s32 PaletteSelected = -1;
-s32 GFirstTime = 1;
+Sint32 PaletteSelected = -1;
+Sint32 GFirstTime = 1;
 
-static s32 Create_NextBuildIndex = 0;
-static s32 Create_IsSourceRegion = 0;
-static s32 Create_IsBuildRegion = 0;
+static Sint32 Create_NextBuildIndex = 0;
+static Sint32 Create_IsSourceRegion = 0;
+static Sint32 Create_IsBuildRegion = 0;
 
 static SViewport *pViewport = &CreateViewport;
 
@@ -169,8 +169,8 @@ static SViewport *pViewport = &CreateViewport;
  * PSH parser state: the index of the next part to record, the number of parts
  * parsed, and the loaded PSH text buffer (released by Free2).
  */
-static s32 NextPart;
-static s32 Create_Parts;
+static Sint32 NextPart;
+static Sint32 Create_Parts;
 static char *pPSH;
 
 /**
@@ -180,81 +180,81 @@ static char *pPSH;
 class MySkater : public CClass {
 public:
     _SpoolerEntry mSpoolerEntryList[9];
-    s32 mSpoolerEntryCount;
-    s32 mSpoolSetDone;
-    s32 mSkinToneChanged;
+    Sint32 mSpoolerEntryCount;
+    Sint32 mSpoolSetDone;
+    Sint32 mSkinToneChanged;
     _SCreateTexList *mpTexList[9];
     _SCreateTexList *mpOldList[9];
     HSV_VALUE *mpPaletteBuffer[9];
     S_Pal *mpPal[9];
     HSV_VALUE mDesiredHSV[9];
-    s32 mInheritBicep;
-    s32 mInheritForearm;
-    s32 mSourceRegion;
-    s32 mBuildRegion;
-    s32 mFree;
+    Sint32 mInheritBicep;
+    Sint32 mInheritForearm;
+    Sint32 mSourceRegion;
+    Sint32 mBuildRegion;
+    Sint32 mFree;
     MySkaterTextureInfo **mppTextures;
-    s32 mNumTextures;
-    s32 mSelectedSkinTone;
-    s32 mRebuild;
-    s32 mSelectedPart[4];
+    Sint32 mNumTextures;
+    Sint32 mSelectedSkinTone;
+    Sint32 mRebuild;
+    Sint32 mSelectedPart[4];
     _StitchEntry mStitchDatabase[120];
-    s32 mAnimOrder[19];
-    u32 mChecksumList[32];
+    Sint32 mAnimOrder[19];
+    Uint32 mChecksumList[32];
     Texture *mpChecksumTexture[32];
-    s32 mChecksumCount;
-    s32 mModelRegionPartCount;
+    Sint32 mChecksumCount;
+    Sint32 mModelRegionPartCount;
     char mAnimName[32];
 
-    char *GetFrontEndName(s32 Number, CCreateTexSpec *pSpec);
-    char *GetGroupName(s32 Number);
-    char *Create_GetGroupName(char *p, s32 Number);
+    char *GetFrontEndName(Sint32 Number, CCreateTexSpec *pSpec);
+    char *GetGroupName(Sint32 Number);
+    char *Create_GetGroupName(char *p, Sint32 Number);
     MySkater(void);
     ~MySkater();
-    Texture *FindTexture(u32 checksum);
+    Texture *FindTexture(Uint32 checksum);
     void SaveTextures(void);
     void UpdateTextureList(void);
-    MySkaterTextureInfo *FindTextureInfo(u32 checksum);
-    void BuildChecksumList(SModel *pModel, u32 *pChecksumList, s32 *pChecksumCount);
+    MySkaterTextureInfo *FindTextureInfo(Uint32 checksum);
+    void BuildChecksumList(SModel *pModel, Uint32 *pChecksumList, Sint32 *pChecksumCount);
     void Init(char *pAnimFile);
-    void UpdateStats(char *partName, s32 modelIndex);
-    void Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater, s32 spoolTextures);
-    s32 TextureIsInBodyPart(u32 checksum, char *part);
-    u32 FindUniqueTextureBySize(char *inPart, s32 findLarger);
-    u32 FindUniqueTexture(char *inPart, char *notInPart,
+    void UpdateStats(char *partName, Sint32 modelIndex);
+    void Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater, Sint32 spoolTextures);
+    Sint32 TextureIsInBodyPart(Uint32 checksum, char *part);
+    Uint32 FindUniqueTextureBySize(char *inPart, Sint32 findLarger);
+    Uint32 FindUniqueTexture(char *inPart, char *notInPart,
                                    char *notInPart2);
-    s32 FindBuildIndex(char *name);
-    u32 GetChecksumToReplace(s32 texPart);
+    Sint32 FindBuildIndex(char *name);
+    Uint32 GetChecksumToReplace(Sint32 texPart);
     char *GetSkinToneFileName(char *filename);
     void SpoolTextures(void);
     void ReplaceTextures(void);
-    void AddSpoolerEntry(u32 checksum, char *filename, s32 texPart);
+    void AddSpoolerEntry(Uint32 checksum, char *filename, Sint32 texPart);
     void AddSpoolerEntries(void);
     void ProcessSpoolerEntry(void);
     void Free2(void);
     void Free(void);
-    _SCreateTexList *GetFirstTexture(CCreateTexSpec *pCurrSpec, s32 bodyGroup,
-                                     s32 index, s32 lastTexture);
-    void UpdateGeometry(s32 bodyGroup);
-    void UpdateDefaultHue(s32 bodyGroup);
-    void NextGeometry(s32 bodyGroup, s32 forwards);
-    void NextTexture(s32 texPart, s32 forwards);
-    void NextFace(CCreateTexSpec *pSpec, s32 forwards);
+    _SCreateTexList *GetFirstTexture(CCreateTexSpec *pCurrSpec, Sint32 bodyGroup,
+                                     Sint32 index, Sint32 lastTexture);
+    void UpdateGeometry(Sint32 bodyGroup);
+    void UpdateDefaultHue(Sint32 bodyGroup);
+    void NextGeometry(Sint32 bodyGroup, Sint32 forwards);
+    void NextTexture(Sint32 texPart, Sint32 forwards);
+    void NextFace(CCreateTexSpec *pSpec, Sint32 forwards);
     void Create_Off(void);
     void Create_On(char *p1, char *p2);
     void Create_OnHead(char *p);
     void Create_OnBoard(char *p);
     void Create_OnTorso(char *p);
     void Create_OnLegs(char *p);
-    s32 GetSourceIndex(s32 buildIndex);
+    Sint32 GetSourceIndex(Sint32 buildIndex);
     void GetInternalStitches(void);
     void PatchInternalStitches(void);
-    s32 InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex, SVECTOR *pNewStitchNormal, SVECTOR *pNewGhostNormal);
-    void CreateManualStitches(CSuper *mySuper, s32 partIndexA, s32 partIndexB);
+    Sint32 InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex, SVECTOR *pNewStitchNormal, SVECTOR *pNewGhostNormal);
+    void CreateManualStitches(CSuper *mySuper, Sint32 partIndexA, Sint32 partIndexB);
     void DecrementBuildTextures(void);
     void IncrementTextureUsage(void);
-    void RememberPalette(s32 texPart, u32 checksum);
-    void UpdatePalette(s32 texPart);
+    void RememberPalette(Sint32 texPart, Uint32 checksum);
+    void UpdatePalette(Sint32 texPart);
     void PatchAnimationOrder(CSuper *pBuildSkater);
 };
 
@@ -265,7 +265,7 @@ public:
     MySkater *mpSkater;
     CSuper *mpBuildSkater;
     CSuper *mpSourceSkater;
-    s32 mBitsRegion;
+    Sint32 mBitsRegion;
     VerticalMenu2 *mMenu;
     VMenuItem *mItem[11];
     TextMenuProperties *mProps;
@@ -278,22 +278,22 @@ public:
     CharacterEditor();
     ~CharacterEditor();
     /** Handle accept and cancel presses in the character editor. */
-    s32 handlePress(void);
+    Sint32 handlePress(void);
     void update(void);
-    void draw(s32 x, s32 y);
+    void draw(Sint32 x, Sint32 y);
 };
 
 /** The create-a-skater state shared by the editor and the game. */
 static MySkater sMySkater;
 
 // Prototypes
-s32 Create_GetAnimIndex(s32 i);
-s32 Create_GetModelIndex(s32 i);
+Sint32 Create_GetAnimIndex(Sint32 i);
+Sint32 Create_GetModelIndex(Sint32 i);
 void Create_LoadPSH(char *pPSHName);
-s32 Create_GetModelSize(SModel *pModel);
-s32 Create_CountString(char *p, s32 sourceRegion);
-s32 Create_CountStitches(SModel *pModel);
-void RefreshTexture(u32 Checksum, char *pBuf);
+Sint32 Create_GetModelSize(SModel *pModel);
+Sint32 Create_CountString(char *p, Sint32 sourceRegion);
+Sint32 Create_CountStitches(SModel *pModel);
+void RefreshTexture(Uint32 Checksum, char *pBuf);
 
 // Functions
 
@@ -304,9 +304,9 @@ void RefreshTexture(u32 Checksum, char *pBuf);
  * @param i Index of the part in Part.
  * @return BodyPart index found in the part's name, or -1 when none is.
  */
-s32 Create_GetAnimIndex(s32 i)
+Sint32 Create_GetAnimIndex(Sint32 i)
 {
-    for (s32 n = 0; n < 19; n++)
+    for (Sint32 n = 0; n < 19; n++)
     {
         if (strstr(Part[i].pName, BodyPart[n]) != 0)
             return n;
@@ -321,9 +321,9 @@ s32 Create_GetAnimIndex(s32 i)
  * @param i Index of the part in Part.
  * @return Matching model slot, or the next generated build slot.
  */
-s32 Create_GetModelIndex(s32 i)
+Sint32 Create_GetModelIndex(Sint32 i)
 {
-    for (s32 n = 0; n < 4; n++)
+    for (Sint32 n = 0; n < 4; n++)
     {
         if (strstr(Part[i].pName, ManualStitchPart[n].pName) != 0)
             return n;
@@ -408,7 +408,7 @@ void Create_LoadPSH(char *pPSHName)
  * @param pSpec First texture specification to inspect.
  * @return Matching front-end display name, or null when none exists.
  */
-char *MySkater::GetFrontEndName(s32 Number, CCreateTexSpec *pSpec)
+char *MySkater::GetFrontEndName(Sint32 Number, CCreateTexSpec *pSpec)
 {
     while (*pSpec->GetGeometryName() != 0)
     {
@@ -428,10 +428,10 @@ char *MySkater::GetFrontEndName(s32 Number, CCreateTexSpec *pSpec)
  * @param Number Body-part group index.
  * @return Selected group name for that body part.
  */
-char *MySkater::GetGroupName(s32 Number)
+char *MySkater::GetGroupName(Sint32 Number)
 {
     char *name = Group[Number].pSearch;
-    s32 index = mSelectedPart[Number];
+    Sint32 index = mSelectedPart[Number];
     return Create_GetGroupName(name, index);
 }
 
@@ -444,12 +444,12 @@ char *MySkater::GetGroupName(s32 Number)
  * @return Group name of the matching part; there is no explicit return value
  *         when no part matches.
  */
-char *MySkater::Create_GetGroupName(char *p, s32 Number)
+char *MySkater::Create_GetGroupName(char *p, Sint32 Number)
 {
-    s32 n = -1;
-    s32 i;
+    Sint32 n = -1;
+    Sint32 i;
     SPSXRegion *pRegion = &PSXRegion[mSourceRegion];
-    s32 NumParts = pRegion->NumParts;
+    Sint32 NumParts = pRegion->NumParts;
 
     for (i = 0; i < NumParts; i++)
     {
@@ -468,16 +468,16 @@ char *MySkater::Create_GetGroupName(char *p, s32 Number)
  * @param pModel  Model to measure.
  * @return Total byte size of the model and its variable-length face data.
  */
-s32 Create_GetModelSize(SModel *pModel)
+Sint32 Create_GetModelSize(SModel *pModel)
 {
-    s32 i = 0;
-    u16 vertexCount = pModel->NumVertices;
-    u16 normalCount = pModel->NumNormals;
-    u16 faceCount = pModel->NumFaces;
+    Sint32 i = 0;
+    Uint16 vertexCount = pModel->NumVertices;
+    Uint16 normalCount = pModel->NumNormals;
+    Uint16 faceCount = pModel->NumFaces;
 
     SVECTOR *Normals = pModel->Vertices + vertexCount;
-    u32 *pFaceX =
-        (u32 *)((u8 *)Normals + normalCount * sizeof(SVECTOR));
+    Uint32 *pFaceX =
+        (Uint32 *)((Uint8 *)Normals + normalCount * sizeof(SVECTOR));
 
     while (i < faceCount)
     {
@@ -485,7 +485,7 @@ s32 Create_GetModelSize(SModel *pModel)
         pFaceX += M3dFace_Words(*pFaceX);
     }
 
-    return (s32)((u8 *)pFaceX - (u8 *)pModel);
+    return (Sint32)((Uint8 *)pFaceX - (Uint8 *)pModel);
 }
 
 /**
@@ -496,13 +496,13 @@ s32 Create_GetModelSize(SModel *pModel)
  * @param sourceRegion Region containing the part table.
  * @return Number of matching part names.
  */
-s32 Create_CountString(char *p, s32 sourceRegion)
+Sint32 Create_CountString(char *p, Sint32 sourceRegion)
 {
-    s32 n = 0;
+    Sint32 n = 0;
     SPSXRegion *pRegion = &PSXRegion[sourceRegion];
-    s32 NumParts = pRegion->NumParts;
+    Sint32 NumParts = pRegion->NumParts;
 
-    for (s32 i = 0; i < NumParts; i++)
+    for (Sint32 i = 0; i < NumParts; i++)
     {
         if (strstr(Part[i].pName, p) != 0)
         {
@@ -521,11 +521,11 @@ s32 Create_CountString(char *p, s32 sourceRegion)
  * @param pModel  Model whose vertices are counted.
  * @return Number of vertices with bit 0 of pad set.
  */
-s32 Create_CountStitches(SModel *pModel)
+Sint32 Create_CountStitches(SModel *pModel)
 {
-    s32 i = 0;
+    Sint32 i = 0;
     SVECTOR *pVertex = pModel->Vertices;
-    s32 count = 0;
+    Sint32 count = 0;
 
     for (; i < pModel->NumVertices; i++, pVertex++)
     {
@@ -543,7 +543,7 @@ s32 Create_CountStitches(SModel *pModel)
  *
  * @param checksum  Checksum of the texture.
  */
-MySkaterTextureInfo::MySkaterTextureInfo(u32 checksum)
+MySkaterTextureInfo::MySkaterTextureInfo(Uint32 checksum)
 {
     mPartCount = 0;
     mChecksum = checksum;
@@ -554,7 +554,7 @@ MySkaterTextureInfo::MySkaterTextureInfo(u32 checksum)
  *
  * @param partNum  Index of a body part that uses this texture.
  */
-void MySkaterTextureInfo::AddBodyPart(s32 partNum)
+void MySkaterTextureInfo::AddBodyPart(Sint32 partNum)
 {
     mPart[mPartCount] = partNum;
     mPartCount++;
@@ -582,7 +582,7 @@ void MySkaterTextureInfo::SetTextureInfo(Texture *pTexture)
 MySkater::MySkater(void)
 {
     // No body-part geometry is selected until Init populates these slots.
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         mSelectedPart[i] = 0;
     }
@@ -598,7 +598,7 @@ MySkater::MySkater(void)
     mFree = 1;
 
     // Clear the nine texture slots and set each desired HSV to 0, 256, 128.
-    for (s32 i = 0; i < 9; i++)
+    for (Sint32 i = 0; i < 9; i++)
     {
         mpTexList[i] = 0;
         mpPal[i] = 0;
@@ -622,16 +622,16 @@ MySkater::~MySkater()
  * @param checksum  Checksum of the texture.
  * @return Matching texture, or null when the checksum is absent.
  */
-Texture *MySkater::FindTexture(u32 checksum)
+Texture *MySkater::FindTexture(Uint32 checksum)
 {
     SPSXRegion *pRegion = &PSXRegion[mSourceRegion];
     SModel **ppModels = pRegion->ppModels;
-    u32 *pPSX = pRegion->pPSX;
-    u32 NumModels = PSXFile_ModelCount(ppModels);
-    u32 *ChecksumTable = Spool_SkipPackets(pPSX);
+    Uint32 *pPSX = pRegion->pPSX;
+    Uint32 NumModels = PSXFile_ModelCount(ppModels);
+    Uint32 *ChecksumTable = Spool_SkipPackets(pPSX);
     ChecksumTable += NumModels + 1;
-    u32 NumChecksums = ChecksumTable[-1];
-    s32 i = 0;
+    Uint32 NumChecksums = ChecksumTable[-1];
+    Sint32 i = 0;
     if (NumChecksums != 0)
     {
         Texture **cursor = (Texture **)ChecksumTable;
@@ -655,12 +655,12 @@ Texture *MySkater::FindTexture(u32 checksum)
  */
 void MySkater::SaveTextures(void)
 {
-    u32 *pPSX = PSXRegion[mSourceRegion].pPSX;
-    u32 *pStuff = Spool_SkipPackets(pPSX);
-    s32 NumModels = PSXFile_ModelCount(PSXRegion[mSourceRegion].ppModels);
+    Uint32 *pPSX = PSXRegion[mSourceRegion].pPSX;
+    Uint32 *pStuff = Spool_SkipPackets(pPSX);
+    Sint32 NumModels = PSXFile_ModelCount(PSXRegion[mSourceRegion].ppModels);
     pStuff += NumModels;
 
-    s32 Temp = *pStuff++;
+    Sint32 Temp = *pStuff++;
     Texture **TextureLookup = (Texture **)pStuff;
     pStuff += Temp;
     Temp = *pStuff++;
@@ -668,24 +668,24 @@ void MySkater::SaveTextures(void)
     Temp = *pStuff++;
     pStuff += Temp * 129;
 
-    u32 *pTextureInfo = pStuff;
-    u32 NumTextures = *pTextureInfo++;
+    Uint32 *pTextureInfo = pStuff;
+    Uint32 NumTextures = *pTextureInfo++;
     mppTextures =
         (MySkaterTextureInfo **)Mem_New(
         NumTextures * sizeof(MySkaterTextureInfo *), 0, 1);
     mNumTextures = NumTextures;
 
-    s32 i = 0;
+    Sint32 i = 0;
     while (i < NumTextures)
     {
-        u32 *pTexture = (u32 *)(
-            (u8 *)pPSX + *pTextureInfo++);
-        u32 TextureIndex = pTexture[3];
-        s32 textureSlotOffset = i * sizeof(*mppTextures);
+        Uint32 *pTexture = (Uint32 *)(
+            (Uint8 *)pPSX + *pTextureInfo++);
+        Uint32 TextureIndex = pTexture[3];
+        Sint32 textureSlotOffset = i * sizeof(*mppTextures);
         // Slot i of the texture-info pointer array.
         MySkaterTextureInfo **storePtr =
             (MySkaterTextureInfo **)(textureSlotOffset +
-                                      (s32)mppTextures);
+                                      (Sint32)mppTextures);
         MySkaterTextureInfo *result = new MySkaterTextureInfo(
             TextureLookup[TextureIndex]->Checksum);
         i++;
@@ -699,21 +699,21 @@ void MySkater::SaveTextures(void)
  */
 void MySkater::UpdateTextureList(void)
 {
-    u32 checksums[32];
-    s32 checksumCount;
+    Uint32 checksums[32];
+    Sint32 checksumCount;
     SPSXRegion *pRegion = &PSXRegion[mSourceRegion];
-    u16 numParts = pRegion->NumParts;
+    Uint16 numParts = pRegion->NumParts;
     SModel **ppModels = pRegion->ppModels;
-    for (s32 i = 0; i < pRegion->NumParts; i++)
+    for (Sint32 i = 0; i < pRegion->NumParts; i++)
     {
         SModel *pModel = *ppModels;
         ppModels++;
         checksumCount = 0;
         BuildChecksumList(pModel, checksums, &checksumCount);
-        s32 j = 0;
+        Sint32 j = 0;
         if (checksumCount > 0)
         {
-            u32 *pCheck = checksums;
+            Uint32 *pCheck = checksums;
             do
             {
                 MySkaterTextureInfo *pInfo = FindTextureInfo(*pCheck);
@@ -733,9 +733,9 @@ void MySkater::UpdateTextureList(void)
  * @param checksum  Checksum of the texture.
  * @return Matching texture metadata, or null when absent.
  */
-MySkaterTextureInfo *MySkater::FindTextureInfo(u32 checksum)
+MySkaterTextureInfo *MySkater::FindTextureInfo(Uint32 checksum)
 {
-    for (s32 i = 0; i < mNumTextures; i++)
+    for (Sint32 i = 0; i < mNumTextures; i++)
     {
         MySkaterTextureInfo *entry;
 
@@ -759,34 +759,34 @@ MySkaterTextureInfo *MySkater::FindTextureInfo(u32 checksum)
  * @param pChecksumList Destination list of unique texture checksums.
  * @param pChecksumCount Current destination count, updated for new entries.
  */
-void MySkater::BuildChecksumList(SModel *pModel, u32 *pChecksumList,
-                                 s32 *pChecksumCount)
+void MySkater::BuildChecksumList(SModel *pModel, Uint32 *pChecksumList,
+                                 Sint32 *pChecksumCount)
 {
-    u32 NumModels;
-    u32 *ChecksumTable;
-    u32 NumChecksums;
+    Uint32 NumModels;
+    Uint32 *ChecksumTable;
+    Uint32 NumChecksums;
     SVECTOR *Normals;
-    u32 *pFace;
-    s32 i;
+    Uint32 *pFace;
+    Sint32 i;
 
-    u32 *pPSX = PSXRegion[mSourceRegion].pPSX;
+    Uint32 *pPSX = PSXRegion[mSourceRegion].pPSX;
     NumModels = PSXFile_ModelCount(PSXRegion[mSourceRegion].ppModels);
     ChecksumTable = Spool_SkipPackets(pPSX);
     i = 0;
     Normals = pModel->Vertices + pModel->NumVertices;
     pFace = M3dFace_First(Normals, pModel->NumNormals);
-    u32 NumFaces = pModel->NumFaces;
+    Uint32 NumFaces = pModel->NumFaces;
     ChecksumTable += NumModels + 1;
     NumChecksums = ChecksumTable[-1];
     STexture *const *textures = (STexture *const *)ChecksumTable;
 
-    while (i < (s32)NumFaces)
+    while (i < (Sint32)NumFaces)
     {
-        u8 v0;
-        u8 u0;
-        u32 face;
-        u16 tpage;
-        s32 match;
+        Uint8 v0;
+        Uint8 u0;
+        Uint32 face;
+        Uint16 tpage;
+        Sint32 match;
 
         face = *pFace;
         const M3dTexturedFace &packet = M3dFace_TexturedPacket(pFace);
@@ -795,7 +795,7 @@ void MySkater::BuildChecksumList(SModel *pModel, u32 *pChecksumList,
         u0 = packet.texture.Abs.u0;
 
         {
-            s32 i = 0;
+            Sint32 i = 0;
             while (i < NumChecksums)
             {
                 if ((*pFace & M3dFace_TextureWindow) != 0)
@@ -810,11 +810,11 @@ void MySkater::BuildChecksumList(SModel *pModel, u32 *pChecksumList,
                 else
                 {
                     Texture *pTexture = textures[i];
-                    u16 minU = pTexture->u0;
-                    u16 maxU = pTexture->u3;
-                    u16 minV = pTexture->v0;
-                    u16 textureTPage = pTexture->tpage;
-                    u16 maxV = pTexture->v3;
+                    Uint16 minU = pTexture->u0;
+                    Uint16 maxU = pTexture->u3;
+                    Uint16 minV = pTexture->v0;
+                    Uint16 textureTPage = pTexture->tpage;
+                    Uint16 maxV = pTexture->v3;
 
                     match = 0;
                     if (tpage == textureTPage &&
@@ -827,8 +827,8 @@ void MySkater::BuildChecksumList(SModel *pModel, u32 *pChecksumList,
 
                 if (match != 0)
                 {
-                    s32 foundInChecksums = 0;
-                    for (s32 j = 0; j < *pChecksumCount; j++)
+                    Sint32 foundInChecksums = 0;
+                    for (Sint32 j = 0; j < *pChecksumCount; j++)
                     {
                         if (pChecksumList[j] ==
                             textures[i]->Checksum)
@@ -866,7 +866,7 @@ void MySkater::BuildChecksumList(SModel *pModel, u32 *pChecksumList,
 void MySkater::Init(char *pAnimFile)
 {
     SModel **modelPointers = (SModel **)Mem_New(
-        sizeof(u32) + 19 * sizeof(SModel *), 1, 1);
+        sizeof(Uint32) + 19 * sizeof(SModel *), 1, 1);
     Create_IsBuildRegion = 1;
     mBuildRegion = Spool_PSX(pAnimFile, 0, 0, 1);
     Spool_Sync();
@@ -875,16 +875,16 @@ void MySkater::Init(char *pAnimFile)
     mSourceRegion = Spool_PSX("sk2def", 0, 0, 0);
     Spool_Sync();
     SPSXRegion *sourceRegion = &PSXRegion[mSourceRegion];
-    u16 numParts = sourceRegion->NumParts;
+    Uint16 numParts = sourceRegion->NumParts;
     Create_IsSourceRegion = 0;
     mModelRegionPartCount = numParts;
     UpdateTextureList();
     Create_LoadPSH("sk2def.psh");
     PSXRegion[mBuildRegion].ppModels = modelPointers;
     PSXRegion[mBuildRegion].ppModels++;
-    ((u32 *)PSXRegion[mBuildRegion].ppModels)[-1] = 19;
+    ((Uint32 *)PSXRegion[mBuildRegion].ppModels)[-1] = 19;
     SModel **ppBuildModels = PSXRegion[mBuildRegion].ppModels;
-    for (s32 i = 0; i < 19; i++, ppBuildModels++)
+    for (Sint32 i = 0; i < 19; i++, ppBuildModels++)
     {
         *ppBuildModels = 0;
     }
@@ -899,7 +899,7 @@ void MySkater::Init(char *pAnimFile)
  * @param partName Model part name used to identify the stat slot.
  * @param modelIndex Model index stored in the matched slot.
  */
-void MySkater::UpdateStats(char *partName, s32 modelIndex)
+void MySkater::UpdateStats(char *partName, Sint32 modelIndex)
 {
     if (strstr(partName, "_board") != 0)
         Stats[13].Board = modelIndex;
@@ -921,7 +921,7 @@ void MySkater::UpdateStats(char *partName, s32 modelIndex)
  * @param spoolTextures Select texture spooling instead of in-place replacement.
  */
 void MySkater::Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater,
-                       s32 spoolTextures)
+                       Sint32 spoolTextures)
 {
     SModel **ppSourceModels;
     SModel **ppBuildModels;
@@ -966,15 +966,15 @@ void MySkater::Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater,
         // Iterate source region entries
         if (PSXRegion[mSourceRegion].NumParts != 0)
         {
-            s32 i = 0;
+            Sint32 i = 0;
             SPart *animGroup = Part;
             do
             {
                 SModel *pModel = *ppSourceModels++;
                 if (!(pModel->Flags & SModel_Hidden))
                 {
-                    s32 animIndex = Create_GetAnimIndex(i);
-                    s32 modelIndex = Create_GetModelIndex(i);
+                    Sint32 animIndex = Create_GetAnimIndex(i);
+                    Sint32 modelIndex = Create_GetModelIndex(i);
                     // Store anim/model indices
                     mAnimOrder[modelIndex] = animIndex;
                     mStitchDatabase[i].buildIndex = modelIndex;
@@ -989,7 +989,7 @@ void MySkater::Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater,
                             Mem_Delete(ppBuildModels[modelIndex]);
                         }
                         // Get model size and allocate copy
-                        s32 modelSize = Create_GetModelSize(pModel);
+                        Sint32 modelSize = Create_GetModelSize(pModel);
                         ppBuildModels[modelIndex] =
                             (SModel *)Mem_New(modelSize, 0, 1);
                         Mem_Copy(ppBuildModels[modelIndex], pModel,
@@ -1028,15 +1028,15 @@ void MySkater::Rebuild(CSuper *pSourceSkater, CSuper *pBuildSkater,
  * @param part  Name fragment matched against the names of the parts using it.
  * @return 1 when the texture belongs to the requested body part; otherwise 0.
  */
-s32 MySkater::TextureIsInBodyPart(u32 checksum, char *part)
+Sint32 MySkater::TextureIsInBodyPart(Uint32 checksum, char *part)
 {
-    for (s32 i = 0; i < mNumTextures; i++)
+    for (Sint32 i = 0; i < mNumTextures; i++)
     {
         if (mppTextures[i]->mChecksum == checksum)
         {
-            for (s32 j = 0; j < mppTextures[i]->mPartCount; j++)
+            for (Sint32 j = 0; j < mppTextures[i]->mPartCount; j++)
             {
-                s32 bodyPart = mppTextures[i]->mPart[j];
+                Sint32 bodyPart = mppTextures[i]->mPart[j];
                 if (strstr(Part[bodyPart].pName, part) != 0)
                 {
                     return 1;
@@ -1055,17 +1055,17 @@ s32 MySkater::TextureIsInBodyPart(u32 checksum, char *part)
  * @param findLarger  Select the largest match when multiple textures qualify.
  * @return The sole matching checksum, or the largest/smallest matching checksum.
  */
-u32 MySkater::FindUniqueTextureBySize(char *inPart, s32 findLarger)
+Uint32 MySkater::FindUniqueTextureBySize(char *inPart, Sint32 findLarger)
 {
-    s32 numFound = 0;
-    u32 checksum = 0;
-    s32 sourceIndex = GetSourceIndex(FindBuildIndex(inPart));
-    s32 largestChecksum = 0;
-    s32 smallestChecksum = 0;
-    u32 largestSize = 0;
-    u32 smallestSize = (u32)-1;
+    Sint32 numFound = 0;
+    Uint32 checksum = 0;
+    Sint32 sourceIndex = GetSourceIndex(FindBuildIndex(inPart));
+    Sint32 largestChecksum = 0;
+    Sint32 smallestChecksum = 0;
+    Uint32 largestSize = 0;
+    Uint32 smallestSize = (Uint32)-1;
 
-    for (s32 j = 0; j < mNumTextures; j++)
+    for (Sint32 j = 0; j < mNumTextures; j++)
     {
         if (TextureIsInBodyPart(
                 mppTextures[j]->mChecksum,
@@ -1073,7 +1073,7 @@ u32 MySkater::FindUniqueTextureBySize(char *inPart, s32 findLarger)
         {
             checksum = mppTextures[j]->mChecksum;
             MySkaterTextureInfo *myTexInfo = FindTextureInfo(checksum);
-            s32 size = myTexInfo->mUVRect.w * myTexInfo->mUVRect.h;
+            Sint32 size = myTexInfo->mUVRect.w * myTexInfo->mUVRect.h;
             if (largestSize < size)
             {
                 largestChecksum = checksum;
@@ -1108,16 +1108,16 @@ u32 MySkater::FindUniqueTextureBySize(char *inPart, s32 findLarger)
  * @return The checksum when a pass finds exactly one candidate, or the last
  *         candidate considered if no pass is unique.
  */
-u32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
+Uint32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
                                          char *notInPart2)
 {
-    s32 numFound = 0;
-    u32 checksum = 0;
-    s32 sourceIndex = GetSourceIndex(FindBuildIndex(inPart));
-    s32 sourceIndex2 = GetSourceIndex(FindBuildIndex(notInPart));
+    Sint32 numFound = 0;
+    Uint32 checksum = 0;
+    Sint32 sourceIndex = GetSourceIndex(FindBuildIndex(inPart));
+    Sint32 sourceIndex2 = GetSourceIndex(FindBuildIndex(notInPart));
 
     {
-        for (s32 j = 0; j < mNumTextures; j++)
+        for (Sint32 j = 0; j < mNumTextures; j++)
         {
             if (TextureIsInBodyPart(mppTextures[j]->mChecksum,
                                     Part[sourceIndex].pName) != 0)
@@ -1133,10 +1133,10 @@ u32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
         return checksum;
     }
 
-    s32 oldNumFound = numFound;
+    Sint32 oldNumFound = numFound;
     {
         numFound = 0;
-        for (s32 j = 0; j < mNumTextures; j++)
+        for (Sint32 j = 0; j < mNumTextures; j++)
         {
             if (TextureIsInBodyPart(mppTextures[j]->mChecksum,
                                     Part[sourceIndex].pName) != 0)
@@ -1158,10 +1158,10 @@ u32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
 
     if (notInPart2 != 0)
     {
-        s32 sourceIndex3 = GetSourceIndex(FindBuildIndex(notInPart2));
+        Sint32 sourceIndex3 = GetSourceIndex(FindBuildIndex(notInPart2));
         {
             numFound = 0;
-            for (s32 j = 0; j < mNumTextures; j++)
+            for (Sint32 j = 0; j < mNumTextures; j++)
             {
                 if (TextureIsInBodyPart(mppTextures[j]->mChecksum,
                                         Part[sourceIndex].pName) != 0)
@@ -1189,10 +1189,10 @@ u32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
 
     if (notInPart2 != 0)
     {
-        s32 sourceIndex3 = GetSourceIndex(FindBuildIndex(notInPart2));
+        Sint32 sourceIndex3 = GetSourceIndex(FindBuildIndex(notInPart2));
         {
             numFound = 0;
-            for (s32 j = 0; j < mNumTextures; j++)
+            for (Sint32 j = 0; j < mNumTextures; j++)
             {
                 if (TextureIsInBodyPart(mppTextures[j]->mChecksum,
                                         Part[sourceIndex].pName) != 0)
@@ -1226,10 +1226,10 @@ u32 MySkater::FindUniqueTexture(char *inPart, char *notInPart,
  * @param name Animation name fragment to find.
  * @return Build-order slot for the matching animation, or -1.
  */
-s32 MySkater::FindBuildIndex(char *name)
+Sint32 MySkater::FindBuildIndex(char *name)
 {
-    s32 animIndex = -1;
-    s32 i = 0;
+    Sint32 animIndex = -1;
+    Sint32 i = 0;
     char **pName = BodyPart;
     do
     {
@@ -1241,8 +1241,8 @@ s32 MySkater::FindBuildIndex(char *name)
         pName++;
     } while (i < 19);
 
-    s32 n = 0;
-    s32 *buildArr = mAnimOrder;
+    Sint32 n = 0;
+    Sint32 *buildArr = mAnimOrder;
     do
     {
         if (*buildArr == animIndex)
@@ -1261,9 +1261,9 @@ s32 MySkater::FindBuildIndex(char *name)
  * @param texPart Texture-part slot from zero through eight.
  * @return Checksum of the source texture selected for replacement.
  */
-u32 MySkater::GetChecksumToReplace(s32 texPart)
+Uint32 MySkater::GetChecksumToReplace(Sint32 texPart)
 {
-    if ((u32)texPart < 9)
+    if ((Uint32)texPart < 9)
     {
         switch (texPart)
         {
@@ -1312,8 +1312,8 @@ u32 MySkater::GetChecksumToReplace(s32 texPart)
  */
 char *MySkater::GetSkinToneFileName(char *filename)
 {
-    u8 origChar = filename[7];
-    u8 skinTone = mSelectedSkinTone;
+    Uint8 origChar = filename[7];
+    Uint8 skinTone = mSelectedSkinTone;
     filename[7] = skinTone + '1';
     if (FileIO_Exists(filename) == 0)
     {
@@ -1334,18 +1334,18 @@ void MySkater::SpoolTextures(void)
     mSpoolerEntryCount = 0;
     strcpy(oldSubDir, FileIO_GetSubDir());
     FileIO_SetSubDir("skatedit\\");
-    for (s32 i = 0; i < 9; i++)
+    for (Sint32 i = 0; i < 9; i++)
     {
         if (mpTexList[i] != 0 && i != 8)
         {
             sprintf(FileNameWithExt, "%s.bmp", mpTexList[i]->TextureName);
-            u32 checksum = GetChecksumToReplace(i);
+            Uint32 checksum = GetChecksumToReplace(i);
             char *skinName = GetSkinToneFileName(FileNameWithExt);
             AddSpoolerEntry(checksum, skinName, i);
             if (i == 2)
             {
                 // Slot 2's bitmap also replaces the pelvis texture, as slot 8.
-                s32 checksum2 = FindUniqueTexture("_pelvis", "_thigh", 0);
+                Sint32 checksum2 = FindUniqueTexture("_pelvis", "_thigh", 0);
                 sprintf(FileNameWithExt, "%s.bmp", mpTexList[2]->TextureName);
                 char *skinName2 = GetSkinToneFileName(FileNameWithExt);
                 AddSpoolerEntry(checksum2, skinName2, 8);
@@ -1372,7 +1372,7 @@ void MySkater::ReplaceTextures(void)
     char oldSubDir[16];
     strcpy(oldSubDir, FileIO_GetSubDir());
     FileIO_SetSubDir("skatedit\\");
-    for (s32 i = 0; i < 9; i++)
+    for (Sint32 i = 0; i < 9; i++)
     {
         // Slot 8 is loaded with slot 2. An unchanged texture is reloaded only
         // when the skin tone changed.
@@ -1380,7 +1380,7 @@ void MySkater::ReplaceTextures(void)
             (mpOldList[i] != mpTexList[i] || mSkinToneChanged != 0))
         {
             sprintf(FileNameWithExt, "%s.bmp", mpTexList[i]->TextureName);
-            u32 checksum = GetChecksumToReplace(i);
+            Uint32 checksum = GetChecksumToReplace(i);
             char *skinName = GetSkinToneFileName(FileNameWithExt);
             ReplaceTexture(checksum, skinName);
             mpOldList[i] = mpTexList[i];
@@ -1388,7 +1388,7 @@ void MySkater::ReplaceTextures(void)
             if (i == 2)
             {
                 // Slot 2's bitmap also replaces the pelvis texture (slot 8).
-                s32 checksum2 = FindUniqueTexture("_pelvis", "_thigh", 0);
+                Sint32 checksum2 = FindUniqueTexture("_pelvis", "_thigh", 0);
                 sprintf(FileNameWithExt, "%s.bmp", mpTexList[2]->TextureName);
                 char *skinName2 = GetSkinToneFileName(FileNameWithExt);
                 ReplaceTexture(checksum2, skinName2);
@@ -1433,16 +1433,16 @@ void MySkater::ReplaceTextures(void)
  * @param Checksum  Checksum of the texture to overwrite.
  * @param pBuf  Bitmap file data downloaded into the texture.
  */
-void RefreshTexture(u32 Checksum, char *pBuf)
+void RefreshTexture(Uint32 Checksum, char *pBuf)
 {
     Texture *pTexture = Spool_FindTextureEntry(Checksum);
     if (pTexture != 0)
     {
-        s32 X = pTexture->x;
-        s32 Y = pTexture->y;
-        s32 ClutX = Pal256X;
+        Sint32 X = pTexture->x;
+        Sint32 Y = pTexture->y;
+        Sint32 ClutX = Pal256X;
         S_Pal *palette = pTexture->pPalette;
-        s32 ClutY = Pal256Y + palette->slot;
+        Sint32 ClutY = Pal256Y + palette->slot;
         DownloadBMP(pBuf, X, Y, ClutX, ClutY);
     }
 }
@@ -1456,7 +1456,7 @@ void RefreshTexture(u32 Checksum, char *pBuf)
  * @param filename  Name of the bitmap file to load.
  * @param texPart Texture-part slot refreshed when the file arrives.
  */
-void MySkater::AddSpoolerEntry(u32 checksum, char *filename, s32 texPart)
+void MySkater::AddSpoolerEntry(Uint32 checksum, char *filename, Sint32 texPart)
 {
     mSpoolerEntryList[mSpoolerEntryCount].checksum = checksum;
     strcpy(mSpoolerEntryList[mSpoolerEntryCount].filename, filename);
@@ -1470,7 +1470,7 @@ void MySkater::AddSpoolerEntry(u32 checksum, char *filename, s32 texPart)
 void MySkater::AddSpoolerEntries(void)
 {
     mSpoolSetDone = 0;
-    for (s32 i = 0; i < mSpoolerEntryCount; i++)
+    for (Sint32 i = 0; i < mSpoolerEntryCount; i++)
     {
         mSpoolerEntryList[i].spoolID =
             Spooler::SpoolMgr->AddFile(mSpoolerEntryList[i].filename, 0);
@@ -1486,7 +1486,7 @@ void MySkater::ProcessSpoolerEntry(void)
 {
     if (mSpoolSetDone != 0)
         return;
-    for (s32 i = 0; i < mSpoolerEntryCount; i++)
+    for (Sint32 i = 0; i < mSpoolerEntryCount; i++)
     {
         _SpoolerEntry *pEntry = &mSpoolerEntryList[i];
         if (Spooler::SpoolMgr->IsFileLoaded(pEntry->spoolID))
@@ -1514,16 +1514,16 @@ void MySkater::ProcessSpoolerEntry(void)
 void MySkater::Free2(void)
 {
     Mem_Delete(pPSH);
-    s32 count = mNumTextures;
+    Sint32 count = mNumTextures;
     pPSH = 0;
-    for (s32 i = 0; i < mNumTextures; i++)
+    for (Sint32 i = 0; i < mNumTextures; i++)
     {
         MySkaterTextureInfo *entry = mppTextures[i];
         delete entry;
         mppTextures[i] = 0;
     }
     void *arr2 = mppTextures;
-    s32 i = 0;
+    Sint32 i = 0;
     mNumTextures = 0;
     Mem_Delete(arr2);
     HSV_VALUE **modelPtr = mpPaletteBuffer;
@@ -1550,7 +1550,7 @@ void MySkater::Free(void)
     ClearRegion(mSourceRegion, 1, 0);
     PSXRegion[mSourceRegion].Filename[0] = 0;
     SModel **entries = PSXRegion[mBuildRegion].ppModels;
-    s32 i = 0;
+    Sint32 i = 0;
     SModel **ppModels = entries - 1;
     SModel **ppBuildModels = entries;
     do
@@ -1561,9 +1561,9 @@ void MySkater::Free(void)
         ppBuildModels++;
     } while (i < 19);
     Mem_Delete(ppModels);
-    s32 buildSlot2;
+    Sint32 buildSlot2;
     {
-        s32 buildSlot = mBuildRegion;
+        Sint32 buildSlot = mBuildRegion;
         if (PSXRegion[buildSlot].Usable != 2)
             DecrementTextureUsage(buildSlot);
     }
@@ -1590,7 +1590,7 @@ void MySkater::Free(void)
  * @return First or final matching texture entry.
  */
 _SCreateTexList *MySkater::GetFirstTexture(
-    CCreateTexSpec *pCurrSpec, s32 bodyGroup, s32 index, s32 lastTexture)
+    CCreateTexSpec *pCurrSpec, Sint32 bodyGroup, Sint32 index, Sint32 lastTexture)
 {
     _SCreateTexList *pTexList =
         pCurrSpec->GetTextureList(index);
@@ -1622,7 +1622,7 @@ _SCreateTexList *MySkater::GetFirstTexture(
  *
  * @param bodyGroup Body-part group whose texture lists are initialized.
  */
-void MySkater::UpdateGeometry(s32 bodyGroup)
+void MySkater::UpdateGeometry(Sint32 bodyGroup)
 {
     if (bodyGroup == 0)
     {
@@ -1650,7 +1650,7 @@ void MySkater::UpdateGeometry(s32 bodyGroup)
  *
  * @param bodyGroup Body-part group whose default hues are refreshed.
  */
-void MySkater::UpdateDefaultHue(s32 bodyGroup)
+void MySkater::UpdateDefaultHue(Sint32 bodyGroup)
 {
     CCreateTexSpec *pCurrSpec;
     switch (bodyGroup)
@@ -1711,17 +1711,17 @@ void MySkater::UpdateDefaultHue(s32 bodyGroup)
  * @param bodyGroup Body-part group whose geometry selection is cycled.
  * @param forwards Nonzero to advance; zero to rewind.
  */
-void MySkater::NextGeometry(s32 bodyGroup, s32 forwards)
+void MySkater::NextGeometry(Sint32 bodyGroup, Sint32 forwards)
 {
     // Step mSelectedPart[bodyGroup], wrapping within the group's Num parts.
     if (forwards != 0)
     {
-        s32 partOff = bodyGroup << 2;
+        Sint32 partOff = bodyGroup << 2;
         char *partBase = (char *)mSelectedPart;
-        s32 *pIndex = (s32 *)(partBase + partOff);
-        s32 idx = *pIndex + 1;
+        Sint32 *pIndex = (Sint32 *)(partBase + partOff);
+        Sint32 idx = *pIndex + 1;
         *pIndex = idx;
-        s32 maxCount = Group[bodyGroup].Num;
+        Sint32 maxCount = Group[bodyGroup].Num;
         if (idx >= maxCount)
         {
             *pIndex = 0;
@@ -1729,14 +1729,14 @@ void MySkater::NextGeometry(s32 bodyGroup, s32 forwards)
     }
     else
     {
-        s32 partOff = bodyGroup << 2;
+        Sint32 partOff = bodyGroup << 2;
         char *partBase = (char *)mSelectedPart;
-        s32 *pIndex = (s32 *)(partBase + partOff);
-        s32 idx = *pIndex - 1;
+        Sint32 *pIndex = (Sint32 *)(partBase + partOff);
+        Sint32 idx = *pIndex - 1;
         *pIndex = idx;
         if (idx < 0)
         {
-            s32 maxCount = Group[bodyGroup].Num;
+            Sint32 maxCount = Group[bodyGroup].Num;
             maxCount--;
             *pIndex = maxCount;
         }
@@ -1746,8 +1746,8 @@ void MySkater::NextGeometry(s32 bodyGroup, s32 forwards)
     if (bodyGroup == 0)
     {
         _SCreateTexList *modelList = mpTexList[0];
-        s32 newVal = modelList->TextureName[7] - '1';
-        s32 oldSkinTone = mSelectedSkinTone;
+        Sint32 newVal = modelList->TextureName[7] - '1';
+        Sint32 oldSkinTone = mSelectedSkinTone;
         mSelectedSkinTone = newVal;
         if (oldSkinTone != newVal)
         {
@@ -1769,11 +1769,11 @@ void MySkater::NextGeometry(s32 bodyGroup, s32 forwards)
  * @param texPart Texture slot to cycle.
  * @param forwards Nonzero to advance; zero to rewind.
  */
-void MySkater::NextTexture(s32 texPart, s32 forwards)
+void MySkater::NextTexture(Sint32 texPart, Sint32 forwards)
 {
     CCreateTexSpec *pSpec;
-    s32 bodyGroup;
-    s32 index;
+    Sint32 bodyGroup;
+    Sint32 index;
 
     switch (texPart)
     {
@@ -1864,13 +1864,13 @@ void MySkater::NextTexture(s32 texPart, s32 forwards)
  * @param pSpec Character-create texture specification to cycle.
  * @param forwards Nonzero to advance; zero to rewind.
  */
-void MySkater::NextFace(CCreateTexSpec *pSpec, s32 forwards)
+void MySkater::NextFace(CCreateTexSpec *pSpec, Sint32 forwards)
 {
-    s32 oldSkinTone = mSelectedSkinTone;
+    Sint32 oldSkinTone = mSelectedSkinTone;
     char oldSubDir[16];
 
     printf("%s face!\n", forwards ? "Next" : "Prev");
-    s32 textureIndex = 0;
+    Sint32 textureIndex = 0;
     strcpy(oldSubDir, FileIO_GetSubDir());
     FileIO_SetSubDir("skatedit\\");
 
@@ -1886,7 +1886,7 @@ void MySkater::NextFace(CCreateTexSpec *pSpec, s32 forwards)
         }
 
         {
-            if ((u32)mSelectedSkinTone > 2)
+            if ((Uint32)mSelectedSkinTone > 2)
             {
                 if (forwards != 0)
                 {
@@ -1946,11 +1946,11 @@ void MySkater::NextFace(CCreateTexSpec *pSpec, s32 forwards)
  */
 void MySkater::Create_Off(void)
 {
-    s32 region = mSourceRegion;
+    Sint32 region = mSourceRegion;
     SPSXRegion *pRegion = &PSXRegion[region];
-    s32 NumParts = pRegion->NumParts;
+    Sint32 NumParts = pRegion->NumParts;
     SModel **ppModels = pRegion->ppModels;
-    s32 i = 0;
+    Sint32 i = 0;
     while (i < NumParts)
     {
         SModel *pModel = *ppModels++;
@@ -1971,9 +1971,9 @@ void MySkater::Create_On(char *p1, char *p2)
     char buf[32];
     SPSXRegion *pRegion = &PSXRegion[mSourceRegion];
     SModel **ppModels = pRegion->ppModels;
-    s32 Parts = pRegion->NumParts;
+    Sint32 Parts = pRegion->NumParts;
     sprintf(buf, "%s_", p1);
-    s32 i = 0;
+    Sint32 i = 0;
     if (Parts == 0)
         return;
     SPart *group = Part;
@@ -2060,9 +2060,9 @@ void MySkater::Create_OnLegs(char *p)
  * @param buildIndex Build-model index to resolve.
  * @return Corresponding source-model index, or -1.
  */
-s32 MySkater::GetSourceIndex(s32 buildIndex)
+Sint32 MySkater::GetSourceIndex(Sint32 buildIndex)
 {
-    for (s32 sourceIndex = 0;
+    for (Sint32 sourceIndex = 0;
          sourceIndex < mModelRegionPartCount;
          sourceIndex++)
     {
@@ -2081,8 +2081,8 @@ s32 MySkater::GetSourceIndex(s32 buildIndex)
  */
 void MySkater::GetInternalStitches(void)
 {
-    s32 stitchCount = 0;
-    for (s32 i = 0; i < PSXRegion[mSourceRegion].NumParts; i++)
+    Sint32 stitchCount = 0;
+    for (Sint32 i = 0; i < PSXRegion[mSourceRegion].NumParts; i++)
     {
         SModel *pModel = PSXRegion[mSourceRegion].ppModels[i];
         mStitchDatabase[i].initialSourceStitch = stitchCount;
@@ -2100,11 +2100,11 @@ void MySkater::GetInternalStitches(void)
 void MySkater::PatchInternalStitches(void)
 {
     {
-        s32 stitchCount = 0;
-        s32 i = 0;
+        Sint32 stitchCount = 0;
+        Sint32 i = 0;
         while (i < PSXRegion[mBuildRegion].NumParts)
         {
-            s32 sourceIndex = GetSourceIndex(i);
+            Sint32 sourceIndex = GetSourceIndex(i);
             SModel *pModel =
                 PSXRegion[mSourceRegion].ppModels[sourceIndex];
             mStitchDatabase[sourceIndex].initialBuildStitch =
@@ -2115,27 +2115,27 @@ void MySkater::PatchInternalStitches(void)
     }
 
     {
-        s32 i = 0;
-        s32 offset;
+        Sint32 i = 0;
+        Sint32 offset;
         while (i < PSXRegion[mBuildRegion].NumParts)
         {
-            s32 sourceIndex = GetSourceIndex(i);
+            Sint32 sourceIndex = GetSourceIndex(i);
             if (mStitchDatabase[sourceIndex].buildIndex != -1)
             {
                 SModel *pModel =
                     PSXRegion[mBuildRegion].ppModels[i];
                 SVECTOR *pVertex = pModel->Vertices;
                 SVECTOR *pNormal = pVertex + pModel->NumVertices;
-                s32 j = 0;
+                Sint32 j = 0;
 
                 while (j < pModel->NumVertices)
                 {
                     if ((pVertex->pad & 2) != 0)
                     {
-                        s32 stitchedVertexIndex =
-                            (s32)(s16)*(u16 *)pVertex >> 3;
-                        s32 stitchedPartIndex = 0;
-                        s32 k = 0;
+                        Sint32 stitchedVertexIndex =
+                            (Sint32)(Sint16)*(Uint16 *)pVertex >> 3;
+                        Sint32 stitchedPartIndex = 0;
+                        Sint32 k = 0;
 
                         while (k < PSXRegion[mSourceRegion].NumParts)
                         {
@@ -2152,10 +2152,10 @@ void MySkater::PatchInternalStitches(void)
                         offset =
                             (mStitchDatabase[stitchedPartIndex].initialBuildStitch -
                              mStitchDatabase[stitchedPartIndex].initialSourceStitch) * 8;
-                        *(u16 *)pVertex =
-                            *(u16 *)pVertex + offset;
-                        *(u16 *)pNormal =
-                            *(u16 *)pNormal + offset;
+                        *(Uint16 *)pVertex =
+                            *(Uint16 *)pVertex + offset;
+                        *(Uint16 *)pNormal =
+                            *(Uint16 *)pNormal + offset;
                     }
                     pVertex++;
                     j++;
@@ -2178,20 +2178,20 @@ void MySkater::PatchInternalStitches(void)
  * @param pNewGhostNormal  Normal paired with the ghost vertex.
  * @return Number of stitchable vertices preceding the new endpoint.
  */
-s32 MySkater::InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex,
+Sint32 MySkater::InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex,
                            SVECTOR *pNewStitchNormal, SVECTOR *pNewGhostNormal)
 {
-    s32 stitchIndex = 0;
-    s32 found = 0;
+    Sint32 stitchIndex = 0;
+    Sint32 found = 0;
 
     SModel **buildModels = PSXRegion[mBuildRegion].ppModels;
 
-    for (s32 n = 0; n < 19; n++)
+    for (Sint32 n = 0; n < 19; n++)
     {
         SModel *pModel = buildModels[n];
         SVECTOR *pVertex = pModel->Vertices;
         SVECTOR *pNormal = pVertex + pModel->NumVertices;
-        for (s32 j = 0; j < pModel->NumVertices; pVertex++, j++, pNormal++)
+        for (Sint32 j = 0; j < pModel->NumVertices; pVertex++, j++, pNormal++)
         {
             if (pVertex == pNewStitchVertex)
             {
@@ -2221,7 +2221,7 @@ s32 MySkater::InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex,
     pNewStitchVertex->pad = pNewStitchVertex->pad | 1;
 
     // Set up the ghost vertex as a type-2 reference.
-    *(u16 *)pNewGhostVertex = (u16)(stitchIndex << 3);
+    *(Uint16 *)pNewGhostVertex = (Uint16)(stitchIndex << 3);
     pNewGhostVertex->vy = 0;
     pNewGhostVertex->vz = 0;
     pNewGhostVertex->pad = pNewGhostVertex->pad | 2;
@@ -2230,7 +2230,7 @@ s32 MySkater::InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex,
     pNewStitchNormal->pad = pNewStitchNormal->pad | 1;
 
     // Set up the ghost normal as a type-2 reference.
-    *(u16 *)pNewGhostNormal = (u16)(stitchIndex << 3);
+    *(Uint16 *)pNewGhostNormal = (Uint16)(stitchIndex << 3);
     pNewGhostNormal->vy = 0;
     pNewGhostNormal->vz = 0;
     pNewGhostNormal->pad = pNewGhostNormal->pad | 2;
@@ -2246,8 +2246,8 @@ s32 MySkater::InsertStitch(SVECTOR *pNewStitchVertex, SVECTOR *pNewGhostVertex,
  * @param partIndexA First source/build body-part index.
  * @param partIndexB Second source/build body-part index.
  */
-void MySkater::CreateManualStitches(CSuper *mySuper, s32 partIndexA,
-                                    s32 partIndexB)
+void MySkater::CreateManualStitches(CSuper *mySuper, Sint32 partIndexA,
+                                    Sint32 partIndexB)
 {
     SMatrix *pTestTransform =
         Decomp_GetAnimTransform(mySuper);
@@ -2266,7 +2266,7 @@ void MySkater::CreateManualStitches(CSuper *mySuper, s32 partIndexA,
     SVECTOR *pVertexCreateJ = pCreateModelJ->Vertices;
     SVECTOR *pVertexNormalBuildJ =
         pVertexBuildJ + pBuildModelJ->NumVertices;
-    s32 j = 0;
+    Sint32 j = 0;
 
     if (pCreateModelJ->NumVertices == 0)
     {
@@ -2276,7 +2276,7 @@ void MySkater::CreateManualStitches(CSuper *mySuper, s32 partIndexA,
     do
     {
         SVECTOR *pVertexCreateK = pCreateModelK->Vertices;
-        s32 k = 0;
+        Sint32 k = 0;
         SVECTOR *pVertexBuildK = pBuildModelK->Vertices;
         SVECTOR *pVertexNormalBuildK =
             pVertexBuildK + pBuildModelK->NumVertices;
@@ -2327,10 +2327,10 @@ void MySkater::CreateManualStitches(CSuper *mySuper, s32 partIndexA,
  */
 void MySkater::DecrementBuildTextures(void)
 {
-    s32 count = mChecksumCount;
+    Sint32 count = mChecksumCount;
     if (count > 0)
     {
-        s32 i = 0;
+        Sint32 i = 0;
         Texture **ptr = mpChecksumTexture;
         do
         {
@@ -2348,18 +2348,18 @@ void MySkater::DecrementBuildTextures(void)
  */
 void MySkater::IncrementTextureUsage(void)
 {
-    s32 buildRegion = mBuildRegion;
-    s32 sourceRegion = mSourceRegion;
+    Sint32 buildRegion = mBuildRegion;
+    Sint32 sourceRegion = mSourceRegion;
     SModel **ppModels = PSXRegion[buildRegion].ppModels;
-    u32 *pPSX = PSXRegion[sourceRegion].pPSX;
+    Uint32 *pPSX = PSXRegion[sourceRegion].pPSX;
     SModel **sourceModels = PSXRegion[sourceRegion].ppModels;
-    u32 NumModels = PSXFile_ModelCount(sourceModels);
-    u32 *ChecksumTable = Spool_SkipPackets(pPSX);
+    Uint32 NumModels = PSXFile_ModelCount(sourceModels);
+    Uint32 *ChecksumTable = Spool_SkipPackets(pPSX);
     ChecksumTable += NumModels + 1;
-    u32 NumChecksums = ChecksumTable[-1];
+    Uint32 NumChecksums = ChecksumTable[-1];
 
     mChecksumCount = 0;
-    for (s32 i = 0; i < 19; i++)
+    for (Sint32 i = 0; i < 19; i++)
     {
         SModel *pModel = *ppModels++;
         BuildChecksumList(
@@ -2368,11 +2368,11 @@ void MySkater::IncrementTextureUsage(void)
             &mChecksumCount);
     }
 
-    for (s32 i = 0;
+    for (Sint32 i = 0;
          i < mChecksumCount;
          i++)
     {
-        for (s32 j = 0; j < NumChecksums; j++)
+        for (Sint32 j = 0; j < NumChecksums; j++)
         {
             if (mChecksumList[i] ==
                 ((Texture **)ChecksumTable)[j]->Checksum)
@@ -2392,9 +2392,9 @@ void MySkater::IncrementTextureUsage(void)
  * @param texPart Texture-part slot whose palette is remembered.
  * @param checksum  Texture checksum, or -1 to use GetChecksumToReplace(texPart).
  */
-void MySkater::RememberPalette(s32 texPart, u32 checksum)
+void MySkater::RememberPalette(Sint32 texPart, Uint32 checksum)
 {
-    u32 textureChecksum;
+    Uint32 textureChecksum;
     if (checksum == -1)
     {
         textureChecksum = GetChecksumToReplace(texPart);
@@ -2403,8 +2403,8 @@ void MySkater::RememberPalette(s32 texPart, u32 checksum)
     {
         textureChecksum = checksum;
     }
-    u32 paletteChecksum = 0;
-    for (s32 j = 0; j < mNumTextures; j++)
+    Uint32 paletteChecksum = 0;
+    for (Sint32 j = 0; j < mNumTextures; j++)
     {
         if (textureChecksum == mppTextures[j]->mChecksum)
         {
@@ -2431,7 +2431,7 @@ void MySkater::RememberPalette(s32 texPart, u32 checksum)
  *
  * @param texPart Texture-part slot whose HSV transform is applied.
  */
-void MySkater::UpdatePalette(s32 texPart)
+void MySkater::UpdatePalette(Sint32 texPart)
 {
     HSV_VALUE *pPaletteBuffer;
 
@@ -2584,8 +2584,8 @@ void MySkater::UpdatePalette(s32 texPart)
  */
 void MySkater::PatchAnimationOrder(CSuper *pBuildSkater)
 {
-    s32 i = 0;
-    u8 *orderPtr = (u8 *)mAnimOrder;
+    Sint32 i = 0;
+    Uint8 *orderPtr = (Uint8 *)mAnimOrder;
     do
     {
         pBuildSkater->SetAnimOrder(i & 0xFF, *orderPtr);
@@ -2602,7 +2602,7 @@ CharacterEditor::CharacterEditor()
 {
     ScreenElement *pElement;
     /* Loop counter shared by the Group-count and item-position loops. */
-    s32 i;
+    Sint32 i;
 
     mpSkater = &sMySkater;
 
@@ -2626,7 +2626,7 @@ CharacterEditor::CharacterEditor()
     mpSkater->Init(mpSkater->mAnimName);
 
     {
-        s32 i;
+        Sint32 i;
         for (i = 0; i < 9; i++)
         {
             mpSkater->mpOldList[i] = 0;
@@ -2727,7 +2727,7 @@ CharacterEditor::CharacterEditor()
     mItem[10] = new TextMenuItem(10, " shoe", *mProps);
 
     {
-        s32 i;
+        Sint32 i;
         for (i = 0; i < 11; i++)
         {
             mMenu->addItem(mItem[i]);
@@ -2737,7 +2737,7 @@ CharacterEditor::CharacterEditor()
     mMenu->activate();
 
     {
-        s32 y;
+        Sint32 y;
         i = 0;
         y = 47;
         do
@@ -2787,7 +2787,7 @@ CharacterEditor::~CharacterEditor()
     delete mMenu;
     delete mProps;
 
-    s32 i;
+    Sint32 i;
     for (i = 0; i < 11; i++)
     {
         delete mItem[i];
@@ -2813,8 +2813,8 @@ void CharacterEditor::update(void)
     mpSkater->Rebuild(mpSourceSkater, mpBuildSkater, 0);
     mpSkater->PatchAnimationOrder(mpBuildSkater);
 
-    s32 prev = 0;
-    s32 next = 0;
+    Sint32 prev = 0;
+    Sint32 next = 0;
     if (Pad[0].Left.Triggered != 0)
     {
         SFX_PlayX(144, 0x2000, 0);
@@ -2934,7 +2934,7 @@ void CharacterEditor::update(void)
  * @param x Parent-list horizontal offset.
  * @param y Parent-list vertical offset.
  */
-void CharacterEditor::draw(s32 x, s32 y)
+void CharacterEditor::draw(Sint32 x, Sint32 y)
 {
     mFont2.draw(
         140, 55, mpSkater->GetFrontEndName(0, HeadSpec), 0);
@@ -2971,11 +2971,11 @@ void CharacterEditor::draw(s32 x, s32 y)
         140, 185, mpSkater->mpTexList[8]->FrontEndName, 0);
 
     // mFont2's horizontal justification, written back before the menu runs.
-    s32 OldJust = mFont2.JustX;
+    Sint32 OldJust = mFont2.JustX;
     mFont2.JustX = OldJust;
     mMenu->draw();
 
-    s32 press = Menu_GetPress();
+    Sint32 press = Menu_GetPress();
     mMenu->processPress(press);
 
     mMenu->update();
@@ -2997,7 +2997,7 @@ void CharacterEditor::draw(s32 x, s32 y)
  *
  * @return 0 for no action, 1 to accept, or 2 to leave the editor.
  */
-s32 CharacterEditor::handlePress(void)
+Sint32 CharacterEditor::handlePress(void)
 {
     if (Pad[0].Up.Triggered != 0 || Pad[0].Down.Triggered != 0)
     {
@@ -3027,7 +3027,7 @@ s32 CharacterEditor::handlePress(void)
  *
  * @param forGame Nonzero to retain the gameplay animation set.
  */
-void Create_InitSkater(s32 forGame)
+void Create_InitSkater(Sint32 forGame)
 {
     Spool_RemoveUnusedTextures();
     Pal_RemoveUnusedPalettes();
@@ -3059,7 +3059,7 @@ void Create_InitSkater(s32 forGame)
 
     // Clear old textures for non-null slots
     {
-        s32 i = 0;
+        Sint32 i = 0;
         _SCreateTexList **oldPtr = pMySkater->mpOldList;
         _SCreateTexList **texPtr = pMySkater->mpTexList;
         do
@@ -3083,7 +3083,7 @@ void Create_InitSkater(s32 forGame)
     Spool_StripAnim(pMySkater->mSourceRegion);
 
     // Default front-end animation list.
-    s16 FrontEndAnimations[4] = {0, -1, -1, 9999};
+    Sint16 FrontEndAnimations[4] = {0, -1, -1, 9999};
     if (forGame != 0)
     {
         ExtraAnims_AddSkatersAnims();
@@ -3127,7 +3127,7 @@ void Create_InitSkaterFrontEnd(void)
     Pal_RemoveUnusedPalettes();
     Pack_DefragmentFully();
 
-    s32 forGame = 0;
+    Sint32 forGame = 0;
 
     CSuper *pSourceSkater = new CSuper();
 
@@ -3145,7 +3145,7 @@ void Create_InitSkaterFrontEnd(void)
 
     // Zero ALL old texture slots (unlike Create_InitSkater which conditionally zeroes)
     {
-        s32 i = 0;
+        Sint32 i = 0;
         _SCreateTexList **oldPtr = pMySkater->mpOldList;
         _SCreateTexList **texPtr = pMySkater->mpTexList;
         do
@@ -3164,7 +3164,7 @@ void Create_InitSkaterFrontEnd(void)
 
     // Zero again
     {
-        s32 i = 0;
+        Sint32 i = 0;
         _SCreateTexList **oldPtr = pMySkater->mpOldList;
         do
         {
@@ -3181,7 +3181,7 @@ void Create_InitSkaterFrontEnd(void)
     Spool_StripAnim(pMySkater->mSourceRegion);
 
     // Default front-end animation list.
-    s16 FrontEndAnimations[4] = {0, -1, -1, 9999};
+    Sint16 FrontEndAnimations[4] = {0, -1, -1, 9999};
     if (forGame != 0)
     {
         ExtraAnims_AddSkatersAnims();
@@ -3243,7 +3243,7 @@ void Create_FreeSkater(void)
     {
         SModel **entries =
             PSXRegion[pMySkater->mBuildRegion].ppModels;
-        s32 i = 0;
+        Sint32 i = 0;
         SModel **ppModels = entries - 1;
         SModel **ppBuildModels = entries;
         do
@@ -3255,7 +3255,7 @@ void Create_FreeSkater(void)
         } while (i < 19);
         Mem_Delete(ppModels);
         pMySkater->DecrementBuildTextures();
-        s32 buildRegion = pMySkater->mBuildRegion;
+        Sint32 buildRegion = pMySkater->mBuildRegion;
         SPSXRegion *region = &PSXRegion[pMySkater->mBuildRegion];
         PSXRegion[pMySkater->mBuildRegion].pAnimFile = 0;
         PSXRegion[buildRegion].pColourPulseData = 0;
@@ -3290,7 +3290,7 @@ void Create_SaveTextures(void)
  *
  * @return Nonzero while MySkater::Init is spooling the source region.
  */
-s32 Create_ProcessingSourcePSX(void)
+Sint32 Create_ProcessingSourcePSX(void)
 {
     return Create_IsSourceRegion;
 }
@@ -3300,7 +3300,7 @@ s32 Create_ProcessingSourcePSX(void)
  *
  * @return Nonzero while MySkater::Init is spooling the build region.
  */
-s32 Create_ProcessingBuildPSX(void)
+Sint32 Create_ProcessingBuildPSX(void)
 {
     return Create_IsBuildRegion;
 }
@@ -3311,7 +3311,7 @@ s32 Create_ProcessingBuildPSX(void)
  * @param selectedSkater Selected character index.
  * @return Nonzero for slot 13.
  */
-s32 Create_UseSkater(s32 selectedSkater)
+Sint32 Create_UseSkater(Sint32 selectedSkater)
 {
     return selectedSkater == 13;
 }
@@ -3324,7 +3324,7 @@ s32 Create_UseSkater(s32 selectedSkater)
  *
  * @return -1 when the editor exits through action 2; otherwise 0.
  */
-s32 Create_Main(void)
+Sint32 Create_Main(void)
 {
     Spool_RemoveUnusedTextures();
     Pal_RemoveUnusedPalettes();
@@ -3337,14 +3337,14 @@ s32 Create_Main(void)
     CharacterEditor *pEditor = new CharacterEditor;
 
     // Save and clear Db_SkyColor
-    u32 oldSkyColor = Db_SkyColor;
+    Uint32 oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
     Db_UpdateSky();
     Pad_ClearTriggers(Pad);
     Pad_ClearTriggers(Pad + 1);
 
     // Main loop
-    s32 press;
+    Sint32 press;
     while (1)
     {
         FrontEnd2_UpdateMusicLoop();
@@ -3415,7 +3415,7 @@ void Create_InitSystem(void)
         mpSkater->UpdateDefaultHue(0);
         mpSkater->UpdateDefaultHue(1);
         mpSkater->UpdateDefaultHue(2);
-        s32 i = 0;
+        Sint32 i = 0;
         _SCreateTexList **pOldList = mpSkater->mpOldList;
         do
         {
@@ -3423,10 +3423,10 @@ void Create_InitSystem(void)
             i++;
             pOldList++;
         } while (i < 9);
-        s32 buildSlot = mpSkater->mBuildRegion;
+        Sint32 buildSlot = mpSkater->mBuildRegion;
         _SCreateTexList **texListPtr = mpSkater->mpTexList;
         _SCreateTexList *texEntry = *texListPtr;
-        s32 skinChar = texEntry->TextureName[7];
+        Sint32 skinChar = texEntry->TextureName[7];
         SModel **models = PSXRegion[buildSlot].ppModels;
         mpSkater->mInheritBicep = 1;
         mpSkater->mInheritForearm = 1;
@@ -3451,7 +3451,7 @@ void Create_InitSystem(void)
  *
  * @return Nonzero once the create-a-skater texture set is fully loaded.
  */
-s32 Create_SpoolTextures(void)
+Sint32 Create_SpoolTextures(void)
 {
     char oldSubDir[16];
     strcpy(oldSubDir, FileIO_GetSubDir());

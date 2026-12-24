@@ -10,26 +10,26 @@ struct CBruce;
 /** Collectable pickup: a hovering or falling body with an optional glow. */
 struct CPowerUp : CBody {
     CGlow *mpGlow;
-    u16 mGlowRadiusOrg;
-    u16 mGlowRadiusAmp;
-    u8 mHasNode;
-    u8 mIs3d;
-    u8 mDropping;
-    u8 mDropForever;
-    u8 mHoverHeight;
-    u16 mNodeIndex;
-    s32 mGroundY;
+    Uint16 mGlowRadiusOrg;
+    Uint16 mGlowRadiusAmp;
+    Uint8 mHasNode;
+    Uint8 mIs3d;
+    Uint8 mDropping;
+    Uint8 mDropForever;
+    Uint8 mHoverHeight;
+    Uint16 mNodeIndex;
+    Sint32 mGroundY;
     CVector mOrgPos;
-    u16 mT;
-    u16 mMaxWobbleAmplitude;
-    u16 mWobbleAmplitude;
-    u16 mWobbleSpeed;
-    u16 mLifetime;
-    u32 mTimer;
+    Uint16 mT;
+    Uint16 mMaxWobbleAmplitude;
+    Uint16 mWobbleAmplitude;
+    Uint16 mWobbleSpeed;
+    Uint16 mLifetime;
+    Uint32 mTimer;
 
     /** Initialize a pickup of the given type and add it to PowerUpList. */
-    CPowerUp(u16 PowerupType, const CVector &Pos, const CVector &Vel,
-             u32 Flags, s32 Lifetime);
+    CPowerUp(Uint16 PowerupType, const CVector &Pos, const CVector &Vel,
+             Uint32 Flags, Sint32 Lifetime);
     /** Remove this pickup from PowerUpList and release its display resources. */
     virtual ~CPowerUp();
     /** Update visibility, physics and glow animation. */
@@ -47,9 +47,9 @@ struct CPowerUp : CBody {
     /** Mark this pickup unavailable and release its display resources. */
     void DontDisplay();
     /** Set vertical acceleration and damping. */
-    void SetGravity(s32 g, s32 fric);
+    void SetGravity(Sint32 g, Sint32 fric);
     /** Associate this pickup with a trigger node. */
-    void SetNode(s32 NodeIndex);
+    void SetNode(Sint32 NodeIndex);
     /** Apply this pickup's effects to a skater. */
     void TakeEffect(CBruce *pMech);
 };

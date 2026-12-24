@@ -7,12 +7,12 @@
 struct CBruce;
 
 /** Default packed RGB before applying lighting to the skater. */
-static const u32 DefaultSkaterRGB = 0x404040;
+static const Uint32 DefaultSkaterRGB = 0x404040;
 
 /** One entry in a skater's trick history: the trick's checksum and count. */
 struct SHistory {
-    s32 Checksum;
-    u8 Count;
+    Sint32 Checksum;
+    Uint8 Count;
 };
 
 /** Five one-byte bonuses selected by the active skater board. */

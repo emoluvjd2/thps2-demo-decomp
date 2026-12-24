@@ -17,7 +17,7 @@ struct CClass {
      * empty exception specification makes every new-expression test the
      * returned storage for null before running a constructor.
      */
-    static void *operator new(u32 size) throw();
+    static void *operator new(Uint32 size) throw();
     /** Release object storage through the shared CClass arena. */
     static void operator delete(void *storage);
     /** Destroy the object through its most-derived destructor. */

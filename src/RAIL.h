@@ -10,22 +10,22 @@
 #include "TRIGSTATE.h"
 
 /** Return whether one trigger node carries rail data. */
-s32 Rail_IsRailNode(u16 node);
+Sint32 Rail_IsRailNode(Uint16 node);
 
 /** Return one indexed link from a rail node. */
-u16 Rail_GetLink(u16 node, s16 link);
+Uint16 Rail_GetLink(Uint16 node, Sint16 link);
 
 /** Return the number of links stored on one rail node. */
-u16 Rail_NumLinks(u16 node);
+Uint16 Rail_NumLinks(Uint16 node);
 
 /** Return the last enabled rail link, or zero when none exists. */
-u16 Rail_NextNode(u16 node);
+Uint16 Rail_NextNode(Uint16 node);
 
 /** Return the rail node whose next link reaches the requested node. */
-u16 Rail_PrevNode(u16 node);
+Uint16 Rail_PrevNode(Uint16 node);
 
 /** Destroy the first rail that contains the requested node. */
-void Rail_KillRail(s32 node);
+void Rail_KillRail(Sint32 node);
 
 /** Normalize rail nodes, build lookup links, and instantiate rail objects. */
 void Rail_CreateRails(void);
@@ -41,14 +41,14 @@ void Rail_Update(void);
 
 /** Rail-node lookup entry: a node number and the lookup index of its predecessor. */
 struct NodeSort {
-    u16 nodeNum;
-    u16 prevNodeIndex;
+    Uint16 nodeNum;
+    Uint16 prevNodeIndex;
 };
 
 /** One rail: its first trigger node, type, world-space bounds and list links. */
 struct CRail : CClass {
-    s16 mStartNode;
-    u16 mType;
+    Sint16 mStartNode;
+    Uint16 mType;
     struct CVector mBBoxMin;
     struct CVector mBBoxMax;
     struct CRail *mpPrevious;
@@ -56,7 +56,7 @@ struct CRail : CClass {
 
 #ifdef __cplusplus
     /** Build a rail by following the links from its first trigger node. */
-    CRail(s32 node_index);
+    CRail(Sint32 node_index);
     /** Unlink this rail from the rail list. */
     ~CRail();
 #endif
@@ -65,6 +65,6 @@ struct CRail : CClass {
 // Rail list and node lookup
 extern CRail *RailList;
 extern NodeSort *RailNodeLookup;
-extern s32 TotalRailNodes;
+extern Sint32 TotalRailNodes;
 
 #endif // RAIL_INC_H

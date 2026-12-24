@@ -46,35 +46,35 @@ static SAnimFrame *PanelAnim = 0;
 /** Sprite drawn while a skater is riding switch. */
 Sprite2 *CPanelData::mpSwitchSprite = 0;
 /** Countdown for the low-memory indicator; the panel code does not use it. */
-s32 LowMemoryIndicatorTimer = 0;
+Sint32 LowMemoryIndicatorTimer = 0;
 
 /** Percentage retained as repeated tricks depreciate through a combo. */
-s32 Depreciation_Values[5] = {
+Sint32 Depreciation_Values[5] = {
     100, 75, 50, 25, 10,
 };
 
 /** Multiplier contribution selected by a trick's spin bucket. */
-s32 Spin_Mult_Values[6] = {
+Sint32 Spin_Mult_Values[6] = {
     0, 1, 2, 4, 8, 16,
 };
 
 /** Twice the combo multiplier for a chain of 0 to 14 tricks. */
-s32 Num_Mult_Values[15] = {
+Sint32 Num_Mult_Values[15] = {
     0, 2, 4, 6, 8, 10, 12, 14,
     16, 18, 20, 22, 24, 26, 28,
 };
 
 /** Returns the top edge of the balance meter's one-pixel shadow. */
-static inline s32 PanelShadowTop(s32 y, s32 length)
+static inline Sint32 PanelShadowTop(Sint32 y, Sint32 length)
 {
-    s32 offset = length - 1;
+    Sint32 offset = length - 1;
     return y - offset;
 }
 
 /** Returns the bottom edge of the balance meter's one-pixel shadow. */
-static inline s32 PanelShadowBottom(s32 y, s32 length)
+static inline Sint32 PanelShadowBottom(Sint32 y, Sint32 length)
 {
-    s32 offset = length + 1;
+    Sint32 offset = length + 1;
     return y + offset;
 }
 
@@ -90,13 +90,13 @@ static inline s32 PanelShadowBottom(s32 y, s32 length)
  * @param y1     Screen Y of the second endpoint.
  * @param Color  Line colour packed as 0x00BBGGRR.
  */
-void Panel_Line(s32 x0, s32 y0, s32 x1, s32 y1, s32 Color)
+void Panel_Line(Sint32 x0, Sint32 y0, Sint32 x1, Sint32 y1, Sint32 Color)
 {
     LINE_F2 *aline = BeginPrimitive<LINE_F2>();
-    const u32 lineCommand = 0x40 << 24;
-    const u32 commandColor = lineCommand + Color;
+    const Uint32 lineCommand = 0x40 << 24;
+    const Uint32 commandColor = lineCommand + Color;
     memcpy(&aline->r0, &commandColor, sizeof(P_CODE));
-    aline->tag = (sizeof(*aline) / sizeof(u32) - 1) << 24;
+    aline->tag = (sizeof(*aline) / sizeof(Uint32) - 1) << 24;
     aline->x0 = x0;
     aline->y0 = y0;
     aline->x1 = x1;
@@ -120,10 +120,10 @@ void Panel_Line(s32 x0, s32 y0, s32 x1, s32 y1, s32 Color)
  *                     darkened copy.
  * @param MarkerColor  Current-position marker colour packed as 0x00BBGGRR.
  */
-void Panel_BalanceUD(s32 Balance, s32 Max, s32 Length, s32 x, s32 y,
-                     s32 LineColor, s32 MarkerColor)
+void Panel_BalanceUD(Sint32 Balance, Sint32 Max, Sint32 Length, Sint32 x, Sint32 y,
+                     Sint32 LineColor, Sint32 MarkerColor)
 {
-    s32 ShadowColor;
+    Sint32 ShadowColor;
 
     Panel_Line(x, y + Balance * Length / Max,
                x + 6, y + Balance * Length / Max, MarkerColor);
@@ -213,16 +213,16 @@ void Panel_Update(void)
  */
 POLY_FT4 *Panel_DrawTexturedPoly(SAnimFrame *pFrame)
 {
-    u8 *newppoly =
-        (u8 *)pPoly + sizeof(POLY_FT4);
+    Uint8 *newppoly =
+        (Uint8 *)pPoly + sizeof(POLY_FT4);
     if (newppoly > PolyBufferEnd)
         return 0;
 
     POLY_FT4 *apoly = new (pPoly) POLY_FT4;
-    pPoly = (u32 *)newppoly;
-    apoly->tag = (sizeof(*apoly) / sizeof(u32) - 1) << 24;
-    const u32 texturedQuad = 0x2C << 24;
-    const u32 neutralColor = texturedQuad | 0x808080;
+    pPoly = (Uint32 *)newppoly;
+    apoly->tag = (sizeof(*apoly) / sizeof(Uint32) - 1) << 24;
+    const Uint32 texturedQuad = 0x2C << 24;
+    const Uint32 neutralColor = texturedQuad | 0x808080;
     memcpy(&apoly->r0, &neutralColor, sizeof(P_CODE));
 
     Texture *stored = pFrame->pTexture;
@@ -243,13 +243,13 @@ POLY_FT4 *Panel_DrawTexturedPoly(SAnimFrame *pFrame)
  * @param pPol    Quad whose four vertices are written.
  * @param pFrame  Animation frame supplying the size and offset.
  */
-void Panel_SetStretchedScreenCoords(s32 x, s32 y, POLY_FT4 *pPol,
+void Panel_SetStretchedScreenCoords(Sint32 x, Sint32 y, POLY_FT4 *pPol,
                                     SAnimFrame *pFrame)
 {
-    s32 Width = pFrame->Width * 512 / 320;
-    s32 Height = pFrame->Height;
-    s32 OffX = pFrame->OffX * 512 / 320;
-    s32 OffY = pFrame->OffY;
+    Sint32 Width = pFrame->Width * 512 / 320;
+    Sint32 Height = pFrame->Height;
+    Sint32 OffX = pFrame->OffX * 512 / 320;
+    Sint32 OffY = pFrame->OffY;
     pPol->x0 = x + OffX;
     pPol->y0 = y + OffY;
     pPol->x1 = x + OffX + Width;
@@ -274,15 +274,15 @@ void Panel_SetStretchedScreenCoords(s32 x, s32 y, POLY_FT4 *pPol,
  * @param sort  Panel ordering-table bucket.
  * @return The allocated primitive, or null when the primitive buffer is full.
  */
-POLY_F4 *Panel_DrawFlatShadedPoly(s32 x, s32 y, s32 w, s32 h, u8 r, u8 g, u8 b, s32 sort)
+POLY_F4 *Panel_DrawFlatShadedPoly(Sint32 x, Sint32 y, Sint32 w, Sint32 h, Uint8 r, Uint8 g, Uint8 b, Sint32 sort)
 {
-    u8 *newppoly =
-        (u8 *)pPoly + sizeof(POLY_F4);
+    Uint8 *newppoly =
+        (Uint8 *)pPoly + sizeof(POLY_F4);
     if (newppoly > PolyBufferEnd)
         return 0;
 
     POLY_F4 *apoly = new (pPoly) POLY_F4;
-    pPoly = (u32 *)newppoly;
+    pPoly = (Uint32 *)newppoly;
     setPolyF4(apoly);
     setRGB0(apoly, r, g, b);
 
@@ -320,15 +320,15 @@ POLY_F4 *Panel_DrawFlatShadedPoly(s32 x, s32 y, s32 w, s32 h, u8 r, u8 g, u8 b, 
  * @param sort     Panel ordering-table bucket.
  * @return The allocated primitive, or null when the primitive buffer is full.
  */
-POLY_G4 *DrawGouraudPoly(s32 x, s32 y, s32 w, s32 h, u8 rtop, u8 gtop, u8 btop, u8 rbottom, u8 gbottom, u8 bbottom, s32 sort)
+POLY_G4 *DrawGouraudPoly(Sint32 x, Sint32 y, Sint32 w, Sint32 h, Uint8 rtop, Uint8 gtop, Uint8 btop, Uint8 rbottom, Uint8 gbottom, Uint8 bbottom, Sint32 sort)
 {
-    u8 *newppoly =
-        (u8 *)pPoly + sizeof(POLY_G4);
+    Uint8 *newppoly =
+        (Uint8 *)pPoly + sizeof(POLY_G4);
     if (newppoly > PolyBufferEnd)
         return 0;
 
     POLY_G4 *apoly = new (pPoly) POLY_G4;
-    pPoly = (u32 *)newppoly;
+    pPoly = (Uint32 *)newppoly;
     setPolyG4(apoly);
 
     apoly->r0 = rbottom;
@@ -358,11 +358,11 @@ POLY_G4 *DrawGouraudPoly(s32 x, s32 y, s32 w, s32 h, u8 rtop, u8 gtop, u8 btop, 
 }
 
 /** Frames left to show the tape counter, and its sliding screen X. */
-s32 TAPES_Display = 0;
-s32 TAPES_Pos = 532;
+Sint32 TAPES_Display = 0;
+Sint32 TAPES_Pos = 532;
 /** Frames left to show the S-K-A-T-E letters, and their sliding screen X. */
-s32 SKATE_Display = 0;
-s32 SKATE_Pos = 532;
+Sint32 SKATE_Display = 0;
+Sint32 SKATE_Pos = 532;
 
 /**
  * Updates and draws the collected S-K-A-T-E letters, then advances the tape
@@ -378,10 +378,10 @@ void DisplayTapesSkate(void)
     CBruce *player = (CBruce *)MechList;
     if (player->mNextItem == 0)
     {
-        s32 skateDisp = SKATE_Display;
+        Sint32 skateDisp = SKATE_Display;
         if (skateDisp != 0)
         {
-            s32 skatePos = SKATE_Pos;
+            Sint32 skatePos = SKATE_Pos;
             if (skatePos >= 483)
             {
                 if (skateDisp >= 11)
@@ -394,9 +394,9 @@ void DisplayTapesSkate(void)
                 SKATE_Pos = 522 - (skateDisp << 2);
             }
             SKATE_Display = skateDisp - 1;
-            u32 xb = Xblanks;
-            u32 rem = xb - (xb / 20) * 20;
-            s32 color = (rem * 12) & 0xfc;
+            Uint32 xb = Xblanks;
+            Uint32 rem = xb - (xb / 20) * 20;
+            Sint32 color = (rem * 12) & 0xfc;
             Mess_SetRGB(color, 100, 100, 0);
             Mess_SetTextJustify(1);
             Mess_SetScale(0xff);
@@ -479,11 +479,11 @@ void GraffitiColor(CBruce *pBruce)
  * @param ypos    Screen Y of the special meter; the score graphic is drawn
  *                20 pixels above it.
  */
-void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
+void DisplayScore(CBruce *pBruce, Uint16 xpos, Uint16 ypos)
 {
-    u32 x = xpos;
-    u32 y = ypos;
-    s32 DoDisplay = GVInfo1.VideoMode != 2;
+    Uint32 x = xpos;
+    Uint32 y = ypos;
+    Sint32 DoDisplay = GVInfo1.VideoMode != 2;
 
     if (Cheat_Fire != 0)
     {
@@ -504,7 +504,7 @@ void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
 
     if (DoDisplay != 0)
     {
-        s32 barWidth = pBruce->mMagicPoints;
+        Sint32 barWidth = pBruce->mMagicPoints;
         if (barWidth != -1)
         {
             if (pBruce->mMagicTime != 0)
@@ -526,10 +526,10 @@ void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
             }
         }
 
-        s32 r = -1;
-        s32 g = -1;
+        Sint32 r = -1;
+        Sint32 g = -1;
         OT_entry = 1;
-        s32 b = -1;
+        Sint32 b = -1;
         if (GGame == GAME_GRAFFITI)
         {
             if (pBruce->mIndex == 0)
@@ -567,7 +567,7 @@ void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
     if (GGame != GAME_HORSE && pBruce->mPanelData.mLandedTotal != 0 &&
         pBruce->mPanelData.mHoldingTankFlashTimer == 0)
     {
-        u32 landed = pBruce->mPanelData.mLandedTotal;
+        Uint32 landed = pBruce->mPanelData.mLandedTotal;
         if (GGame == GAME_GRAFFITI)
         {
             pBruce->mPanelData.mLandedTotal = 0;
@@ -626,7 +626,7 @@ void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
         {
             pBruce->mPanelData.mScoreFont.setRGB(
                 128, 128, 128);
-            s32 Value = pBruce->mPanelData.mTotalScore;
+            Sint32 Value = pBruce->mPanelData.mTotalScore;
             if (GGame == GAME_GRAFFITI)
             {
                 Value = pBruce->mTags;
@@ -648,9 +648,9 @@ void DisplayScore(CBruce *pBruce, u16 xpos, u16 ypos)
  * @param xpos    Screen X of the switch sprite.
  * @param ypos    Screen Y of the switch sprite.
  */
-void DisplaySwitchness(CBruce *pBruce, u16 xpos, u16 ypos)
+void DisplaySwitchness(CBruce *pBruce, Uint16 xpos, Uint16 ypos)
 {
-    s32 Flipped = (pBruce->mExtraFlags & CSuper::Mirrored) != 0;
+    Sint32 Flipped = (pBruce->mExtraFlags & CSuper::Mirrored) != 0;
     if (Flipped !=
         (Stats[pBruce->mSkaterType].Ability[SkaterStanceSlot] == 0))
     {
@@ -659,7 +659,7 @@ void DisplaySwitchness(CBruce *pBruce, u16 xpos, u16 ypos)
 }
 
 /** Convert the HUD half-step count to the whole multiplier shown on screen. */
-static inline void Panel_FormatMultiplier(char (&buffer)[15], s32 halfSteps)
+static inline void Panel_FormatMultiplier(char (&buffer)[15], Sint32 halfSteps)
 {
     // The demo retains a half-step format, but only shows whole multipliers.
     const char *const HalfMultiplierFormat = " x%d.5";
@@ -678,12 +678,12 @@ static inline void Panel_FormatMultiplier(char (&buffer)[15], s32 halfSteps)
  * @param xpos    Screen X of the score text.
  * @param ypos    Screen Y of the score text.
  */
-void DisplayHolding(CBruce *pBruce, u16 xpos, u16 ypos)
+void DisplayHolding(CBruce *pBruce, Uint16 xpos, Uint16 ypos)
 {
-    u32 HoldingScore = 0;
-    s32 Mult = 0;
-    s32 bailing;
-    s32 DoDisplay = (GVInfo1.VideoMode != 2);
+    Uint32 HoldingScore = 0;
+    Sint32 Mult = 0;
+    Sint32 bailing;
+    Sint32 DoDisplay = (GVInfo1.VideoMode != 2);
 
     if (GCareer.Options.ScoreDisplayEnabled != 0)
     {
@@ -790,15 +790,15 @@ void DisplayHolding(CBruce *pBruce, u16 xpos, u16 ypos)
  * @param xpos    Screen X of the clock text.
  * @param ypos    Screen Y of the clock text.
  */
-void DisplayTime(CBruce *pBruce, u16 xpos, u16 ypos)
+void DisplayTime(CBruce *pBruce, Uint16 xpos, Uint16 ypos)
 {
     char time[8];
-    s32 ticks;
-    s32 mins;
-    s32 secs;
+    Sint32 ticks;
+    Sint32 mins;
+    Sint32 secs;
     SVideoInfo *VInfo;
-    static s32 Urgent;
-    s32 sub;
+    static Sint32 Urgent;
+    Sint32 sub;
     if (GGame != 2 && (GGame != GAME_HORSE || pBruce->mPlayTime != 0))
     {
         if (pBruce == MechList)
@@ -863,7 +863,7 @@ void DisplayTime(CBruce *pBruce, u16 xpos, u16 ypos)
  * @param pOffsetX      Receives the horizontal message offset in pixels.
  * @param pOffsetY      Receives the vertical message offset in pixels.
  */
-void Panel_GetViewportMessOffset(s32 viewportMode, s16 *pOffsetX, s16 *pOffsetY)
+void Panel_GetViewportMessOffset(Sint32 viewportMode, Sint16 *pOffsetX, Sint16 *pOffsetY)
 {
     switch (viewportMode)
     {
@@ -911,12 +911,12 @@ void Panel_GetViewportMessOffset(s32 viewportMode, s16 *pOffsetX, s16 *pOffsetY)
  * @param xpos    Screen X of the message before the viewport offset.
  * @param ypos    Screen Y of the message before the viewport offset.
  */
-void DisplayOutOfBounds(CBruce *pBruce, u16 xpos, u16 ypos)
+void DisplayOutOfBounds(CBruce *pBruce, Uint16 xpos, Uint16 ypos)
 {
     if (GameFrozen == 0 && GamePaused == 0 && pBruce->mPanelData.mOutOfBounds != 0)
     {
-        s16 offsetX;
-        s16 offsetY;
+        Sint16 offsetX;
+        Sint16 offsetY;
         Panel_GetViewportMessOffset(
             ViewportMode * 2 + pBruce->mPanelData.mPlayerNum,
             &offsetX, &offsetY);
@@ -989,16 +989,16 @@ void Panel_ReplayInstructions(void)
  * @return The run's total half-turns, or zero when this entry does not begin
  *         the run.
  */
-s32 CPanelData::TQ_SpinDisplay(s32 i)
+Sint32 CPanelData::TQ_SpinDisplay(Sint32 i)
 {
-    s32 result;
+    Sint32 result;
     if (mTQ[i].locked == 2)
     {
         result = 0;
     }
     else
     {
-        s32 first = i;
+        Sint32 first = i;
         while (first > 0 && mTQ[first - 1].locked != 1)
             --first;
 
@@ -1013,13 +1013,13 @@ s32 CPanelData::TQ_SpinDisplay(s32 i)
  * @param i  Any trick-queue index within the run.
  * @return The run's total spin, in half-turns.
  */
-s32 CPanelData::TQ_SpinMultiplier(s32 i)
+Sint32 CPanelData::TQ_SpinMultiplier(Sint32 i)
 {
-    s32 first = i;
+    Sint32 first = i;
     while (first > 0 && mTQ[first - 1].locked != 1)
         --first;
 
-    s32 spins = 0;
+    Sint32 spins = 0;
     while (first < mTQStack && mTQ[first].locked != 1)
     {
         spins += mTQ[first].spins;
@@ -1038,25 +1038,25 @@ s32 CPanelData::TQ_SpinMultiplier(s32 i)
  *
  * @return The adjusted score for the current trick queue.
  */
-s32 CPanelData::TotalTrickScore()
+Sint32 CPanelData::TotalTrickScore()
 {
-    s32 score;
+    Sint32 score;
     {
-        s32 i = 0;
+        Sint32 i = 0;
         score = 0;
 
         while (i < mTQStack)
         {
-            s32 count = mTQ[i].count;
+            Sint32 count = mTQ[i].count;
             if (mTQ[i].depreciate == 0)
                 count = 1;
             --count;
             if (count > 4)
                 count = 4;
 
-            s32 trickScore = mTQ[i].point_value;
-            s32 depreciation = Depreciation_Values[count];
-            s32 updatedScore;
+            Sint32 trickScore = mTQ[i].point_value;
+            Sint32 depreciation = Depreciation_Values[count];
+            Sint32 updatedScore;
             if (TQ_SpinMultiplier(i) < 6)
             {
                 updatedScore = score +
@@ -1097,18 +1097,18 @@ s32 CPanelData::TotalTrickScore()
  *
  * @return TotalTrickScore() times the combo multiplier.
  */
-s32 CPanelData::TotalScore()
+Sint32 CPanelData::TotalScore()
 {
-    s32 base = TotalTrickScore();
-    s32 count = mTQStack;
-    s32 result;
+    Sint32 base = TotalTrickScore();
+    Sint32 count = mTQStack;
+    Sint32 result;
     if (count < 15)
     {
         result = base * Num_Mult_Values[count] / 2;
     }
     else
     {
-        s32 extra = count - 14;
+        Sint32 extra = count - 14;
         result = base * (Num_Mult_Values[14] + extra) / 2;
     }
     return result;
@@ -1128,8 +1128,8 @@ s32 CPanelData::TotalScore()
  * @param xpos    Screen X of the message centre.
  * @param ypos    Screen Y of the lowest line drawn.
  */
-void CPanelData::DisplayTrick(CBruce *pBruce, u16 xpos,
-                              u16 ypos)
+void CPanelData::DisplayTrick(CBruce *pBruce, Uint16 xpos,
+                              Uint16 ypos)
 {
     if ((GVInfo1.VideoMode ^ 2) == 0)
         return;
@@ -1172,7 +1172,7 @@ void CPanelData::DisplayTrick(CBruce *pBruce, u16 xpos,
     effect = mpTextEffect;
     if (effect == &mTrickTextEffect)
     {
-        s32 done = mTrickTextEffect.handleComplete();
+        Sint32 done = mTrickTextEffect.handleComplete();
         if (done != 0)
         {
             mFallingTextEffect.init();
@@ -1184,7 +1184,7 @@ void CPanelData::DisplayTrick(CBruce *pBruce, u16 xpos,
     }
     else if (effect == &mFallingTextEffect)
     {
-        s32 done = mFallingTextEffect.handleComplete();
+        Sint32 done = mFallingTextEffect.handleComplete();
         if (done != 0)
         {
             mpTextEffect = 0;
@@ -1215,9 +1215,9 @@ void Panel_Display(void)
             return;
         }
         {
-            s32 vm = ViewportMode;
-            u16 playerNum = pBruce->mPanelData.mPlayerNum;
-            u32 vpIdx = vm * 2 + playerNum;
+            Sint32 vm = ViewportMode;
+            Uint16 playerNum = pBruce->mPanelData.mPlayerNum;
+            Uint32 vpIdx = vm * 2 + playerNum;
             switch (vpIdx)
             {
             case 0:
@@ -1298,7 +1298,7 @@ void Panel_Display(void)
  *                   follows MechList order.
  * @param pPlayer    Skater whose panel slot is assigned.
  */
-void Panel_PlayerInit(u16 PlayerNum, CBruce *pPlayer)
+void Panel_PlayerInit(Uint16 PlayerNum, CBruce *pPlayer)
 {
     if (pPlayer == MechList)
     {
@@ -1327,7 +1327,7 @@ void Panel_TakeOff(CBruce *pPlayer)
  * @param pPlayer  Skater holding the trick.
  * @param Points   Points to add to the most recent trick.
  */
-void Panel_HoldTrick(CBruce *pPlayer, s32 Points)
+void Panel_HoldTrick(CBruce *pPlayer, Sint32 Points)
 {
     if (pPlayer->mPanelData.mTQStack > 0)
     {
@@ -1365,7 +1365,7 @@ void Panel_Bail(CBruce *pPlayer)
  *                show the letters.
  * @return One once all five letters are collected; otherwise zero.
  */
-s32 Panel_Letter(s32 Letter)
+Sint32 Panel_Letter(Sint32 Letter)
 {
     SKATE_Display = 40;
     if (Letter < 5u)
@@ -1397,7 +1397,7 @@ s32 Panel_Letter(s32 Letter)
  *              3 hidden tape, 4 pro score.  Other values are given to the
  *              career without a message.
  */
-void Panel_Tape(s32 Tape)
+void Panel_Tape(Sint32 Tape)
 {
     static char buf[32];
 
@@ -1436,7 +1436,7 @@ void Panel_Tape(s32 Tape)
  *
  * @param N  Goal identifier; unused.
  */
-void Panel_GoalCounter(s32 N)
+void Panel_GoalCounter(Sint32 N)
 {
     static char Msg[32];
 
@@ -1465,7 +1465,7 @@ void Panel_GoalCounter(s32 N)
  * @param n  Trick display name.
  * @param p  Base point value.
  */
-void CTrick::Set(Message *m, char *n, s32 p)
+void CTrick::Set(Message *m, char *n, Sint32 p)
 {
     message = m;
     name = n;
@@ -1488,7 +1488,7 @@ void CTrick::Set(Message *m, char *n, s32 p)
 CPanelData::CPanelData(CBruce *pBruce)
     : mpBruce(pBruce), mTotalScore(0), mFallingEnabled(0), mOutOfBounds(0)
 {
-    s32 i = 0;
+    Sint32 i = 0;
     mTQStack = 0;
     prev_xblanks = 0;
     mHoldingTankFlashTimer = 0;
@@ -1549,16 +1549,16 @@ void CPanelData::TrickMessageRefresh()
 {
     char *p = this->mTrickName;
     char tbuf[96];
-    s32 lineWidth;
-    s32 steadyScale;
-    s32 currLine;
+    Sint32 lineWidth;
+    Sint32 steadyScale;
+    Sint32 currLine;
 
     currLine = 0;
 
     this->mTrickName2[0] = 0;
     this->mTrickName3[0] = 0;
 
-    s32 viewport = ViewportMode * 2 +
+    Sint32 viewport = ViewportMode * 2 +
                    this->mpBruce->mPanelData.mPlayerNum;
     // A side-by-side split halves the room for the trick text.
     lineWidth = viewport < 2 ? 480 : viewport < 4 ? 240 : viewport >= 8 ? 480 : viewport >= 6 ? 240 : 480;
@@ -1572,7 +1572,7 @@ void CPanelData::TrickMessageRefresh()
         return;
     }
 
-    s32 last = this->mTQStack - 1;
+    Sint32 last = this->mTQStack - 1;
     if (this->mTQ[last].locked == 0)
     {
         if (this->mTQ[last].spins !=
@@ -1625,7 +1625,7 @@ void CPanelData::TrickMessageRefresh()
 
     {
         this->mTrickFont.Scale = steadyScale;
-        for (s32 i = 1; i < this->mTQStack; i++)
+        for (Sint32 i = 1; i < this->mTQStack; i++)
         {
             if (this->TQ_SpinDisplay(i) != 0)
             {
@@ -1706,7 +1706,7 @@ void CPanelData::TrickMessage()
  *                run, 2 records a trick that shows no spins.
  * @param Dep     Whether repeat-score depreciation applies.
  */
-void CPanelData::Trick(char *pName, s32 Points, s32 Lock, s32 Dep)
+void CPanelData::Trick(char *pName, Sint32 Points, Sint32 Lock, Sint32 Dep)
 {
     static char points[15];
     static char time[15];
@@ -1735,7 +1735,7 @@ void CPanelData::Trick(char *pName, s32 Points, s32 Lock, s32 Dep)
         mTQ[mTQStack].spins = mpBruce->mNum180Spins;
     }
 
-    const s32 Flipped = (mpBruce->mExtraFlags & CSuper::Mirrored) != 0;
+    const Sint32 Flipped = (mpBruce->mExtraFlags & CSuper::Mirrored) != 0;
     const bool startsMirrored =
         Stats[mpBruce->mSkaterType].Ability[SkaterStanceSlot] == 0;
     if (Flipped != startsMirrored)
@@ -1743,7 +1743,7 @@ void CPanelData::Trick(char *pName, s32 Points, s32 Lock, s32 Dep)
     else
         mTQ[mTQStack].switched = 0;
 
-    const s32 spinAndStance =
+    const Sint32 spinAndStance =
         mTQ[mTQStack].spins * 2 + mTQ[mTQStack].switched;
     mTQ[mTQStack].count = mpBruce->History_Add(
         mTQ[mTQStack].name, spinAndStance);
@@ -1751,7 +1751,7 @@ void CPanelData::Trick(char *pName, s32 Points, s32 Lock, s32 Dep)
     mTQ[mTQStack].depreciate = Dep;
 
     // Once the count reaches 19, the final slot still receives new tricks.
-    const s32 capacity = sizeof(mTQ) / sizeof(mTQ[0]);
+    const Sint32 capacity = sizeof(mTQ) / sizeof(mTQ[0]);
     if (mTQStack < capacity - 1)
         ++mTQStack;
 
@@ -1834,10 +1834,10 @@ void CPanelData::OutOfBounds()
 }
 
 /** Nonzero while the big-score cheat multiplies trick points by ten. */
-s32 Cheat_BigScore = 0;
+Sint32 Cheat_BigScore = 0;
 /** Handle of the in-game message font loaded by Panel_Init. */
-s32 GGameFont = 0;
+Sint32 GGameFont = 0;
 /** Last held-trick score times its multiplier, shown while the skater bails. */
-u32 LastHoldingScore = 0;
+Uint32 LastHoldingScore = 0;
 /** Set once Panel_addPrim has added a primitive. */
 bool prim_added = false;

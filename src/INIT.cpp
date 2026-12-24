@@ -72,7 +72,7 @@ char *TrigFileName = "prsn_t";
 char *ContinueTRG = "********blaablaa";
 
 /** Bodies with this flag survive list cleanup. */
-static const s32 KeepOnCleanup = 1 << 5;
+static const Sint32 KeepOnCleanup = 1 << 5;
 
 /**
  * Delete bodies unless they are marked to survive cleanup. Save the next
@@ -129,7 +129,7 @@ void Init_KillAll(void) {
  *              environment regions unless the level was generated. Generated
  *              levels also keep their zones, trick objects and rails.
  */
-void Init_Cleanup(s32 type) {
+void Init_Cleanup(Sint32 type) {
     pCurrentViewport = &ApocalypseViewport;
 
     SFX_ResetMIDIPausedPriorToPause();
@@ -194,7 +194,7 @@ void Init_Cleanup(s32 type) {
  *
  * @param Heap0Size  Number of bytes reserved for the small heap.
  */
-s32 Init_ResetMemory(s32 Heap0Size) {
+Sint32 Init_ResetMemory(Sint32 Heap0Size) {
     // Leave the last 8 KiB of main RAM above the big heap. The demo's
     // initial stack pointer is 16 bytes below the end of RAM.
     const unsigned long ramEnd = 0x80000000 + 2 * 1024 * 1024;
@@ -226,7 +226,7 @@ s32 Init_ResetMemory(s32 Heap0Size) {
  *              512x240 layout for any other value.
  * @param SmallHeapSize  Number of bytes reserved for the primary heap.
  */
-void Init_Restart(EPackInitType Mode, s32 SmallHeapSize) {
+void Init_Restart(EPackInitType Mode, Sint32 SmallHeapSize) {
     pBMR = 0;
     pCompressedBMR = 0;
 
@@ -302,4 +302,4 @@ void Init_AtStart(void) {
 }
 
 /** Number of trigger continuation requests pending at startup. */
-s32 NumContinues = 0;
+Sint32 NumContinues = 0;

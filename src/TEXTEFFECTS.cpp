@@ -63,7 +63,7 @@ void TextEffect::unbind(Font *pFont)
  * @param pX Fixed-point screen X of the next character, which an effect may move.
  * @param pY Fixed-point screen Y of the next character, which an effect may move.
  */
-void TextEffect::getScreenPos(s32 *pX, s32 *pY)
+void TextEffect::getScreenPos(Sint32 *pX, Sint32 *pY)
 {
 }
 
@@ -75,14 +75,14 @@ void TextEffect::getScreenPos(s32 *pX, s32 *pY)
  * @param pB Blue component of the text color, which an effect may override.
  */
 void TextEffect::getColor(
-    u8 *pR, u8 *pG, u8 *pB)
+    Uint8 *pR, Uint8 *pG, Uint8 *pB)
 {
 }
 
 /**
  * Default post-effect hook; base effects draw nothing.
  */
-void TextEffect::PostEffect(s32, s32, s32, s32)
+void TextEffect::PostEffect(Sint32, Sint32, Sint32, Sint32)
 {
 }
 
@@ -117,7 +117,7 @@ FallingTextEffect::~FallingTextEffect()
  *
  * @param bloody 1 selects the bloody variant.
  */
-void FallingTextEffect::SetBloodiness(s32 bloody)
+void FallingTextEffect::SetBloodiness(Sint32 bloody)
 {
     mBloody = bloody;
 }
@@ -132,7 +132,7 @@ void FallingTextEffect::SetBloodiness(s32 bloody)
 void FallingTextEffect::init()
 {
     mEnabled = 1;
-    for (s32 i = 0; i < CharacterCount; ++i)
+    for (Sint32 i = 0; i < CharacterCount; ++i)
     {
         mTextEffectInfo[i].waitTime = Rnd(30) + 15;
         mTextEffectInfo[i].bloodOffsetX = Rnd(48);
@@ -153,7 +153,7 @@ void FallingTextEffect::update()
 {
     if (mEnabled && !GameFrozen && !GamePaused)
     {
-        for (s32 i = 0; i < CharacterCount; ++i)
+        for (Sint32 i = 0; i < CharacterCount; ++i)
             --mTextEffectInfo[i].waitTime;
         ++mFrameSize;
     }
@@ -173,16 +173,16 @@ void FallingTextEffect::update()
  * @param ScreenX  Fixed-point glyph X after the displacement (unused).
  * @param ScreenY  Fixed-point glyph Y after the displacement.
  */
-void FallingTextEffect::PostEffect(s32 oldX, s32 oldY, s32 ScreenX, s32 ScreenY)
+void FallingTextEffect::PostEffect(Sint32 oldX, Sint32 oldY, Sint32 ScreenX, Sint32 ScreenY)
 {
     if (mEnabled != 0)
     {
         if (mBloody == 1)
         {
-            s32 clipX = oldX >> 12;
-            s32 clipY = oldY >> 12;
-            s32 x2 = clipX + 16;
-            if ((u32)x2 < 529)
+            Sint32 clipX = oldX >> 12;
+            Sint32 clipY = oldY >> 12;
+            Sint32 x2 = clipX + 16;
+            if ((Uint32)x2 < 529)
             {
                 SetClippingBox2(0, 0, 512, 240);
 
@@ -197,17 +197,17 @@ void FallingTextEffect::PostEffect(s32 oldX, s32 oldY, s32 ScreenX, s32 ScreenY)
                     mTextEffectInfo[
                         mCharCount & CharacterMask].bloodRotation);
 
-                s32 clipW = 16;
-                s32 clipH =
+                Sint32 clipW = 16;
+                Sint32 clipH =
                     (ScreenY - oldY) >> FixedPointShift;
                 if (x2 >= 513)
                 {
                     clipW = 528 - x2;
                 }
-                s32 yh = clipY + clipH;
+                Sint32 yh = clipY + clipH;
                 if (yh >= 241)
                 {
-                    s32 hPlus = clipH + 240;
+                    Sint32 hPlus = clipH + 240;
                     clipH = hPlus - yh;
                 }
                 SetClippingBox2(clipX, clipY, clipW, clipH);
@@ -227,14 +227,14 @@ void FallingTextEffect::PostEffect(s32 oldX, s32 oldY, s32 ScreenX, s32 ScreenY)
  * @param pX Fixed-point screen X of the character; not changed.
  * @param pY Fixed-point screen Y of the character, moved down and clamped at mOffscreenY.
  */
-void FallingTextEffect::getScreenPos(s32 *pX, s32 *pY)
+void FallingTextEffect::getScreenPos(Sint32 *pX, Sint32 *pY)
 {
     if (mEnabled == 0)
         return;
 
-    s32 gravity = -mTextEffectInfo[mCharCount & CharacterMask].waitTime;
+    Sint32 gravity = -mTextEffectInfo[mCharCount & CharacterMask].waitTime;
 
-    s32 gravShifted;
+    Sint32 gravShifted;
     if (mBloody == 1)
     {
         gravShifted = gravity << 13;
@@ -251,8 +251,8 @@ void FallingTextEffect::getScreenPos(s32 *pX, s32 *pY)
     }
     else
     {
-        s32 newPos = *pY + gravShifted;
-        s32 limit = mOffscreenY << 12;
+        Sint32 newPos = *pY + gravShifted;
+        Sint32 limit = mOffscreenY << 12;
         if (newPos < limit)
         {
             *pY = newPos;
@@ -273,11 +273,11 @@ void FallingTextEffect::getScreenPos(s32 *pX, s32 *pY)
  * @param pG Receives the green component of the text color.
  * @param pB Receives the blue component of the text color.
  */
-void FallingTextEffect::getColor(u8 * pR, u8 * pG, u8 * pB)
+void FallingTextEffect::getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB)
 {
     if (mEnabled != 0)
     {
-        s32 red = 255;
+        Sint32 red = 255;
         *pR = red;
         *pG = 50;
         *pB = 50;
@@ -289,7 +289,7 @@ void FallingTextEffect::getColor(u8 * pR, u8 * pG, u8 * pB)
  *
  * @param scale Fixed-point font scale.
  */
-void FallingTextEffect::setScale(s32 scale)
+void FallingTextEffect::setScale(Sint32 scale)
 {
     mScale = scale;
 }
@@ -315,9 +315,9 @@ void FallingTextEffect::bind(Font *pFont)
  *
  * @return Nonzero when no character drawn since the last bind is still falling.
  */
-s32 FallingTextEffect::handleComplete()
+Sint32 FallingTextEffect::handleComplete()
 {
-    s32 active = (u32)mFallingCount > 0;
+    Sint32 active = (Uint32)mFallingCount > 0;
     mEnabled = active;
     return active ^ 1;
 }
@@ -332,7 +332,7 @@ s32 FallingTextEffect::handleComplete()
  * @param y  Unused.
  * @param width  Unused.
  */
-void FallingTextEffect::drawBloodyFrame(s32 x, s32 y, s32 width)
+void FallingTextEffect::drawBloodyFrame(Sint32 x, Sint32 y, Sint32 width)
 {
     if (mEnabled)
     {
@@ -344,9 +344,9 @@ void FallingTextEffect::drawBloodyFrame(s32 x, s32 y, s32 width)
 
             if (mFrameSize > 50)
             {
-                s32 g = 96 - 3 * (mFrameSize - 50);
-                s32 r = g;
-                s32 b = g;
+                Sint32 g = 96 - 3 * (mFrameSize - 50);
+                Sint32 r = g;
+                Sint32 b = g;
                 if (r < 0) r = 0;
                 if (g < 0) g = 0;
                 if (b < 0) b = 0;
@@ -419,10 +419,10 @@ void TrickTextEffect::bind(Font *pFont)
     TextEffect::bind(pFont);
     if (mEnabled != 0)
     {
-        s32 Steady = 3008;
+        Sint32 Steady = 3008;
         if (GNumberOfPlayers > 1)
             Steady = 2368;
-        s32 Grown = Steady;
+        Sint32 Grown = Steady;
         if (GNumberOfPlayers == 1)
             Grown = 0x1000;
 
@@ -430,10 +430,10 @@ void TrickTextEffect::bind(Font *pFont)
         {
         case Bailing:
         {
-            s32 A = mBailStartSize;
-            s32 B = Steady;
-            s32 Pos = mTrickTime;
-            s32 Duration = 10;
+            Sint32 A = mBailStartSize;
+            Sint32 B = Steady;
+            Sint32 Pos = mTrickTime;
+            Sint32 Duration = 10;
             pFont->Scale = A + ((B - A) * Pos) / Duration;
             if (mTrickTime == Duration)
             {
@@ -444,9 +444,9 @@ void TrickTextEffect::bind(Font *pFont)
         }
         case Growing:
         {
-            s32 B = Grown;
-            s32 Pos = mTrickTime;
-            s32 Duration = 5;
+            Sint32 B = Grown;
+            Sint32 Pos = mTrickTime;
+            Sint32 Duration = 5;
             pFont->Scale = 960 + ((B - 960) * Pos) / Duration;
             if (mTrickTime == Duration)
             {
@@ -457,10 +457,10 @@ void TrickTextEffect::bind(Font *pFont)
         }
         case Settling:
         {
-            s32 A = Grown;
-            s32 B = Steady;
-            s32 Pos = mTrickTime;
-            s32 Duration = 5;
+            Sint32 A = Grown;
+            Sint32 B = Steady;
+            Sint32 Pos = mTrickTime;
+            Sint32 Duration = 5;
             pFont->Scale = A + ((B - A) * Pos) / Duration;
             if (mTrickTime == Duration)
             {
@@ -479,9 +479,9 @@ void TrickTextEffect::bind(Font *pFont)
             break;
         case Shrinking:
         {
-            s32 A = Steady;
-            s32 Pos = mTrickTime;
-            s32 Duration = 10;
+            Sint32 A = Steady;
+            Sint32 Pos = mTrickTime;
+            Sint32 Duration = 10;
             pFont->Scale = A + ((0 - A) * Pos) / Duration;
             if (mTrickTime == Duration)
             {
@@ -538,7 +538,7 @@ void TrickTextEffect::update()
  * @param pG Receives the green component of the text color.
  * @param pB Receives the blue component of the text color.
  */
-void TrickTextEffect::getColor(u8 * pR, u8 * pG, u8 * pB)
+void TrickTextEffect::getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB)
 {
     if (mEnabled == 0)
         return;
@@ -548,17 +548,17 @@ void TrickTextEffect::getColor(u8 * pR, u8 * pG, u8 * pB)
     {
         mTrickTime = 10;
     }
-    s32 Pos = mTrickTime;
-    s32 mul_r = 127;
-    s32 rnum = Pos * mul_r;
-    s32 divisor = 10;
-    s32 rv = rnum / divisor;
-    s32 mul_g = -78;
-    s32 gnum = Pos * mul_g;
-    s32 gv = gnum / divisor;
-    s32 rbv = rv + 128;
+    Sint32 Pos = mTrickTime;
+    Sint32 mul_r = 127;
+    Sint32 rnum = Pos * mul_r;
+    Sint32 divisor = 10;
+    Sint32 rv = rnum / divisor;
+    Sint32 mul_g = -78;
+    Sint32 gnum = Pos * mul_g;
+    Sint32 gv = gnum / divisor;
+    Sint32 rbv = rv + 128;
     *pR = rbv;
-    s32 gbv = gv + 128;
+    Sint32 gbv = gv + 128;
     *pG = gbv;
     *pB = gbv;
 }
@@ -568,13 +568,13 @@ void TrickTextEffect::getColor(u8 * pR, u8 * pG, u8 * pB)
  *
  * @return Nonzero when the effect is disabled.
  */
-s32 TrickTextEffect::handleComplete()
+Sint32 TrickTextEffect::handleComplete()
 {
     if (mTrickState == BailComplete)
     {
         mEnabled = 0;
     }
-    return (u32)mEnabled < 1;
+    return (Uint32)mEnabled < 1;
 }
 
 /**

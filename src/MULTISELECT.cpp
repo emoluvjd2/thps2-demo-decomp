@@ -26,17 +26,17 @@ struct MultiSelectScreen : ScreenElementList {
     /** Release the multiplayer-selection screen's owned resources. */
     ~MultiSelectScreen();
     /** Handle multiplayer-selection confirmation or cancellation input. */
-    s32 handlePress();
+    Sint32 handlePress();
     /** Draw the child elements and the background. */
-    void draw(s32 x, s32 y);
+    void draw(Sint32 x, Sint32 y);
     /** Advance menu input and child screen elements. */
     void update();
     /** Return the currently highlighted multiplayer game mode. */
-    s32 GetGameMode();
+    Sint32 GetGameMode();
     /** Begin the preload phase for a completed selection. */
-    void InitEndProcess(s32 press);
+    void InitEndProcess(Sint32 press);
     /** Return whether the active preload phase has completed. */
-    s32 EndProcess();
+    Sint32 EndProcess();
 
     Sprite2 *mBackground;
     Font mFont1;
@@ -92,7 +92,7 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     ScreenElement *item[16];
 
     {
-        s32 i = 0;
+        Sint32 i = 0;
         ScreenElement **itemSlot = item;
         do {
             *itemSlot = 0;
@@ -137,7 +137,7 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mItem[4]->Selectable = 0;
 
     {
-        s32 idx = 0;
+        Sint32 idx = 0;
         VMenuItem **items = mItem;
         do {
             mMenu->addItem(*items);
@@ -177,7 +177,7 @@ MultiSelectScreen::~MultiSelectScreen() {
     delete mpLeftArrow;
     delete mpRightArrow;
     {
-        s32 i = 0;
+        Sint32 i = 0;
         VMenuItem **ptr = mItem;
         do {
             VMenuItem *obj = *ptr;
@@ -195,7 +195,7 @@ MultiSelectScreen::~MultiSelectScreen() {
  *           is always drawn at the screen origin.
  * @param y  Vertical offset applied to the child elements.
  */
-void MultiSelectScreen::draw(s32 x, s32 y) {
+void MultiSelectScreen::draw(Sint32 x, Sint32 y) {
     ScreenElementList::draw(x, y);
     Sprite2 *background = mBackground;
     background->draw(0, 0, 1);
@@ -208,7 +208,7 @@ void MultiSelectScreen::draw(s32 x, s32 y) {
 void MultiSelectScreen::update() {
     VerticalMenu2 *menu = mMenu;
     menu->draw();
-    s32 press = Menu_GetPress();
+    Sint32 press = Menu_GetPress();
     menu = mMenu;
     menu->processPress(press);
     menu = mMenu;
@@ -224,7 +224,7 @@ void MultiSelectScreen::update() {
  *
  * @return 1 when X confirms, 2 when Triangle cancels, or 0 otherwise.
  */
-s32 MultiSelectScreen::handlePress() {
+Sint32 MultiSelectScreen::handlePress() {
     if (Pad[0].Up.Triggered != 0 || Pad[0].Down.Triggered != 0) {
         SFX_PlayX(146, 0x2000, 0);
     }
@@ -247,7 +247,7 @@ s32 MultiSelectScreen::handlePress() {
  *
  * @return Highlighted game mode, or -1 when no entry is highlighted.
  */
-s32 MultiSelectScreen::GetGameMode() {
+Sint32 MultiSelectScreen::GetGameMode() {
     return mMenu->getHighlighted();
 }
 
@@ -257,7 +257,7 @@ s32 MultiSelectScreen::GetGameMode() {
  *
  * @param press  handlePress result: 1 confirmed, 2 backed out.
  */
-void MultiSelectScreen::InitEndProcess(s32 press) {
+void MultiSelectScreen::InitEndProcess(Sint32 press) {
     if (press == 1) {
         mFrontPreLoader.BeginLoad(1);
     }
@@ -271,7 +271,7 @@ void MultiSelectScreen::InitEndProcess(s32 press) {
  * @return 0 before InitEndProcess has run; afterwards the preloader's
  *         DoneLoading() result.
  */
-s32 MultiSelectScreen::EndProcess() {
+Sint32 MultiSelectScreen::EndProcess() {
     if (mFinishUp == 0) return 0;
     return mFrontPreLoader.DoneLoading();
 }
@@ -287,11 +287,11 @@ s32 MultiSelectScreen::EndProcess() {
  *                   the player backs out.
  * @return `-1` when the player backs out; otherwise `0`.
  */
-s32 MultiSelect_Main(s32 *pGameMode) {
-    u32 oldSkyColor;
+Sint32 MultiSelect_Main(Sint32 *pGameMode) {
+    Uint32 oldSkyColor;
     MultiSelectScreen *pMultiSelectScreen;
-    s32 press;
-    s32 exitPress;
+    Sint32 press;
+    Sint32 exitPress;
 
     oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;

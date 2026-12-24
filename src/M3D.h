@@ -36,23 +36,23 @@ enum M3dWireColor {
 };
 
 /** Records whether the current render pass displayed a model. */
-extern s32 GModelVideoDisplayed;
+extern Sint32 GModelVideoDisplayed;
 
 /** Ordering-table base selected for the active render pass. */
-extern u32 *CurrentOrderingTable;
+extern Uint32 *CurrentOrderingTable;
 
 /** Primary ordering-table depth bias used by model rendering. */
-extern s16 M3d_OTPushback;
+extern Sint16 M3d_OTPushback;
 
 /** Secondary ordering-table depth bias used by model rendering. */
-extern s16 M3d_OTPushback2;
+extern Sint16 M3d_OTPushback2;
 
 /** Optional colour override used while rendering wireframe geometry. */
-extern s32 ForceWireFrameColor;
+extern Sint32 ForceWireFrameColor;
 
 /** Configure the renderer for a camera, viewport, and ordering table. */
 void M3d_RenderSetup(
-    SCamera *camera, SViewport *viewport, u32 *orderingTable);
+    SCamera *camera, SViewport *viewport, Uint32 *orderingTable);
 
 /** Restore shared renderer state after an item-rendering pass. */
 void M3d_RenderCleanup(void);
@@ -68,10 +68,10 @@ void M3d_BuildTransform(CSuper *object);
 
 /** Per-vertex texture-wibble amplitudes and phases. */
 struct STexWibVertInfo {
-    u8 u;
-    u8 v;
-    u8 uAmpPhase;
-    u8 vAmpPhase;
+    Uint8 u;
+    Uint8 v;
+    Uint8 uAmpPhase;
+    Uint8 vAmpPhase;
 };
 
 #endif // THPS2_M3D_H

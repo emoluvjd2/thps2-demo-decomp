@@ -6,9 +6,9 @@
 /* Environment checksum tables and inactive-slot index, defined by SPOOL.cpp. */
 
 /** Per-environment model-checksum tables. */
-extern u32 *EnvModelChecksums[2];
+extern Uint32 *EnvModelChecksums[2];
 
 /** Index of the inactive environment slot. */
-extern s32 OtherEnvIndex;
+extern Sint32 OtherEnvIndex;
 
 #endif // SPOOLENV_INC_H

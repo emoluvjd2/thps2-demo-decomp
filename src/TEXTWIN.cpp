@@ -10,19 +10,19 @@
 /** One linked text window and its line-rendering storage. */
 struct CTextWindow : CClass {
     POLY_F4 mPoly;
-    s32 mX;
-    s32 mY;
-    s32 mWidth;
-    s32 mHeight;
+    Sint32 mX;
+    Sint32 mY;
+    Sint32 mWidth;
+    Sint32 mHeight;
     void *mpLineData;
-    u8 *mpLineFlags;
-    u8 mTextR[4];
-    u8 mTextG[4];
-    u8 mTextB[4];
+    Uint8 *mpLineFlags;
+    Uint8 mTextR[4];
+    Uint8 mTextG[4];
+    Uint8 mTextB[4];
     char *mpTitle;
     CTextWindow *mpNext;
     CTextWindow *mpPrevious;
-    s32 mNumLines;
+    Sint32 mNumLines;
 
     /** Unlinks the window and releases its line buffers. */
     ~CTextWindow();

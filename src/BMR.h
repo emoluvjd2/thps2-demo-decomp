@@ -7,6 +7,6 @@
 extern char *pBMR;
 
 /** Compressed background data. Init_Restart clears both image pointers. */
-extern u16 *pCompressedBMR;
+extern Uint16 *pCompressedBMR;
 
 #endif // BMR_INC_H

@@ -7,9 +7,9 @@
 #include "VLC_BIT.h"
 #include "SCRATCHPAD.h"
 
-typedef u8 VlcByte;
-typedef u16 VlcHalfword;
-typedef u32 VlcWord;
+typedef Uint8 VlcByte;
+typedef Uint16 VlcHalfword;
+typedef Uint32 VlcWord;
 
 /** A positive MPEG run/level pair stored in the compressed lookup table. */
 struct VlcRunLevelPair {
@@ -28,9 +28,9 @@ struct VlcContinuationState {
     VlcWord bitsConsumed;
     VlcWord quantScale;
     VlcHalfword *outputEnd;
-    s32 lastCr;
-    s32 lastCb;
-    s32 lastY;
+    Sint32 lastCr;
+    Sint32 lastCb;
+    Sint32 lastY;
     VlcWord resumeToken;
 };
 
@@ -109,7 +109,7 @@ static VlcOwnedData s_vlcData = {
 extern "C" void DecDCTvlcBuild3(void) {
     volatile VlcHalfword *output = (VlcHalfword *)getScratchAddr(0);
     VlcRunLevelPair *input = s_vlcData.buildPairs;
-    s32 pairsRemaining = 109;
+    Sint32 pairsRemaining = 109;
     do {
         VlcWord runBits = input->run << 10;
         VlcWord level = input->level;
@@ -127,7 +127,7 @@ extern "C" void DecDCTvlcBuild3(void) {
  * @param destination Output buffer for a new decode; ignored when resuming.
  * @return Zero when decoding is complete, or one when continuation is needed.
  */
-extern "C" s32 DecDCTvlc3(
+extern "C" Sint32 DecDCTvlc3(
     const VlcWord *bitstream,
     VlcWord *destination
 ) {
@@ -140,11 +140,11 @@ extern "C" s32 DecDCTvlc3(
     VlcHalfword *chunkEnd;
     VlcWord bitsConsumed;
     VlcWord quantScale;
-    s32 version2;
-    s32 lastCr;
-    s32 lastCb;
-    s32 lastY;
-    s32 block = 0;
+    Sint32 version2;
+    Sint32 lastCr;
+    Sint32 lastCb;
+    Sint32 lastY;
+    Sint32 block = 0;
 
     /* A non-null stream starts a frame; null restores the private coroutine. */
     if (bitstream != 0) {
@@ -191,14 +191,14 @@ extern "C" s32 DecDCTvlc3(
     for (;;) {
         VlcWord codeValue;
         VlcWord codeLength;
-        s32 endOfBlock = 0;
+        Sint32 endOfBlock = 0;
         if (!version2) {
             /* Version 3 carries differential DC values in Cr, Cb, then Y order. */
             VlcWord size;
             VlcWord prefixLength;
-            s32 delta;
-            s32 *predictor;
-            s32 chroma = block < 2;
+            Sint32 delta;
+            Sint32 *predictor;
+            Sint32 chroma = block < 2;
             if (block == 0) predictor = &lastCr;
             else if (block < 2) predictor = &lastCb;
             else predictor = &lastY;
@@ -254,7 +254,7 @@ extern "C" s32 DecDCTvlc3(
                 VlcWord amplitude =
                     (window << prefixLength) >> (32 - size);
                 if ((amplitude & (1 << (size - 1))) == 0)
-                    delta = amplitude - (s32)((1 << size) - 1);
+                    delta = amplitude - (Sint32)((1 << size) - 1);
                 else
                     delta = amplitude;
             }
@@ -287,27 +287,27 @@ extern "C" s32 DecDCTvlc3(
             VlcWord value = window;
             endOfBlock = 0;
             /* Each signed test examines the next high-order bit of the window. */
-            if ((s32)value < 0) {
-                if ((s32)(value << 1) >= 0) {
+            if ((Sint32)value < 0) {
+                if ((Sint32)(value << 1) >= 0) {
                     codeValue = 0xfe00;
                     codeLength = 2;
                     endOfBlock = 1;
                 } else {
-                    codeValue = (s32)(value << 2) < 0 ? 0x03ff : 1;
+                    codeValue = (Sint32)(value << 2) < 0 ? 0x03ff : 1;
                     codeLength = 3;
                 }
-            } else if ((s32)(value << 1) < 0) {
-                if ((s32)(value << 2) < 0) {
-                    codeValue = (s32)(value << 3) < 0 ? 0x07ff : 0x0401;
+            } else if ((Sint32)(value << 1) < 0) {
+                if ((Sint32)(value << 2) < 0) {
+                    codeValue = (Sint32)(value << 3) < 0 ? 0x07ff : 0x0401;
                     codeLength = 4;
                 } else {
-                    if ((s32)(value << 3) >= 0)
-                        codeValue = (s32)(value << 4) >= 0 ? 2 : 0x03fe;
+                    if ((Sint32)(value << 3) >= 0)
+                        codeValue = (Sint32)(value << 4) >= 0 ? 2 : 0x03fe;
                     else
-                        codeValue = (s32)(value << 4) >= 0 ? 0x0801 : 0x0bff;
+                        codeValue = (Sint32)(value << 4) >= 0 ? 0x0801 : 0x0bff;
                     codeLength = 5;
                 }
-            } else if ((s32)(value << 2) < 0) {
+            } else if ((Sint32)(value << 2) < 0) {
                 volatile VlcByte *scratch = (VlcByte *)getScratchAddr(0);
                 if (((value << 3) >> 30) == 0) {
                     codeValue = *(volatile VlcHalfword *)(

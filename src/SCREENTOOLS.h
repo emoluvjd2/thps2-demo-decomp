@@ -10,40 +10,40 @@
 
 /** Base drawable of the front-end screen hierarchy. */
 struct ScreenElement : CClass {
-    ScreenElement(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
+    ScreenElement(Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY);
     ~ScreenElement();
     /** Advance this element toward its home position. */
     virtual void update();
     /** Draw this element at the supplied parent offset. */
-    virtual void draw(s32 x, s32 y) = 0;
+    virtual void draw(Sint32 x, Sint32 y) = 0;
     /** Return this element's drawable width. */
-    virtual s32 width();
+    virtual Sint32 width();
     /** Notify this element that its displayed content changed. */
     virtual void refresh();
     /** Return the current screen-space X coordinate. */
-    s32 GetScreenX();
+    Sint32 GetScreenX();
     /** Return the current screen-space Y coordinate. */
-    s32 GetScreenY();
+    Sint32 GetScreenY();
     /** Move the screen-space X coordinate directly to its home position. */
     void SnapToHomeX();
 
-    s32 mHomeX;
-    s32 mHomeY;
-    s32 mDrawFirst;
-    s32 mHide;
-    s32 mDelay;
+    Sint32 mHomeX;
+    Sint32 mHomeY;
+    Sint32 mDrawFirst;
+    Sint32 mHide;
+    Sint32 mDelay;
     bool mAtHome;
-    s32 mScreenX;
-    s32 mScreenY;
+    Sint32 mScreenX;
+    Sint32 mScreenY;
 };
 
 /** Text-bearing screen element. */
 struct TextScreenElement : ScreenElement {
     TextScreenElement(char *text, Font *font,
-                      s32 homeX, s32 homeY, s32 screenX, s32 screenY);
+                      Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY);
     ~TextScreenElement();
-    void draw(s32 x, s32 y);
-    s32 width();
+    void draw(Sint32 x, Sint32 y);
+    Sint32 width();
     /** Replace the owned display string with a copy of the supplied text. */
     void setString(char *text);
 
@@ -53,26 +53,26 @@ struct TextScreenElement : ScreenElement {
 
 /** Sprite-bearing screen element. */
 struct SpriteScreenElement : ScreenElement {
-    SpriteScreenElement(char *fileName, s32 homeX, s32 homeY,
-                        s32 screenX, s32 screenY, s32 justY, s32 justX);
+    SpriteScreenElement(char *fileName, Sint32 homeX, Sint32 homeY,
+                        Sint32 screenX, Sint32 screenY, Sint32 justY, Sint32 justX);
     ~SpriteScreenElement();
-    void draw(s32 x, s32 y);
-    s32 width();
+    void draw(Sint32 x, Sint32 y);
+    Sint32 width();
 
     Sprite2 *mSprite;
 };
 
 /** Fixed-capacity element list used by composite front-end screens. */
 struct ScreenElementList : ScreenElement {
-    ScreenElementList(s32 homeX, s32 homeY, s32 screenX, s32 screenY);
+    ScreenElementList(Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY);
     ~ScreenElementList();
     void update();
-    void draw(s32 x, s32 y);
+    void draw(Sint32 x, Sint32 y);
     /** Add one element to the first unused list slot. */
     void addItem(ScreenElement *element);
 
     ScreenElement *mpItem[16];
-    s32 mCount;
+    Sint32 mCount;
 };
 
 #endif // SCREENTOOLS_INC_H

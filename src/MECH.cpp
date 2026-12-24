@@ -65,7 +65,7 @@ struct CBaddy;
 
 /** Active skater used by script and collision systems. */
 CBruce *pCurrentPlayer = 0;
-s32 NumMechs = 0;
+Sint32 NumMechs = 0;
 CBody *MechList = 0;
 
 /** Skater light used on levels built in the level editor (GenerateLevel set). */
@@ -106,7 +106,7 @@ SLight Skater_MarsLight = {
  * Hook packets indexed by skater type. Two header shorts precede the head
  * and vehicle-impact hooks. Each hook holds three offsets and a part index.
  */
-s16 SkaterHooks[14][10] = {
+Sint16 SkaterHooks[14][10] = {
     {0, 1, 0, 0, 0, 18, 0, 0, 0, 3},
     {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
     {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
@@ -124,14 +124,14 @@ s16 SkaterHooks[14][10] = {
 };
 
 /** Animation frame that emits head blood for each skater model. */
-s16 HeadBloodAtFrame[14] = {
+Sint16 HeadBloodAtFrame[14] = {
     19, -1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 0, 0, 0,
 };
 
 /** Branch-free signed magnitude used by the fixed-point helpers. */
-static inline s32 MechAbs(s32 value)
+static inline Sint32 MechAbs(Sint32 value)
 {
-    s32 sign = value >> 31;
+    Sint32 sign = value >> 31;
     return (value ^ sign) - sign;
 }
 
@@ -169,11 +169,11 @@ void CBruce::BoardOn()
  *
  * @param Skater  Index of the GBoardStats entry to fill.
  */
-void CBruce::GetStats(s32 Skater)
+void CBruce::GetStats(Sint32 Skater)
 {
     if (GNumberOfPlayers == 1)
     {
-        s32 highest_board = 0;
+        Sint32 highest_board = 0;
         while (highest_board < 7)
         {
             if (GCareer.CharacterProgress[mSkaterType].NumTapes <
@@ -267,9 +267,9 @@ CBruce::CBruce() : mPanelData(this)
     mOldRotationMatrix = mRotationMatrix;
 
     {
-        s32 normX = mRotationMatrix.m[0][1];
-        s32 normY = mRotationMatrix.m[1][1];
-        s32 normZ = mRotationMatrix.m[2][1];
+        Sint32 normX = mRotationMatrix.m[0][1];
+        Sint32 normY = mRotationMatrix.m[1][1];
+        Sint32 normZ = mRotationMatrix.m[2][1];
 
         mSameNormal = 0;
         mOldNormal.vx = normX;
@@ -281,8 +281,8 @@ CBruce::CBruce() : mPanelData(this)
     }
 
     AttachTo(&MechList);
-    u16 bodyFlags = mCBodyFlags & ~SuspendByDistance;
-    s32 numMechs = ++NumMechs;
+    Uint16 bodyFlags = mCBodyFlags & ~SuspendByDistance;
+    Sint32 numMechs = ++NumMechs;
     mCBodyFlags = bodyFlags;
     if (numMechs == 1)
         mPad = &Pad[0];
@@ -361,14 +361,14 @@ CBruce::~CBruce()
  * @param Spins  Spin and stance value; only its low bit is hashed.
  * @return The checksum.
  */
-s32 History_Checksum(char *pName, s32 Spins)
+Sint32 History_Checksum(char *pName, Sint32 Spins)
 {
-    s32 c = Spins & 1;
+    Sint32 c = Spins & 1;
     if (*pName != '\0')
     {
         do
         {
-            s32 top_bit = (c & 0x80000000) >> 31;
+            Sint32 top_bit = (c & 0x80000000) >> 31;
             c = (c << 1) + top_bit;
             c ^= *pName++;
         } while (*pName != '\0');
@@ -384,10 +384,10 @@ s32 History_Checksum(char *pName, s32 Spins)
  * @param Spins  Spin and stance value; only its low bit is hashed.
  * @return Matching history index, or -1 when absent.
  */
-s32 CBruce::History_Find(char *pName, s32 Spins)
+Sint32 CBruce::History_Find(char *pName, Sint32 Spins)
 {
-    s32 c = History_Checksum(pName, Spins);
-    s32 i = 0;
+    Sint32 c = History_Checksum(pName, Spins);
+    Sint32 i = 0;
     while (i < mHistoryPos)
     {
         if (mHistory[i].Checksum == c)
@@ -419,9 +419,9 @@ void CBruce::History_Reset()
  *               trick panel); only its low bit is hashed.
  * @return Updated occurrence count for the history entry.
  */
-s32 CBruce::History_Add(char *pName, s32 Spins)
+Sint32 CBruce::History_Add(char *pName, Sint32 Spins)
 {
-    s32 i = History_Find(pName, Spins);
+    Sint32 i = History_Find(pName, Spins);
     if (i == -1)
     {
         if (mHistoryPos < 100)
@@ -447,7 +447,7 @@ s32 CBruce::History_Add(char *pName, s32 Spins)
  * @param Speed  Maximum change for this update.
  * @return Component value moved toward the target.
  */
-s32 GlowTowards(s32 A, s32 B, s32 Speed)
+Sint32 GlowTowards(Sint32 A, Sint32 B, Sint32 Speed)
 {
     if (A < B)
     {
@@ -476,7 +476,7 @@ s32 GlowTowards(s32 A, s32 B, s32 Speed)
  */
 void CBruce::GlowUpdate()
 {
-    s32 glow = GlowTowards(mGlowR, mTargetGlowR, mGlowSpeed);
+    Sint32 glow = GlowTowards(mGlowR, mTargetGlowR, mGlowSpeed);
     mGlowR = glow;
     glow = GlowTowards(mGlowG, mTargetGlowG, mGlowSpeed);
     mGlowG = glow;
@@ -486,7 +486,7 @@ void CBruce::GlowUpdate()
         mGlowG == mTargetGlowG &&
         mGlowB == mTargetGlowB)
     {
-        u8 cycle = mGlowDownSpeed;
+        Uint8 cycle = mGlowDownSpeed;
         if (cycle != 0)
         {
             mTargetGlowR = 0;
@@ -499,13 +499,13 @@ void CBruce::GlowUpdate()
     if ((mGlowR | mGlowG | mGlowB) != 0)
     {
         mEllipsoidScale = 2 * ONE;
-        u32 green = mGlowG;
+        Uint32 green = mGlowG;
         mEllipsoidOTPushback = 10;
-        u32 red = mGlowR;
-        u8 blue = mGlowB;
-        const u32 semiTransparent = 2 << 24;
-        u32 color = (green << 8) | semiTransparent;
-        u32 packed = red | color;
+        Uint32 red = mGlowR;
+        Uint8 blue = mGlowB;
+        const Uint32 semiTransparent = 2 << 24;
+        Uint32 color = (green << 8) | semiTransparent;
+        Uint32 packed = red | color;
         packed |= blue << 16;
         mEllipsoidRGB = packed;
     }
@@ -533,16 +533,16 @@ void CBruce::DoLightingSetup()
  * @param p_item  Item the face belongs to; its region holds the colour table.
  */
 void CBruce::CalculateDynamicLighting(
-    u32 *p_face, Item *p_item)
+    Uint32 *p_face, Item *p_item)
 {
     // The face's 16-bit flags lead it; word 2 holds its packed RGB or, for
     // indexed faces, one colour-table index per vertex.
-    u32 flags = *(u16 *)p_face;
+    Uint32 flags = *(Uint16 *)p_face;
 
     if ((flags & 0x800) != 0)
     {
-        u32 *pColourTable = PSXRegion[p_item->Region].pColourTable;
-        s32 vertices = 4;
+        Uint32 *pColourTable = PSXRegion[p_item->Region].pColourTable;
+        Sint32 vertices = 4;
         mBrightness = 0;
         if ((flags & 0x10) != 0)
         {
@@ -550,14 +550,14 @@ void CBruce::CalculateDynamicLighting(
         }
         if (vertices != 0)
         {
-            s32 i = 0;
-            u32 mask = 0xffffff;
-            u8 *bytePtr = (u8 *)(p_face + 2);
+            Sint32 i = 0;
+            Uint32 mask = 0xffffff;
+            Uint8 *bytePtr = (Uint8 *)(p_face + 2);
             do
             {
-                u32 idx = *bytePtr++;
-                u32 colour = pColourTable[idx];
-                u32 rgb = colour & mask;
+                Uint32 idx = *bytePtr++;
+                Uint32 colour = pColourTable[idx];
+                Uint32 rgb = colour & mask;
                 i++;
                 mBrightness += colour & 0xff;
                 mBrightness += (rgb >> 8) & 0xff;
@@ -568,11 +568,11 @@ void CBruce::CalculateDynamicLighting(
     }
     else
     {
-        u32 rgb = p_face[2] & 0xffffff;
-        s32 sum = (rgb & 0xff) + ((rgb >> 8) & 0xff) + (rgb >> 16);
+        Uint32 rgb = p_face[2] & 0xffffff;
+        Sint32 sum = (rgb & 0xff) + ((rgb >> 8) & 0xff) + (rgb >> 16);
         mBrightness = sum / 3;
     }
-    s32 b = mBrightness;
+    Sint32 b = mBrightness;
     mBrightness = b * 3;
     DoLightingSetup();
 }
@@ -596,7 +596,7 @@ void CBruce::ReadAnalogueInput()
  * @param pos  Receives the hook's world position.
  * @param hook  Model hook index.
  */
-void CBruce::GetHookPosition(CVector &pos, u8 hook)
+void CBruce::GetHookPosition(CVector &pos, Uint8 hook)
 {
     M3dUtils_GetHookPosition((VECTOR *)&pos, this, hook);
 }
@@ -628,7 +628,7 @@ void CBruce::DeleteStuff()
  * @param whathit  Kind of hit.
  * @return Always 1.
  */
-s32 CBruce::Hit(s32 Damage, const CVector &knock, s32 whathit)
+Sint32 CBruce::Hit(Sint32 Damage, const CVector &knock, Sint32 whathit)
 {
     return 1;
 }
@@ -684,17 +684,17 @@ void CBruce::DoShadowCheck()
         mPhysicsState != PHYSICS_IN_HANDPLANT)
     {
         {
-            s32 _x = line_info.Position.vx;
-            s32 _y = line_info.Position.vy;
-            s32 _z = line_info.Position.vz;
+            Sint32 _x = line_info.Position.vx;
+            Sint32 _y = line_info.Position.vy;
+            Sint32 _z = line_info.Position.vz;
             mShadowPos.vx = _x;
             mShadowPos.vy = _y;
             mShadowPos.vz = _z;
         }
         {
-            s32 _x = line_info.Normal.vx;
-            s32 _y = line_info.Normal.vy;
-            s32 _z = line_info.Normal.vz;
+            Sint32 _x = line_info.Normal.vx;
+            Sint32 _y = line_info.Normal.vy;
+            Sint32 _z = line_info.Normal.vz;
             mShadowNormal.vx = _x;
             mShadowNormal.vy = _y;
             mShadowNormal.vz = _z;
@@ -702,7 +702,7 @@ void CBruce::DoShadowCheck()
 
         if (GNumberOfPlayers == 1)
         {
-            s32 shade = ((4300 - line_info.Distance) << 7) / 4000;
+            Sint32 shade = ((4300 - line_info.Distance) << 7) / 4000;
             CVECTOR *rgb = mpShadowRGB;
             mShadowLights = 1;
             rgb->b = shade;
@@ -725,7 +725,7 @@ void CBruce::DoShadowCheck()
 void CBruce::InitItem(char *pName)
 {
     CItem::InitItem(pName);
-    s32 idx = mSkaterType;
+    Sint32 idx = mSkaterType;
     M3dUtils_ReadHooksPacket(this, SkaterHooks[idx]);
 }
 
@@ -737,7 +737,7 @@ void CBruce::InitItem(char *pName)
  *
  * @return 1 when the orientation was flipped, otherwise 0.
  */
-s32 CBruce::FlipToVelocity()
+Sint32 CBruce::FlipToVelocity()
 {
     if (mAnim == 34)
         return 0;
@@ -774,9 +774,9 @@ s32 CBruce::FlipToVelocity()
  * @param BodyPart  Hook index used as the emission point.
  * @param MaxBloodBits  Maximum number of spark particles to create.
  */
-void CBruce::BloodSplat(s32 BodyPart, s32 MaxBloodBits)
+void CBruce::BloodSplat(Sint32 BodyPart, Sint32 MaxBloodBits)
 {
-    const s32 liveBitLimit = 200;
+    const Sint32 liveBitLimit = 200;
     CSVector v;
     CVector Pos;
     CSVector Cone;
@@ -817,7 +817,7 @@ void CBruce::BloodSplat(s32 BodyPart, s32 MaxBloodBits)
     SparkSemiTrans = false;
     UseCacheForBits = 0;
 
-    s32 Bits = liveBitLimit - BitCount;
+    Sint32 Bits = liveBitLimit - BitCount;
     if (MaxBloodBits < Bits)
         Bits = MaxBloodBits;
 
@@ -830,19 +830,19 @@ void CBruce::BloodSplat(s32 BodyPart, s32 MaxBloodBits)
     M3dColij_InitLineInfo(&BloodLine);
     M3dZone_LineToItem(&BloodLine, 1);
 
-    s32 FloorY;
+    Sint32 FloorY;
     if (BloodLine.pItem != 0)
         FloorY = BloodLine.Position.vy - 4 * ONE;
     else
         FloorY = Pos.vy - 4 * ONE;
 
-    s32 i;
+    Sint32 i;
     Pos.vy = Pos.vy - 30 * ONE;
     i = 0;
 
     if (Bits > 0)
     {
-        s32 gravity = 5 * ONE / 2;
+        Sint32 gravity = 5 * ONE / 2;
         do
         {
             if (Mem_GetFree(1) < 10000)
@@ -972,7 +972,7 @@ void CBruce::HandleWater()
     if (GNumberOfPlayers == 2)
         return;
 
-    s32 WaterLevel;
+    Sint32 WaterLevel;
     if (this == MechList)
     {
         WaterLevel = CurrentWaterLevel;
@@ -982,11 +982,11 @@ void CBruce::HandleWater()
         WaterLevel = CurrentWaterLevel2;
     }
 
-    s32 bottom = mPos.vy + 25 * ONE;
+    Sint32 bottom = mPos.vy + 25 * ONE;
     if (WaterLevel < bottom)
     {
-        s32 flags = mFlags;
-        const s32 splashSfx = 43;
+        Sint32 flags = mFlags;
+        const Sint32 splashSfx = 43;
         if ((flags & 8) == 0)
         {
             SFX_PlayX(splashSfx, 8192, 0);
@@ -995,7 +995,7 @@ void CBruce::HandleWater()
 
         flags |= 8;
 
-        s32 timer = TTime;
+        Sint32 timer = TTime;
         timer &= 3;
         mFlags = flags;
         if (timer != 0)
@@ -1005,8 +1005,8 @@ void CBruce::HandleWater()
         p = mPos;
         p.vy = WaterLevel;
 
-        s32 offset = Rnd(24) + 16;
-        s32 angle = Rnd(SinCosAngleMask + 1) & SinCosAngleMask;
+        Sint32 offset = Rnd(24) + 16;
+        Sint32 angle = Rnd(SinCosAngleMask + 1) & SinCosAngleMask;
         p.vx += offset * SinCosTable[angle].Sin;
         p.vz += offset * SinCosTable[angle].Cos;
 
@@ -1031,9 +1031,9 @@ void CBruce::HandleWater()
  */
 void SFX_Grunt(CBruce *pSkater)
 {
-    const s32 terrain = Face_Terrain;
-    const s32 volume = 8192;
-    s32 sfxId;
+    const Sint32 terrain = Face_Terrain;
+    const Sint32 volume = 8192;
+    Sint32 sfxId;
 
     switch (terrain)
     {
@@ -1048,7 +1048,7 @@ void SFX_Grunt(CBruce *pSkater)
         break;
     }
 
-    const s32 combo = Stats[pSkater->mSkaterType].ComboID;
+    const Sint32 combo = Stats[pSkater->mSkaterType].ComboID;
     if (combo == SteamerComboID || combo == UnassignedComboID)
         sfxId = 31;
     else

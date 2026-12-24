@@ -20,15 +20,15 @@ enum MainMenuCommand
 };
 
 /** Run the main-menu screen and return the selected destination. */
-s32 MainMenu_Main(void);
+Sint32 MainMenu_Main(void);
 
 /** Run character selection for the requested game mode. */
-s32 PlayerSelect_Main(s32 gameMode);
+Sint32 PlayerSelect_Main(Sint32 gameMode);
 
 /** Run level selection and return the selected destination. */
-s32 LevelSelect2_Main(void);
+Sint32 LevelSelect2_Main(void);
 
 /** Run multiplayer selection and update the requested game mode. */
-s32 MultiSelect_Main(s32 *gameMode);
+Sint32 MultiSelect_Main(Sint32 *gameMode);
 
 #endif // FRONTSCREENS_H

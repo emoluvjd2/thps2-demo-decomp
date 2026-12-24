@@ -45,7 +45,7 @@ struct CShatterBit : public CChunkBit {
 
     /** Build a spinning chunk from three corners around its centre. */
     CShatterBit(const CSVector &a, const CSVector &b, const CSVector &c,
-                const CVector &pos, s32 Smoke);
+                const CVector &pos, Sint32 Smoke);
     /** Delete the chunk's smoke trail. */
     virtual ~CShatterBit();
     /** Move, spin and age the chunk. */
@@ -56,7 +56,7 @@ struct CShatterBit : public CChunkBit {
 
 // Globals
 static CSVector *pNormal = 0;
-static s32 ShatterSound = 0;
+static Sint32 ShatterSound = 0;
 
 /**
  * Centre of the face being shattered, position of the glass sound to play,
@@ -64,20 +64,20 @@ static s32 ShatterSound = 0;
  */
 static CVector ShatterCentre;
 static CVector ShatterSoundPos;
-static s32 VRAMClut;
-static s32 VRAMTPage;
-static u8 AverageR;
-static u8 AverageG;
-static u8 AverageB;
+static Sint32 VRAMClut;
+static Sint32 VRAMTPage;
+static Uint8 AverageR;
+static Uint8 AverageG;
+static Uint8 AverageB;
 
 // Prototypes
 static void Split(const CVector &a, const CVector &b, const CVector &c,
-                  s32 au, s32 av, s32 bu, s32 bv, s32 cu, s32 cv,
-                  u32 TextureWindow, s32 n);
-static void TransformVertex(CVector &a, SVECTOR *pVertices, u8 *pVertexNums, s32 Vertex);
-static void CalcRGB(s32 IsGouraud, u32 ColourInfo, s32 NumVertices, u32 * pColourTable);
-void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p2,
-                   const CVector &Normal, u8 r, u8 g, u8 b);
+                  Sint32 au, Sint32 av, Sint32 bu, Sint32 bv, Sint32 cu, Sint32 cv,
+                  Uint32 TextureWindow, Sint32 n);
+static void TransformVertex(CVector &a, SVECTOR *pVertices, Uint8 *pVertexNums, Sint32 Vertex);
+static void CalcRGB(Sint32 IsGouraud, Uint32 ColourInfo, Sint32 NumVertices, Uint32 * pColourTable);
+void Shatter_Glass(Sint32 n, const CVector &p0, const CVector &p1, const CVector &p2,
+                   const CVector &Normal, Uint8 r, Uint8 g, Uint8 b);
 
 // Functions
 
@@ -93,7 +93,7 @@ void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p
  * @param Smoke Unused; a random choice decides the smoke trail.
  */
 CShatterBit::CShatterBit(const CSVector &a, const CSVector &b,
-                         const CSVector &c, const CVector &pos, s32 Smoke)
+                         const CSVector &c, const CVector &pos, Sint32 Smoke)
     : CChunkBit(a, b, c)
 {
     if (Rnd(2) != 0) {
@@ -101,7 +101,7 @@ CShatterBit::CShatterBit(const CSVector &a, const CSVector &b,
     } else {
         mAngVel.Set(0, Rnd(160) + 80, 0);
     }
-    mLifetime = (u16)(Rnd(30) + 45);
+    mLifetime = (Uint16)(Rnd(30) + 45);
     this->SetPos(pos);
     CalculateWorldCoords();
     if (Rnd(2) != 0) {
@@ -137,25 +137,25 @@ void CShatterBit::SetPos(const CVector & pos)
     CBit::SetPos(pos);
 
     CVector d = pos - ShatterCentre;
-    s32 Len = d.Length();
+    Sint32 Len = d.Length();
     if (Len != 0) {
-        s32 Norm;
+        Sint32 Norm;
         mVel = ((Norm = Rnd(48)) * d) / Len;
     } else {
         Die();
     }
 
-    s32 wobble = Rnd(45);
+    Sint32 wobble = Rnd(45);
     CSVector *pn = pNormal;
     mVel.vx += wobble * pn->vx;
     mVel.vy += wobble * pn->vy;
     mVel.vz += wobble * pn->vz;
 
-    s32 falloff = Rnd(175) << 12;
+    Sint32 falloff = Rnd(175) << 12;
     mVel.vy -= falloff;
 
     if (Rnd(20) == 0) {
-        s32 shift = 1;
+        Sint32 shift = 1;
         mVel <<= shift;
     }
 
@@ -178,7 +178,7 @@ void CShatterBit::Move()
     CVector *pos = &mPos;
     *pos += mVel;
     // Apply the fixed gravity increment before rotating the shard.
-    s32 gravity = mVel.vy;
+    Sint32 gravity = mVel.vy;
     gravity += 20500;
     mVel.vy = gravity;
     mAngles += mAngVel;
@@ -187,7 +187,7 @@ void CShatterBit::Move()
         ribbon->SetPos(*pos);
     }
     CalculateWorldCoords();
-    u16 life = this->mLifetime;
+    Uint16 life = this->mLifetime;
     if (life != 0) {
         life = life - 1;
         this->mLifetime = life;
@@ -216,20 +216,20 @@ void CShatterBit::Move()
  * @param n  Number of further splits.
  */
 static void Split(const CVector &a, const CVector &b, const CVector &c,
-                  s32 au, s32 av, s32 bu, s32 bv, s32 cu, s32 cv,
-                  u32 TextureWindow, s32 n) {
+                  Sint32 au, Sint32 av, Sint32 bu, Sint32 bv, Sint32 cu, Sint32 cv,
+                  Uint32 TextureWindow, Sint32 n) {
     if (LowMemory != 0) {
         return;
     }
 
     if (n != 0) {
         CVector p;
-        s32 pu;
-        s32 pv;
-        s32 MaxLen;
-        s32 Side;
-        s32 Len;
-        s32 Gamma;
+        Sint32 pu;
+        Sint32 pv;
+        Sint32 MaxLen;
+        Sint32 Side;
+        Sint32 Len;
+        Sint32 Gamma;
 
         p = b - c;
         MaxLen = p.Length();
@@ -288,15 +288,15 @@ static void Split(const CVector &a, const CVector &b, const CVector &c,
     Centre.vy = (sa.vy + sb.vy + sc.vy) / 3;
     Centre.vz = (sa.vz + sb.vz + sc.vz) / 3;
 
-    OffA.vx = (s16)(sa.vx - Centre.vx);
-    OffA.vy = (s16)(sa.vy - Centre.vy);
-    OffA.vz = (s16)(sa.vz - Centre.vz);
-    OffB.vx = (s16)(sb.vx - Centre.vx);
-    OffB.vy = (s16)(sb.vy - Centre.vy);
-    OffB.vz = (s16)(sb.vz - Centre.vz);
-    OffC.vx = (s16)(sc.vx - Centre.vx);
-    OffC.vy = (s16)(sc.vy - Centre.vy);
-    OffC.vz = (s16)(sc.vz - Centre.vz);
+    OffA.vx = (Sint16)(sa.vx - Centre.vx);
+    OffA.vy = (Sint16)(sa.vy - Centre.vy);
+    OffA.vz = (Sint16)(sa.vz - Centre.vz);
+    OffB.vx = (Sint16)(sb.vx - Centre.vx);
+    OffB.vy = (Sint16)(sb.vy - Centre.vy);
+    OffB.vz = (Sint16)(sb.vz - Centre.vz);
+    OffC.vx = (Sint16)(sc.vx - Centre.vx);
+    OffC.vy = (Sint16)(sc.vy - Centre.vy);
+    OffC.vz = (Sint16)(sc.vz - Centre.vz);
 
     OffA += (Rnd(100) * *pNormal) >> 12;
     OffB += (Rnd(100) * *pNormal) >> 12;
@@ -322,15 +322,15 @@ static void Split(const CVector &a, const CVector &b, const CVector &c,
  * @param pVertexNums Face-local vertex indices.
  * @param Vertex Index within the face's vertex-index list.
  */
-static void TransformVertex(CVector &a, SVECTOR *pVertices, u8 *pVertexNums, s32 Vertex)
+static void TransformVertex(CVector &a, SVECTOR *pVertices, Uint8 *pVertexNums, Sint32 Vertex)
 {
     SVECTOR *vertex = pVertices + pVertexNums[Vertex];
     gte_ldv0(vertex);
     gte_mvmva(1, 0, 0, 0, 0);
     gte_stlvnl(&a);
     // Promote the transformed coordinate into fixed-point space.
-    s32 shiftValue = 12;
-    s32 shift = shiftValue;
+    Sint32 shiftValue = 12;
+    Sint32 shift = shiftValue;
     a <<= shift;
 }
 
@@ -343,18 +343,18 @@ static void TransformVertex(CVector &a, SVECTOR *pVertices, u8 *pVertexNums, s32
  * @param NumVertices Three for triangles, four for quads.
  * @param pColourTable Region colour table used by Gouraud faces.
  */
-static void CalcRGB(s32 IsGouraud, u32 ColourInfo, s32 NumVertices, u32 * pColourTable) {
+static void CalcRGB(Sint32 IsGouraud, Uint32 ColourInfo, Sint32 NumVertices, Uint32 * pColourTable) {
     if (IsGouraud != 0) {
-        u32 Col0 = pColourTable[ColourInfo & 0xff];
-        u32 Col1 = pColourTable[(ColourInfo >> 8) & 0xff];
-        u32 Col2 = pColourTable[(ColourInfo >> 16) & 0xff];
+        Uint32 Col0 = pColourTable[ColourInfo & 0xff];
+        Uint32 Col1 = pColourTable[(ColourInfo >> 8) & 0xff];
+        Uint32 Col2 = pColourTable[(ColourInfo >> 16) & 0xff];
 
-        s32 TotalRed = (Col0 & 0xff) + (Col1 & 0xff) + (Col2 & 0xff);
-        s32 TotalGreen = ((Col0 >> 8) & 0xff) + ((Col1 >> 8) & 0xff) + ((Col2 >> 8) & 0xff);
-        s32 TotalBlue = ((Col0 >> 16) & 0xff) + ((Col1 >> 16) & 0xff) + ((Col2 >> 16) & 0xff);
+        Sint32 TotalRed = (Col0 & 0xff) + (Col1 & 0xff) + (Col2 & 0xff);
+        Sint32 TotalGreen = ((Col0 >> 8) & 0xff) + ((Col1 >> 8) & 0xff) + ((Col2 >> 8) & 0xff);
+        Sint32 TotalBlue = ((Col0 >> 16) & 0xff) + ((Col1 >> 16) & 0xff) + ((Col2 >> 16) & 0xff);
 
         if (NumVertices == 4) {
-            u32 Col3 = pColourTable[ColourInfo >> 24];
+            Uint32 Col3 = pColourTable[ColourInfo >> 24];
             TotalRed += Col3 & 0xff;
             TotalGreen += (Col3 >> 8) & 0xff;
             TotalBlue += (Col3 >> 16) & 0xff;
@@ -390,14 +390,14 @@ static void CalcRGB(s32 IsGouraud, u32 ColourInfo, s32 NumVertices, u32 * pColou
  * @return 0 when the face is not shatterable, 2 when glass shards were
  *         created, otherwise 1.
  */
-s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 UseFlags, s32 ModifyFlags, s32 TryToShatter) {
+Sint32 Shatter_Face(Item * pItem, Uint32 * pFace, Sint32 NumSplits, Sint32 MakeFlash, Sint32 UseFlags, Sint32 ModifyFlags, Sint32 TryToShatter) {
     SModel *pModel;
     SVECTOR *pVertices, *pNormals;
-    u8 *pVertexNums;
+    Uint8 *pVertexNums;
     Texture *pTexture;
     MATRIX Transform;
     CVector a, b, c;
-    s32 retval;
+    Sint32 retval;
 
     /* A face packet holds 16-bit flags and length, four vertex numbers, a
      * colour word, the normal offset, 16-bit shatter flags, then either the
@@ -408,8 +408,8 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
     M3dFaceHeader &header = M3dFace_Header(pFace);
     pVertexNums = header.vertexIndices;
 
-    u16 &flags = header.flags;
-    u16 &surface = header.surfaceFlags;
+    Uint16 &flags = header.flags;
+    Uint16 &surface = header.surfaceFlags;
 
     if (UseFlags) {
         if (!(surface & M3dFace_Shatterable)) {
@@ -440,8 +440,8 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
         if (!(flags & M3dFace_InlineTexture)) {
             pTexture = (Texture *)pFace[M3dFace_TextureWord];
         }
-        s32 clut = pTexture->clut;
-        s32 tpage = pTexture->tpage;
+        Sint32 clut = pTexture->clut;
+        Sint32 tpage = pTexture->tpage;
         VRAMClut = clut;
         VRAMTPage = tpage;
     }
@@ -470,9 +470,9 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
             !(flags & M3dFace_Textured)) {
             if (!LowMemory) {
                 CVector norm;
-                s32 nx = pNormal->vx;
-                s32 ny = pNormal->vy;
-                s32 nz = pNormal->vz;
+                Sint32 nx = pNormal->vx;
+                Sint32 ny = pNormal->vy;
+                Sint32 nz = pNormal->vz;
                 norm.vx = nx;
                 norm.vy = ny;
                 norm.vz = nz;
@@ -483,7 +483,7 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
                 flags &= ~M3dFace_SemiTransparent;
             }
         } else {
-            u32 TextureWindow = 0;
+            Uint32 TextureWindow = 0;
             if (flags & M3dFace_TextureWindow) {
                 TextureWindow = pTexture->TexWin;
             }
@@ -508,9 +508,9 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
             !(flags & M3dFace_Textured)) {
             if (!LowMemory) {
                 CVector norm;
-                s32 nx = pNormal->vx;
-                s32 ny = pNormal->vy;
-                s32 nz = pNormal->vz;
+                Sint32 nx = pNormal->vx;
+                Sint32 ny = pNormal->vy;
+                Sint32 nz = pNormal->vz;
                 norm.vx = nx;
                 norm.vy = ny;
                 norm.vz = nz;
@@ -521,7 +521,7 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
                 flags &= ~M3dFace_SemiTransparent;
             }
         } else {
-            u32 TextureWindow = 0;
+            Uint32 TextureWindow = 0;
             if (flags & M3dFace_TextureWindow) {
                 TextureWindow = pTexture->TexWin;
             }
@@ -554,14 +554,14 @@ s32 Shatter_Face(Item * pItem, u32 * pFace, s32 NumSplits, s32 MakeFlash, s32 Us
  *                    flags.
  * @return 1 when any face was handled, otherwise 0.
  */
-s32 Shatter_Item(Item * pItem, s32 UseFlags, s32 ModifyFlags) {
-    s32 num;
-    s32 i;
-    s32 Shattered;
-    s32 comeback;
+Sint32 Shatter_Item(Item * pItem, Sint32 UseFlags, Sint32 ModifyFlags) {
+    Sint32 num;
+    Sint32 i;
+    Sint32 Shattered;
+    Sint32 comeback;
     SModel *pModel;
-    u32 *pFace;
-    s32 NumFaces;
+    Uint32 *pFace;
+    Sint32 NumFaces;
 
     num = 0;
     i = 0;
@@ -601,8 +601,8 @@ s32 Shatter_Item(Item * pItem, s32 UseFlags, s32 ModifyFlags) {
  * @param g Green shard colour component.
  * @param b Blue shard colour component.
  */
-void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p2,
-                   const CVector &Normal, u8 r, u8 g, u8 b) {
+void Shatter_Glass(Sint32 n, const CVector &p0, const CVector &p1, const CVector &p2,
+                   const CVector &Normal, Uint8 r, Uint8 g, Uint8 b) {
     CVector middle = (p1 + p2) >> 1;
 
     SLineInfo ColInfo;
@@ -613,7 +613,7 @@ void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p
     ColInfo.EndCoords.vy = ColInfo.StartCoords.vy + (3000 << 12);
     ColInfo.EndCoords.vz = ColInfo.StartCoords.vz;
 
-    s32 GroundY;
+    Sint32 GroundY;
     M3dColij_InitLineInfo(&ColInfo);
     M3dZone_LineToItem(&ColInfo, 1);
     GroundY = 0x7fffffff;
@@ -624,9 +624,9 @@ void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p
     CVector u = (p2 - p0) >> 12;
     CVector v = (p1 - p0) >> 12;
 
-    for (s32 i = 0; i < n; i++) {
-        s32 alpha = Rnd(0x1000);
-        s32 beta = Rnd(0x1000);
+    for (Sint32 i = 0; i < n; i++) {
+        Sint32 alpha = Rnd(0x1000);
+        Sint32 beta = Rnd(0x1000);
         CVector p = ((alpha * u) + (beta * v)) >> 12;
         p = (p << 12) + p0;
 
@@ -647,10 +647,10 @@ void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p
         CamPos.vx = MikeCamera[Camera_CurrentMikeCamera].Position.vx;
         CamPos.vy = MikeCamera[Camera_CurrentMikeCamera].Position.vy;
         CamPos.vz = MikeCamera[Camera_CurrentMikeCamera].Position.vz;
-        s32 shift = 12;
+        Sint32 shift = 12;
         CamPos <<= shift;
-        u32 centreDistance = Utils_CrapDist(CamPos, middle);
-        u32 previousDistance = Utils_CrapDist(CamPos, ShatterSoundPos);
+        Uint32 centreDistance = Utils_CrapDist(CamPos, middle);
+        Uint32 previousDistance = Utils_CrapDist(CamPos, ShatterSoundPos);
         if (centreDistance < previousDistance) {
             ShatterSoundPos = middle;
         }
@@ -663,8 +663,8 @@ void Shatter_Glass(s32 n, const CVector &p0, const CVector &p1, const CVector &p
  */
 void Shatter_MaybeMakeGlassShatterSound(void) {
     if (ShatterSound) {
-        s32 level = GLevel;
-        s32 sound = 58;
+        Sint32 level = GLevel;
+        Sint32 sound = 58;
         if (level != 1 && level != 4) {
             sound = 42;
         }

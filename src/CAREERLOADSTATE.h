@@ -6,9 +6,9 @@
 /* Career-load flags, defined by RFRONT.cpp. */
 
 /** Whether a career has been loaded into the front end. */
-extern s32 GHasCareerLoaded;
+extern Sint32 GHasCareerLoaded;
 
 /** Whether the loaded career has already been saved. */
-extern s32 GLoadedCareerIsSaved;
+extern Sint32 GLoadedCareerIsSaved;
 
 #endif // CAREERLOADSTATE_INC_H

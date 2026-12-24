@@ -21,7 +21,7 @@ enum {
 
 /** One screen's PRE archive request. */
 typedef struct _FrontPreInfo {
-    s32 whichScreen;
+    Sint32 whichScreen;
     char *pFileName;
 } FrontPreInfo;
 
@@ -55,7 +55,7 @@ FrontPreLoader::~FrontPreLoader()
  * @return 1 when a request is already active or was queued; 0 when the
  *         selected table record has no filename.
  */
-s32 FrontPreLoader::BeginLoad(s32 whichScreen)
+Sint32 FrontPreLoader::BeginLoad(Sint32 whichScreen)
 {
     if (mActive != 0)
     {
@@ -94,7 +94,7 @@ s32 FrontPreLoader::BeginLoad(s32 whichScreen)
  * @return 1 when the inactive timeout expires or the PRE is installed;
  *         otherwise 0.
  */
-s32 FrontPreLoader::DoneLoading()
+Sint32 FrontPreLoader::DoneLoading()
 {
     POLY_F4 *Poly;
     DR_MODE *dr;
@@ -123,7 +123,7 @@ s32 FrontPreLoader::DoneLoading()
     setSemiTrans(Poly, 1);
     addPrim(pDoubleBuffer->PanelOT, Poly);
 
-    const s32 tpage = GetTPage(2, 2, 0, 0);
+    const Sint32 tpage = GetTPage(2, 2, 0, 0);
     dr = (DR_MODE *)pPoly;
     pPoly += sizeof(*dr) / sizeof(*pPoly);
     SetDrawMode(dr, 0, 1, tpage, 0);

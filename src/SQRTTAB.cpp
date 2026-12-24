@@ -13,6 +13,6 @@ enum
  * 4095.5.  SQRTTAB.inc holds the samples; tools/generate_sqrttab.py generates
  * it from an integer formula.
  */
-u16 SqrtTable[SQRT_TABLE_ENTRY_COUNT] = {
+Uint16 SqrtTable[SQRT_TABLE_ENTRY_COUNT] = {
 #include "SQRTTAB.inc"
 };

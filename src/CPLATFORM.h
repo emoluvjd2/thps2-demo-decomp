@@ -13,27 +13,27 @@ struct CBruce;
  */
 struct CPlatform : CBaddy {
     /** Initialize a scripted platform from one trigger record. */
-    CPlatform(s16 *pInfo, s32 nodeIndex);
+    CPlatform(Sint16 *pInfo, Sint32 nodeIndex);
     virtual ~CPlatform();
 
-    u16 mScaleXTimer;
-    u16 mScaleYTimer;
-    u16 mScaleZTimer;
-    s16 mScaleXAdjust;
-    s16 mScaleYAdjust;
-    s16 mScaleZAdjust;
-    s16 mBruceHealthAdjust;
-    u16 mNumBounces;
-    u16 mType;
-    u16 mWidth;
-    u16 mHeight;
-    u16 mDepth;
-    u16 mDeathTimer;
+    Uint16 mScaleXTimer;
+    Uint16 mScaleYTimer;
+    Uint16 mScaleZTimer;
+    Sint16 mScaleXAdjust;
+    Sint16 mScaleYAdjust;
+    Sint16 mScaleZAdjust;
+    Sint16 mBruceHealthAdjust;
+    Uint16 mNumBounces;
+    Uint16 mType;
+    Uint16 mWidth;
+    Uint16 mHeight;
+    Uint16 mDepth;
+    Uint16 mDeathTimer;
     struct CSVector mTargetAngles;
-    u32 mTrodUpon;
-    u32 mNotTrodUponTimer;
-    u32 mLoopingSound;
-    s32 mLoopingSoundUpdate;
+    Uint32 mTrodUpon;
+    Uint32 mNotTrodUponTimer;
+    Uint32 mLoopingSound;
+    Sint32 mLoopingSoundUpdate;
     struct CVector mBoundingBox;
 
     /** Apply this platform's configured bounce response to a skater. */
@@ -43,7 +43,7 @@ struct CPlatform : CBaddy {
     /** Run one platform AI update. */
     virtual void AI();
     /** Apply one platform hit and report whether it was accepted. */
-    virtual s32 Hit(s32 damage, const CVector &knock, s32 whatHit);
+    virtual Sint32 Hit(Sint32 damage, const CVector &knock, Sint32 whatHit);
     /** Advance this platform's translation and rotation. */
     void DoPhysics();
     /** Update this platform's movement target. */
@@ -51,11 +51,11 @@ struct CPlatform : CBaddy {
     /** No-op pattern hook used when script processing is disabled. */
     void ProcessPattern();
     /** Execute one scripted platform command. */
-    virtual s32 ExecuteCommand(u16 command);
+    virtual Sint32 ExecuteCommand(Uint16 command);
     /** Store one script-visible platform variable. */
-    virtual void SetVariable(u16 variable);
+    virtual void SetVariable(Uint16 variable);
     /** Read one script-visible platform variable. */
-    virtual s16 GetVariable(u16 variable);
+    virtual Sint16 GetVariable(Uint16 variable);
 };
 
 #endif // THPS2_CPLATFORM_H

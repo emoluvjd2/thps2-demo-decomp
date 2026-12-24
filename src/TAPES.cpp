@@ -34,7 +34,7 @@
 
 /** Read one packed 32-bit word for a scalar GTE transfer macro. */
 #define TAPES_PACKED_WORD(value, index) \
-    ((const s32 *)&(value))[index]
+    ((const Sint32 *)&(value))[index]
 
 enum TapeConstant
 {
@@ -118,9 +118,9 @@ bool CTape::DisplayContinueButton()
  * @param Lifetime Initial lifetime counter.
  */
 CTape::CTape(
-    u16 PowerupType, const CVector &Pos, const CVector &Pos2,
-    s32 Size1, s32 Size2, const CVector &Vel, u32 Flags,
-    s32 Lifetime)
+    Uint16 PowerupType, const CVector &Pos, const CVector &Pos2,
+    Sint32 Size1, Sint32 Size2, const CVector &Vel, Uint32 Flags,
+    Sint32 Lifetime)
 {
     mSize = Size1;
     mSize1 = Size1;
@@ -228,7 +228,7 @@ CTape::~CTape()
 /** Hides a tape from both players and deletes its glow. */
 void CTape::DontDisplay()
 {
-    u16 flags = mFlags;
+    Uint16 flags = mFlags;
     flags |= M3dItem_HiddenInBothViews;
     mFlags = flags;
     DeleteStuff();
@@ -266,7 +266,7 @@ void CTape::DoPhysics()
  *
  * @param tape_no Tape index; unused.
  */
-void CTape::AI(s32 tape_no)
+void CTape::AI(Sint32 tape_no)
 {
 
     mTimer++;
@@ -282,11 +282,11 @@ void CTape::AI(s32 tape_no)
 
     if (mTimer > 60)
     {
-        s32 temptime = mTimer - 60;
+        Sint32 temptime = mTimer - 60;
         CVector pos_offset =
             ((mVec2 - mVec1) * temptime) / 20;
 
-        s32 size_offset = (mSize2 - mSize1) * temptime / 20;
+        Sint32 size_offset = (mSize2 - mSize1) * temptime / 20;
         if (temptime < 20)
         {
             mOrgPos = pos_offset + mVec1;
@@ -303,7 +303,7 @@ void CTape::AI(s32 tape_no)
         }
     }
 
-    s32 message_count = 0;
+    Sint32 message_count = 0;
     STapeMessage *messages[CareerOrdinaryGoalCount];
     messages[0] = 0;
     messages[1] = 0;
@@ -313,7 +313,7 @@ void CTape::AI(s32 tape_no)
 
     mScale.Set(mSize, mSize, mSize);
 
-    for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
+    for (Sint32 i = 0; i < CareerOrdinaryGoalCount; i++)
     {
         if (GTape[i] != 0)
         {
@@ -333,14 +333,14 @@ void CTape::AI(s32 tape_no)
         }
     }
 
-    for (s32 i = 0; i < CareerOrdinaryGoalCount; i++)
+    for (Sint32 i = 0; i < CareerOrdinaryGoalCount; i++)
     {
         if (messages[i] != 0)
             message_count++;
     }
 
-    s32 message_no = 0;
-    for (s32 i = 0; i < mSessionTapeNum; i++)
+    Sint32 message_no = 0;
+    for (Sint32 i = 0; i < mSessionTapeNum; i++)
     {
         if (messages[i] != 0)
             message_no++;
@@ -494,7 +494,7 @@ void CTape::AI(s32 tape_no)
  * @param Size2 Final interpolation scale.
  * @return Newly created tape pickup.
  */
-CTape *Tape_Create(s32 x, s32 y, s32 z, s32 Size, s32 x2, s32 y2, s32 z2, s32 Size2)
+CTape *Tape_Create(Sint32 x, Sint32 y, Sint32 z, Sint32 Size, Sint32 x2, Sint32 y2, Sint32 z2, Sint32 Size2)
 {
     SVECTOR vec;
     VECTOR vec2;

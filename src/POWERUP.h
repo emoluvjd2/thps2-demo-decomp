@@ -20,7 +20,7 @@ enum PowerUpCreationFlag {
 
 /** Allocate and construct one world power-up. */
 CPowerUp *PowerUp_Create(
-    u16 Type, const CVector &Pos, u32 Flags,
-    s32 LifeTime, CVector &Vel);
+    Uint16 Type, const CVector &Pos, Uint32 Flags,
+    Sint32 LifeTime, CVector &Vel);
 
 #endif // POWERUP_INC_H

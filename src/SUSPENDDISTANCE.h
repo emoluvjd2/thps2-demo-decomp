@@ -7,6 +7,6 @@
  * Distance beyond which environmental objects may be suspended, defined by
  * OB.cpp.
  */
-extern u32 SuspendDistance;
+extern Uint32 SuspendDistance;
 
 #endif // SUSPENDDISTANCE_INC_H

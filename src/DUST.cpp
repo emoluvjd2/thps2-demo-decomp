@@ -16,7 +16,7 @@ enum DustMode { LandingDust, BailDust, BrakeDust };
  * Initialize an empty dust-particle manager.
  */
 Dust::Dust() {
-    for (s32 i = 0; i < 12; ++i) {
+    for (Sint32 i = 0; i < 12; ++i) {
         mDustStack[i] = 0;
     }
     mDustCount = 0;
@@ -29,7 +29,7 @@ Dust::Dust() {
  * particle count.
  */
 Dust::~Dust() {
-    for (s32 i = 0; i < mDustCount; ++i) {
+    for (Sint32 i = 0; i < mDustCount; ++i) {
         delete mDustStack[i];
         mDustStack[i] = 0;
     }
@@ -44,12 +44,12 @@ Dust::~Dust() {
  * @param terrainType  Terrain type under the skater.
  * @param dustType  Dust mode: 0 landing, 1 bail, 2 braking.
  */
-void Dust::Reset(s32 terrainType, s32 dustType) {
-    s16 scale;
-    u8 tint = 64;
-    s16 transDecay = 1;
-    s16 scaleDecay = 8;
-    s32 randomOffset = 16;
+void Dust::Reset(Sint32 terrainType, Sint32 dustType) {
+    Sint16 scale;
+    Uint8 tint = 64;
+    Sint16 transDecay = 1;
+    Sint16 scaleDecay = 8;
+    Sint32 randomOffset = 16;
     mDustType = dustType;
     mCloudsLeftToGenerate = 0;
     scale = 0;
@@ -71,34 +71,34 @@ void Dust::Reset(s32 terrainType, s32 dustType) {
  * @param pBruce  Skater raising the dust.
  */
 void Dust::Update(CBruce *pBruce) {
-    for (s32 i = 0; i < mDustCount; ++i) {
+    for (Sint32 i = 0; i < mDustCount; ++i) {
         if (mDustStack[i]->mScale < 512)
             mDustStack[i]->mScale += mDustStack[i]->mScaleDecay;
         mDustStack[i]->Fade(0);
-        const s32 shift = mDustType != BailDust;
+        const Sint32 shift = mDustType != BailDust;
         mDustStack[i]->mPos.vx += pBruce->mVel.vx >> shift;
         mDustStack[i]->mPos.vz += pBruce->mVel.vz >> shift;
         mDustStack[i]->mPos.vy -= Rnd(3) << 12;
     }
 
     // Default parameters for a new cloud
-    s16 scale = 0;
-    u8 tint = 64;
-    s16 transDecay = 1;
-    s16 scaleDecay = 8;
-    s32 randomOffset = 16;
-    s32 dummy;
+    Sint16 scale = 0;
+    Uint8 tint = 64;
+    Sint16 transDecay = 1;
+    Sint16 scaleDecay = 8;
+    Sint32 randomOffset = 16;
+    Sint32 dummy;
     CFlatBit *pDust;
     if (mCloudsLeftToGenerate <= 0) {
         // Wait for the last clouds to fade.
-        s32 done = 1;
-        for (s32 i = 0; i < mDustCount; ++i) {
+        Sint32 done = 1;
+        for (Sint32 i = 0; i < mDustCount; ++i) {
             if (mDustStack[i]->mCodeBGR != 0) {
                 done = 0;
             }
         }
         if (done) {
-            for (s32 i = 0; i < mDustCount; ++i) {
+            for (Sint32 i = 0; i < mDustCount; ++i) {
                 delete mDustStack[i];
                 mDustStack[i] = 0;
             }
@@ -119,7 +119,7 @@ void Dust::Update(CBruce *pBruce) {
         CVector tempVector(0, 0, 0);
         apply_random_offset(tempVector, 32, 0);
         // Place the cloud on a random part of the skater's model
-        u16 numParts = PSXRegion[pBruce->mRegion].NumParts;
+        Uint16 numParts = PSXRegion[pBruce->mRegion].NumParts;
         // The demo sets only X and Z. The hook transform also reads Y,
         // so the previous stack contents can move a bail cloud.
         SHook hook;
@@ -148,9 +148,9 @@ void Dust::Update(CBruce *pBruce) {
 
 
 /** Read a colour byte from the particle command word. */
-static inline u8 DustChannel(const u32 &color, s32 channel)
+static inline Uint8 DustChannel(const Uint32 &color, Sint32 channel)
 {
-    return ((const u8 *)&color)[channel];
+    return ((const Uint8 *)&color)[channel];
 }
 
 /**
@@ -165,11 +165,11 @@ void Dust::insert_dust(CFlatBit *pDust) {
         return;
     }
 
-    s32 unusedSlot = -1;
-    s32 dimmestColor = USHRT_MAX;
-    for (s32 i = 0; i < mDustCount; i++) {
-        const u32 &color = mDustStack[i]->mCodeBGR;
-        s32 newColor = DustChannel(color, 0) + DustChannel(color, 1) +
+    Sint32 unusedSlot = -1;
+    Sint32 dimmestColor = USHRT_MAX;
+    for (Sint32 i = 0; i < mDustCount; i++) {
+        const Uint32 &color = mDustStack[i]->mCodeBGR;
+        Sint32 newColor = DustChannel(color, 0) + DustChannel(color, 1) +
                        DustChannel(color, 2);
         if (newColor < dimmestColor) {
             dimmestColor = newColor;
@@ -195,8 +195,8 @@ void Dust::insert_dust(CFlatBit *pDust) {
  * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_terrain_parameters(
-    s32 terrainType, s16 *pScale, u8 *pTint,
-    s16 *pTransDecay, s16 *pScaleDecay, s32 *pNumClouds,
+    Sint32 terrainType, Sint16 *pScale, Uint8 *pTint,
+    Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (mDustType) {
     case LandingDust:
@@ -231,8 +231,8 @@ void Dust::get_terrain_parameters(
  * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_land_terrain_parameters(
-    s32 terrainType, s16 *pScale, u8 *pTint,
-    s16 *pTransDecay, s16 *pScaleDecay, s32 *pNumClouds,
+    Sint32 terrainType, Sint16 *pScale, Uint8 *pTint,
+    Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset)
 {
     switch (terrainType) {
@@ -277,8 +277,8 @@ void Dust::get_land_terrain_parameters(
  * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_bail_terrain_parameters(
-    s32 terrainType, s16 *pScale, u8 *pTint,
-    s16 *pTransDecay, s16 *pScaleDecay, s32 *pNumClouds,
+    Sint32 terrainType, Sint16 *pScale, Uint8 *pTint,
+    Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (terrainType) {
     case 3:
@@ -325,8 +325,8 @@ void Dust::get_bail_terrain_parameters(
  * @param pRandomOffset  Receives the scatter range for new clouds.
  */
 void Dust::get_brake_terrain_parameters(
-    s32 terrainType, s16 *pScale, u8 *pTint,
-    s16 *pTransDecay, s16 *pScaleDecay, s32 *pNumClouds,
+    Sint32 terrainType, Sint16 *pScale, Uint8 *pTint,
+    Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (terrainType) {
     case 2:
@@ -370,10 +370,10 @@ void Dust::get_brake_terrain_parameters(
  *                     units to fixed point).
  */
 void Dust::apply_random_offset(
-    CVector &pos, s32 randomRange, s32 shiftAmount) {
-    const s32 span = 4 * randomRange;
+    CVector &pos, Sint32 randomRange, Sint32 shiftAmount) {
+    const Sint32 span = 4 * randomRange;
     // Shift unsigned values to preserve the low word for negative offsets.
-    s32 offset = -(span >> 1) + Rnd(span);
+    Sint32 offset = -(span >> 1) + Rnd(span);
     pos.vx += offset << shiftAmount;
     offset = -(span >> 1) + Rnd(span);
     pos.vz += offset << shiftAmount;

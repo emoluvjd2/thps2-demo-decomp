@@ -19,9 +19,9 @@ struct RailInfo : CClass {
     /** Destroy every owned rail string and clear the list. */
     void Clear();
     /** Count the strings currently linked into this collection. */
-    s32 CountStrings();
+    Sint32 CountStrings();
     /** Recount and total all points in the linked strings. */
-    s32 CountPoints();
+    Sint32 CountPoints();
     /** Merge or append one candidate rail-string list. */
     void MergeAdd(RailString *new_string, bool debugify);
 };

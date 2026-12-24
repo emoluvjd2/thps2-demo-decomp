@@ -6,15 +6,15 @@
 /** One skater-select icon's resource name, placement and spool state. */
 struct ICON_INFO {
     char *Name;
-    s32 x;
-    s32 y;
-    s32 fullOffsetX;
-    s32 fullOffsetY;
-    s32 mHide;
-    s32 mSpoolID;
+    Sint32 x;
+    Sint32 y;
+    Sint32 fullOffsetX;
+    Sint32 fullOffsetY;
+    Sint32 mHide;
+    Sint32 mSpoolID;
 };
 
 /** Selected skaters for the current multiplayer setup. */
-extern s32 MultiPlayerList[8];
+extern Sint32 MultiPlayerList[8];
 
 #endif // PLAYERSELECT_DATA_H

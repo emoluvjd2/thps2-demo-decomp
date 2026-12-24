@@ -15,34 +15,34 @@
  */
 struct LevelGenerator : CClass {
     /** Width and depth of one editor-grid cell. */
-    static s32 GridCellWidth;
+    static Sint32 GridCellWidth;
     /** Height of one vertical editor-grid slot. */
-    static s32 GridCellHeight;
+    static Sint32 GridCellHeight;
     /** Region slot holding the generated editor-level output. */
-    static s32 OutRegion;
+    static Sint32 OutRegion;
     /** Shared 24-by-24 editor model-placement grid. */
     static GridCell GridTab[EditorSide][EditorSide];
 
-    u32 NumSourceModels;
+    Uint32 NumSourceModels;
     char SourceFileName[16];
-    s32 SourceRegion;
+    Sint32 SourceRegion;
     EditorInModel SourceModelTab[150];
     char ShellFileName[16];
-    s32 ShellRegion;
+    Sint32 ShellRegion;
     EditorOutModel *OutModelList;
     MapCell OutModelMap[EditorSide][EditorSide];
     /** Whether generated model data is being emitted for an in-game build. */
     bool GameBuild;
-    s32 ZoneCellWidth;
-    s32 ZoneBytes;
+    Sint32 ZoneCellWidth;
+    Sint32 ZoneBytes;
     ZoneCell **ZoneTab;
     /** Generated rails owned by this level generator. */
     RailInfo OutRails;
     GridCell FloorTab[EditorSide][EditorSide];
     EditorOutModel *FloorModelList;
     MapCell FloorModelMap[EditorSide][EditorSide];
-    s32 FirstShellModel;
-    s32 NumShellModels;
+    Sint32 FirstShellModel;
+    Sint32 NumShellModels;
 
     /** Constructs a generator for editor or in-game output. */
     LevelGenerator(bool game_build);
@@ -68,14 +68,14 @@ struct LevelGenerator : CClass {
     /** Loads a saved park map into the shared editor state. */
     static void LoadMap(char *load_name);
     /** Selects the active editor map theme. */
-    static void SetMapTheme(s32 theme);
+    static void SetMapTheme(Sint32 theme);
     /** Removes the uppermost model occupying one editor map cell. */
-    bool RemoveModelFromMap(s32 xmap, s32 zmap, s32 *no_lower_than,
+    bool RemoveModelFromMap(Sint32 xmap, Sint32 zmap, Sint32 *no_lower_than,
                             EditorInModel **ret_model);
     /** Builds a runtime PSX level image and returns its allocated word buffer. */
-    u32 *CreatePSX(s32 *ret_region, bool refresh_models);
+    Uint32 *CreatePSX(Sint32 *ret_region, bool refresh_models);
     /** Returns the zone packet size in bytes. Pass a buffer to write the packet. */
-    s32 CreateZonePacket(s32 *at);
+    Sint32 CreateZonePacket(Sint32 *at);
     /** Builds the rail list from the placed models. */
     void CreateRails(void);
     /** Builds the generated level's trigger data. */
@@ -87,9 +87,9 @@ struct LevelGenerator : CClass {
     /** Applies wall visibility for the active editor view. */
     void HideWalls(bool hide);
     /** Adds one source model to the editor occupancy map. */
-    void AddModel(s32 x, s32 z, s32 slot, s32 rot, s32 index);
+    void AddModel(Sint32 x, Sint32 z, Sint32 slot, Sint32 rot, Sint32 index);
     /** Removes the model in one slot of an editor map cell. */
-    void KillModel(s32 x, s32 z, s32 slot);
+    void KillModel(Sint32 x, Sint32 z, Sint32 slot);
 };
 
 #endif // LEVELGENERATOR_INC_H

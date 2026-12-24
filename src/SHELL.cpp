@@ -10,10 +10,10 @@
 #include "PHYSICS.h"
 
 /** Rolling state used by the shell's controller-input cheat detector. */
-u32 CheatCheck = 0;
+Uint32 CheatCheck = 0;
 
 /** Nonzero while gameplay is executing under the front-end shell. */
-u8 InShell = 0;
+Uint8 InShell = 0;
 
 /** Texture page and flat quad for the unused pause overlay. */
 static DR_TPAGE tpage;
@@ -29,7 +29,7 @@ static POLY_F4 pauseBox;
  *
  * @param n  Button constant to mix into the state.
  */
-void frug(u32 n) {
+void frug(Uint32 n) {
     CheatCheck = (((CheatCheck ^ n) << 1) ^ ((CheatCheck ^ n) >> 31)) * 521;
     CheatCheck += arccos(CheatCheck);
 }
@@ -44,7 +44,7 @@ void frug(u32 n) {
  *
  * @return Always 0.
  */
-s32 Shell_DoCheatProcessing(void) {
+Sint32 Shell_DoCheatProcessing(void) {
     if (Pad[0].Up.Triggered != 0) {
         frug(0x01234567);
         return 0;

@@ -7,7 +7,7 @@
 struct CSuper;
 
 /** Build the created skater for gameplay or front-end use. */
-void Create_InitSkater(s32 forGame);
+void Create_InitSkater(Sint32 forGame);
 
 /** Initialize create-a-skater state for the front-end preview. */
 void Create_InitSkaterFrontEnd(void);
@@ -25,22 +25,22 @@ void Create_FreeSkater(void);
 void Create_SaveTextures(void);
 
 /** Return whether the source create-a-skater region is being processed. */
-s32 Create_ProcessingSourcePSX(void);
+Sint32 Create_ProcessingSourcePSX(void);
 
 /** Return whether the build create-a-skater region is being processed. */
-s32 Create_ProcessingBuildPSX(void);
+Sint32 Create_ProcessingBuildPSX(void);
 
 /** Return whether a selected-skater index denotes create-a-skater. */
-s32 Create_UseSkater(s32 selectedSkater);
+Sint32 Create_UseSkater(Sint32 selectedSkater);
 
 /** Run the create-a-skater front-end screen. */
-s32 Create_Main(void);
+Sint32 Create_Main(void);
 
 /** Initialize create-a-skater system resources. */
 void Create_InitSystem(void);
 
 /** Advance texture spooling; return nonzero once every file has loaded. */
-s32 Create_SpoolTextures(void);
+Sint32 Create_SpoolTextures(void);
 
 /** Start spooling the queued create-a-skater texture files. */
 void Create_BeginSpooling(void);
@@ -58,7 +58,7 @@ class CCreateTexSpec : public CClass {
 public:
     /** Initialize one create-a-skater geometry and texture specification. */
     CCreateTexSpec(
-        char *geometryName, char *frontEndName, s32 defaultHue,
+        char *geometryName, char *frontEndName, Sint32 defaultHue,
         struct _SCreateTexList *list0, struct _SCreateTexList *list1,
         struct _SCreateTexList *list2, struct _SCreateTexList *list3);
 
@@ -69,15 +69,15 @@ public:
     char *GetFrontEndName();
 
     /** Return one of this specification's four texture lists. */
-    struct _SCreateTexList *GetTextureList(s32 index);
+    struct _SCreateTexList *GetTextureList(Sint32 index);
 
     /** Return this specification's default palette hue. */
-    s32 GetDefaultHue();
+    Sint32 GetDefaultHue();
 
     char mGeometryName[16];
     char mFrontEndName[32];
     struct _SCreateTexList *mpTextureList[4];
-    s32 mDefaultHue;
+    Sint32 mDefaultHue;
 };
 
 /** Head geometry choices, ending with an unnamed entry. */

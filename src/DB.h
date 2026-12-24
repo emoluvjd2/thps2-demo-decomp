@@ -14,18 +14,18 @@
 struct SDoubleBuffer {
     DRAWENV Draw;
     DISPENV Disp;
-    s32 Visible;
-    s32 RenderNow;
-    s32 Rendering;
-    s32 FlipNow;
-    s32 LastVblanks;
-    u32 *PanelOT;
-    u32 *OrderingTable;
-    u32 *ViewportOT;
-    s32 Top;
+    Sint32 Visible;
+    Sint32 RenderNow;
+    Sint32 Rendering;
+    Sint32 FlipNow;
+    Sint32 LastVblanks;
+    Uint32 *PanelOT;
+    Uint32 *OrderingTable;
+    Uint32 *ViewportOT;
+    Sint32 Top;
     RECT Window;
     DR_AREA Clip;
-    u8 *Polys;
+    Uint8 *Polys;
 };
 
 #include "DBAPI.h"

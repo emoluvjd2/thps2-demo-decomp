@@ -18,6 +18,6 @@ enum ECardStatusResult
 };
 
 /** Current memory-card operation and error status. */
-extern s32 CardStatus;
+extern Sint32 CardStatus;
 
 #endif // CARDSTATUS_INC_H

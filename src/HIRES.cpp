@@ -32,12 +32,12 @@ SViewport HiResViewport = {
 };
 
 /** One model region per entry in the skater roster. */
-s32 SkaterRegion[SkaterStatsCount] = {};
+Sint32 SkaterRegion[SkaterStatsCount] = {};
 
-s32 GLevel;
+Sint32 GLevel;
 
 /** The high-resolution menu's input repeat counter, unused in this demo. */
-static s32 AutoRepeatTimer = 0;
+static Sint32 AutoRepeatTimer = 0;
 
 /**
  * Clear the high-resolution display and the last line of video RAM.
@@ -138,7 +138,7 @@ void HiRes_TitleScreen(void)
  * @param Selected  Index into Levels of the level to launch.
  * @param guy       Index of the selected skater.
  */
-void kickIt(s32 Selected, s32 guy)
+void kickIt(Sint32 Selected, Sint32 guy)
 {
     SelectedSkater = guy;
 

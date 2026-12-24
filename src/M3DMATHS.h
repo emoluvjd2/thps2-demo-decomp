@@ -6,36 +6,36 @@
 #include <LIBGTE.H>
 
 /** Approximate the square root of the unsigned input word using a table of 16-bit values. */
-s32 M3dMaths_SquareRoot0(s32 value);
+Sint32 M3dMaths_SquareRoot0(Sint32 value);
 
 /** Divide the unsigned 64-bit product using a wrapping 32-bit remainder. */
-s32 M3dMaths_MulDiv64(s32 value, s32 multiplier, s32 divisor);
+Sint32 M3dMaths_MulDiv64(Sint32 value, Sint32 multiplier, Sint32 divisor);
 
 /** Copy the rotation words from one matrix to another. */
-void M3dMaths_CopyMat(u16 *source, u16 *destination);
+void M3dMaths_CopyMat(Uint16 *source, Uint16 *destination);
 
 /** Transpose the rotation words from one matrix into another. */
 void M3dMaths_TransposeMat(
-    u16 *source, u16 *destination);
+    Uint16 *source, Uint16 *destination);
 
 /** Transform the vector currently loaded in the GTE by a rotation matrix. */
-void M3dMaths_TransformLastVec(u16 *matrix);
+void M3dMaths_TransformLastVec(Uint16 *matrix);
 
 /** Three-component short vector taken by the routines that work on the GTE's current vector. */
 struct Vec {
-    s16 vx;
-    s16 vy;
-    s16 vz;
+    Sint16 vx;
+    Sint16 vy;
+    Sint16 vz;
 };
 
 /** Clear the nine rotation words of a matrix. */
-void M3dMaths_ZeroMat(u16 *matrix);
+void M3dMaths_ZeroMat(Uint16 *matrix);
 
 /** Load a rotation matrix into the GTE and transform GTE vector 0 by it. */
-void M3dMaths_TransformVec0(u16 *matrix);
+void M3dMaths_TransformVec0(Uint16 *matrix);
 
 /** Return the length of the vector currently loaded in the GTE. */
-s32 M3dMaths_LastVecMagnitude(void);
+Sint32 M3dMaths_LastVecMagnitude(void);
 
 /** Cross a vector with the one currently loaded in the GTE, keeping 12 fraction bits. */
 void M3dMaths_CrossWithLastVec12(Vec *vector);
@@ -44,10 +44,10 @@ void M3dMaths_CrossWithLastVec12(Vec *vector);
 void M3dMaths_NormaliseLastVec(void);
 
 /** Multiply the vector currently loaded in the GTE by a 4.12 fixed-point scale. */
-void M3dMaths_ScaleLastVec12(s32 scale);
+void M3dMaths_ScaleLastVec12(Sint32 scale);
 
 /** Multiply the vector currently loaded in the GTE by a 4.12 scale and add a vector to it. */
-void M3dMaths_AddScaledLastVec12(Vec *vector, s32 scale);
+void M3dMaths_AddScaledLastVec12(Vec *vector, Sint32 scale);
 
 /** Multiply the input matrix by the current GTE rotation matrix. */
 void M3dMaths_MulRotMatrix(MATRIX *source, MATRIX *destination);

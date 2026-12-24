@@ -28,7 +28,7 @@ struct SCardHead
 {
     // The three 16x16 frames share a 16-colour palette. Each byte packs two pixels.
     enum {
-        IconPaletteBytes = 16 * sizeof(u16),
+        IconPaletteBytes = 16 * sizeof(Uint16),
         IconFrameBytes = 16 * 16 / 2,
     };
 
@@ -52,7 +52,7 @@ struct SCardHead
  */
 enum ECardFileLayout
 {
-    CARD_TITLE_CHAR_BYTES = sizeof(u16),
+    CARD_TITLE_CHAR_BYTES = sizeof(Uint16),
     // One transfer unit follows the card header for the video metadata.
     CARD_TRANSFER_SIZE = 128,
     CARD_HEADER_SIZE = sizeof(SCardHead) + CARD_TRANSFER_SIZE,
@@ -103,16 +103,16 @@ extern EFileType FileType[CARD_DIRECTORY_ENTRIES];
 extern DIRENTRY SLOT_DIR[CARD_DIRECTORY_ENTRIES];
 
 void Card_SetSelectedFile(char *pPName);
-s32 Card_FileExists(EFileType FileType);
-s32 Card_Write(EFileType FileType, s32 NumBlocks);
-s32 Card_WriteReplayToDisk(EFileType FileType, char *save_name);
-s32 Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2);
-s32 Card_LoadReplayFromCD(
+Sint32 Card_FileExists(EFileType FileType);
+Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks);
+Sint32 Card_WriteReplayToDisk(EFileType FileType, char *save_name);
+Sint32 Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2);
+Sint32 Card_LoadReplayFromCD(
     unsigned long *pBuf, unsigned long *pBuf2, char *file_name);
 void Card_Init(long val);
-s32 Card_ReadFileHeader(char *FName, SCardHead *pHeader);
-s32 Card_GetDirAndFreeBlocks(s32 cnct, s32 slot);
-s32 Card_CheckStatus(s32 cnct, s32 slot);
-s32 Card_FormatCard(s32 cnct, s32 slot);
+Sint32 Card_ReadFileHeader(char *FName, SCardHead *pHeader);
+Sint32 Card_GetDirAndFreeBlocks(Sint32 cnct, Sint32 slot);
+Sint32 Card_CheckStatus(Sint32 cnct, Sint32 slot);
+Sint32 Card_FormatCard(Sint32 cnct, Sint32 slot);
 
 #endif // CARD_H

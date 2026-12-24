@@ -5,32 +5,32 @@
 #include "TYPES.h"
 
 /** Exact byte size of the currently opened asset. */
-extern s32 FileIO_Size;
+extern Sint32 FileIO_Size;
 /** Name of the asset being searched for in the WAD directory. */
 extern char *Opening;
 /** Previous asynchronous-transfer state. */
-extern s32 LastLoading;
+extern Sint32 LastLoading;
 
 /** Current state of the asynchronous file transfer. */
-extern s32 Loading;
+extern Sint32 Loading;
 
 /** Load a complete file into a newly allocated heap buffer. */
 char *FileIO_OpenLoad(char *pName);
 
 /** Set the maximum number of CD sectors transferred per update. */
-void FileIO_SetSectorsPerFrame(s32 sectors);
+void FileIO_SetSectorsPerFrame(Sint32 sectors);
 
 /** Initialize the CD subsystem and locate the packed asset archive. */
 void FileIO_Init(void);
 
 /** Open an asset and return the byte count required for its transfer. */
-s32 FileIO_Open(const char *filename);
+Sint32 FileIO_Open(const char *filename);
 
 /** Begin loading the currently open asset into the supplied buffer. */
 void FileIO_Load(void *where);
 
 /** Report whether an asset exists in the packed archive. */
-s32 FileIO_Exists(char *filename);
+Sint32 FileIO_Exists(char *filename);
 
 /** Advance the asynchronous file-transfer state machine once. */
 void FileIO_Continue(void);

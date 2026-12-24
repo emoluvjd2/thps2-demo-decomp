@@ -5,34 +5,34 @@
 #include "SMODEL.h"
 
 /** PSX files use an eight-character base name and a terminator. */
-const s32 PSXRegionNameSize = 9;
+const Sint32 PSXRegionNameSize = 9;
 
 /** Number of model and environment regions tracked by the spooler. */
-const s32 PSXRegionCapacity = 40;
+const Sint32 PSXRegionCapacity = 40;
 
 /** One loadable PSX region slot (64 bytes). */
 struct SPSXRegion {
     char Filename[PSXRegionNameSize];
-    u8 IsSuper;
-    u8 Usable;
-    u8 Protected;
-    u32 *pModelChecksums;
+    Uint8 IsSuper;
+    Uint8 Usable;
+    Uint8 Protected;
+    Uint32 *pModelChecksums;
     SModel **ppModels;
-    u32 *pPSX;
-    u32 *pAnimFile;
-    u16 *pHierarchy;
+    Uint32 *pPSX;
+    Uint32 *pAnimFile;
+    Uint16 *pHierarchy;
     SHook *pHooks;
-    u32 *pColourTable;
-    u32 *pTexWibData;
-    u32 *pColourPulseData;
-    s16 *mpAnimTranslation;
-    u16 NumParts;
-    u8 Fastable;
-    u8 TexturesInRAM;
-    u8 KeepTexturesInRAM;
-    u8 WhichHeap;
+    Uint32 *pColourTable;
+    Uint32 *pTexWibData;
+    Uint32 *pColourPulseData;
+    Sint16 *mpAnimTranslation;
+    Uint16 NumParts;
+    Uint8 Fastable;
+    Uint8 TexturesInRAM;
+    Uint8 KeepTexturesInRAM;
+    Uint8 WhichHeap;
     char Pad[2];
-    s32 Size;
+    Sint32 Size;
 };
 
 /** Forty loadable PSX region slots, defined by SPOOL.cpp. */

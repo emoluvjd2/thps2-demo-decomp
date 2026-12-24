@@ -5,20 +5,20 @@
 
 /** Three component-specific binary friction shifts. */
 struct CFriction {
-    u8 vx;
-    u8 vy;
-    u8 vz;
+    Uint8 vx;
+    Uint8 vy;
+    Uint8 vz;
 
 #ifdef __cplusplus
     /** Leave all three shifts uninitialized. */
     CFriction() {}
 
     /** Construct three component-specific friction shifts. */
-    CFriction(u8 x, u8 y, u8 z)
+    CFriction(Uint8 x, Uint8 y, Uint8 z)
         : vx(x), vy(y), vz(z) {}
 
     /** Assign all three component-specific friction shifts. */
-    void Set(u8 x, u8 y, u8 z)
+    void Set(Uint8 x, Uint8 y, Uint8 z)
     {
         vx = x;
         vy = y;

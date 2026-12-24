@@ -52,8 +52,8 @@ CBody *PowerUpList = 0;
  *              ground).
  * @param Lifetime Frames the power-up stays alive.
  */
-CPowerUp::CPowerUp(u16 PowerupType, const CVector &Pos, const CVector &Vel,
-                   u32 Flags, s32 Lifetime)
+CPowerUp::CPowerUp(Uint16 PowerupType, const CVector &Pos, const CVector &Vel,
+                   Uint32 Flags, Sint32 Lifetime)
 {
     mTimer = 0;
     mType = PowerupType;
@@ -244,7 +244,7 @@ CPowerUp::~CPowerUp()
  */
 void CPowerUp::DontDisplay()
 {
-    u16 flags = mFlags;
+    Uint16 flags = mFlags;
     flags |= M3dItem_HiddenInBothViews;
     mFlags = flags;
     DeleteStuff();
@@ -256,7 +256,7 @@ void CPowerUp::DontDisplay()
  * @param g  Vertical acceleration in world fixed-point units.
  * @param fric  Vertical velocity damping shift.
  */
-void CPowerUp::SetGravity(s32 g, s32 fric)
+void CPowerUp::SetGravity(Sint32 g, Sint32 fric)
 {
     this->mAcc.vy = g;
     this->mFric.vy = fric;
@@ -289,7 +289,7 @@ void CPowerUp::DeleteStuff()
  *
  * @param NodeIndex  Index of the trigger node in OffsetList.
  */
-void CPowerUp::SetNode(s32 NodeIndex)
+void CPowerUp::SetNode(Sint32 NodeIndex)
 {
     mNodeIndex = NodeIndex;
     mHasNode = 1;
@@ -322,7 +322,7 @@ void CPowerUp::DoPhysics()
         {
             if (TTime & 1)
             {
-                s32 ground = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
+                Sint32 ground = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
                 if (ground == -1)
                 {
                     mGroundY--;
@@ -416,17 +416,17 @@ void CPowerUp::CheckAge()
  */
 void CPowerUp::TakeEffect(CBruce *pMech)
 {
-    u16 unavailable;
+    Uint16 unavailable;
     if (GNumberOfPlayers != 1 && pMech == MechList)
         unavailable = mFlags & M3dItem_HiddenInView2;
     else
         unavailable = mFlags & M3dItem_HiddenInView1;
 
-    s32 HadEffect = 0;
+    Sint32 HadEffect = 0;
     if (unavailable)
         return;
 
-    s32 sound = 0;
+    Sint32 sound = 0;
     switch (mType)
     {
     case PowerUpLetterK:
@@ -499,7 +499,7 @@ void CPowerUp::TakeEffect(CBruce *pMech)
         if (pMech->mPhysicsState == 0)
             pMech->Trick_TakeOff();
 
-        s32 Pong = SFX_PlayX(PowerUpBonusSound, PowerUpPickupVolume, 0);
+        Sint32 Pong = SFX_PlayX(PowerUpBonusSound, PowerUpPickupVolume, 0);
         switch (mType)
         {
         case PowerUpTypeBonus100:
@@ -622,7 +622,7 @@ void CPowerUp::AI()
         switch (mType)
         {
         case PowerUpSpecial18:
-            for (s32 i = 0; i < mpGlow->mNumSections; i++)
+            for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 96, 96, 0);
@@ -640,7 +640,7 @@ void CPowerUp::AI()
         case PowerUpLetterA:
         case PowerUpLetterE:
         case PowerUpLetterT:
-            for (s32 i = 0; i < mpGlow->mNumSections; i++)
+            for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 0, 0, 96);
@@ -654,7 +654,7 @@ void CPowerUp::AI()
             break;
 
         case PowerUpSecretTape:
-            for (s32 i = 0; i < mpGlow->mNumSections; i++)
+            for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
                     mpGlow->SetRadialRGB(i, 96, 96, 0);
@@ -696,8 +696,8 @@ void CPowerUp::AI()
     }
 
     mpGlow->SetPos(mPos);
-    s32 m = TTime * 150;
-    s32 width = mGlowRadiusOrg +
+    Sint32 m = TTime * 150;
+    Sint32 width = mGlowRadiusOrg +
                 mGlowRadiusAmp * SinCosTable[m & SinCosAngleMask].Sin / ONE;
     mpGlow->SetFringeWidth(0, width);
     mpGlow->SetFringeWidth(1, width);
@@ -713,8 +713,8 @@ void CPowerUp::AI()
  * @param Vel  Initial velocity for a moving pickup.
  * @return The constructed power-up, or null when allocation fails.
  */
-CPowerUp *PowerUp_Create(u16 Type, const CVector &Pos,
-                         u32 Flags, s32 LifeTime, CVector &Vel)
+CPowerUp *PowerUp_Create(Uint16 Type, const CVector &Pos,
+                         Uint32 Flags, Sint32 LifeTime, CVector &Vel)
 {
     return new CPowerUp(Type, Pos, Vel, Flags, LifeTime);
 }

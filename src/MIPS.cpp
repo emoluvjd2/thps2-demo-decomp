@@ -15,8 +15,8 @@ typedef unsigned long long MipsUnsignedWide;
 union MipsWideValue {
     MipsUnsignedWide whole;
     struct {
-        u32 low;
-        u32 high;
+        Uint32 low;
+        Uint32 high;
     } word;
 };
 
@@ -25,11 +25,11 @@ union MipsWideValue {
  * alignment places the first file size at the next four-byte boundary.
  * Zero is a valid file size, so each list has a separate end marker.
  */
-template<u32 NameBytes, u32 FileCount>
+template<Uint32 NameBytes, Uint32 FileCount>
 struct FileSizeList {
     char name[NameBytes];
-    u32 sizes[FileCount];
-    u32 endOfList;
+    Uint32 sizes[FileCount];
+    Uint32 endOfList;
 };
 
 /**
@@ -45,7 +45,7 @@ struct SizesFileTable {
 };
 
 /** File sizes in bytes, rounded to CD sectors in the original table. */
-const u32 EndOfSizeList = ~0;
+const Uint32 EndOfSizeList = ~0;
 const SizesFileTable SizesFile = {
     {"common",   {2048, 2048, 464896, 28672, 53248, 0}, EndOfSizeList},
     {"skate_t",  {518144, 28672, 53248, 204800, 6144}, EndOfSizeList},
@@ -59,10 +59,10 @@ const SizesFileTable SizesFile = {
  *
  * @return -1 for a negative sum, 0 for zero, or 1 for a positive sum.
  */
-extern "C" s32 Mips_DotProd2Sign(s32 a, s32 b, s32 c, s32 d)
+extern "C" Sint32 Mips_DotProd2Sign(Sint32 a, Sint32 b, Sint32 c, Sint32 d)
 {
     MipsWideValue value;
-    s32 sign = 1;
+    Sint32 sign = 1;
 
     value.whole = (MipsUnsignedWide)((MipsSignedWide)a * b)
                 + (MipsUnsignedWide)((MipsSignedWide)c * d);
@@ -81,13 +81,13 @@ extern "C" s32 Mips_DotProd2Sign(s32 a, s32 b, s32 c, s32 d)
  * Multiply two signed 20.12 fixed-point values: returns bits 12 through 43 of
  * the full 64-bit product.
  */
-s32 Mips_FixMul(s32 a, s32 b)
+Sint32 Mips_FixMul(Sint32 a, Sint32 b)
 {
     MipsWideValue value;
 
     value.whole = (MipsUnsignedWide)((MipsSignedWide)a * b);
-    u32 low = value.word.low;
-    u32 high = value.word.high;
+    Uint32 low = value.word.low;
+    Uint32 high = value.word.high;
     low >>= 12;
     high <<= 20;
     return high | low;
@@ -97,14 +97,14 @@ s32 Mips_FixMul(s32 a, s32 b)
  * Return the fixed-point value of a * b + c * d: bits 12 through 43 of the
  * 64-bit sum of the two products.
  */
-extern "C" s32 Mips_DotProd2(s32 a, s32 b, s32 c, s32 d)
+extern "C" Sint32 Mips_DotProd2(Sint32 a, Sint32 b, Sint32 c, Sint32 d)
 {
     MipsWideValue value;
 
     value.whole = (MipsUnsignedWide)((MipsSignedWide)a * b)
                 + (MipsUnsignedWide)((MipsSignedWide)c * d);
-    u32 low = value.word.low;
-    u32 high = value.word.high;
+    Uint32 low = value.word.low;
+    Uint32 high = value.word.high;
     low >>= 12;
     high <<= 20;
     return high | low;
@@ -114,15 +114,15 @@ extern "C" s32 Mips_DotProd2(s32 a, s32 b, s32 c, s32 d)
  * Return the fixed-point dot product of two vectors: bits 12 through 43 of the
  * 64-bit sum of the component products.
  */
-s32 Mips_CVecDotProd(CVector *a, CVector *b)
+Sint32 Mips_CVecDotProd(CVector *a, CVector *b)
 {
     MipsWideValue value;
 
     value.whole = (MipsUnsignedWide)((MipsSignedWide)a->vx * b->vx)
                 + (MipsUnsignedWide)((MipsSignedWide)a->vy * b->vy)
                 + (MipsUnsignedWide)((MipsSignedWide)a->vz * b->vz);
-    u32 high = value.word.high << 20;
-    u32 low = value.word.low >> 12;
+    Uint32 high = value.word.high << 20;
+    Uint32 low = value.word.low >> 12;
     high |= low;
     return high;
 }

@@ -24,13 +24,13 @@
 // Public interface and file-state declarations.
 #include "FILEIO.h"
 
-static const s32 CdSectorBytes = 2048;
-static const s32 CdRetryVBlanks = 100;
-static const s32 FileWordMask = sizeof(s32) - 1;
+static const Sint32 CdSectorBytes = 2048;
+static const Sint32 CdRetryVBlanks = 100;
+static const Sint32 FileWordMask = sizeof(Sint32) - 1;
 
 // A WAD name is followed by padding, then a word each for byte offset and size.
-static const s32 WadLocationBytes = 2 * sizeof(s32);
-static const s32 WadEnd = UCHAR_MAX;
+static const Sint32 WadLocationBytes = 2 * sizeof(Sint32);
+static const Sint32 WadEnd = UCHAR_MAX;
 
 /** In-memory copy of the WAD directory, populated during FileIO_Init. */
 char Directory[11 * CdSectorBytes] = {0};
@@ -39,32 +39,32 @@ enum { FileIdle, SeekFile, BeginRead, PollRead };
 
 /** Initialized file-loader state. */
 char *Where = 0;
-s32 CurrentPos = 0;
-s32 Loading = FileIdle;
+Sint32 CurrentPos = 0;
+Sint32 Loading = FileIdle;
 /** Host-path template used by the debug file loader. */
 static char *FilePath = "c:\\psx\\sk2demo\\????????.???";
-static s32 FileOpen = 0;
-static s32 SectorsPerFrame = 4;
-static s32 ReadSyncFailures = 0;
+static Sint32 FileOpen = 0;
+static Sint32 SectorsPerFrame = 4;
+static Sint32 ReadSyncFailures = 0;
 bool SpoolerBlocksFileIO = false;
-s32 LoadFromPRE = 0;
+Sint32 LoadFromPRE = 0;
 char *ThePREFile = 0;
-s32 ThePREFileSize = 0;
+Sint32 ThePREFileSize = 0;
 
 /**
  * File-local request state.
  */
 static char FileSubDirName[16];
-static s32 FirstChar;
-static s16 FileID;
-static s32 FileSize;
-static s32 Remainder;
-static s32 NewLoad;
-static s32 WadStart;
+static Sint32 FirstChar;
+static Sint16 FileID;
+static Sint32 FileSize;
+static Sint32 Remainder;
+static Sint32 NewLoad;
+static Sint32 WadStart;
 static CdlLOC FileStart;
 static unsigned long *Dest;
-static s32 NumSectors;
-static s32 Start;
+static Sint32 NumSectors;
+static Sint32 Start;
 static char FileName[50];
 
 // Functions
@@ -88,7 +88,7 @@ char *FileIO_OpenLoad(char *pName) {
 
 // Round the cursor just past the name terminator up to the next word.
 #define WAD_ALIGN_WORD(cursor) \
-    (char *)(((u32)cursor + FileWordMask) & ~FileWordMask)
+    (char *)(((Uint32)cursor + FileWordMask) & ~FileWordMask)
 
 /**
  * Case-insensitive WAD directory search.
@@ -96,7 +96,7 @@ char *FileIO_OpenLoad(char *pName) {
  * @param filename  Name of the file to look for.
  * @return 1 if the file is present, 0 at the directory sentinel.
  */
-s32 CD_There(char *filename) {
+Sint32 CD_There(char *filename) {
     char *header = Directory;
     char *scan = filename;
 
@@ -130,7 +130,7 @@ s32 CD_There(char *filename) {
  *
  * @param n  Requested sectors per frame.
  */
-void FileIO_SetSectorsPerFrame(s32 n) {
+void FileIO_SetSectorsPerFrame(Sint32 n) {
     SectorsPerFrame = n;
 }
 
@@ -140,31 +140,31 @@ void FileIO_SetSectorsPerFrame(s32 n) {
  */
 void FileIO_Init(void) {
     CdlFILE fp;
-    s32 nsector;
+    Sint32 nsector;
 
     Loading = FileIdle;
     CdSetDebug(0);
 
     while (CdInit() == 0) {
         printf("Retry CdInit\n");
-        for (s32 i = 0; i < CdRetryVBlanks; ++i) {
+        for (Sint32 i = 0; i < CdRetryVBlanks; ++i) {
             VSync(0);
         }
     }
 
     while (CdSearchFile(&fp, "\\CD.HED;1") == 0) {
         while (CdInit() == 0) {
-            for (s32 i = 0; i < CdRetryVBlanks; ++i) {
+            for (Sint32 i = 0; i < CdRetryVBlanks; ++i) {
                 VSync(0);
             }
         }
-        for (s32 i = 0; i < CdRetryVBlanks; ++i) {
+        for (Sint32 i = 0; i < CdRetryVBlanks; ++i) {
             VSync(0);
         }
     }
 
     nsector = (fp.size + CdSectorBytes - 1) / CdSectorBytes;
-    CdControl(CdlSetloc, (u8 *)&fp.pos, 0);
+    CdControl(CdlSetloc, (Uint8 *)&fp.pos, 0);
     CdRead(nsector, (u_long *)Directory, CdlModeSpeed);
 
     while (CdReadSync(1, 0) > 0) {
@@ -172,7 +172,7 @@ void FileIO_Init(void) {
     }
 
     while (CdSearchFile(&fp, "\\CD.WAD;1") == 0) {
-        for (s32 i = 0; i < CdRetryVBlanks; ++i) {
+        for (Sint32 i = 0; i < CdRetryVBlanks; ++i) {
             VSync(0);
         }
     }
@@ -189,10 +189,10 @@ void FileIO_Init(void) {
  * @param filename  Name of the file to open.
  * @return Exact PRE size, or the sector-rounded CD transfer size.
  */
-s32 FileIO_Open(const char *filename) {
+Sint32 FileIO_Open(const char *filename) {
     char *header;
     char *scan;
-    s32 len;
+    Sint32 len;
 
     CurrentPos = 0;
     // The debug and archive interfaces predate const filenames.
@@ -248,9 +248,9 @@ s32 FileIO_Open(const char *filename) {
     }
 
     header = WAD_ALIGN_WORD(header + 1);
-    Start = *(const s32 *)header;
+    Start = *(const Sint32 *)header;
     header += sizeof(Start);
-    len = *(const s32 *)header;
+    len = *(const Sint32 *)header;
     FileIO_Size = len;
     NumSectors = (len + CdSectorBytes - 1) / CdSectorBytes;
     FileSize = NumSectors * CdSectorBytes;
@@ -280,8 +280,8 @@ void FileIO_Load(void *where) {
         return;
     }
 
-    s32 Free0 = HeapDefs[0][1] - HeapDefs[0][0] - Used[0];
-    s32 Free1 = HeapDefs[1][1] - HeapDefs[1][0] - Used[1];
+    Sint32 Free0 = HeapDefs[0][1] - HeapDefs[0][0] - Used[0];
+    Sint32 Free1 = HeapDefs[1][1] - HeapDefs[1][0] - Used[1];
     if (Pad[0].LeftTwo.Pressed != 0) {
         printf(" Heaps: Small(0) %d, Large(1) %d", Free0, Free1);
     }
@@ -305,7 +305,7 @@ void FileIO_Load(void *where) {
  * @param filename  Name of the file to look for.
  * @return 1 when the name is in the WAD directory, 0 otherwise.
  */
-s32 FileIO_Exists(char *filename) {
+Sint32 FileIO_Exists(char *filename) {
     return CD_There(filename);
 }
 
@@ -314,9 +314,9 @@ s32 FileIO_Exists(char *filename) {
  * Read failures are retried and signaled by flashing the screen red.
  */
 void FileIO_Continue(void) {
-    s32 ReadError;
-    u8 result[100];
-    s32 status;
+    Sint32 ReadError;
+    Uint8 result[100];
+    Sint32 status;
 
     if (LoadFromPRE) {
         Loading = FileIdle;
@@ -330,7 +330,7 @@ void FileIO_Continue(void) {
         break;
     case SeekFile:
         CurrentPos = 0;
-        if (CdControl(CdlSetloc, (u8 *)&FileStart, 0) == 0) {
+        if (CdControl(CdlSetloc, (Uint8 *)&FileStart, 0) == 0) {
             ReadError = 1;
             break;
         }
@@ -414,6 +414,6 @@ void FileIO_SetSubDir(char *subDir) {
 }
 
 /** Exact size and name of the file being opened, and the previous Loading state. */
-s32 FileIO_Size = 0;
+Sint32 FileIO_Size = 0;
 char *Opening = 0;
-s32 LastLoading = FileIdle;
+Sint32 LastLoading = FileIdle;

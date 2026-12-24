@@ -49,9 +49,9 @@
 #define EditorCosine(angle) \
     (SinCosTable[(angle) & SinCosAngleMask].Cos)
 /** Active theme index used while rebuilding a generated level. */
-s32 GenerateThemeNumber = 0;
+Sint32 GenerateThemeNumber = 0;
 bool GenerateLevel;
-s32 PiecesRemaining;
+Sint32 PiecesRemaining;
 
 /**
  * A new demo park starts with 48 points. Large pieces cost two points
@@ -201,7 +201,7 @@ void LevelEditor::Draw()
  */
 bool LevelEditor::Update()
 {
-    s32 new_time;
+    Sint32 new_time;
 
     this->UpdateMenu();
     if (this->MenuState == DONE)
@@ -365,7 +365,7 @@ void LevelEditor::HandleInput()
             this->PieceManager->GetPieceIndex());
     }
 
-    s32 press = -1;
+    Sint32 press = -1;
     if ((Pad[0].Left.Pressed != 0 && this->mPadWait == 0) ||
         Pad[0].Left.Triggered != 0)
     {
@@ -457,7 +457,7 @@ void LevelEditor::UpdateMenu()
             char *names[6] = {
                 "CONTINUE", "PLAY", "SET THEME", "SAVE", "LOAD", "QUIT"
             };
-            s32 ids[6] = {
+            Sint32 ids[6] = {
                 CmdContinue, CmdPlay, CmdTheme, CmdSave, CmdLoad, CmdQuit
             };
 
@@ -503,9 +503,9 @@ void LevelEditor::UpdateMenu()
         {
             char names[ParkSlots][2];
             char *name_ptrs[ParkSlots];
-            s32 ids[ParkSlots];
+            Sint32 ids[ParkSlots];
 
-            for (s32 i = 0; i < ParkSlots; i++)
+            for (Sint32 i = 0; i < ParkSlots; i++)
             {
                 sprintf(names[i], "%d", i);
                 name_ptrs[i] = names[i];
@@ -519,7 +519,7 @@ void LevelEditor::UpdateMenu()
         else if (Wrapper->TestComplete() != 0)
         {
             LastMenuState = SAVE;
-            s32 id = Wrapper->GetHighlightedId();
+            Sint32 id = Wrapper->GetHighlightedId();
             if (id >= 0 && id < ParkSlots)
             {
                 sprintf(SaveName, "park%d.prk", id);
@@ -539,9 +539,9 @@ void LevelEditor::UpdateMenu()
         {
             char names[ParkSlots][2];
             char *name_ptrs[ParkSlots];
-            s32 ids[ParkSlots];
+            Sint32 ids[ParkSlots];
 
-            for (s32 i = 0; i < ParkSlots; i++)
+            for (Sint32 i = 0; i < ParkSlots; i++)
             {
                 sprintf(names[i], "%d", i);
                 name_ptrs[i] = names[i];
@@ -555,7 +555,7 @@ void LevelEditor::UpdateMenu()
         else if (Wrapper->TestComplete() != 0)
         {
             LastMenuState = LOAD;
-            s32 id = Wrapper->GetHighlightedId();
+            Sint32 id = Wrapper->GetHighlightedId();
             if (id >= 0 && id < ParkSlots)
             {
                 char load_name[14];
@@ -582,7 +582,7 @@ void LevelEditor::UpdateMenu()
             char *names[4] = {
                 "THEME ONE", "THEME TWO", "THEME THREE", "THEME FOUR"
             };
-            s32 ids[4] = {0, 1, 2, 3};
+            Sint32 ids[4] = {0, 1, 2, 3};
 
             Wrapper = new TextMenuWrapper(
                 names, ids, 4,
@@ -604,7 +604,7 @@ void LevelEditor::UpdateMenu()
         if (Wrapper == 0)
         {
             char *names[3] = {"", "YES", "NO"};
-            s32 ids[3] = {Prompt, Yes, No};
+            Sint32 ids[3] = {Prompt, Yes, No};
             char title[30];
 
             if (LastMenuState == SAVE)
@@ -626,7 +626,7 @@ void LevelEditor::UpdateMenu()
         }
         else if (Wrapper->TestComplete() != 0)
         {
-            s32 id = Wrapper->GetHighlightedId();
+            Sint32 id = Wrapper->GetHighlightedId();
             if (id == No || id == Prompt)
             {
                 MenuState = NOTHING;
@@ -663,7 +663,7 @@ void LevelEditor::UpdateMenu()
  */
 SelectManager::SelectManager()
 {
-    s32 i = 0;
+    Sint32 i = 0;
     while (PieceMap[i].map[0] != EditorPieceUnavailable)
     {
         i++;
@@ -746,7 +746,7 @@ SelectManager::~SelectManager()
 
     delete LeftButton;
     delete RightButton;
-    for (s32 i = 0; i < 4; ++i)
+    for (Sint32 i = 0; i < 4; ++i)
     {
         delete PromptItem[i];
     }
@@ -805,13 +805,13 @@ void SelectManager::Draw()
            DbScreenWidth, this->WindowTop + this->WindowHeight);
     setSemiTrans(Poly, 1);
 
-    s32 tpage = GetTPage(2, 2, 0, 0);
+    Sint32 tpage = GetTPage(2, 2, 0, 0);
     DR_MODE *dr = (DR_MODE *)pPoly;
     pPoly += sizeof(*dr) / sizeof(*pPoly);
     SetDrawMode(dr, 0, 1, tpage, 0);
     addPrim(pDoubleBuffer->PanelOT, dr);
 
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         this->PromptItem[i]->draw(0, 0);
     }
@@ -826,29 +826,29 @@ void SelectManager::Draw()
  */
 void SelectManager::Update()
 {
-    s32 top = this->WindowTop;
-    s32 target = this->WindowTarget;
-    s32 diffY = target - top;
+    Sint32 top = this->WindowTop;
+    Sint32 target = this->WindowTarget;
+    Sint32 diffY = target - top;
 
     if (diffY >= -1 && diffY <= 1)
     {
         this->WindowTop = target;
         top = target;
     }
-    s32 change = diffY >> 2;
+    Sint32 change = diffY >> 2;
     if (change == 0)
     {
         change = diffY >> 1;
     }
     this->WindowTop = top + change;
 
-    u8 count = this->UnpackCount;
+    Uint8 count = this->UnpackCount;
     if (count != 0)
     {
         this->UnpackCount = count - 1;
     }
 
-    s32 i = 0;
+    Sint32 i = 0;
     ScreenElement **prompt = this->PromptItem;
     do
     {
@@ -863,16 +863,16 @@ void SelectManager::Update()
         this->Blink = 1;
     }
 
-    s32 pieces = PiecesRemaining;
+    Sint32 pieces = PiecesRemaining;
     if (pieces != this->OldPiecesRemaining)
     {
         char *pieceString = this->PieceString[2];
         this->OldPiecesRemaining = pieces;
         sprintf(pieceString, "demo pieces left: %d", pieces);
-        s32 width = this->TheFont.width(pieceString);
-        s32 x = this->RightX - width - 6;
+        Sint32 width = this->TheFont.width(pieceString);
+        Sint32 x = this->RightX - width - 6;
         this->PieceStringX[2] = x;
-        s32 height = this->TheFont.height(
+        Sint32 height = this->TheFont.height(
             this->PieceString[1]);
         this->PieceStringY[2] = this->WindowMidpoint + height + 3;
     }
@@ -884,14 +884,14 @@ void SelectManager::Update()
  *
  * @param piece  Index of the piece to select.
  */
-void SelectManager::SetPiece(s32 piece)
+void SelectManager::SetPiece(Sint32 piece)
 {
     if (this->UnpackCount != 0)
     {
         return;
     }
 
-    s32 current = this->Piece;
+    Sint32 current = this->Piece;
     if (current != -1)
     {
         this->PieceToUnpack = current;
@@ -912,13 +912,13 @@ void SelectManager::SetPiece(s32 piece)
             PieceMap[this->Piece].name);
 
     Font *font = &this->TheFont;
-    s32 width = font->width(pieceCountString);
+    Sint32 width = font->width(pieceCountString);
     this->PieceStringX[0] = this->RightX - width - 6;
 
     width = font->width(pieceNameString);
     this->PieceStringX[1] = this->RightX - width - 6;
 
-    s32 height = font->height(pieceCountString);
+    Sint32 height = font->height(pieceCountString);
     this->PieceStringY[0] = this->WindowMidpoint - height - 1;
     this->PieceStringY[1] = this->WindowMidpoint + 1;
 
@@ -947,10 +947,10 @@ void SelectManager::SetPiece(s32 piece)
  *
  * @param dir  Signed step added to the current piece.
  */
-void SelectManager::ChangePiece(s32 dir)
+void SelectManager::ChangePiece(Sint32 dir)
 {
-    s32 piece = this->Piece + dir;
-    s32 diff = piece - this->FirstPieceInCategory;
+    Sint32 piece = this->Piece + dir;
+    Sint32 diff = piece - this->FirstPieceInCategory;
     if (diff < 0)
     {
         piece = this->FirstPieceInCategory +
@@ -969,9 +969,9 @@ void SelectManager::ChangePiece(s32 dir)
  *
  * @param category Category index to activate.
  */
-void SelectManager::SetCategory(s32 category)
+void SelectManager::SetCategory(Sint32 category)
 {
-    s32 last_used_piece;
+    Sint32 last_used_piece;
 
     if (UnpackCount != 0)
     {
@@ -979,7 +979,7 @@ void SelectManager::SetCategory(s32 category)
     }
 
     last_used_piece = -1;
-    s32 i = 0;
+    Sint32 i = 0;
     while (i < NumPieces + 1)
     {
         if (PieceMap[i].map[Theme] ==
@@ -1011,11 +1011,11 @@ void SelectManager::SetCategory(s32 category)
     sprintf(CatString[1], "%s",
             CategoryMap[Category].name);
 
-    s32 y = LeftX + 6;
+    Sint32 y = LeftX + 6;
     CatStringX[0] = y;
     CatStringX[1] = y;
 
-    s32 stringHeight = TheFont.height(CatString[0]);
+    Sint32 stringHeight = TheFont.height(CatString[0]);
     CatStringY[0] = WindowMidpoint - stringHeight - 1;
     CatStringY[1] = WindowMidpoint + 1;
 }
@@ -1025,9 +1025,9 @@ void SelectManager::SetCategory(s32 category)
  *
  * @param dir  Signed step added to the current category.
  */
-void SelectManager::ChangeCategory(s32 dir)
+void SelectManager::ChangeCategory(Sint32 dir)
 {
-    s32 cat = this->Category + dir;
+    Sint32 cat = this->Category + dir;
     if (cat < 0)
     {
         cat = this->NumCategories - 1;
@@ -1054,8 +1054,8 @@ void SelectManager::SetMenuState(bool turn_on)
     if (turn_on)
     {
         this->WindowTarget = 0;
-        s32 i = 0;
-        s32 val = 215;
+        Sint32 i = 0;
+        Sint32 val = 215;
         ScreenElement **items = this->PromptItem;
         do
         {
@@ -1066,9 +1066,9 @@ void SelectManager::SetMenuState(bool turn_on)
     }
     else
     {
-        s32 i = 0;
-        s32 val = 251;
-        s32 neg = this->WindowHeight;
+        Sint32 i = 0;
+        Sint32 val = 251;
+        Sint32 neg = this->WindowHeight;
         ScreenElement **items = this->PromptItem;
         this->WindowTarget = -neg;
         do
@@ -1081,9 +1081,9 @@ void SelectManager::SetMenuState(bool turn_on)
 
     if (turn_on)
     {
-        s32 h = this->TheFont.height(
+        Sint32 h = this->TheFont.height(
             this->PieceString[3]);
-        s32 v = 120 - (h >> 1);
+        Sint32 v = 120 - (h >> 1);
         this->PieceStringY[3] = v;
     }
     else
@@ -1097,10 +1097,10 @@ void SelectManager::SetMenuState(bool turn_on)
  *
  * @return PieceMap[Piece].map[Theme].
  */
-s32 SelectManager::GetPieceIndex()
+Sint32 SelectManager::GetPieceIndex()
 {
-    s32 theme = this->Theme;
-    s32 category = this->Piece;
+    Sint32 theme = this->Theme;
+    Sint32 category = this->Piece;
     return PieceMap[category].map[theme];
 }
 
@@ -1109,7 +1109,7 @@ s32 SelectManager::GetPieceIndex()
  *
  * @param theme  Theme identifier.
  */
-void SelectManager::SetTheme(s32 theme)
+void SelectManager::SetTheme(Sint32 theme)
 {
     this->Theme = theme;
 }
@@ -1175,7 +1175,7 @@ EditorCamera::~EditorCamera()
  * @param y  Y coordinate.
  * @param z  Z coordinate.
  */
-void EditorCamera::SetTarget(s32 x, s32 y, s32 z)
+void EditorCamera::SetTarget(Sint32 x, Sint32 y, Sint32 z)
 {
     this->Target->mPos.vx = x;
     this->Target->mPos.vy = y;
@@ -1188,7 +1188,7 @@ void EditorCamera::SetTarget(s32 x, s32 y, s32 z)
  */
 void EditorCamera::SwitchType()
 {
-    s32 type = this->Type + 1;
+    Sint32 type = this->Type + 1;
     if (type > HIGH_ABOVE)
     {
         type = ABOVE;
@@ -1216,13 +1216,13 @@ void EditorCamera::Rotate()
  */
 void EditorCamera::Update()
 {
-    s32 wall;
-    s32 diffx;
-    s32 diffz;
+    Sint32 wall;
+    Sint32 diffx;
+    Sint32 diffz;
 
     if (this->Change != 0)
     {
-        s32 start_sector = this->Rot >> 10;
+        Sint32 start_sector = this->Rot >> 10;
         this->Rot += this->Change;
         if ((this->Rot >> 10) != start_sector)
         {
@@ -1316,10 +1316,10 @@ void EditorCamera::Update()
  * @param press  Button press code.
  * @return The press code rotated into camera-relative direction space.
  */
-s32 EditorCamera::TranslatePress(s32 press)
+Sint32 EditorCamera::TranslatePress(Sint32 press)
 {
     // Centre each sector on a quarter turn. Unsigned subtraction wraps at zero.
-    const u32 offset = this->Rot - QuarterTurn / 2;
+    const Uint32 offset = this->Rot - QuarterTurn / 2;
     if (offset >= 3 * QuarterTurn)
     {
         return (press + 1) & 3;
@@ -1421,15 +1421,15 @@ Cursor::~Cursor()
  * @param piece  Source model index of the piece to place.
  * @return Always 1.
  */
-bool Cursor::SetPiece(s32 piece)
+bool Cursor::SetPiece(Sint32 piece)
 {
     Item *pSourceItem;
-    s32 min_x;
-    s32 max_x;
-    s32 min_y;
-    s32 max_y;
-    s32 min_z;
-    s32 max_z;
+    Sint32 min_x;
+    Sint32 max_x;
+    Sint32 min_y;
+    Sint32 max_y;
+    Sint32 min_z;
+    Sint32 max_z;
 
     if ((Ed->SourceModelTab[piece].flags & PieceLockedInDemo) != 0)
     {
@@ -1438,7 +1438,7 @@ bool Cursor::SetPiece(s32 piece)
 
     WireframeCollidingPieces(false);
 
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         Models[i].index = -1;
         Models[i].rot = Rot;
@@ -1496,7 +1496,7 @@ bool Cursor::SetPiece(s32 piece)
     max_z = -1;
     pSourceItem = PSXFile_Items(PSXRegion[Ed->SourceRegion].pPSX);
 
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -1568,7 +1568,7 @@ bool Cursor::SetPiece(s32 piece)
  *
  * @param dir  Quarter turns to add to the rotation.
  */
-void Cursor::Rotate(s32 dir)
+void Cursor::Rotate(Sint32 dir)
 {
     WireframeCollidingPieces(false);
 
@@ -1605,7 +1605,7 @@ void Cursor::Rotate(s32 dir)
  * @param z  Grid Z coordinate.
  * @return Always one after starting the move.
  */
-bool Cursor::Move(s32 x, s32 y, s32 z)
+bool Cursor::Move(Sint32 x, Sint32 y, Sint32 z)
 {
     WireframeCollidingPieces(false);
     X = x;
@@ -1625,12 +1625,12 @@ bool Cursor::Move(s32 x, s32 y, s32 z)
  * @param dir  Grid direction: 0 is +X, 1 is -Z, 2 is -X and 3 is +Z.
  * @return Always 1.
  */
-bool Cursor::Move(s32 dir)
+bool Cursor::Move(Sint32 dir)
 {
-    s32 index = Models[0].index;
+    Sint32 index = Models[0].index;
     LevelGenerator *modelBase = Ed;
-    s32 flags = modelBase->SourceModelTab[index].flags;
-    s32 inc = 1;
+    Sint32 flags = modelBase->SourceModelTab[index].flags;
+    Sint32 inc = 1;
     if (flags & PiecePool)
     {
         inc = 2;
@@ -1663,12 +1663,12 @@ bool Cursor::Move(s32 dir)
  */
 void Cursor::SetPosition()
 {
-    static s32 last_x = XRot;
-    static s32 last_z = ZRot;
+    static Sint32 last_x = XRot;
+    static Sint32 last_z = ZRot;
 
-    s32 rot_adjust = 0;
-    s32 lowest_slot;
-    s32 last_model;
+    Sint32 rot_adjust = 0;
+    Sint32 lowest_slot;
+    Sint32 last_model;
 
     if ((WRot & 1) != (LRot & 1))
     {
@@ -1736,12 +1736,12 @@ void Cursor::SetPosition()
         }
     }
 
-    s32 screen_x = ((-GridSize >> 1) + XRot) * LevelGenerator::GridCellWidth;
-    s32 screen_w = WRot * LevelGenerator::GridCellWidth;
-    s32 screen_z = ((GridSize >> 1) - ZRot) * LevelGenerator::GridCellWidth;
-    s32 screen_l = LRot * LevelGenerator::GridCellWidth;
-    s32 camera_x = ((-GridSize >> 1) + X) * LevelGenerator::GridCellWidth;
-    s32 camera_z = ((GridSize >> 1) - Z) * LevelGenerator::GridCellWidth;
+    Sint32 screen_x = ((-GridSize >> 1) + XRot) * LevelGenerator::GridCellWidth;
+    Sint32 screen_w = WRot * LevelGenerator::GridCellWidth;
+    Sint32 screen_z = ((GridSize >> 1) - ZRot) * LevelGenerator::GridCellWidth;
+    Sint32 screen_l = LRot * LevelGenerator::GridCellWidth;
+    Sint32 camera_x = ((-GridSize >> 1) + X) * LevelGenerator::GridCellWidth;
+    Sint32 camera_z = ((GridSize >> 1) - Z) * LevelGenerator::GridCellWidth;
 
     StartScreenX = ScreenX;
     StartScreenZ = ScreenZ;
@@ -1762,11 +1762,11 @@ void Cursor::SetPosition()
     ScreenY <<= 12;
 
     lowest_slot = 0;
-    for (s32 j = 0; j < LRot; j++)
+    for (Sint32 j = 0; j < LRot; j++)
     {
-        for (s32 i = 0; i < WRot; i++)
+        for (Sint32 i = 0; i < WRot; i++)
         {
-            s32 temp =
+            Sint32 temp =
                 LevelGenerator::GridTab[ZRot + j][XRot + i].numUsedSlots - 1;
             if (lowest_slot < temp)
             {
@@ -1776,7 +1776,7 @@ void Cursor::SetPosition()
     }
 
     last_model = -1;
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -1869,7 +1869,7 @@ void Cursor::Update()
         }
     }
 
-    for (s32 i = 0; i < 4; i++)
+    for (Sint32 i = 0; i < 4; i++)
     {
         if (Models[i].index != -1)
         {
@@ -1898,9 +1898,9 @@ void Cursor::Update()
  */
 void Cursor::Draw()
 {
-    s32 idx = Models[0].index;
-    u32 flags = Ed->SourceModelTab[idx].flags;
-    const s32 isPool = (flags & PiecePool) != 0;
+    Sint32 idx = Models[0].index;
+    Uint32 flags = Ed->SourceModelTab[idx].flags;
+    const Sint32 isPool = (flags & PiecePool) != 0;
     if (isPool)
         Ed->SourceModelTab[idx].SetTransparency(true);
     M3d_Render(&Models[0]);
@@ -1922,12 +1922,12 @@ void Cursor::Draw()
  */
 bool Cursor::Stamp()
 {
-    s32 num_faces;
-    s32 cost;
-    s32 slot;
-    s32 top_slot;
-    s32 this_slot;
-    s32 link1;
+    Sint32 num_faces;
+    Sint32 cost;
+    Sint32 slot;
+    Sint32 top_slot;
+    Sint32 this_slot;
+    Sint32 link1;
     EditorOutModel *mod;
 
     num_faces = Ed->SourceModelTab[Models[0].index].mModel->NumFaces;
@@ -1962,9 +1962,9 @@ bool Cursor::Stamp()
         return 0;
     }
 
-    for (s32 z = ZRot; z < ZRot + LRot; z++)
+    for (Sint32 z = ZRot; z < ZRot + LRot; z++)
     {
-        for (s32 x = XRot; x < XRot + WRot; x++)
+        for (Sint32 x = XRot; x < XRot + WRot; x++)
         {
             if (LevelGenerator::GridTab[z][x].numUsedSlots - 1 != slot)
             {
@@ -2058,13 +2058,13 @@ bool Cursor::Stamp()
 
     if ((Ed->SourceModelTab[Models[0].index].flags & PieceUseModelHeight) != 0)
     {
-        for (s32 z = ZRot; z < ZRot + LRot; z++)
+        for (Sint32 z = ZRot; z < ZRot + LRot; z++)
         {
-            for (s32 x = XRot; x < XRot + WRot; x++)
+            for (Sint32 x = XRot; x < XRot + WRot; x++)
             {
                 LevelGenerator::GridTab[z][x].numUsedSlots =
                     Models[0].H + this_slot + 1;
-                for (s32 s = 1; s < Models[0].H + 1; s++)
+                for (Sint32 s = 1; s < Models[0].H + 1; s++)
                 {
                     LevelGenerator::GridTab[z][x].modelIndex[this_slot + s] = -1;
                 }
@@ -2085,12 +2085,12 @@ bool Cursor::Stamp()
 bool Cursor::Remove()
 {
     bool successful_remove = 0;
-    s32 lowest_removal_slot = 0;
+    Sint32 lowest_removal_slot = 0;
     struct EditorInModel *in_model;
 
-    for (s32 cursor_z = ZRot; cursor_z < ZRot + LRot; cursor_z++)
+    for (Sint32 cursor_z = ZRot; cursor_z < ZRot + LRot; cursor_z++)
     {
-        for (s32 cursor_x = XRot; cursor_x < XRot + WRot; cursor_x++)
+        for (Sint32 cursor_x = XRot; cursor_x < XRot + WRot; cursor_x++)
         {
             bool result = Ed->RemoveModelFromMap(
                 cursor_x, cursor_z, &lowest_removal_slot,
@@ -2100,10 +2100,10 @@ bool Cursor::Remove()
                 successful_remove = 1;
             }
 
-            s32 cost = 1;
-            s32 source_index = in_model->mIndex;
+            Sint32 cost = 1;
+            Sint32 source_index = in_model->mIndex;
             LevelGenerator *generator = Ed;
-            s32 num_faces = generator->SourceModelTab[source_index]
+            Sint32 num_faces = generator->SourceModelTab[source_index]
                                 .mModel->NumFaces;
             if (num_faces >= DoubleCostMinFaces)
             {
@@ -2128,32 +2128,32 @@ bool Cursor::Remove()
  */
 void Cursor::WireframeCollidingPieces(bool wireframe_on)
 {
-    s32 ztop = ZRot;
+    Sint32 ztop = ZRot;
     if (ztop < 0)
     {
         ztop = 0;
     }
 
-    s32 zbottom = (ZRot + LRot > GridSize)
+    Sint32 zbottom = (ZRot + LRot > GridSize)
                       ? GridSize
                       : ZRot + LRot;
 
-    s32 xleft = XRot;
+    Sint32 xleft = XRot;
     if (xleft < 0)
     {
         xleft = 0;
     }
 
-    s32 xright = (XRot + WRot > GridSize)
+    Sint32 xright = (XRot + WRot > GridSize)
                      ? GridSize
                      : XRot + WRot;
 
-    s32 highest_slot = 0;
-    for (s32 z = ztop; z < zbottom; z++)
+    Sint32 highest_slot = 0;
+    for (Sint32 z = ztop; z < zbottom; z++)
     {
-        for (s32 x = xleft; x < xright; x++)
+        for (Sint32 x = xleft; x < xright; x++)
         {
-            s32 cell_highest = LevelGenerator::GridTab[z][x].numUsedSlots - 1;
+            Sint32 cell_highest = LevelGenerator::GridTab[z][x].numUsedSlots - 1;
             if (highest_slot < cell_highest)
             {
                 highest_slot = cell_highest;
@@ -2161,11 +2161,11 @@ void Cursor::WireframeCollidingPieces(bool wireframe_on)
         }
     }
 
-    for (s32 slot = 0; slot < highest_slot + 1; slot++)
+    for (Sint32 slot = 0; slot < highest_slot + 1; slot++)
     {
-        for (s32 z = ztop; z < zbottom; z++)
+        for (Sint32 z = ztop; z < zbottom; z++)
         {
-            for (s32 x = xleft; x < xright; x++)
+            for (Sint32 x = xleft; x < xright; x++)
             {
                 EditorOutModel *das_model =
                     Ed->OutModelMap[z][x].modelInSlot[slot];
@@ -2211,8 +2211,8 @@ void Cursor::PushbackPieces(bool draw_back)
     }
 
     {
-        s32 i;
-        s32 last_blocked = 0;
+        Sint32 i;
+        Sint32 last_blocked = 0;
         for (i = 0; i < LatestModel; i++)
         {
             EditorOutModel *model = SortList[i];
@@ -2245,7 +2245,7 @@ void Cursor::PushbackPieces(bool draw_back)
         }
 
         {
-            s32 i = 0;
+            Sint32 i = 0;
             bool reversePushback = !draw_back;
             if (LatestModel > 0)
             {
@@ -2288,7 +2288,7 @@ void Cursor::PushbackPieces(bool draw_back)
 void Cursor::AddSortModel(struct EditorOutModel *new_model)
 {
     EditorOutModel *temp;
-    s32 i;
+    Sint32 i;
 
     for (i = 0; i < LatestModel; i++)
     {
@@ -2338,7 +2338,7 @@ void Cursor::AddSortModel(struct EditorOutModel *new_model)
  */
 void Cursor::SortModels()
 {
-    s32 val1 = CamVect.vx;
+    Sint32 val1 = CamVect.vx;
     CameraDirX = 0;
     if (val1 < 0)
     {
@@ -2349,7 +2349,7 @@ void Cursor::SortModels()
         CameraDirX = 1;
     }
 
-    s32 val2 = CamVect.vz;
+    Sint32 val2 = CamVect.vz;
     CameraDirZ = 0;
     if (val2 < 0)
     {
@@ -2362,7 +2362,7 @@ void Cursor::SortModels()
 
     LatestModel = 0;
 
-    s32 list;
+    Sint32 list;
     for (list = 0; list < 2; list++)
     {
         LevelGenerator *generator = Ed;
@@ -2402,15 +2402,15 @@ void Cursor::SetCameraTargetVector(SVector camera)
  *
  * March retains the messages alone. The helper name and inline status are inferred.
  */
-static inline void CheckGeneratedPSX(u32 *psx)
+static inline void CheckGeneratedPSX(Uint32 *psx)
 {
-    const s32 displayLimit = 16;
+    const Sint32 displayLimit = 16;
     printf("\nVERIFYING PSX\n\n");
     printf("version: %x\n", psx[PSXFile_Version]);
-    s32 itemCount = PSXFile_ItemCount(psx);
+    Sint32 itemCount = PSXFile_ItemCount(psx);
     printf("number of items: %d\n", itemCount);
     SItem *items = PSXFile_Items(psx);
-    for (s32 i = 0; i < itemCount; ++i)
+    for (Sint32 i = 0; i < itemCount; ++i)
     {
         printf("Item %d at: %x, next at %x, diff is %d\n",
                i, &items[i],
@@ -2418,12 +2418,12 @@ static inline void CheckGeneratedPSX(u32 *psx)
     }
 
     // The generated model table starts with its count right after the items.
-    const u32 *modelCount = PSXFile_ModelCountWord(items, itemCount);
-    s32 numModels = *modelCount;
+    const Uint32 *modelCount = PSXFile_ModelCountWord(items, itemCount);
+    Sint32 numModels = *modelCount;
     printf("\nnumber of models: %d\n", numModels);
-    const u32 *models = modelCount + 1;
-    const u8 *cursor = (const u8 *)(models + numModels);
-    for (s32 i = 0; i < numModels && i < displayLimit; ++i)
+    const Uint32 *models = modelCount + 1;
+    const Uint8 *cursor = (const Uint8 *)(models + numModels);
+    for (Sint32 i = 0; i < numModels && i < displayLimit; ++i)
     {
         printf("model %d: supposedly at %x, actually at %x\n",
                i, models[i], cursor);
@@ -2436,13 +2436,13 @@ static inline void CheckGeneratedPSX(u32 *psx)
                box.ymax, box.ymin,
                box.zmax, box.zmin);
 
-        s32 modelSize = ModelFaceOffset(model->NumVertices, model->NumNormals);
-        const u8 *face = cursor + modelSize;
-        for (s32 f = 0; f < model->NumFaces && f < displayLimit; ++f)
+        Sint32 modelSize = ModelFaceOffset(model->NumVertices, model->NumNormals);
+        const Uint8 *face = cursor + modelSize;
+        for (Sint32 f = 0; f < model->NumFaces && f < displayLimit; ++f)
         {
-            u16 flags = M3dFace_Header(face).flags;
+            Uint16 flags = M3dFace_Header(face).flags;
             printf("      face %d: ", f);
-            s32 bytes = sizeof(M3dFaceHeader);
+            Sint32 bytes = sizeof(M3dFaceHeader);
             if (flags & M3dFace_Textured)
             {
                 bytes = sizeof(M3dTexturedFace);
@@ -2450,12 +2450,12 @@ static inline void CheckGeneratedPSX(u32 *psx)
             }
             if ((flags & M3dFace_GouraudLighting) == M3dFace_GouraudLighting)
             {
-                bytes += 2 * sizeof(u32);
+                bytes += 2 * sizeof(Uint32);
                 printf("lit ");
             }
             if (flags & M3dFace_TextureWindow)
             {
-                bytes += sizeof(u32);
+                bytes += sizeof(Uint32);
                 printf("tiled ");
             }
             printf("\n");
@@ -2466,12 +2466,12 @@ static inline void CheckGeneratedPSX(u32 *psx)
     }
 
     // The check follows the inspected faces and ignores the header's packet offset.
-    const u32 *packet = (const u32 *)cursor;
+    const Uint32 *packet = (const Uint32 *)cursor;
     if (packet[PSXPacket_Type] == PSXPacket_Zone)
         printf("Zones packet seems OK\n");
     else
         printf("Zones packet incorrect\n");
-    packet += PSXPacket_HeaderWords + packet[PSXPacket_NumBytes] / sizeof(u32);
+    packet += PSXPacket_HeaderWords + packet[PSXPacket_NumBytes] / sizeof(Uint32);
     if (packet[PSXPacket_Type] == PSXPacket_End)
         printf("Terminator packet seems OK\n");
     else

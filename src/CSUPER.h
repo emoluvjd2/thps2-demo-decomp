@@ -29,54 +29,54 @@ struct CSuper : CBody {
     /** One frame in the 16.16 animation clock. */
     enum { AnimationFrameUnit = 1 << 16 };
 
-    u32 mExtraFlags;
-    u16 *mpCalculationOrder;
+    Uint32 mExtraFlags;
+    Uint16 *mpCalculationOrder;
     SMatrix *mpDecompressedFrame;
-    u16 mRoot;
-    u8 mDecompressedAnim;
-    s8 mDecompressedFrame;
-    s16 mFrame;
-    u16 mAnim;
-    u8 mAnimMode;
-    s16 mPingPongStart;
-    s16 mPingPongEnd;
-    s16 mPingPongFrame;
+    Uint16 mRoot;
+    Uint8 mDecompressedAnim;
+    Sint8 mDecompressedFrame;
+    Sint16 mFrame;
+    Uint16 mAnim;
+    Uint8 mAnimMode;
+    Sint16 mPingPongStart;
+    Sint16 mPingPongEnd;
+    Sint16 mPingPongFrame;
     /** Playback direction: -1, 0 or 1. */
-    s8 mAnimDir;
+    Sint8 mAnimDir;
     /** Frame at which the bounded animation stops or reverses. */
-    s8 mTargetFrame;
+    Sint8 mTargetFrame;
     /** Second target frame, or -1 when the animation does not reverse. */
-    s8 mTargetFrame2;
-    u16 mFrameFrac;
-    u8 mNumFrames;
-    u8 mAnimFinished;
-    s32 mAnimSpeed;
-    s16 mOldFrame;
-    s16 mNewFrame;
-    u8 mOldAnim;
-    s8 mOldAnimDir;
-    s16 mStartFrame;
-    u8 mShadowLights;
+    Sint8 mTargetFrame2;
+    Uint16 mFrameFrac;
+    Uint8 mNumFrames;
+    Uint8 mAnimFinished;
+    Sint32 mAnimSpeed;
+    Sint16 mOldFrame;
+    Sint16 mNewFrame;
+    Uint8 mOldAnim;
+    Sint8 mOldAnimDir;
+    Sint16 mStartFrame;
+    Uint8 mShadowLights;
     struct SVECTOR *mpShadowSource;
     struct CVECTOR *mpShadowRGB;
     struct MATRIX mTransform;
     SMatrix *mpPoseBuffer;
     SJoint *mpJoints;
     SLink *mpLinks;
-    s16 *mpHierarchy;
-    u32 mSubObjectDisplayMask;
-    u32 mUseAnimOrder;
-    u8 mAnimOrder[19];
+    Sint16 *mpHierarchy;
+    Uint32 mSubObjectDisplayMask;
+    Uint32 mUseAnimOrder;
+    Uint8 mAnimOrder[19];
     /** Initialize the body base and animation defaults. */
     CSuper();
     /** Release the animation buffers. */
     virtual ~CSuper();
     /** Start a bounded animation sequence. */
-    void RunAnim(s32 anim, s32 from, s32 to, s32 to2);
+    void RunAnim(Sint32 anim, Sint32 from, Sint32 to, Sint32 to2);
     /** Start a looping animation in the requested playback direction. */
-    void CycleAnim(s32 animation, s8 direction);
+    void CycleAnim(Sint32 animation, Sint8 direction);
     /** Set the animation step in 16.16 frames per tick. */
-    void SetAnimSpeed(s32 speed) { mAnimSpeed = speed; }
+    void SetAnimSpeed(Sint32 speed) { mAnimSpeed = speed; }
     /** Save the frame reached before running the body's AI. */
     void SaveNewFrame() { mNewFrame = mFrame; }
     /** Remember the animation state left by the AI for the next update. */
@@ -88,10 +88,10 @@ struct CSuper : CBody {
     /** Advance the active animation by one scaled frame step. */
     void UpdateFrame();
     /** Assign one model hierarchy slot to an animation hierarchy slot. */
-    void SetAnimOrder(u8 modelId, u8 animOrder);
+    void SetAnimOrder(Uint8 modelId, Uint8 animOrder);
     /** Build the animation-order table by matching hierarchy names. */
-    void CalculateAnimOrder(char **animHierarchy, s32 animPartCount,
-                            char **modelHierarchy, s32 modelPartCount);
+    void CalculateAnimOrder(char **animHierarchy, Sint32 animPartCount,
+                            char **modelHierarchy, Sint32 modelPartCount);
 };
 
 #endif // THPS2_CSUPER_H

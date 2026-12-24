@@ -35,17 +35,17 @@
  * @param needsAllocation Allocate a new buffer on the first upload.
  */
 static inline void copyImageSlice(
-    u16 *src, Slice *slice, s32 slicew, s32 sliceh,
-    s32 sourceW, bool needsAllocation) {
-    u16 *in = src;
-    u16 *out;
+    Uint16 *src, Slice *slice, Sint32 slicew, Sint32 sliceh,
+    Sint32 sourceW, bool needsAllocation) {
+    Uint16 *in = src;
+    Uint16 *out;
     if (needsAllocation) {
-        slice->data = (u16 *)Mem_New(
-            slicew * sliceh * sizeof(u16), 1, 1);
+        slice->data = (Uint16 *)Mem_New(
+            slicew * sliceh * sizeof(Uint16), 1, 1);
     }
     out = slice->data;
-    for (s32 j = 0; j < sliceh; j++) {
-        for (s32 i = 0; i < slicew; i++) {
+    for (Sint32 j = 0; j < sliceh; j++) {
+        for (Sint32 i = 0; i < slicew; i++) {
             *out++ = *in++;
         }
         in += sourceW - slicew;
@@ -64,7 +64,7 @@ static inline void copyImageSlice(
  * @param w  Width in pixels.
  * @param h  Height in pixels.
  */
-void SetClippingBox2(s32 x, s32 y, s32 w, s32 h) {
+void SetClippingBox2(Sint32 x, Sint32 y, Sint32 w, Sint32 h) {
     SDoubleBuffer *buffer = pDoubleBuffer;
     RECT r;
     DR_AREA *pClip = (DR_AREA *)pPoly;
@@ -76,7 +76,7 @@ void SetClippingBox2(s32 x, s32 y, s32 w, s32 h) {
     SetDrawArea(pClip, &r);
     SDoubleBuffer *buffer2 = pDoubleBuffer;
     addPrim(buffer2->PanelOT, pClip);
-    pPoly = (u32 *)(pClip + 1);
+    pPoly = (Uint32 *)(pClip + 1);
 }
 
 /**
@@ -86,8 +86,8 @@ void SetClippingBox2(s32 x, s32 y, s32 w, s32 h) {
  * @param x  VRAM X coordinate of the CLUT.
  * @param y  VRAM Y coordinate of the CLUT.
  */
-void MakeTransparentClut2(s32 x, s32 y) {
-    u16 *buf = (u16 *)Mem_New(Bmp8PaletteSize * sizeof(u16), 1, 1);
+void MakeTransparentClut2(Sint32 x, Sint32 y) {
+    Uint16 *buf = (Uint16 *)Mem_New(Bmp8PaletteSize * sizeof(Uint16), 1, 1);
     RECT temp;
     temp.x = x;
     temp.y = y;
@@ -95,9 +95,9 @@ void MakeTransparentClut2(s32 x, s32 y) {
     temp.h = 1;
     StoreImage(&temp, (unsigned long *)buf);
     DrawSync(0);
-    u16 *buf2 = buf;
-    for (s32 i = 0; i < Bmp8PaletteSize; i++, buf2++) {
-        u16 val = *buf2;
+    Uint16 *buf2 = buf;
+    for (Sint32 i = 0; i < Bmp8PaletteSize; i++, buf2++) {
+        Uint16 val = *buf2;
         if (val != 0) {
             *buf2 = val | 0x8000;
         }
@@ -122,22 +122,22 @@ void MakeTransparentClut2(s32 x, s32 y) {
  * @param clut  Receives the uploaded palette's CLUT identifier.
  * @return 1 after the palette and pixel data have been decoded.
  */
-s32 Load8BitBMP_2(
-    char *pData, char **data, s32 *ww, s32 *hh, u16 *clut) {
-    u16 colorTab[Bmp8PaletteSize];
-    s32 clutx;
-    s32 cluty;
-    s32 w;
-    s32 h;
-    s32 colors;
-    s32 transparent_color;
+Sint32 Load8BitBMP_2(
+    char *pData, char **data, Sint32 *ww, Sint32 *hh, Uint16 *clut) {
+    Uint16 colorTab[Bmp8PaletteSize];
+    Sint32 clutx;
+    Sint32 cluty;
+    Sint32 w;
+    Sint32 h;
+    Sint32 colors;
+    Sint32 transparent_color;
     char *pColor;
     RECT r;
-    s32 pad;
+    Sint32 pad;
     char *in;
     char *out;
 
-    const u16 *header = (const u16 *)pData;
+    const Uint16 *header = (const Uint16 *)pData;
     *data = 0;
     w = header[Bmp8WidthWord];
     colors = header[Bmp8ColorCountWord];
@@ -146,15 +146,15 @@ s32 Load8BitBMP_2(
         colors = Bmp8PaletteSize;
     }
     pColor = pData + Bmp8PaletteOffset;
-    s32 i = 0;
+    Sint32 i = 0;
     transparent_color = 0;
     if (colors != 0) {
-        u16 opaqueBlack = 0x8000;
-        u16 *pal = colorTab;
+        Uint16 opaqueBlack = 0x8000;
+        Uint16 *pal = colorTab;
         do {
-            u16 b = pColor[0];
-            u16 g = pColor[1];
-            u16 r = pColor[2];
+            Uint16 b = pColor[0];
+            Uint16 g = pColor[1];
+            Uint16 r = pColor[2];
             if (b >= 248 && g == 0 && r >= 248) {
                 transparent_color = i;
                 *pal = 0;
@@ -191,11 +191,11 @@ s32 Load8BitBMP_2(
     *data = (char *)Mem_New(w * h, 1, 1);
     in = pData + (colors * Bmp8PaletteEntryBytes + Bmp8PaletteOffset);
     out = *data + (h - 1) * w;
-    for (s32 j = 0; j < h; j++, out -= w * 2) {
-        for (s32 i = 0; i < w - pad; i++) {
+    for (Sint32 j = 0; j < h; j++, out -= w * 2) {
+        for (Sint32 i = 0; i < w - pad; i++) {
             *out++ = *in++;
         }
-        for (s32 i = 0; i < pad; i++) {
+        for (Sint32 i = 0; i < pad; i++) {
             *out++ = transparent_color;
             in++;
         }
@@ -218,9 +218,9 @@ s32 Load8BitBMP_2(
  * @param clut  Receives the uploaded palette's CLUT identifier.
  * @return 1 on success, or 0 if the file cannot be opened or buffered.
  */
-s32 Load8BitBMP_(
-    char *file, char **data, s32 *ww, s32 *hh, u16 *clut) {
-    s32 size = FileIO_Open(file);
+Sint32 Load8BitBMP_(
+    char *file, char **data, Sint32 *ww, Sint32 *hh, Uint16 *clut) {
+    Sint32 size = FileIO_Open(file);
     if (size <= 0) {
         printf("\nFile %s not found", file);
         return 0;
@@ -274,9 +274,9 @@ SlicedImage2::SlicedImage2() {
  * @param clut          CLUT identifier used when drawing the slices.
  */
 SlicedImage2::SlicedImage2(
-    void *pData, s32 width, s32 height,
-    s32 slice_width, s32 slice_height, u8 bpp,
-    u16 clut) {
+    void *pData, Sint32 width, Sint32 height,
+    Sint32 slice_width, Sint32 slice_height, Uint8 bpp,
+    Uint16 clut) {
     InMemory = 0;
     Packed = 0;
     SliceTab = 0;
@@ -317,9 +317,9 @@ SlicedImage2::~SlicedImage2() {
  * @param clut          CLUT identifier used when drawing the slices.
  */
 void SlicedImage2::newSlicedImage2(
-    void *pData, s32 width, s32 height,
-    s32 slice_width, s32 slice_height, u8 bpp,
-    u16 clut) {
+    void *pData, Sint32 width, Sint32 height,
+    Sint32 slice_width, Sint32 slice_height, Uint8 bpp,
+    Uint16 clut) {
     W = width;
     H = height;
     SliceW = slice_width;
@@ -347,12 +347,12 @@ void SlicedImage2::newSlicedImage2(
  * @param data  Source pixel words, W words per row.
  */
 void SlicedImage2::setData(void *data) {
-    s32 remX;
-    s32 remY;
-    u16 *line_start;
-    s32 j;
-    u16 *in;
-    s32 i;
+    Sint32 remX;
+    Sint32 remY;
+    Uint16 *line_start;
+    Sint32 j;
+    Uint16 *in;
+    Sint32 i;
 
     remX = W % SliceW;
     if (remX == 0) {
@@ -370,10 +370,10 @@ void SlicedImage2::setData(void *data) {
             SliceCountX * sizeof(Slice) * SliceCountY, 1, 1);
     }
 
-    line_start = (u16 *)data;
+    line_start = (Uint16 *)data;
     for (j = 0; j < SliceCountY - 1; j++) {
-        u16 *in = line_start;
-        s32 i;
+        Uint16 *in = line_start;
+        Sint32 i;
         for (i = 0; i < SliceCountX - 1; i++) {
             copyImageSlice(in, &SliceTab[j * SliceCountX + i],
                            SliceW, SliceH, W, !InMemory);
@@ -403,7 +403,7 @@ void SlicedImage2::setData(void *data) {
  * Free every slice's pixel buffer and mark the image as not in memory.
  */
 void SlicedImage2::removeFromMemory() {
-    for (s32 i = 0; i < SliceCountX * SliceCountY; i++) {
+    for (Sint32 i = 0; i < SliceCountX * SliceCountY; i++) {
         Mem_Delete(SliceTab[i].data);
     }
     InMemory = 0;
@@ -417,18 +417,18 @@ void SlicedImage2::removeFromMemory() {
  * and restored afterwards.
  */
 void SlicedImage2::pack() {
-    s32 totalTiles = SliceCountX * SliceCountY;
-    s32 temp1 = Pack_NoBottom;
-    s32 temp2 = Pack_NoRight;
+    Sint32 totalTiles = SliceCountX * SliceCountY;
+    Sint32 temp1 = Pack_NoBottom;
+    Sint32 temp2 = Pack_NoRight;
     Pack_NoBottom = 1;
     Pack_NoRight = 1;
-    for (s32 i = 0; i < SliceCountX * SliceCountY; i++) {
-        s32 tileW = SliceTab[i].w;
-        s32 tileH = SliceTab[i].h;
-        s32 shift = BppShift;
-        s32 packW = 16 >> shift;
-        s32 shiftedW = tileW << shift;
-        s32 x, y;
+    for (Sint32 i = 0; i < SliceCountX * SliceCountY; i++) {
+        Sint32 tileW = SliceTab[i].w;
+        Sint32 tileH = SliceTab[i].h;
+        Sint32 shift = BppShift;
+        Sint32 packW = 16 >> shift;
+        Sint32 shiftedW = tileW << shift;
+        Sint32 x, y;
         Pack_Pack(
             0, shiftedW, tileH, &x, &y, packW, 0, 0);
         SliceTab[i].x = x;
@@ -445,8 +445,8 @@ void SlicedImage2::pack() {
  */
 void SlicedImage2::repack() {
     RECT r;
-    for (s32 j = 0; j < SliceCountY; j++) {
-        for (s32 i = 0; i < SliceCountX; i++) {
+    for (Sint32 j = 0; j < SliceCountY; j++) {
+        for (Sint32 i = 0; i < SliceCountX; i++) {
             r.w = SliceTab[j * SliceCountX + i].w;
             r.h = SliceTab[j * SliceCountX + i].h;
             r.x = SliceTab[j * SliceCountX + i].x;
@@ -461,7 +461,7 @@ void SlicedImage2::repack() {
  * Release every slice's VRAM rectangle and mark the image as not packed.
  */
 void SlicedImage2::unpack() {
-    for (s32 i = 0; i < SliceCountX * SliceCountY; i++) {
+    for (Sint32 i = 0; i < SliceCountX * SliceCountY; i++) {
         Pack_Unpack(
             SliceTab[i].x, SliceTab[i].y);
     }
@@ -482,15 +482,15 @@ void SlicedImage2::unpack() {
  * @param drawFirst Draw at the last entry of the first viewport when set.
  *                  Otherwise use the panel ordering table.
  */
-void SlicedImage2::draw(s32 x, s32 y, s32 drawFirst) {
+void SlicedImage2::draw(Sint32 x, Sint32 y, Sint32 drawFirst) {
     POLY_FT4 *apoly;
-    u32 *pOT;
-    s32 just_x;
-    s32 just_y;
-    s32 dx;
-    s32 dy;
-    s32 index;
-    s32 yt;
+    Uint32 *pOT;
+    Sint32 just_x;
+    Sint32 just_y;
+    Sint32 dx;
+    Sint32 dy;
+    Sint32 index;
+    Sint32 yt;
 
     if (Packed == 0) {
         return;
@@ -529,9 +529,9 @@ void SlicedImage2::draw(s32 x, s32 y, s32 drawFirst) {
         printf("weird BppShift %d\n", BppShift);
     }
 
-    for (s32 j = 0; j < SliceCountY; j++) {
-        s32 xt = x - just_x;
-        for (s32 i = 0; i < SliceCountX; i++) {
+    for (Sint32 j = 0; j < SliceCountY; j++) {
+        Sint32 xt = x - just_x;
+        for (Sint32 i = 0; i < SliceCountX; i++) {
             if (SliceW < SliceTab[index].w) {
                 printf("weird slice width\n");
             }
@@ -541,7 +541,7 @@ void SlicedImage2::draw(s32 x, s32 y, s32 drawFirst) {
             if (SliceTab[index].x < 512 || SliceTab[index].x > 1023) {
                 printf("weird slice x loc\n");
             }
-            if ((u16)SliceTab[index].y >= 512) {
+            if ((Uint16)SliceTab[index].y >= 512) {
                 printf("weird slice y loc\n");
             }
 
@@ -598,11 +598,11 @@ void SlicedImage2::draw(s32 x, s32 y, s32 drawFirst) {
  * @param slice_h Maximum height of one VRAM slice.
  */
 Sprite2::Sprite2(
-    char *filename, s32 pack, s32 slice_w, s32 slice_h) {
-    u16 clut;
+    char *filename, Sint32 pack, Sint32 slice_w, Sint32 slice_h) {
+    Uint16 clut;
     char *pixel_data_buf;
-    s32 w;
-    s32 h;
+    Sint32 w;
+    Sint32 h;
     Load8BitBMP_(filename, &pixel_data_buf, &w, &h, &clut);
     newSlicedImage2(
         pixel_data_buf, w, h, slice_w, slice_h, 8, clut);
@@ -610,9 +610,9 @@ Sprite2::Sprite2(
     if (pack != 0) {
         this->pack();
     }
-    s32 slot = Get256SlotNumber(clut);
-    s32 palY = Pal256Y;
-    s32 palX = Pal256X;
+    Sint32 slot = Get256SlotNumber(clut);
+    Sint32 palY = Pal256Y;
+    Sint32 palX = Pal256X;
     MakeTransparentClut2(palX, palY + slot);
 }
 
@@ -626,11 +626,11 @@ Sprite2::Sprite2(
  * @param slice_h Maximum height of one VRAM slice.
  */
 Sprite2::Sprite2(
-    u8 *buffer, s32 pack, s32 slice_w, s32 slice_h) {
-    u16 clut;
+    Uint8 *buffer, Sint32 pack, Sint32 slice_w, Sint32 slice_h) {
+    Uint16 clut;
     char *pixel_data_buf;
-    s32 w;
-    s32 h;
+    Sint32 w;
+    Sint32 h;
     Load8BitBMP_2((char *)buffer, &pixel_data_buf, &w, &h, &clut);
     newSlicedImage2(
         pixel_data_buf, w, h, slice_w, slice_h, 8, clut);
@@ -638,9 +638,9 @@ Sprite2::Sprite2(
     if (pack != 0) {
         this->pack();
     }
-    s32 slot = Get256SlotNumber(clut);
-    s32 palY = Pal256Y;
-    s32 palX = Pal256X;
+    Sint32 slot = Get256SlotNumber(clut);
+    Sint32 palY = Pal256Y;
+    Sint32 palX = Pal256X;
     MakeTransparentClut2(palX, palY + slot);
 }
 
@@ -664,9 +664,9 @@ Sprite2::~Sprite2() {
  */
 void Sprite2::setData(void *data) {
     char *pixel_data_buf;
-    u16 clut;
-    s32 w;
-    s32 h;
+    Uint16 clut;
+    Sint32 w;
+    Sint32 h;
     Load8BitBMP_2((char *)data, &pixel_data_buf, &w, &h, &clut);
     if (BppShift == 1) {
         Free256Slot(Clut);
@@ -681,7 +681,7 @@ void Sprite2::setData(void *data) {
  *
  * @return Scaled screen width in pixels.
  */
-s32 SlicedImage2::screenWidth() {
+Sint32 SlicedImage2::screenWidth() {
     return ((W << BppShift) * Scale) >> 12;
 }
 
@@ -690,7 +690,7 @@ s32 SlicedImage2::screenWidth() {
  *
  * @return Scaled screen height in pixels.
  */
-s32 SlicedImage2::screenHeight() {
+Sint32 SlicedImage2::screenHeight() {
     return (H * Scale) >> 12;
 }
 
@@ -704,7 +704,7 @@ s32 SlicedImage2::screenHeight() {
  * @param slice_h Maximum height of one VRAM slice.
  */
 RotateSprite::RotateSprite(
-    char *filename, s32 pack, s32 slice_w, s32 slice_h)
+    char *filename, Sint32 pack, Sint32 slice_w, Sint32 slice_h)
     : Sprite2(filename, pack, slice_w, slice_h) {
     AspectType = 1;
 }
@@ -719,23 +719,23 @@ RotateSprite::RotateSprite(
  * @param y  Screen Y of the sprite's justification point.
  * @param rot  Twelve-bit rotation-table angle; values wrap every 4096 units.
  */
-void RotateSprite::draw(s32 x, s32 y, s32 rot) {
+void RotateSprite::draw(Sint32 x, Sint32 y, Sint32 rot) {
     POLY_FT4 *apoly;
-    u32 *pOT;
-    s32 dux[2];
-    s32 duy[2];
-    s32 dvx[2];
-    s32 dvy[2];
-    s32 aspect;
-    s32 just_ux;
-    s32 just_uy;
-    s32 just_vx;
-    s32 just_vy;
-    s32 just_u;
-    s32 just_v;
-    s32 xbig1;
-    s32 ybig1;
-    s32 slice_type_y;
+    Uint32 *pOT;
+    Sint32 dux[2];
+    Sint32 duy[2];
+    Sint32 dvx[2];
+    Sint32 dvy[2];
+    Sint32 aspect;
+    Sint32 just_ux;
+    Sint32 just_uy;
+    Sint32 just_vx;
+    Sint32 just_vy;
+    Sint32 just_u;
+    Sint32 just_v;
+    Sint32 xbig1;
+    Sint32 ybig1;
+    Sint32 slice_type_y;
 
     if (Packed == 0) {
         return;
@@ -753,7 +753,7 @@ void RotateSprite::draw(s32 x, s32 y, s32 rot) {
     }
 
     {
-        s32 i;
+        Sint32 i;
         for (i = 0; i < 2; i++) {
             dux[i] = IMAGE_COS(rot);
             duy[i] = (-IMAGE_SIN(rot) * aspect) >> 12;
@@ -790,15 +790,15 @@ void RotateSprite::draw(s32 x, s32 y, s32 rot) {
     }
 
     {
-        s32 j;
-        s32 entry;
-        s32 rowLimit;
-        s32 colLimit;
-        u16 sliceCount;
+        Sint32 j;
+        Sint32 entry;
+        Sint32 rowLimit;
+        Sint32 colLimit;
+        Uint16 sliceCount;
         // Signed and unsigned views of the same 16-bit slice count.
         union {
-            s16 signedCount;
-            u16 unsignedCount;
+            Sint16 signedCount;
+            Uint16 unsignedCount;
         } nextCountBits;
 
         just_ux *= just_u;
@@ -814,15 +814,15 @@ void RotateSprite::draw(s32 x, s32 y, s32 rot) {
         if (SliceCountY > 0) {
             entry = 0;
             do {
-                s32 xbig2;
-                s32 ybig2;
-                s32 slice_type_x;
-                if (j == (s16)sliceCount - 1) {
+                Sint32 xbig2;
+                Sint32 ybig2;
+                Sint32 slice_type_x;
+                if (j == (Sint16)sliceCount - 1) {
                     slice_type_y = 1;
                 }
 
                 {
-                    s32 i;
+                    Sint32 i;
                     xbig2 = xbig1;
                     ybig2 = ybig1;
                     slice_type_x = 0;
@@ -830,9 +830,9 @@ void RotateSprite::draw(s32 x, s32 y, s32 rot) {
                     // sliceCount holds the column count here and the row
                     // count after each row.
                     sliceCount = SliceCountX;
-                    if ((s16)sliceCount > 0) {
+                    if ((Sint16)sliceCount > 0) {
                         do {
-                            if (i == (s16)sliceCount - 1) {
+                            if (i == (Sint16)sliceCount - 1) {
                                 slice_type_x = 1;
                             }
 

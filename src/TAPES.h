@@ -8,7 +8,7 @@ struct CTape;
 
 /** Create a tape pickup that moves between two camera-relative positions. */
 CTape *Tape_Create(
-    s32 x, s32 y, s32 z, s32 Size,
-    s32 x2, s32 y2, s32 z2, s32 Size2);
+    Sint32 x, Sint32 y, Sint32 z, Sint32 Size,
+    Sint32 x2, Sint32 y2, Sint32 z2, Sint32 Size2);
 
 #endif // TAPES_INC_H

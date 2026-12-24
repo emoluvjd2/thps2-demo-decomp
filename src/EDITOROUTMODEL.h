@@ -9,9 +9,9 @@
 /** Visibility record paired with a source model face. */
 struct ModelFace2
 {
-    s32 area;
+    Sint32 area;
     bool alive;
-    s8 orientation;
+    Sint8 orientation;
     ModelFace *sourceFace;
     ModelFace2 *next;
 };
@@ -19,27 +19,27 @@ struct ModelFace2
 /** Generated model placed in the level-editor occupancy maps (128 bytes). */
 struct EditorOutModel : CClass {
     bool DeleteModelRequest;
-    u8 FaceRemovalRequest;
+    Uint8 FaceRemovalRequest;
     bool RestoreFacesRequest;
-    u8 RestoreFacesSide;
-    u16 Size;
-    u16 NumVertices;
-    u16 NumNormals;
-    u16 NumFaces;
-    u8 NumNeighbors;
-    u8 mFirstEasternNeighbor;
+    Uint8 RestoreFacesSide;
+    Uint16 Size;
+    Uint16 NumVertices;
+    Uint16 NumNormals;
+    Uint16 NumFaces;
+    Uint8 NumNeighbors;
+    Uint8 mFirstEasternNeighbor;
     EditorOutModel *Neighbors[16];
     ModelFace2 *Faces;
-    u8 XCell;
-    u8 YCell;
-    u8 ZCell;
-    u8 WCell;
-    u8 HCell;
-    u8 LCell;
-    s16 X;
-    s16 Y;
-    s16 Z;
-    u8 Rot;
+    Uint8 XCell;
+    Uint8 YCell;
+    Uint8 ZCell;
+    Uint8 WCell;
+    Uint8 HCell;
+    Uint8 LCell;
+    Sint16 X;
+    Sint16 Y;
+    Sint16 Z;
+    Uint8 Rot;
     EditorInModel *SourceModel;
     SModel *TargetModel;
     Item *TargetItem;
@@ -48,14 +48,14 @@ struct EditorOutModel : CClass {
     /** Shared output-face pool. */
     static ModelFace2 *FaceBuf;
     /** Next candidate entry in the output-face pool. */
-    static s32 CurrentFace;
-    static s32 DaMix;
-    static s32 LightIntensity;
-    static s32 FallOff;
+    static Sint32 CurrentFace;
+    static Sint32 DaMix;
+    static Sint32 LightIntensity;
+    static Sint32 FallOff;
     /** Light-intensity lookup shared by every generated model. */
-    static u8 *IntensityLookup;
+    static Uint8 *IntensityLookup;
     /** Colour-mix lookup shared by every generated model. */
-    static u8 *MixLookup;
+    static Uint8 *MixLookup;
     /** World-space positions of the editor's four model lights. */
     static Vector LightLoc[4];
     /** World-space directions of the editor's four model lights. */
@@ -68,21 +68,21 @@ struct EditorOutModel : CClass {
     /** Returns a free record from the output-face pool. */
     static ModelFace2 *NewFace(void);
     /** Constructs one generated model from its source model and editor id. */
-    EditorOutModel(EditorInModel *source, s32 id);
+    EditorOutModel(EditorInModel *source, Sint32 id);
     ~EditorOutModel();
     /** Restores every generated face to its live state. */
     void RestoreFaces(void);
     /** Removes faces hidden by one neighbor on the given side. */
-    void RemoveSomeHiddenFaces(EditorOutModel *neighbor, s32 orientation);
+    void RemoveSomeHiddenFaces(EditorOutModel *neighbor, Sint32 orientation);
     /** Removes hidden faces shared with neighboring generated models. */
     void RemoveAllHiddenFaces(void);
     /** Measures this model's serialized data. */
-    s32 SetModelDataSize(bool game_build);
+    Sint32 SetModelDataSize(bool game_build);
     /** Serializes this model's data into a PSX level image. */
-    s32 CreateModelData(char *pData, bool game_build);
+    Sint32 CreateModelData(char *pData, bool game_build);
     /** Restores or hides shared faces against one neighboring side. */
     void UnhideSharedFaces(
-        bool unhide, EditorOutModel *wire_model, u8 against);
+        bool unhide, EditorOutModel *wire_model, Uint8 against);
 };
 
 #endif // EDITOROUTMODEL_INC_H

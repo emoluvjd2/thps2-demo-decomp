@@ -34,7 +34,7 @@ enum ExpRippleConstant {
  * @param pFace Optional face to shatter when the whole model is not destructible.
  * @param Damage Damage applied to the item; ExpForceDamage forces a shatter.
  */
-void Exp_HitEnvItem(Item *pItem, u32 *pFace, s32 Damage)
+void Exp_HitEnvItem(Item *pItem, Uint32 *pFace, Sint32 Damage)
 {
     Item *pScan;
     SModel *pModel;
@@ -50,7 +50,7 @@ void Exp_HitEnvItem(Item *pItem, u32 *pFace, s32 Damage)
 
     if ((pModel->Flags & ExpModelDestructible) != 0)
     {
-        u8 Life;
+        Uint8 Life;
 
         // The life value is the high word of the model flags; SModel::Flags
         // is only 16 bits wide, so it is always zero.
@@ -78,12 +78,12 @@ void Exp_HitEnvItem(Item *pItem, u32 *pFace, s32 Damage)
  * @param GrowRate  Radius added on each update.
  */
 CFlatRipple::CFlatRipple(
-    const CVector &Pos, s32 MaxRadius,
-    u8 r, u8 g, u8 b,
-    s32 NumSegs, s32 GrowRate)
+    const CVector &Pos, Sint32 MaxRadius,
+    Uint8 r, Uint8 g, Uint8 b,
+    Sint32 NumSegs, Sint32 GrowRate)
     : CPolyLine(NumSegs)
 {
-    s32 i;
+    Sint32 i;
 
     mPos = Pos;
     mMaxRadius = MaxRadius;
@@ -123,15 +123,15 @@ void CFlatRipple::Move()
         Die();
     }
 
-    s32 intensity = ((mMaxRadius - mRadius) << 8) / mMaxRadius;
-    s32 a = mAngle;
+    Sint32 intensity = ((mMaxRadius - mRadius) << 8) / mMaxRadius;
+    Sint32 a = mAngle;
     const SSinCos *initialTrig = &SinCosTable[a & ExpAngleMask];
-    s32 angleStep = ExpFullTurn / mNumSegs;
+    Sint32 angleStep = ExpFullTurn / mNumSegs;
     mStart.vx =
         mPos.vx +
         (((mRadius * initialTrig->Cos) / ExpFullTurn) << 12);
 
-    s32 i = 0;
+    Sint32 i = 0;
     mStart.vz =
         mPos.vz +
         (((mRadius * initialTrig->Sin) / ExpFullTurn) << 12);

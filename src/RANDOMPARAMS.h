@@ -9,10 +9,10 @@
  * (RandB). Both terms evolve on every draw. The PS1 keeps the low 32 bits
  * of each product and sum and uses arithmetic right shifts.
  */
-static const s32 RandInitialMultiplier = 314159265;
-static const s32 RandInitialIncrement = 178453311;
-static const s32 RandIncrementStep = 0x10101010;
-static const s32 RandSampleBits = 16;
-static const s32 RandSampleMask = (1 << RandSampleBits) - 1;
+static const Sint32 RandInitialMultiplier = 314159265;
+static const Sint32 RandInitialIncrement = 178453311;
+static const Sint32 RandIncrementStep = 0x10101010;
+static const Sint32 RandSampleBits = 16;
+static const Sint32 RandSampleMask = (1 << RandSampleBits) - 1;
 
 #endif // RANDOMPARAMS_INC_H

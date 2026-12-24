@@ -8,6 +8,6 @@
  */
 
 /** Countdown used while demo playback is active. */
-extern s32 DemoTimer;
+extern Sint32 DemoTimer;
 
 #endif // DEMOTIMER_INC_H

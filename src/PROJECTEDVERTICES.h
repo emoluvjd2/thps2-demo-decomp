@@ -5,10 +5,10 @@
 
 /** Projected screen coordinate and clipping state. */
 struct SProjectedVertex {
-    s16 X;
-    s16 Y;
-    s16 z;
-    u16 Outcode;
+    Sint16 X;
+    Sint16 Y;
+    Sint16 z;
+    Uint16 Outcode;
 };
 
 /** First half of the workspace set up by M3dInit_InitAtStart. */

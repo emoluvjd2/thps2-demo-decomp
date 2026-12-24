@@ -14,10 +14,10 @@
 #include <STRINGS.H>
 
 /** Values of Spooler::mStatus and SpoolItem::type. */
-static const s32 SpoolerIdle = 0;
-static const s32 SpoolerActive = 1;
-static const s32 SpoolFile = 0;
-static const s32 SpoolPSX = 1;
+static const Sint32 SpoolerIdle = 0;
+static const Sint32 SpoolerActive = 1;
+static const Sint32 SpoolFile = 0;
+static const Sint32 SpoolPSX = 1;
 
 /** Globally active spooler instance. */
 Spooler *Spooler::SpoolMgr = 0;
@@ -51,11 +51,11 @@ void Spooler::Cleanup()
  * @param num Number of circular indices to emit.
  * @param first Index placed first in the output order.
  */
-void Spooler::OrderHelper(s32 *array, s32 num, s32 first)
+void Spooler::OrderHelper(Sint32 *array, Sint32 num, Sint32 first)
 {
-    s32 bottom = first;
-    s32 top = first + 1;
-    s32 n = 0;
+    Sint32 bottom = first;
+    Sint32 top = first + 1;
+    Sint32 n = 0;
     while (1)
     {
         if (top >= num)
@@ -83,7 +83,7 @@ Spooler::Spooler()
     mStatus = SpoolerIdle;
     SpoolerBlocksFileIO = false;
 
-    for (s32 i = 0; i < SpoolItemCount; i++)
+    for (Sint32 i = 0; i < SpoolItemCount; i++)
     {
         mItem[i].isAvailable = false;
         mItem[i].pData = 0;
@@ -119,7 +119,7 @@ void Spooler::Reset()
         mItem[mCurrentItem].isAvailable = true;
     }
 
-    for (s32 i = 0; i < SpoolItemCount; i++)
+    for (Sint32 i = 0; i < SpoolItemCount; i++)
         KillFile(i);
 
     mNumItems = 0;
@@ -138,11 +138,11 @@ void Spooler::Reset()
  * @param ignoreExt  Nonzero to force normal FileIO loading.
  * @return Queued slot index.
  */
-s32 Spooler::AddFile(char *filename, s32 ignoreExt)
+Sint32 Spooler::AddFile(char *filename, Sint32 ignoreExt)
 {
     sprintf(mItem[mNumItems].name, "%s", filename);
 
-    s32 n = 0;
+    Sint32 n = 0;
     while (filename[n] != '.')
         n++;
 
@@ -232,9 +232,9 @@ void Spooler::BeginSpoolingCurrentFile()
 
     default:
     {
-        s32 size = FileIO_Open(mItem[mCurrentItem].name);
+        Sint32 size = FileIO_Open(mItem[mCurrentItem].name);
         mItem[mCurrentItem].pData =
-            (u8 *)Mem_New(size, BigHeap, 1);
+            (Uint8 *)Mem_New(size, BigHeap, 1);
         FileIO_Load(mItem[mCurrentItem].pData);
         break;
     }
@@ -249,7 +249,7 @@ void Spooler::BeginSpoolingCurrentFile()
  * @param id Queue entry index returned by AddFile.
  * @return True once the entry is ready to consume.
  */
-bool Spooler::IsFileLoaded(s32 id)
+bool Spooler::IsFileLoaded(Sint32 id)
 {
     return mItem[id].isAvailable != 0;
 }
@@ -260,9 +260,9 @@ bool Spooler::IsFileLoaded(s32 id)
  * @param id Queue entry index returned by AddFile.
  * @return Loaded data pointer; the queue entry no longer owns it.
  */
-void *Spooler::GetFile(s32 id)
+void *Spooler::GetFile(Sint32 id)
 {
-    u8 *pData = mItem[id].pData;
+    Uint8 *pData = mItem[id].pData;
     mItem[id].pData = 0;
     mItem[id].isAvailable = false;
     return pData;
@@ -274,7 +274,7 @@ void *Spooler::GetFile(s32 id)
  *
  * @param slot Queue entry index returned by AddFile.
  */
-void Spooler::KillFile(s32 slot)
+void Spooler::KillFile(Sint32 slot)
 {
     if (mItem[slot].isAvailable)
     {

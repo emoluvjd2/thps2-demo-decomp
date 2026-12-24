@@ -8,9 +8,9 @@
  */
 
 /** X coordinate of the shared 256-colour palette allocation area. */
-extern s32 Pal256X;
+extern Sint32 Pal256X;
 
 /** Y coordinate of the shared 256-colour palette allocation area. */
-extern s32 Pal256Y;
+extern Sint32 Pal256Y;
 
 #endif // PAL256_INC_H

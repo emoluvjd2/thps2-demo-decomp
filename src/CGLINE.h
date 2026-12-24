@@ -7,8 +7,8 @@
 
 /** Two-colour world-space line state. */
 struct CGLine : CBit {
-    u32 mCodeBGR0;
-    u32 mPadBGR1;
+    Uint32 mCodeBGR0;
+    Uint32 mPadBGR1;
     CVector mStart;
     CVector mEnd;
 

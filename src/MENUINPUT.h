@@ -4,6 +4,6 @@
 #include "TYPES.h"
 
 /** Return the current front-end menu button action. */
-s32 Menu_GetPress(void);
+Sint32 Menu_GetPress(void);
 
 #endif // MENUINPUT_H

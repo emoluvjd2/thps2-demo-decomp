@@ -4,7 +4,7 @@
 #include "TYPES.h"
 
 /** Current PSX request in SpoolQ, defined by SPOOL.cpp. */
-extern s32 SpoolPos;
+extern Sint32 SpoolPos;
 
 /**
  * Spooler sets this flag while it owns the CD. XA playback checks it

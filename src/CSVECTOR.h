@@ -7,22 +7,22 @@ struct CFriction;
 
 /** Packed three-component short vector used for angles and directions. */
 struct CSVector {
-    s16 vx;
-    s16 vy;
-    s16 vz;
+    Sint16 vx;
+    Sint16 vy;
+    Sint16 vz;
 
 #ifdef __cplusplus
     /** Leave the components unset. */
     CSVector() {}
     /** Build a vector from three short components. */
-    CSVector(s16 x, s16 y, s16 z)
+    CSVector(Sint16 x, Sint16 y, Sint16 z)
     {
         vx = x;
         vy = y;
         vz = z;
     }
     /** Assign all three short-vector components. */
-    void Set(s16 x, s16 y, s16 z)
+    void Set(Sint16 x, Sint16 y, Sint16 z)
     {
         vx = x;
         vy = y;
@@ -35,7 +35,7 @@ struct CSVector {
     /** Add another vector component by component. */
     CSVector &operator+=(const CSVector &vector);
     /** Divide every component by an integer. */
-    CSVector &operator/=(const s32 &divisor);
+    CSVector &operator/=(const Sint32 &divisor);
     /** Reduce each component by itself shifted right by its friction shift. */
     CSVector &operator%=(const CFriction &friction);
 #endif

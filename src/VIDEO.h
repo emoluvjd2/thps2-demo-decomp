@@ -14,7 +14,7 @@ enum { VideoStreamWords = 32 };
 enum { VideoNoEndFrame = INT_MAX };
 
 /** Selects full-replay or highlight playback for the active replay. */
-extern s32 GVideoReplay;
+extern Sint32 GVideoReplay;
 
 /** Replay stream mode used by the recorder and playback engine. */
 enum EVideoMode
@@ -25,22 +25,22 @@ enum EVideoMode
 };
 
 /** Queue a replay play command for a non-looping sound started by SFX_PlayX. */
-void Video_SFXPlay(s32 sound, s16 volume, s32 pitchOffset);
+void Video_SFXPlay(Sint32 sound, Sint16 volume, Sint32 pitchOffset);
 
 /** Record one skater blood-splat event in the active replay stream. */
-void Video_BloodSplat(CBruce *skater, s32 bodyPart, s32 maxBloodBits);
+void Video_BloodSplat(CBruce *skater, Sint32 bodyPart, Sint32 maxBloodBits);
 
 /** Mark the start of one replay highlight window. */
 void Video_HighlightStart(CBruce *skater);
 
 /** Close the active replay highlight window with its score. */
-void Video_HighlightEnd(CBruce *skater, s32 score);
+void Video_HighlightEnd(CBruce *skater, Sint32 score);
 
 /** Sort and merge the recorded highlight windows. */
 void Video_SortAndMerge(void);
 
 /** Copy replay metadata into one serialized video header. */
-void Video_SetHeader(SVideoHead *Head, s32 SkaterNum);
+void Video_SetHeader(SVideoHead *Head, Sint32 SkaterNum);
 
 /** Initialize replay storage that persists across level restarts. */
 void Video_InitOnce(void);
@@ -56,7 +56,7 @@ void Video_Cleanup(void);
 
 /** Start recording or playing one skater replay stream. */
 void Video_Start(CBruce *pSkater, EVideoMode VMode,
-                 s32 StartFrame, s32 EndFrame);
+                 Sint32 StartFrame, Sint32 EndFrame);
 
 /** Stop the active replay stream for one skater. */
 void Video_Stop(CBruce *skater);
@@ -72,21 +72,21 @@ void Video_HandleStepping(void);
 
 /** One recorded highlight window inside a replay stream. */
 struct SHighlight {
-    s16 FromFrame;
-    s16 ToFrame;
-    s32 Score;
+    Sint16 FromFrame;
+    Sint16 ToFrame;
+    Sint32 Score;
 };
 
 /** Serialized replay header stored after the memory-card sector prefix. */
 struct SVideoHead {
     unsigned long NumFrames;
     struct SHighlight Highlights[5];
-    s16 NumSkaters;
-    s16 Skater;
-    s16 Skater2;
-    s16 Level;
-    s16 GGame;
-    s16 Checksum;
+    Sint16 NumSkaters;
+    Sint16 Skater;
+    Sint16 Skater2;
+    Sint16 Level;
+    Sint16 GGame;
+    Sint16 Checksum;
     char VideoFlags;
     char Padding[7];
 };

@@ -33,13 +33,13 @@ enum {
  * Return the item checksum following a trick object's links. The trigger
  * stream aligns the checksum to a whole word even for an odd link count.
  */
-static inline u32 Trig_TrickObjectChecksum(const u16 *node)
+static inline Uint32 Trig_TrickObjectChecksum(const Uint16 *node)
 {
-    const u16 *payload = node;
+    const Uint16 *payload = node;
     payload += node[1] + NodeHeaderWords;
-    if ((u32)payload & (sizeof(u32) - 1))
+    if ((Uint32)payload & (sizeof(Uint32) - 1))
         payload++;
-    return *(const u32 *)payload;
+    return *(const Uint32 *)payload;
 }
 
 #endif // TRIGNODE_INC_H

@@ -8,7 +8,7 @@
 struct SpriteAnimationHeader {
     enum { NameSize = 8 };
     char Name[NameSize];
-    u32 NumFrames;
+    Uint32 NumFrames;
 };
 
 /** Recover the packet header from the first frame returned by Spool_FindAnim. */

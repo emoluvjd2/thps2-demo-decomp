@@ -29,7 +29,7 @@
 #include "SCAMERA.h"
 
 /** Credits scroll counters, both starting at 1. */
-s32 SCROLL_COUNT[2] = {1, 1};
+Sint32 SCROLL_COUNT[2] = {1, 1};
 
 /** Filename of the credits music stream. */
 static char CreditsMusicFilename[] = "music.txt";
@@ -45,7 +45,7 @@ static char CreditsFontFilename[] = "credits.fnt";
  * request by complementing it. The name is inferred from the THPS1 credits
  * loop, which reads this same sequence. Only the data survives in the demo.
  */
-static s32 CreditsMovieOrder[] = {
+static Sint32 CreditsMovieOrder[] = {
     -MovieNWA, -MovieZebra, -MovieSabbath, -MovieMCSerch, -MovieSocialD,
     -MovieNaughty, -MoviePistols, -MovieAnthrax, -MovieSurfers, -MoviePenny
 };
@@ -54,23 +54,23 @@ static s32 CreditsMovieOrder[] = {
 enum { CreditsSetup, CreditsUpdate, CreditsTeardown };
 
 /** Allocate, update or release the movie inset used on the music screen. */
-void CreditsVideo(s32 stage)
+void CreditsVideo(Sint32 stage)
 {
-    static s32 VideoX;
-    static s32 VideoY;
-    static s32 VideoState;
-    static s32 VideoCount;
-    static s32 WhichVideo;
+    static Sint32 VideoX;
+    static Sint32 VideoY;
+    static Sint32 VideoState;
+    static Sint32 VideoCount;
+    static Sint32 WhichVideo;
     static POLY_FT4 *apoly;
 
     enum { FadeIn, Playing, FadeOut };
-    const s32 movieCount = sizeof(CreditsMovieOrder) / sizeof(CreditsMovieOrder[0]);
-    const s32 width = 96;
-    const s32 height = 64;
-    const s32 pageX = 512;
-    const s32 directColor16 = 2;
-    const s32 fullBrightness = 128;
-    const s32 holdFrames = 500;
+    const Sint32 movieCount = sizeof(CreditsMovieOrder) / sizeof(CreditsMovieOrder[0]);
+    const Sint32 width = 96;
+    const Sint32 height = 64;
+    const Sint32 pageX = 512;
+    const Sint32 directColor16 = 2;
+    const Sint32 fullBrightness = 128;
+    const Sint32 holdFrames = 500;
 
     switch (stage) {
     case CreditsSetup:
@@ -154,22 +154,22 @@ SLight Skater_CreditLight = {
 };
 
 /** Projection factor for the credits skater. */
-static s32 Z_OVER_S = 945;
+static Sint32 Z_OVER_S = 945;
 
 /** Vertical projection factor for the credits skater. */
-static s32 Z_OVER_SY = 945;
+static Sint32 Z_OVER_SY = 945;
 
 /** Horizontal center of the projected credit skater. */
-static s32 SKATER_MID_POS = 0;
+static Sint32 SKATER_MID_POS = 0;
 
 /** Vertical position of the credits skater, computed at startup from Z_OVER_SY. */
-static s32 SKATER_Y_POS = Z_OVER_SY * 330;
+static Sint32 SKATER_Y_POS = Z_OVER_SY * 330;
 
 /**
  * Prepare the next credits skater. The first game's regular stance became
  * zero in the stance slot in March. The preview is 48 world units deep.
  */
-static CBruce *CreateCreditsSkater(s32 index)
+static CBruce *CreateCreditsSkater(Sint32 index)
 {
     CBruce *skater = new CBruce;
     skater->mSkaterType = index;
@@ -186,7 +186,7 @@ static CBruce *CreateCreditsSkater(s32 index)
 }
 
 /** Undo the active skater's model fixups before releasing its region. */
-static void ReleaseCreditsSkater(CBruce *skater, s32 index, s32 region)
+static void ReleaseCreditsSkater(CBruce *skater, Sint32 index, Sint32 region)
 {
     delete skater;
     ClearRegion(region, 1, 1);
@@ -200,16 +200,16 @@ static void ReleaseCreditsSkater(CBruce *skater, s32 index, s32 region)
  * ten skaters. March retains space for its roster, but no loop bound.
  * The first load is synchronous so the first update can create the actor.
  */
-void CreditsSkater(s32 stage, bool highResolution)
+void CreditsSkater(Sint32 stage, bool highResolution)
 {
-    static s32 Skater_region[SkaterStatsCount];
-    static s32 Skater;
-    static s32 NextSkater;
-    static s32 SkaterCount;
+    static Sint32 Skater_region[SkaterStatsCount];
+    static Sint32 Skater;
+    static Sint32 NextSkater;
+    static Sint32 SkaterCount;
     static SVECTOR RotAngle;
     static CBruce *pBruce;
     static SViewport *pViewport;
-    const s32 displayFrames = 500;
+    const Sint32 displayFrames = 500;
 
     switch (stage) {
     case CreditsSetup:
@@ -247,7 +247,7 @@ void CreditsSkater(s32 stage, bool highResolution)
 
         // M3d_BuildTransform reverses the second column for skater models.
         RotMatrixYXZ(&RotAngle, &pBruce->mRotationMatrix);
-        for (s32 row = 0; row < 3; ++row)
+        for (Sint32 row = 0; row < 3; ++row)
             pBruce->mRotationMatrix.m[row][1] = -pBruce->mRotationMatrix.m[row][1];
         M3d_BuildTransform(pBruce);
         pBruce->UpdateFrame();

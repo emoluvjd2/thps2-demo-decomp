@@ -13,43 +13,43 @@
 class CItem
 {
 public:
-    u16 mFlags;
-    u16 mInquiry;
+    Uint16 mFlags;
+    Uint16 mInquiry;
     CVector mPos;
     CSVector mAngles;
-    u16 mModel;
-    s8 mDummyFrame;
-    u8 mTintIndex;
-    u8 mDummyAnim;
-    u8 mRegion;
+    Uint16 mModel;
+    Sint8 mDummyFrame;
+    Uint8 mTintIndex;
+    Uint8 mDummyAnim;
+    Uint8 mRegion;
     CItem *mNextItem;
-    u32 mRGB;
+    Uint32 mRGB;
     CSVector mScale;
-    u32 mTRN;
+    Uint32 mTRN;
     CItem *mPreviousItem;
-    u32 mStoredRGB;
-    u8 mPredatorEffectType;
-    u8 mPredatorEffectFade;
-    u16 mType;
+    Uint32 mStoredRGB;
+    Uint8 mPredatorEffectType;
+    Uint8 mPredatorEffectFade;
+    Uint16 mType;
     SLight *mpLight;
-    u16 mFlashTimer;
-    s16 mFlash_dR;
-    s16 mFlash_dG;
-    s16 mFlash_dB;
+    Uint16 mFlashTimer;
+    Sint16 mFlash_dR;
+    Sint16 mFlash_dG;
+    Sint16 mFlash_dB;
 
     /** Initialize an empty gameplay item. */
     CItem();
     /** Destroy an item through its dynamic type. */
     virtual ~CItem();
     /** Start an RGB flash for the requested duration. */
-    void Flash(s32 frames, u8 r, u8 g,
-               u8 b);
+    void Flash(Sint32 frames, Uint8 r, Uint8 g,
+               Uint8 b);
     /** Advance or finish the active RGB flash. */
     void FlashUpdate();
     /** Resolve and store the model region for an item asset. */
     void InitItem(char *name);
     /** Allocate and zero-fill gameplay-item storage; null when exhausted. */
-    static void *operator new(u32 size) throw();
+    static void *operator new(Uint32 size) throw();
     /** Release gameplay-item storage. */
     static void operator delete(void *storage);
 };

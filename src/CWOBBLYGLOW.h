@@ -9,16 +9,16 @@ struct CVector;
 
 /** Glow whose radial sections oscillate independently over time. */
 struct CWobblyGlow : CGlow {
-    s32 mInc[8];
-    s32 mT[8];
-    s32 mAmplitude;
-    s32 mInnerRadius;
+    Sint32 mInc[8];
+    Sint32 mT[8];
+    Sint32 mAmplitude;
+    Sint32 mInnerRadius;
 
     /** Construct and seed an oscillating glow. */
     CWobblyGlow(
-        const CVector &Pos, s32 InnerRadius, s32 FringeRadius, s32 Amp,
-        u8 r0, u8 g0, u8 b0,
-        u8 r1, u8 g1, u8 b1);
+        const CVector &Pos, Sint32 InnerRadius, Sint32 FringeRadius, Sint32 Amp,
+        Uint8 r0, Uint8 g0, Uint8 b0,
+        Uint8 r1, Uint8 g1, Uint8 b1);
     /** Destroy the oscillating glow and its radial base. */
     ~CWobblyGlow() {}
     /** Advance every section's wobble phase and radius. */

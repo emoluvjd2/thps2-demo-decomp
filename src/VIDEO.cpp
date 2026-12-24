@@ -65,7 +65,7 @@ enum ESoundCmdType {
 
 struct SSoundCmd {
     ESoundCmdType SoundCmdType;
-    s32 SoundNum;
+    Sint32 SoundNum;
 };
 
 struct SControl;
@@ -80,7 +80,7 @@ static inline void Video_CollectBody(CBody *pBody) {
 }
 
 /** Return the absolute value of an integer. */
-static inline s32 Video_Abs(s32 value) {
+static inline Sint32 Video_Abs(Sint32 value) {
     return (value ^ (value >> 31)) - (value >> 31);
 }
 
@@ -107,7 +107,7 @@ enum {
     VideoAngleWrapBias = 0x4000,
 };
 
-s32 ReplaySoundLockout = 0;
+Sint32 ReplaySoundLockout = 0;
 
 /** Replay stream state for the first skater. */
 SVideoInfo GVInfo1;
@@ -116,55 +116,55 @@ SVideoInfo GVInfo1;
 SVideoInfo GVInfo2;
 
 /** Position-delta widths selected by the replay prefix code. */
-static s32 PosBits[7] = {3, 4, 5, 7, 8, 16, 20};
+static Sint32 PosBits[7] = {3, 4, 5, 7, 8, 16, 20};
 
 /** Euler-angle widths selected by the replay prefix code. */
-static s32 EulerBits[7] = {2, 4, 5, 6, 7, 9, 12};
+static Sint32 EulerBits[7] = {2, 4, 5, 6, 7, 9, 12};
 
 /** Board-flip widths selected by the replay prefix code. */
-static s32 FlipAngleBits[7] = {0, 6, 7, 8, 12, -1, -1};
+static Sint32 FlipAngleBits[7] = {0, 6, 7, 8, 12, -1, -1};
 
 /** Variable-length prefix values used by replay compression. */
-static s32 PrefixCode[7] = {0, 1, 3, 7, 15, 31, 63};
+static Sint32 PrefixCode[7] = {0, 1, 3, 7, 15, 31, 63};
 
 /** Bit lengths for each replay prefix value. */
-static s32 PrefixBits[7] = {1, 2, 3, 4, 5, 6, 6};
+static Sint32 PrefixBits[7] = {1, 2, 3, 4, 5, 6, 6};
 
 /** Ring buffer of sound commands embedded in a replay stream. */
 SSoundCmd SoundCmd[VideoSoundQueueCapacity] = {};
 
 /** Replay and highlight bookkeeping. */
-s32 GVideoReplay = 0;
-s32 HLStartCalled = 0;
-s32 FirstEntry;
-s32 LastEntry;
+Sint32 GVideoReplay = 0;
+Sint32 HLStartCalled = 0;
+Sint32 FirstEntry;
+Sint32 LastEntry;
 /** Width of a recorded skater hook index. */
-static const s32 ReplaySplatHookBits = 2;
-s32 Splat1;
-s32 Splat2;
-s32 TrickOb1;
-s32 TrickOb2;
-s32 HighlightStartFrame;
-s32 HighlightEndFrame;
-s32 HighlightStartY;
-s32 HighlightEndY;
+static const Sint32 ReplaySplatHookBits = 2;
+Sint32 Splat1;
+Sint32 Splat2;
+Sint32 TrickOb1;
+Sint32 TrickOb2;
+Sint32 HighlightStartFrame;
+Sint32 HighlightEndFrame;
+Sint32 HighlightStartY;
+Sint32 HighlightEndY;
 
 // Prototypes
 static long BitsRequired(long n);
-static void PutNBits(SVideoInfo *VInfo, long v, s32 n);
+static void PutNBits(SVideoInfo *VInfo, long v, Sint32 n);
 static void FlushBits(SVideoInfo *VInfo);
-static long GetNBitsUnsigned(SVideoInfo *VInfo, s32 n);
-static long GetNBitsSigned(SVideoInfo *VInfo, s32 n);
+static long GetNBitsUnsigned(SVideoInfo *VInfo, Sint32 n);
+static long GetNBitsSigned(SVideoInfo *VInfo, Sint32 n);
 static long GetBit(SVideoInfo *VInfo);
 void InitSoundCmdQueue(void);
-void QueueSoundCmd(ESoundCmdType SoundCmdType, s32 SoundNum);
-s32 HasSoundCmd(void);
-void DequeueSoundCmd(ESoundCmdType &SoundCmdType, s32 &SoundNum);
+void QueueSoundCmd(ESoundCmdType SoundCmdType, Sint32 SoundNum);
+Sint32 HasSoundCmd(void);
+void DequeueSoundCmd(ESoundCmdType &SoundCmdType, Sint32 &SoundNum);
 void InitBloodSplat(void);
 void InitTrickObs(void);
 void Matrix2Euler(MATRIX *m, SVECTOR *a);
 static void PutDataChunk(CBruce *pSkater);
-static void GetDataChunk(CBruce *pSkater, s32 NChunks);
+static void GetDataChunk(CBruce *pSkater, Sint32 NChunks);
 
 // Functions
 
@@ -200,19 +200,19 @@ static long BitsRequired(long n) {
  * @param v  Value whose low `n` bits are appended to the stream.
  * @param n  Number of bits to append.
  */
-static void PutNBits(SVideoInfo *VInfo, long v, s32 n) {
+static void PutNBits(SVideoInfo *VInfo, long v, Sint32 n) {
     if (n == 0) {
         return;
     }
 
-    s32 bitsLeft = VInfo->BitsLeft;
+    Sint32 bitsLeft = VInfo->BitsLeft;
     if (bitsLeft < n) {
-        s32 WordBits = VideoWordBits;
+        Sint32 WordBits = VideoWordBits;
         n -= bitsLeft;
-        s32 shift = WordBits - bitsLeft;
+        Sint32 shift = WordBits - bitsLeft;
         u_long shifted = v << shift;
         v >>= bitsLeft;
-        s32 bits = VInfo->Bits;
+        Sint32 bits = VInfo->Bits;
         u_long *pWord = VInfo->pStream;
         bits &= (1 << shift) - 1;
         bits |= shifted;
@@ -225,7 +225,7 @@ static void PutNBits(SVideoInfo *VInfo, long v, s32 n) {
         bitsLeft = WordBits;
     }
 
-    s32 shift2 = VideoWordBits - bitsLeft;
+    Sint32 shift2 = VideoWordBits - bitsLeft;
     VInfo->Bits &= (1 << shift2) - 1;
     VInfo->Bits |= v << shift2;
     VInfo->BitsLeft = bitsLeft - n;
@@ -265,13 +265,13 @@ static void FlushBits(SVideoInfo *VInfo) {
  * @param n  Number of bits to read.
  * @return The bits read, zero-extended.
  */
-static long GetNBitsUnsigned(SVideoInfo *VInfo, s32 n) {
+static long GetNBitsUnsigned(SVideoInfo *VInfo, Sint32 n) {
     unsigned long res;
     if (VInfo->BitsLeft == 0) {
         VInfo->Bits = *VInfo->pStream++;
         VInfo->BitsLeft = VideoWordBits;
     }
-    s32 bitsLeft = VInfo->BitsLeft;
+    Sint32 bitsLeft = VInfo->BitsLeft;
     if (bitsLeft >= n) {
         VInfo->BitsLeft = bitsLeft - n;
         res = VInfo->Bits & ((1 << n) - 1);
@@ -294,7 +294,7 @@ static long GetNBitsUnsigned(SVideoInfo *VInfo, s32 n) {
  * @param n  Width of the field in bits.
  * @return The field as a signed value.
  */
-static long GetNBitsSigned(SVideoInfo *VInfo, s32 n) {
+static long GetNBitsSigned(SVideoInfo *VInfo, Sint32 n) {
     long res = GetNBitsUnsigned(VInfo, n);
     if (res & (1 << (n - 1))) {
         res |= -(1 << n);
@@ -310,18 +310,18 @@ static long GetNBitsSigned(SVideoInfo *VInfo, s32 n) {
  * @return The bit read, 0 or 1.
  */
 static long GetBit(SVideoInfo *VInfo) {
-    s32 bitsLeft = VInfo->BitsLeft;
+    Sint32 bitsLeft = VInfo->BitsLeft;
     if (bitsLeft == 0) {
         u_long *pWord = VInfo->pStream;
-        s32 word = *pWord;
+        Sint32 word = *pWord;
         VInfo->pStream = pWord + 1;
         VInfo->BitsLeft = VideoWordBits;
         VInfo->Bits = word;
         bitsLeft = VideoWordBits;
     }
-    s32 word = VInfo->Bits;
+    Sint32 word = VInfo->Bits;
     VInfo->BitsLeft = bitsLeft - 1;
-    VInfo->Bits = (u32)word >> 1;
+    VInfo->Bits = (Uint32)word >> 1;
     return word & 1;
 }
 
@@ -342,7 +342,7 @@ void InitSoundCmdQueue(void) {
  * @param SoundCmdType  Replay sound operation to queue.
  * @param SoundNum  Sound identifier consumed by the queued operation.
  */
-void QueueSoundCmd(ESoundCmdType SoundCmdType, s32 SoundNum) {
+void QueueSoundCmd(ESoundCmdType SoundCmdType, Sint32 SoundNum) {
     SoundCmd[LastEntry].SoundCmdType = SoundCmdType;
     SoundCmd[LastEntry].SoundNum = SoundNum;
     LastEntry = (LastEntry + 1) % VideoSoundQueueCapacity;
@@ -353,7 +353,7 @@ void QueueSoundCmd(ESoundCmdType SoundCmdType, s32 SoundNum) {
  *
  * @return Nonzero when the queue is not empty.
  */
-s32 HasSoundCmd(void) {
+Sint32 HasSoundCmd(void) {
     return FirstEntry != LastEntry;
 }
 
@@ -364,7 +364,7 @@ s32 HasSoundCmd(void) {
  * @param SoundCmdType  Receives the oldest queued operation.
  * @param SoundNum  Receives the oldest queued sound identifier.
  */
-void DequeueSoundCmd(ESoundCmdType &SoundCmdType, s32 &SoundNum) {
+void DequeueSoundCmd(ESoundCmdType &SoundCmdType, Sint32 &SoundNum) {
     SoundCmdType = SoundCmd[FirstEntry].SoundCmdType;
     SoundNum = SoundCmd[FirstEntry].SoundNum;
     FirstEntry = (FirstEntry + 1) % VideoSoundQueueCapacity;
@@ -382,7 +382,7 @@ void DequeueSoundCmd(ESoundCmdType &SoundCmdType, s32 &SoundNum) {
  * @param Vol  Volume passed to SFX_PlayX; not recorded.
  * @param PitchOffset  Pitch offset passed to SFX_PlayX; not recorded.
  */
-void Video_SFXPlay(s32 Sound, s16 Vol, s32 PitchOffset) {
+void Video_SFXPlay(Sint32 Sound, Sint16 Vol, Sint32 PitchOffset) {
     if (GVInfo1.VideoMode == VIDEO_RECORD) {
         if (GamePaused == 0) {
             QueueSoundCmd(SFX_PLAY, Sound);
@@ -407,7 +407,7 @@ void InitBloodSplat(void) {
  * @param BodyPart Body-part index to record for the active player.
  * @param MaxBloodBits Particle count requested by the splat; not recorded.
  */
-void Video_BloodSplat(CBruce *pSkater, s32 BodyPart, s32 MaxBloodBits) {
+void Video_BloodSplat(CBruce *pSkater, Sint32 BodyPart, Sint32 MaxBloodBits) {
     if (GVInfo1.VideoMode == VIDEO_RECORD) {
         if (pSkater == MechList) {
             Splat1 = BodyPart;
@@ -458,11 +458,11 @@ void Video_HighlightStart(CBruce *pSkater) {
  * @param pSkater  Skater whose highlight table is updated.
  * @param Score  Trick score for the window; negative when the skater bailed.
  */
-void Video_HighlightEnd(CBruce *pSkater, s32 Score) {
+void Video_HighlightEnd(CBruce *pSkater, Sint32 Score) {
     SVideoInfo *VInfo;
-    s32 WasABail;
-    s32 i;
-    s32 j;
+    Sint32 WasABail;
+    Sint32 i;
+    Sint32 j;
 
     if (pSkater == MechList) {
         VInfo = &GVInfo1;
@@ -474,7 +474,7 @@ void Video_HighlightEnd(CBruce *pSkater, s32 Score) {
     HighlightEndFrame = VInfo->NumFrames;
     HighlightEndY = pSkater->mPos.vy;
 
-    WasABail = (u32)Score >> 31;
+    WasABail = (Uint32)Score >> 31;
     if (Score < 0) {
         Score = -Score;
     }
@@ -528,11 +528,11 @@ void Video_SortAndMerge(void) {
 
     // Phase 1: Extract entries ordered by earliest start frame
     {
-        s32 i;
+        Sint32 i;
         for (i = 0; i < VideoHighlightCount; i++) {
-            s32 BestFrom;
-            s32 BestIndex;
-            s32 j;
+            Sint32 BestFrom;
+            Sint32 BestIndex;
+            Sint32 j;
 
             TempHL[i] = NullHL;
             BestFrom = VideoNoEndFrame;
@@ -559,7 +559,7 @@ void Video_SortAndMerge(void) {
 
     // Phase 2: Merge overlapping/adjacent entries (backward)
     {
-        s32 i;
+        Sint32 i;
         for (i = VideoHighlightCount - 1; i > 0; i--) {
             if (TempHL[i].FromFrame <=
                     TempHL[i - 1].ToFrame + 15 &&
@@ -577,12 +577,12 @@ void Video_SortAndMerge(void) {
 
     // Phase 3: Write back compacted entries
     {
-        s32 i = 0;
+        Sint32 i = 0;
         SHighlight *Highlights = GVInfo1.Highlights;
         // Clear every entry of the table while copying the entries that have
         // a score to its front.
         SHighlight *pSource = TempHL;
-        s32 *pScore = &TempHL[0].Score;
+        Sint32 *pScore = &TempHL[0].Score;
         SHighlight *pClear = Highlights;
         SHighlight *pCompact = Highlights;
 
@@ -610,10 +610,10 @@ void Video_SortAndMerge(void) {
  * @param Head  Header to populate.
  * @param SkaterNum  Primary skater index for the recording.
  */
-void Video_SetHeader(SVideoHead *Head, s32 SkaterNum) {
+void Video_SetHeader(SVideoHead *Head, Sint32 SkaterNum) {
     SVideoInfo VInfo = SkaterNum != 0 ? GVInfo2 : GVInfo1;
 
-    s32 i = 0;
+    Sint32 i = 0;
     Head->NumFrames = VInfo.NumFrames;
 
     do {
@@ -621,7 +621,7 @@ void Video_SetHeader(SVideoHead *Head, s32 SkaterNum) {
         i++;
     } while (i < VideoHighlightCount);
 
-    u16 numPlayers = GNumberOfPlayers;
+    Uint16 numPlayers = GNumberOfPlayers;
     CBruce *pSkater = Video_GetBruce(MechList);
     Head->NumSkaters = numPlayers;
     CBruce *pSkater2 = Video_GetNextBruce(MechList);
@@ -641,8 +641,8 @@ void Video_SetHeader(SVideoHead *Head, s32 SkaterNum) {
         break;
     }
 
-    u16 level = GLevel;
-    u16 game = GGame;
+    Uint16 level = GLevel;
+    Uint16 game = GGame;
     Head->Checksum = 0;
     Head->Level = level;
     Head->GGame = game;
@@ -678,11 +678,11 @@ void Video_Init(void) {
  *
  * @param NumFrames  Number of recorded frames to simulate without replay audio.
  */
-void Video_SyncObs(s32 NumFrames) {
+void Video_SyncObs(Sint32 NumFrames) {
     CBruce *pSkater = Video_GetBruce(MechList);
     ReplaySoundLockout = 1;
     CBruce *pSkater2 = Video_GetNextBruce(MechList);
-    s32 i;
+    Sint32 i;
     for (i = 0; i < NumFrames; i++) {
         Ob_ClearInputFlags(BaddyList);
         Ob_ClearInputFlags(EnvironmentalObjectList);
@@ -707,8 +707,8 @@ void Video_SyncObsIfNeeded(void) {
             Video_SyncObs(GVInfo1.Highlights[0].FromFrame - 1);
         }
     } else {
-        s32 t1 = GVInfo1.Highlights[GVideoReplay - 1].FromFrame;
-        s32 t2 = GVInfo1.Highlights[GVideoReplay - 2].ToFrame;
+        Sint32 t1 = GVInfo1.Highlights[GVideoReplay - 1].FromFrame;
+        Sint32 t2 = GVInfo1.Highlights[GVideoReplay - 2].ToFrame;
         Video_SyncObs(t1 - t2 - 2);
     }
 }
@@ -729,7 +729,7 @@ void Video_Cleanup(void) {
  * @param StartFrame  First playback frame.
  * @param EndFrame  Last playback frame, or VideoNoEndFrame for the stored frame count.
  */
-void Video_Start(CBruce *pSkater, EVideoMode VMode, s32 StartFrame, s32 EndFrame) {
+void Video_Start(CBruce *pSkater, EVideoMode VMode, Sint32 StartFrame, Sint32 EndFrame) {
     SVideoInfo *VInfo;
     if (pSkater == MechList) {
         VInfo = &GVInfo1;
@@ -747,8 +747,8 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, s32 StartFrame, s32 EndFrame
     if (VMode == VIDEO_RECORD) {
         // Recording mode: init bit writer
         {
-            s32 i = 0;
-            s32 *pScore = &VInfo->Highlights[0].Score;
+            Sint32 i = 0;
+            Sint32 *pScore = &VInfo->Highlights[0].Score;
             VInfo->NumFrames = 0;
             VInfo->BitsLeft = 32;
             do {
@@ -762,7 +762,7 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, s32 StartFrame, s32 EndFrame
         {
             u_long *pWord = VInfo->pBlockStart;
             VInfo->ReplayHighlight = 0;
-            for (s32 i = 0; i < VideoStreamWords; i++, pWord++) {
+            for (Sint32 i = 0; i < VideoStreamWords; i++, pWord++) {
                 *pWord = 0;
             }
         }
@@ -783,7 +783,7 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, s32 StartFrame, s32 EndFrame
         VInfo->FramesLeft = EndFrame - StartFrame + 1;
     }
 
-    s32 xblanks = Xblanks;
+    Sint32 xblanks = Xblanks;
     VInfo->OldPos.vz = 0;
     VInfo->OldPos.vy = 0;
     VInfo->OldPos.vx = 0;
@@ -848,15 +848,15 @@ void Matrix2Euler(MATRIX *m, SVECTOR *a) {
     mm.m[2][1] = -mm.m[2][1];
 
     // ratan2(m[0][2], m[2][2]) for Y angle
-    s32 y = ratan2(mm.m[0][2], mm.m[2][2]) & VideoAngleMask;
+    Sint32 y = ratan2(mm.m[0][2], mm.m[2][2]) & VideoAngleMask;
     RotMatrixY(-y, &mm);
 
     // ratan2(-m[1][2], m[2][2]) for X angle
-    s32 x = ratan2(-mm.m[1][2], mm.m[2][2]) & VideoAngleMask;
+    Sint32 x = ratan2(-mm.m[1][2], mm.m[2][2]) & VideoAngleMask;
     RotMatrixY(-x, &mm);
 
     // ratan2(m[1][0], m[1][1]) for Z angle
-    s32 z = ratan2(mm.m[1][0], mm.m[1][1]);
+    Sint32 z = ratan2(mm.m[1][0], mm.m[1][1]);
 
     a->vy = y;
     z &= VideoAngleMask;
@@ -877,16 +877,16 @@ void Matrix2Euler(MATRIX *m, SVECTOR *a) {
  * @param pSkater  Skater to record.
  */
 static void PutDataChunk(CBruce *pSkater) {
-    s32 i;
-    s32 bx;
-    s32 by;
-    s32 bz;
-    s32 PredX;
-    s32 PredY;
-    s32 PredZ;
-    s32 DeltaX;
-    s32 DeltaY;
-    s32 DeltaZ;
+    Sint32 i;
+    Sint32 bx;
+    Sint32 by;
+    Sint32 bz;
+    Sint32 PredX;
+    Sint32 PredY;
+    Sint32 PredZ;
+    Sint32 DeltaX;
+    Sint32 DeltaY;
+    Sint32 DeltaZ;
     // Unused vector forms of the prediction and delta.
     CVector PredPos;
     CVector DeltaPos;
@@ -981,7 +981,7 @@ static void PutDataChunk(CBruce *pSkater) {
     VInfo->OldAnim = pSkater->mAnim;
 
     DeltaX = pSkater->mFrame - VInfo->OldFrame;
-    if ((u32)DeltaX < 4)
+    if ((Uint32)DeltaX < 4)
         PutNBits(VInfo, DeltaX << 1, 3);
     else
         PutNBits(VInfo, (pSkater->mFrame << 1) | 1, 9);
@@ -995,9 +995,9 @@ static void PutDataChunk(CBruce *pSkater) {
         VInfo->FlipAngleDelta = 0;
     } else {
         PutNBits(VInfo, 1, 1);
-        s32 Delta = pSkater->mFlipAngle -
+        Sint32 Delta = pSkater->mFlipAngle -
                     (VInfo->OldFlipAngle + VInfo->FlipAngleDelta);
-        s32 Bits = 0;
+        Sint32 Bits = 0;
         if (Delta != 0)
             Bits = BitsRequired(Delta);
 
@@ -1024,7 +1024,7 @@ static void PutDataChunk(CBruce *pSkater) {
     if (HasSoundCmd()) {
         PutNBits(VInfo, 1, 1);
         ESoundCmdType SoundCmdType;
-        s32 SoundNum;
+        Sint32 SoundNum;
         DequeueSoundCmd(SoundCmdType, SoundNum);
         if (SoundCmdType == SFX_PLAY) {
             PutNBits(VInfo, 1, 1);
@@ -1109,11 +1109,11 @@ void Video_Record(CBruce *pSkater) {
  *                 fast-forwarding) skips the orientation rebuild and frame
  *                 pacing and resets the frame clock to Xblanks.
  */
-static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
-    s32 i;
-    s32 DeltaX;
-    s32 DeltaY;
-    s32 DeltaZ;
+static void GetDataChunk(CBruce *pSkater, Sint32 NChunks) {
+    Sint32 i;
+    Sint32 DeltaX;
+    Sint32 DeltaY;
+    Sint32 DeltaZ;
     SVideoInfo *VInfo;
 
     if (pSkater == MechList)
@@ -1210,7 +1210,7 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
         }
 
         if (FlipAngleBits[i]) {
-            s32 Delta = GetNBitsSigned(VInfo, FlipAngleBits[i]);
+            Sint32 Delta = GetNBitsSigned(VInfo, FlipAngleBits[i]);
             pSkater->mFlipAngle =
                 VInfo->OldFlipAngle + VInfo->FlipAngleDelta + Delta;
             VInfo->OldFlipAngle = pSkater->mFlipAngle;
@@ -1221,7 +1221,7 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
     VInfo->Yblanks +=
         2 + GetNBitsUnsigned(VInfo, 2);
     if (NChunks == 1) {
-        s32 Delta = VInfo->Yblanks - Xblanks;
+        Sint32 Delta = VInfo->Yblanks - Xblanks;
         for (i = 0; i < Delta; i++)
             VSync(0);
     }
@@ -1229,12 +1229,12 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
     // Read sound command
     if (GetBit(VInfo)) {
         if (GetBit(VInfo)) {
-            s32 SoundNum =
+            Sint32 SoundNum =
                 GetNBitsUnsigned(VInfo, 8);
             if (!ReplaySoundLockout)
                 SFX_PlayX(SoundNum, 0x2000, 0);
         } else {
-            s32 SoundNum =
+            Sint32 SoundNum =
                 GetNBitsUnsigned(VInfo, 8);
             if (!ReplaySoundLockout)
                 SFX_Stop(SoundNum);
@@ -1251,10 +1251,10 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
 
         // Read trick-object hit
         if (GetBit(VInfo)) {
-            s32 TrickObIndex =
+            Sint32 TrickObIndex =
                 GetNBitsUnsigned(VInfo, 8);
             CTrickOb *pTrickOb = TrickObList;
-            for (s32 i = 0; i < TrickObIndex; i++)
+            for (Sint32 i = 0; i < TrickObIndex; i++)
                 pTrickOb = pTrickOb->mpNext;
 
             pTrickOb->mpItem =
@@ -1274,7 +1274,7 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
     // Replay trigger and power-up crossings along a non-zero previous path.
     if (VInfo->OldPos2.vx || VInfo->OldPos2.vy || VInfo->OldPos2.vz) {
         SLineInfo LInfo;
-        s32 Player;
+        Sint32 Player;
         CVector nearest;
         CVector Start;
         CVector End;
@@ -1341,7 +1341,7 @@ static void GetDataChunk(CBruce *pSkater, s32 NChunks) {
  */
 void Video_Playback(CBruce *pSkater) {
     SVideoInfo *VInfo;
-    s32 IsAGrind;
+    Sint32 IsAGrind;
     CSVector Angles;
     CSVector cone;
     CVector SparkPos;
@@ -1378,9 +1378,9 @@ void Video_Playback(CBruce *pSkater) {
 
         if (pSkater->mPhysicsState == PHYSICS_ON_RAIL &&
             (IsAGrind || pSkater->mAnim == 58) && BitCount < 200) {
-            s32 _x = VInfo->Euler.vx;
-            s32 _y = VInfo->Euler.vy;
-            s32 _z = VInfo->Euler.vz;
+            Sint32 _x = VInfo->Euler.vx;
+            Sint32 _y = VInfo->Euler.vy;
+            Sint32 _z = VInfo->Euler.vz;
             Angles.vx = _x;
             Angles.vy = _y;
             Angles.vz = _z;
@@ -1395,7 +1395,7 @@ void Video_Playback(CBruce *pSkater) {
             SparkPos.vy = 25 * ONE;
 
 
-            for (s32 i = 0; i < 9; i++) {
+            for (Sint32 i = 0; i < 9; i++) {
                 new CGrindSpark(pSkater, SparkPos, -40, ONE, 5);
             }
 
@@ -1417,11 +1417,11 @@ void Video_Playback(CBruce *pSkater) {
         Platform_HandleBounce(pSkater);
         pSkater->HandleWater();
     } else {
-        s32 ReplayHighlight = VInfo->ReplayHighlight;
+        Sint32 ReplayHighlight = VInfo->ReplayHighlight;
         if (ReplayHighlight > 0 && ReplayHighlight < VideoHighlightCount &&
             VInfo->Highlights[ReplayHighlight].Score != 0) {
-            s32 EndFrame = VInfo->Highlights[ReplayHighlight].ToFrame;
-            s32 StartFrame = VInfo->Highlights[ReplayHighlight].FromFrame;
+            Sint32 EndFrame = VInfo->Highlights[ReplayHighlight].ToFrame;
+            Sint32 StartFrame = VInfo->Highlights[ReplayHighlight].FromFrame;
             if (EndFrame != VideoNoEndFrame) {
                 VInfo->FramesLeft = EndFrame - StartFrame + 1;
             }
@@ -1449,7 +1449,7 @@ void Video_HandleStepping(void) {
         if (DemoTimer != 0)
             return;
 
-        for (s32 p = 0; p < 2; p++) {
+        for (Sint32 p = 0; p < 2; p++) {
             if (Pad[p].Triangle.Triggered || Pad[p].Square.Triggered ||
                 Pad[p].LeftOne.Triggered || Pad[p].LeftTwo.Triggered ||
                 Pad[p].RightOne.Triggered || Pad[p].RightTwo.Triggered ||
@@ -1476,7 +1476,7 @@ void Video_HandleStepping(void) {
     }
 
     if (GVInfo1.PlaybackFrozen) {
-        static s32 RepeatDelay = 0;
+        static Sint32 RepeatDelay = 0;
         GameFrozen = 1;
 
         if (Pad[0].Circle.Pressed ||

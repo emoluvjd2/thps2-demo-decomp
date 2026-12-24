@@ -4,6 +4,6 @@
 #include "TYPES.h"
 
 /** Character-to-frame lookup table used by the large message font. */
-extern u8 BigFont_Mapping[256];
+extern Uint8 BigFont_Mapping[256];
 
 #endif // BIGFONTMAPPING_INC_H

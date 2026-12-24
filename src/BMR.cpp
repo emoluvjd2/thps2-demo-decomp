@@ -11,7 +11,7 @@ extern "C"
 }
 
 /** Compressed background image data. */
-u16 *pCompressedBMR = 0;
+Uint16 *pCompressedBMR = 0;
 
 /**
  * Background image that Db_DisplayDraw uploads to the frame buffer when the
@@ -23,7 +23,7 @@ char *pBMR = 0;
  * Allocate the background image and report where it went. Nothing calls this,
  * so the linker kept only its two messages. The rest is inferred from them.
  */
-void AllocateBMR(s32 Size)
+void AllocateBMR(Sint32 Size)
 {
     printf("\nsize is %d", Size);
     pBMR = (char *)Mem_New(Size, 1, 1);

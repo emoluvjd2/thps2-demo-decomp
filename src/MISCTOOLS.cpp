@@ -9,7 +9,7 @@ Slider::Slider() : A0(0), DerivA(0)
 }
 
 /** Store both endpoints before computing the motion coefficients. */
-void Slider::SetEndpoints(s32 x0, s32 x1, s32 v0, s32 v1)
+void Slider::SetEndpoints(Sint32 x0, Sint32 x1, Sint32 v0, Sint32 v1)
 {
     X0 = x0;
     X1 = x1;
@@ -21,7 +21,7 @@ void Slider::SetEndpoints(s32 x0, s32 x1, s32 v0, s32 v1)
  * Solve for the acceleration and its derivative over the unit interval.
  * @param duration Number of samples. Zero means the motion is already over.
  */
-void Slider::SetDuration(s32 duration)
+void Slider::SetDuration(Sint32 duration)
 {
     TMax = duration;
     T = 0;
@@ -39,8 +39,8 @@ bool Slider::Step()
     if (T == TMax)
         return true;
 
-    const s32 FractionBits = 12;
-    const s32 Unit = 1 << FractionBits;
+    const Sint32 FractionBits = 12;
+    const Sint32 Unit = 1 << FractionBits;
     const Fixed32 t = T * Unit / TMax;
     X = DerivA * t / 6 + A0 * (Unit / 2);
     X = ((X * t) >> FractionBits) + V0 * Unit;

@@ -12,27 +12,27 @@ enum { DigitalPad = 0x41, AnaloguePad = 0x73, AnalogueStick = 0x53, Multitap = 0
 
 /** Eight-byte controller packet decoded from a physical port or multitap. */
 struct ControllerData {
-    u8 status;
-    u8 type;
-    u8 button1;
-    u8 button2;
-    u8 analog0;
-    u8 analog1;
-    u8 analog2;
-    u8 analog3;
+    Uint8 status;
+    Uint8 type;
+    Uint8 button1;
+    Uint8 button2;
+    Uint8 analog0;
+    Uint8 analog1;
+    Uint8 analog2;
+    Uint8 analog3;
 };
 
 /** A multitap returns four packets after a two-byte header. */
-static const s32 ControllersPerPort = 4;
-static const s32 MultitapHeaderSize = 2;
-static const s32 PacketSize = sizeof(ControllerData);
+static const Sint32 ControllersPerPort = 4;
+static const Sint32 MultitapHeaderSize = 2;
+static const Sint32 PacketSize = sizeof(ControllerData);
 
 /** Raw receive buffer filled by the PSY-Q pad library. */
 struct ControllerBuffer {
-    u8 pad[MultitapHeaderSize + ControllersPerPort * PacketSize];
+    Uint8 pad[MultitapHeaderSize + ControllersPerPort * PacketSize];
 };
 
-static void ReadController(ControllerData *p_controller_data, u8 *p_buf);
+static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf);
 void Pad_Clear(SControl *p_pad);
 
 /** Persistent gameplay input state for the two supported controllers. */
@@ -45,30 +45,30 @@ ControllerBuffer controllers[2] = {};
 ControllerData theControllers[2 * ControllersPerPort] = {};
 
 /** Calibrated analogue-stick bounds and centers. */
-s32 XMinL = 0;
-s32 XMaxL = 255;
-s32 YMinL = 0;
-s32 YMaxL = 255;
-s32 XMinR = 0;
-s32 XMaxR = 255;
-s32 YMinR = 0;
-s32 YMaxR = 255;
-s32 XCenterL = 128;
-s32 YCenterL = 128;
-s32 XCenterR = 128;
-s32 YCenterR = 128;
+Sint32 XMinL = 0;
+Sint32 XMaxL = 255;
+Sint32 YMinL = 0;
+Sint32 YMaxL = 255;
+Sint32 XMinR = 0;
+Sint32 XMaxR = 255;
+Sint32 YMinR = 0;
+Sint32 YMaxR = 255;
+Sint32 XCenterL = 128;
+Sint32 YCenterL = 128;
+Sint32 XCenterR = 128;
+Sint32 YCenterR = 128;
 
 /** Timer used by the unplugged-controller warning. */
-s32 WarningTimer = 0;
+Sint32 WarningTimer = 0;
 
 /** Frames elapsed since the last controller activity. */
-s32 Pad_IdleTime = 0;
+Sint32 Pad_IdleTime = 0;
 
 /** DualShock actuator alignment packet sent when vibration is set up. */
-static u8 align[6] = {0, 1, 255, 255, 255, 255};
+static Uint8 align[6] = {0, 1, 255, 255, 255, 255};
 
 /** Whether the controller subsystem has completed initialization. */
-static s32 ControlSystemInitialised = 0;
+static Sint32 ControlSystemInitialised = 0;
 
 /**
  * Point each pad's face-button remap links at its own buttons, clear both pads
@@ -76,7 +76,7 @@ static s32 ControlSystemInitialised = 0;
  */
 void Pad_InitAtStart(void)
 {
-    for (s32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < 2; ++i)
     {
         Pad[i].pTriangle = &Pad[i].Triangle;
         Pad[i].pCircle = &Pad[i].Circle;
@@ -106,7 +106,7 @@ void Pad_LockAnalog(void)
  *
  * @param pad Index of the gameplay pad to clear.
  */
-void Pad_ClearAllOne(s32 pad)
+void Pad_ClearAllOne(Sint32 pad)
 {
     Pad_Clear(&Pad[pad]);
     Pad[pad].ResetCounter = 0;
@@ -121,7 +121,7 @@ void Pad_ClearAllOne(s32 pad)
  */
 void Pad_ClearAll(void)
 {
-    for (s32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < 2; ++i)
     {
         Pad_ClearAllOne(i);
     }
@@ -135,7 +135,7 @@ void Pad_ClearAll(void)
 void Pad_Clear(SControl *p_pad)
 {
     SButton *pBut = &p_pad->Triangle;
-    for (s32 i = 0; i < 20; ++i)
+    for (Sint32 i = 0; i < 20; ++i)
     {
         pBut->Pressed = 0;
         pBut->Triggered = 0;
@@ -159,7 +159,7 @@ void Pad_Clear(SControl *p_pad)
 void Pad_ClearTriggers(SControl *p_pad)
 {
     SButton *pBut = &p_pad->Triangle;
-    for (s32 i = 0; i < 20; ++i)
+    for (Sint32 i = 0; i < 20; ++i)
     {
         pBut->Triggered = 0;
         pBut++;
@@ -174,12 +174,12 @@ void Pad_ClearTriggers(SControl *p_pad)
  * @param motor Actuator index, zero or one.
  * @param motor_value Value sent to the selected actuator.
  */
-void Pad_ActuatorOn(u8 index, u16 time, u8 motor, u8 motor_value)
+void Pad_ActuatorOn(Uint8 index, Uint16 time, Uint8 motor, Uint8 motor_value)
 {
-    s32 checkIndex = 0;
-    s32 state;
-    u8 *p_motor_value;
-    u16 *p_motor_timer;
+    Sint32 checkIndex = 0;
+    Sint32 state;
+    Uint8 *p_motor_value;
+    Uint16 *p_motor_timer;
 
     if (GGame != GAME_HORSE)
     {
@@ -224,10 +224,10 @@ void Pad_ActuatorOn(u8 index, u16 time, u8 motor, u8 motor_value)
  * @param index Gameplay-pad index.
  * @param motor Actuator index, zero or one.
  */
-void Pad_ActuatorOff(u8 index, u8 motor)
+void Pad_ActuatorOff(Uint8 index, Uint8 motor)
 {
-    u8 *p_motor_value = &Pad[index].Motor0 + motor;
-    u16 *p_motor_timer = &Pad[index].Motor0Timer + motor;
+    Uint8 *p_motor_value = &Pad[index].Motor0 + motor;
+    Uint16 *p_motor_timer = &Pad[index].Motor0Timer + motor;
 
     *p_motor_value = 0;
     *p_motor_timer = 0;
@@ -239,7 +239,7 @@ void Pad_ActuatorOff(u8 index, u8 motor)
  * @param p_but Button history to update.
  * @param state Nonzero when the button is currently pressed.
  */
-void Pad_Button(SButton *p_but, s32 state)
+void Pad_Button(SButton *p_but, Sint32 state)
 {
     p_but->TriggeredTime++;
     if (p_but->Pressed == 0)
@@ -282,9 +282,9 @@ void Pad_Button(SButton *p_but, s32 state)
  */
 static void ReadControllers(void)
 {
-    for (s32 controller_port = 0; controller_port < 2; controller_port++)
+    for (Sint32 controller_port = 0; controller_port < 2; controller_port++)
     {
-        const s32 first = controller_port * ControllersPerPort;
+        const Sint32 first = controller_port * ControllersPerPort;
         if (controllers[controller_port].pad[1] == Multitap)
         {
             ReadController(&theControllers[first],
@@ -316,9 +316,9 @@ static void ReadControllers(void)
  * @param p_controller_data Decoded controller state to update.
  * @param p_buf Raw controller packet returned by the pad library.
  */
-static void ReadController(ControllerData *p_controller_data, u8 *p_buf)
+static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf)
 {
-    u8 old_type = p_controller_data->type;
+    Uint8 old_type = p_controller_data->type;
     p_controller_data->status = p_buf[0];
     p_controller_data->type = p_buf[1];
     p_controller_data->button1 = p_buf[2];
@@ -349,7 +349,7 @@ static void ReadController(ControllerData *p_controller_data, u8 *p_buf)
  * @param c Calibrated center.
  * @return A value from -127 to 127, with a 32-unit center dead zone.
  */
-s32 Pad_Analog(s32 x, s32 min, s32 max, s32 c)
+Sint32 Pad_Analog(Sint32 x, Sint32 min, Sint32 max, Sint32 c)
 {
     if (x < min)
         return -127;
@@ -358,17 +358,17 @@ s32 Pad_Analog(s32 x, s32 min, s32 max, s32 c)
     if (x < c - 32)
     {
         Pad_IdleTime = 0;
-        const s32 sample = x + 32;
-        const s32 scaled = -127 * (c - sample);
-        const s32 low = min + 32;
+        const Sint32 sample = x + 32;
+        const Sint32 scaled = -127 * (c - sample);
+        const Sint32 low = min + 32;
         return scaled / (c - low);
     }
     if (c + 32 < x)
     {
         Pad_IdleTime = 0;
-        const s32 sample = x - 32;
-        const s32 scaled = 127 * (sample - c);
-        const s32 high = max - 32;
+        const Sint32 sample = x - 32;
+        const Sint32 scaled = 127 * (sample - c);
+        const Sint32 high = max - 32;
         return scaled / (high - c);
     }
     return 0;
@@ -383,30 +383,30 @@ s32 Pad_Analog(s32 x, s32 min, s32 max, s32 c)
  *
  * @return 1 when either pad's reset counter has reached 120; otherwise 0.
  */
-s32 Pad_Update(void)
+Sint32 Pad_Update(void)
 {
-    u32 pad_data;
+    Uint32 pad_data;
     SButton *pBut;
-    u16 pad0;
-    u16 pad1;
-    static s32 olda0;
-    static s32 oldb0;
-    static s32 oldc0;
-    static s32 oldd0;
-    static s32 olda1;
-    static s32 oldb1;
-    static s32 oldc1;
-    static s32 oldd1;
-    s32 a0;
-    s32 b0;
-    s32 c0;
-    s32 d0;
-    s32 a1;
-    s32 b1;
-    s32 c1;
-    s32 d1;
+    Uint16 pad0;
+    Uint16 pad1;
+    static Sint32 olda0;
+    static Sint32 oldb0;
+    static Sint32 oldc0;
+    static Sint32 oldd0;
+    static Sint32 olda1;
+    static Sint32 oldb1;
+    static Sint32 oldc1;
+    static Sint32 oldd1;
+    Sint32 a0;
+    Sint32 b0;
+    Sint32 c0;
+    Sint32 d0;
+    Sint32 a1;
+    Sint32 b1;
+    Sint32 c1;
+    Sint32 d1;
 
-    for (s32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < 2; ++i)
     {
         if (Pad[i].Motor0Timer != 0)
         {
@@ -498,7 +498,7 @@ s32 Pad_Update(void)
         return 1;
     }
 
-    for (s32 p = 0; p < 2; ++p)
+    for (Sint32 p = 0; p < 2; ++p)
     {
         if (Pad[p].Type == AnaloguePad || Pad[p].Type == AnalogueStick)
         {
@@ -520,7 +520,7 @@ s32 Pad_Update(void)
         }
     }
 
-    for (s32 p = 0; p < 2; ++p)
+    for (Sint32 p = 0; p < 2; ++p)
     {
         pBut = &Pad[p].Triangle;
 
@@ -533,10 +533,10 @@ s32 Pad_Update(void)
         Pad_Button(pBut++, pad_data & PADR1);
         Pad_Button(pBut++, pad_data & PADR2);
 
-        Pad_Button(pBut++, (pad_data & PADLleft) | ((s8)Pad[p].AnalogueMoveLeftRight < -40));
-        Pad_Button(pBut++, (pad_data & PADLright) | ((s8)Pad[p].AnalogueMoveLeftRight > 40));
-        Pad_Button(pBut++, (pad_data & PADLup) | ((s8)Pad[p].AnalogueMoveForwardsBackwards < -40));
-        Pad_Button(pBut++, (pad_data & PADLdown) | ((s8)Pad[p].AnalogueMoveForwardsBackwards > 40));
+        Pad_Button(pBut++, (pad_data & PADLleft) | ((Sint8)Pad[p].AnalogueMoveLeftRight < -40));
+        Pad_Button(pBut++, (pad_data & PADLright) | ((Sint8)Pad[p].AnalogueMoveLeftRight > 40));
+        Pad_Button(pBut++, (pad_data & PADLup) | ((Sint8)Pad[p].AnalogueMoveForwardsBackwards < -40));
+        Pad_Button(pBut++, (pad_data & PADLdown) | ((Sint8)Pad[p].AnalogueMoveForwardsBackwards > 40));
         Pad_Button(pBut++, pad_data & PADi);
         Pad_Button(pBut++, pad_data & PADj);
         Pad_Button(pBut++, pad_data & PADstart);
@@ -560,7 +560,7 @@ void Pad_Restore(void)
     SButton TempButtonCircle;
     SButton TempButtonSquare;
 
-    for (s32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < 2; ++i)
     {
         TempButtonTriangle = Pad[i].Triangle;
         TempButtonCircle = Pad[i].Circle;
@@ -594,7 +594,7 @@ void Pad_Remap(void)
     SButton TempButtonCircle;
     SButton TempButtonSquare;
 
-    for (s32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < 2; ++i)
     {
         TempButtonTriangle = *Pad[i].pTriangle;
         TempButtonCircle = *Pad[i].pCircle;

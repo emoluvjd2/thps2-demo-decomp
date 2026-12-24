@@ -8,29 +8,29 @@
 
 /** One smoke-ribbon width target and the time remaining to reach it. */
 struct SWidthWobble {
-    s32 TChange;
-    s32 TargetWidth;
+    Sint32 TChange;
+    Sint32 TargetWidth;
 };
 
 /** Ten-point textured ribbon that animates and damages intersecting bodies. */
 struct CSmokeJet : CTexturedRibbon {
     SWidthWobble mWidthWobble[SMOKE_POINT_COUNT];
-    s32 mOrgX[SMOKE_POINT_COUNT];
-    s32 mPhase[SMOKE_POINT_COUNT];
-    s32 mFreq[SMOKE_POINT_COUNT];
-    s32 mAmp[SMOKE_POINT_COUNT];
-    u8 mScrollSpeed;
-    u8 mDamageBaddies;
-    u16 mDamage;
-    u16 mDamageTimer;
+    Sint32 mOrgX[SMOKE_POINT_COUNT];
+    Sint32 mPhase[SMOKE_POINT_COUNT];
+    Sint32 mFreq[SMOKE_POINT_COUNT];
+    Sint32 mAmp[SMOKE_POINT_COUNT];
+    Uint8 mScrollSpeed;
+    Uint8 mDamageBaddies;
+    Uint16 mDamage;
+    Uint16 mDamageTimer;
     CSVector mAngles;
-    s32 mLength;
+    Sint32 mLength;
 
     /** Construct and initialize a textured smoke jet. */
     CSmokeJet(
-        const CVector &BasePos, const CSVector &Angles, s32 Length,
-        u16 Duration, s32 Damage, s32 r, s32 g, s32 b,
-        u8 ScrollSpeed, u32 Checksum);
+        const CVector &BasePos, const CSVector &Angles, Sint32 Length,
+        Uint16 Duration, Sint32 Damage, Sint32 r, Sint32 g, Sint32 b,
+        Uint8 ScrollSpeed, Uint32 Checksum);
     ~CSmokeJet();
     /** Reposition every point along the smoke jet. */
     void SetPos(const CVector &Pos);

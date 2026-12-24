@@ -6,9 +6,9 @@
 /* Renderer colour words, defined by M3D.cpp. */
 
 /** Renderer fade colour copied into the scratchpad frame state. */
-extern u32 M3d_FadeColour;
+extern Uint32 M3d_FadeColour;
 
 /** Colour table selected for the region currently being rendered. */
-extern u32 *pColourTable;
+extern Uint32 *pColourTable;
 
 #endif // M3DCOLOURSTATE_INC_H

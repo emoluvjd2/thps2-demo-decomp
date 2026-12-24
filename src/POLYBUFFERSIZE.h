@@ -8,6 +8,6 @@
  */
 
 /** Number of bytes reserved for each display polygon buffer. */
-extern s32 POLYBUFFERSIZE;
+extern Sint32 POLYBUFFERSIZE;
 
 #endif // POLYBUFFERSIZE_INC_H

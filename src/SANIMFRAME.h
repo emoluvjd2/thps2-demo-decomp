@@ -6,10 +6,10 @@
 
 /** One frame in a PSX sprite animation. */
 typedef struct SAnimFrame {
-    s8 OffX;
-    s8 OffY;
-    u8 Width;
-    u8 Height;
+    Sint8 OffX;
+    Sint8 OffY;
+    Uint8 Width;
+    Uint8 Height;
     STexture *pTexture;
 } SAnimFrame;
 

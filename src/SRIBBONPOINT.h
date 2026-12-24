@@ -8,17 +8,17 @@
 /** One point in a rendered ribbon, including its three screen histories. */
 struct SRibbonPoint {
     struct CVector Pos;
-    u8 r;
-    u8 g;
-    u8 b;
-    u16 Width;
-    u16 WidthB;
-    u8 rB;
-    u8 gB;
-    u8 bB;
-    s32 Last1Scr;
-    s32 Last2Scr;
-    s32 Last3Scr;
+    Uint8 r;
+    Uint8 g;
+    Uint8 b;
+    Uint16 Width;
+    Uint16 WidthB;
+    Uint8 rB;
+    Uint8 gB;
+    Uint8 bB;
+    Sint32 Last1Scr;
+    Sint32 Last2Scr;
+    Sint32 Last3Scr;
 };
 
 #endif // SRIBBONPOINT_INC_H

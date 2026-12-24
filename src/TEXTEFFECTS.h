@@ -12,10 +12,10 @@ struct Sprite2;
 
 /** Per-character timing and blood-sprite motion. */
 struct myTextEffectInfo {
-    s16 waitTime;
-    s16 bloodOffsetX;
-    s16 bloodOffsetY;
-    s16 bloodRotation;
+    Sint16 waitTime;
+    Sint16 bloodOffsetX;
+    Sint16 bloodOffsetY;
+    Sint16 bloodRotation;
 };
 
 /** Falling-character text animation and its shared blood sprite. */
@@ -27,12 +27,12 @@ struct FallingTextEffect : TextEffect {
     };
 
     myTextEffectInfo mTextEffectInfo[CharacterCount];
-    s32 mOffscreenY;
-    s32 mCharCount;
-    s32 mScale;
-    s32 mFallingCount;
-    s32 mBloody;
-    s32 mFrameSize;
+    Sint32 mOffscreenY;
+    Sint32 mCharCount;
+    Sint32 mScale;
+    Sint32 mFallingCount;
+    Sint32 mBloody;
+    Sint32 mFrameSize;
 
     static Sprite2 *mpBloodSprite;
 
@@ -42,16 +42,16 @@ struct FallingTextEffect : TextEffect {
     static void FreeSprite();
     static void InitSprite();
 
-    void PostEffect(s32 oldX, s32 oldY, s32 screenX, s32 screenY);
-    void SetBloodiness(s32 bloody);
+    void PostEffect(Sint32 oldX, Sint32 oldY, Sint32 screenX, Sint32 screenY);
+    void SetBloodiness(Sint32 bloody);
     void bind(Font *pFont);
-    void drawBloodyFrame(s32 x, s32 y, s32 width);
-    void getColor(u8 *pR, u8 *pG,
-                  u8 *pB);
-    void getScreenPos(s32 *pX, s32 *pY);
-    s32 handleComplete();
+    void drawBloodyFrame(Sint32 x, Sint32 y, Sint32 width);
+    void getColor(Uint8 *pR, Uint8 *pG,
+                  Uint8 *pB);
+    void getScreenPos(Sint32 *pX, Sint32 *pY);
+    Sint32 handleComplete();
     void init();
-    void setScale(s32 scale);
+    void setScale(Sint32 scale);
     void update();
 };
 
@@ -68,17 +68,17 @@ struct TrickTextEffect : TextEffect {
         Complete
     };
 
-    s32 mTrickState;
-    s32 mTrickTime;
-    s32 mScale;
-    s32 mBailStartSize;
+    Sint32 mTrickState;
+    Sint32 mTrickTime;
+    Sint32 mScale;
+    Sint32 mBailStartSize;
 
     TrickTextEffect();
     ~TrickTextEffect();
     void Bail();
     void bind(Font *);
-    void getColor(u8 * pR, u8 * pG, u8 * pB);
-    s32 handleComplete();
+    void getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB);
+    Sint32 handleComplete();
     void init();
     void update();
 };

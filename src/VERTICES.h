@@ -5,10 +5,10 @@
 
 /** One entry in M3D's shared transformed-vertex workspace. */
 struct SVertex {
-    s16 X;
-    s16 Y;
-    s16 z;
-    u16 Outcode;
+    Sint16 X;
+    Sint16 Y;
+    Sint16 z;
+    Uint16 Outcode;
 };
 
 /** The projected and rotated buffers occupy equal halves of the workspace. */

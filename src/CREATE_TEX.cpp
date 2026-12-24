@@ -266,7 +266,7 @@ CCreateTexSpec LowerBodySpec[5] = {
  * @param list3 Fourth texture-list choice.
  */
 CCreateTexSpec::CCreateTexSpec(
-    char *name, char *frontEndName, s32 hue,
+    char *name, char *frontEndName, Sint32 hue,
     _SCreateTexList *list0, _SCreateTexList *list1,
     _SCreateTexList *list2, _SCreateTexList *list3)
 {
@@ -303,7 +303,7 @@ char *CCreateTexSpec::GetFrontEndName() {
  * @param i Texture-list slot in the range 0 through 3.
  * @return The selected texture list, or null when that slot is unused.
  */
-_SCreateTexList *CCreateTexSpec::GetTextureList(s32 i)
+_SCreateTexList *CCreateTexSpec::GetTextureList(Sint32 i)
 {
     return mpTextureList[i];
 }
@@ -313,6 +313,6 @@ _SCreateTexList *CCreateTexSpec::GetTextureList(s32 i)
  *
  * @return Default hue value.
  */
-s32 CCreateTexSpec::GetDefaultHue() {
+Sint32 CCreateTexSpec::GetDefaultHue() {
     return mDefaultHue;
 }

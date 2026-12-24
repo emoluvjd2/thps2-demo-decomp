@@ -11,7 +11,7 @@
 // Head of the background-object list.
 CBody *BackgroundList = 0;
 // Index given to the next background object created.
-static u16 CurrentIndex = 0;
+static Uint16 CurrentIndex = 0;
 
 enum {
     BACKGROUND_DISABLED_FLAG = 1,
@@ -26,7 +26,7 @@ enum {
  *
  * @param index  Background-object index.
  */
-void Backgrnd_On(u16 index) {
+void Backgrnd_On(Uint16 index) {
     CBackground *p_back = (CBackground *)BackgroundList;
     while (p_back != 0) {
         if (p_back->mIndex == index) {
@@ -44,7 +44,7 @@ void Backgrnd_On(u16 index) {
  *
  * @param index  Background-object index.
  */
-void Backgrnd_Off(u16 index) {
+void Backgrnd_Off(Uint16 index) {
     CBackground *p_back = (CBackground *)BackgroundList;
     while (p_back != 0) {
         if (p_back->mIndex == index) {
@@ -61,7 +61,7 @@ void Backgrnd_Off(u16 index) {
  * @param checksum  Checksum of the background's model.
  * @param ang_vel  Reserved angular-velocity argument; not read here.
  */
-CBackground::CBackground(u32 checksum, const CSVector &ang_vel) {
+CBackground::CBackground(Uint32 checksum, const CSVector &ang_vel) {
     InitItem(pCurrentObjFile);
     mModel = Spool_GetModel(checksum, mRegion);
     mFlags &= ~BACKGROUND_ITEM_FLAGS_CLEARED_ON_INIT;

@@ -5,6 +5,6 @@
 #include "TYPES.h"
 
 /** Prevent replay sounds from being emitted recursively during playback. */
-extern s32 ReplaySoundLockout;
+extern Sint32 ReplaySoundLockout;
 
 #endif // REPLAYSOUNDLOCKOUT_INC_H

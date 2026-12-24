@@ -11,20 +11,20 @@
 /** Compact per-part hook offset stored in region data. */
 typedef struct SHook {
     SVector Offset;
-    u16 Part;
+    Uint16 Part;
 } SHook;
 
 /** Runtime model record stored in each loaded PSX region. */
 typedef struct SModel {
-    u16 Flags;
-    u16 NumVertices;
-    u16 NumNormals;
-    u16 NumFaces;
-    s32 Radius;
+    Uint16 Flags;
+    Uint16 NumVertices;
+    Uint16 NumNormals;
+    Uint16 NumFaces;
+    Sint32 Radius;
     /** Bounding box, stored as six short extents: xmax, xmin, ymax, ymin, zmax, zmin. */
     Vector Box;
-    s16 zMax;
-    u16 NextLOD;
+    Sint16 zMax;
+    Uint16 NextLOD;
     SVECTOR Vertices[1];
 } SModel;
 

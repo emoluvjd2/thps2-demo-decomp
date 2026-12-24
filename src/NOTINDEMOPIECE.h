@@ -8,6 +8,6 @@
  */
 
 /** Theme-specific replacement used for pieces unavailable in the demo. */
-extern s32 NotInDemoPiece;
+extern Sint32 NotInDemoPiece;
 
 #endif // NOTINDEMOPIECE_INC_H

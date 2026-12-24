@@ -101,19 +101,19 @@ SCareer GCareer;
 SControl TempPad;
 
 /** Mirror the rendered image horizontally. */
-s32 Cheat_FlipScreen = 0;
+Sint32 Cheat_FlipScreen = 0;
 
 /** Loaded trick data shared with the skater logic. */
-s16 *GTricks = 0;
+Sint16 *GTricks = 0;
 
 #include "COMPCHECK.h"
 
 /** Logic count, duration, button and state of one recorded demo step. */
 struct SDemo {
-    u32 Logics;
-    u16 Time;
-    u8 Button;
-    u8 State;
+    Uint32 Logics;
+    Uint16 Time;
+    Uint8 Button;
+    Uint8 State;
 };
 
 /** Four recorded controller steps from the demo. */
@@ -162,85 +162,85 @@ SViewport BottomRightBigViewport =
     {DbScreenWidth, DbScreenHeight, 208, 88, 10, 30000, 0, 0, 0, 0};
 
 /** Game mode, auto-test settings, cheat flags, water levels and frame state. */
-s32 GGame = 1;
-s32 GNumberOfPlayers = 1;
-s32 GAutoTest = 0;
-s32 GAutoPlayer1 = 0;
-s32 GAutoPlayer2 = 0;
-s32 GAutoLevel = 0;
-s32 GAutoGame = 0;
-s32 GAutoPlayer1a = 0;
-s32 GAutoPlayer2a = 0;
-s32 GAutoLevela = 0;
-s32 GAutoGamea = 0;
-s32 GHorseWordChosen = 0;
-s32 Mick_MapMode = 0;
-s32 Mick_MapDoit = 0;
-s32 SelectedSkater2 = 0;
+Sint32 GGame = 1;
+Sint32 GNumberOfPlayers = 1;
+Sint32 GAutoTest = 0;
+Sint32 GAutoPlayer1 = 0;
+Sint32 GAutoPlayer2 = 0;
+Sint32 GAutoLevel = 0;
+Sint32 GAutoGame = 0;
+Sint32 GAutoPlayer1a = 0;
+Sint32 GAutoPlayer2a = 0;
+Sint32 GAutoLevela = 0;
+Sint32 GAutoGamea = 0;
+Sint32 GHorseWordChosen = 0;
+Sint32 Mick_MapMode = 0;
+Sint32 Mick_MapDoit = 0;
+Sint32 SelectedSkater2 = 0;
 
 /** Optional auto-test restart label displayed over the current frame. */
 static char *pAutoTestRestartName = 0;
 
 EEndCode EndCode = ENDCODE_NONE;
-s32 TTime = 0;
-s32 EveryOther = 0;
-s32 Restart = 0;
-s32 CurrentWaterLevel = INT_MAX;
-s32 CurrentWaterLevel2 = INT_MAX;
-s32 CurrentDualShockLevel = 2;
-s32 GameFrozen = 0;
-s32 Cheat_PanelOn = 1;
-s32 Cheat_L2KillsBaddies = 0;
-s32 Cheat_LevelSelect = 0;
-s32 Cheat_AutoTest = 0;
-s32 Cheat_RestartSkip = 0;
-s32 Cheat_GameInfo = 0;
-s32 Cheat_FPS = 0;
-s32 Cheat_Blood = 1;
-s32 Cheat_SlowMo = 0;
-s32 Cheat_BigHead = 0;
-s32 Cheat_ScreenShots = 0;
-s32 Cheat_Fire = 0;
-s32 PolyBufferBytesUsed = 0;
-s32 MusicStopped = 0;
+Sint32 TTime = 0;
+Sint32 EveryOther = 0;
+Sint32 Restart = 0;
+Sint32 CurrentWaterLevel = INT_MAX;
+Sint32 CurrentWaterLevel2 = INT_MAX;
+Sint32 CurrentDualShockLevel = 2;
+Sint32 GameFrozen = 0;
+Sint32 Cheat_PanelOn = 1;
+Sint32 Cheat_L2KillsBaddies = 0;
+Sint32 Cheat_LevelSelect = 0;
+Sint32 Cheat_AutoTest = 0;
+Sint32 Cheat_RestartSkip = 0;
+Sint32 Cheat_GameInfo = 0;
+Sint32 Cheat_FPS = 0;
+Sint32 Cheat_Blood = 1;
+Sint32 Cheat_SlowMo = 0;
+Sint32 Cheat_BigHead = 0;
+Sint32 Cheat_ScreenShots = 0;
+Sint32 Cheat_Fire = 0;
+Sint32 PolyBufferBytesUsed = 0;
+Sint32 MusicStopped = 0;
 VECTOR Zero = {0, 0, 0, 0};
-s32 TotalCClassUsage = 0;
-s32 Mick_Darkness = 0;
-s32 ViewportMode = 0;
-s32 PatchX = 16;
-s32 PatchY = 150;
+Sint32 TotalCClassUsage = 0;
+Sint32 Mick_Darkness = 0;
+Sint32 ViewportMode = 0;
+Sint32 PatchX = 16;
+Sint32 PatchY = 150;
 
 /**
  * Globals without initializers, in the order MAIN.h declares them: the words
  * at the end of the unit's small data, after its functions' literals.
  */
 void *OldSP;
-s32 CurrentGameLevel;
-s32 CurrentWaterDamage;
-s32 CurrentDifficultyLevel;
-s32 XFrames;
-s32 TimeScale;
-s32 TimeScaleSquared;
-u8 *PolyBufferEnd;
-s32 GState;
-s32 GSpin;
-s32 GSpinSpeed;
-s32 GStartTime;
-s32 GSkaterRegion[2];
-s32 GHorsePlayer;
-s32 GHorseMode;
-s32 GHorseScore;
-s32 GHorseDoneStart;
-s32 GHorseRestart;
+Sint32 CurrentGameLevel;
+Sint32 CurrentWaterDamage;
+Sint32 CurrentDifficultyLevel;
+Sint32 XFrames;
+Sint32 TimeScale;
+Sint32 TimeScaleSquared;
+Uint8 *PolyBufferEnd;
+Sint32 GState;
+Sint32 GSpin;
+Sint32 GSpinSpeed;
+Sint32 GStartTime;
+Sint32 GSkaterRegion[2];
+Sint32 GHorsePlayer;
+Sint32 GHorseMode;
+Sint32 GHorseScore;
+Sint32 GHorseDoneStart;
+Sint32 GHorseRestart;
 /** Per-player counts of letters accumulated in the current HORSE round. */
-s32 GHorseLetters[2];
-s32 GHorseCursorPos;
-s32 GHorseWaitTime;
-s32 GHorseClearInput2;
+Sint32 GHorseLetters[2];
+Sint32 GHorseCursorPos;
+Sint32 GHorseWaitTime;
+Sint32 GHorseClearInput2;
 char GVideoFlags;
-s16 *GTricksKeys;
-s16 *GGrindTricksList;
-s16 *GBailsList;
+Sint16 *GTricksKeys;
+Sint16 *GGrindTricksList;
+Sint16 *GBailsList;
 CBruce *GSkater[2];
 
 CPowerUp *GPowS;
@@ -249,36 +249,36 @@ CPowerUp *GPowA;
 CPowerUp *GPowT;
 CPowerUp *GPowE;
 CPowerUp *GPowTape;
-s32 GClear1;
-s32 GClear2;
-s32 GRenderedInvisible;
-s32 GRenderedCulled;
-s32 GRenderedFast;
-s32 GRenderedNonRotated;
-s32 GRenderedRotated;
-s32 NumPolyF3;
-s32 NumPolyFT3;
-s32 NumPolyG3;
-s32 NumPolyGT3;
-s32 NumPolyF4;
-s32 NumPolyFT4;
-s32 NumPolyG4;
-s32 NumPolyGT4;
-s32 NumSetTile;
-s32 NumTile1;
-s32 NumOther;
-s32 CloseCam;
-s32 PrimitiveCount;
-s32 XFramesShifted;
-s32 FPS[3];
-s32 LastXblanks;
-s32 Profile_Bop;
+Sint32 GClear1;
+Sint32 GClear2;
+Sint32 GRenderedInvisible;
+Sint32 GRenderedCulled;
+Sint32 GRenderedFast;
+Sint32 GRenderedNonRotated;
+Sint32 GRenderedRotated;
+Sint32 NumPolyF3;
+Sint32 NumPolyFT3;
+Sint32 NumPolyG3;
+Sint32 NumPolyGT3;
+Sint32 NumPolyF4;
+Sint32 NumPolyFT4;
+Sint32 NumPolyG4;
+Sint32 NumPolyGT4;
+Sint32 NumSetTile;
+Sint32 NumTile1;
+Sint32 NumOther;
+Sint32 CloseCam;
+Sint32 PrimitiveCount;
+Sint32 XFramesShifted;
+Sint32 FPS[3];
+Sint32 LastXblanks;
+Sint32 Profile_Bop;
 Sprite *pScoreSprite;
 Sprite *pSpecialSprite;
 Sprite *pBarSprite;
 Sprite *pPausedSprite;
-s32 MemDumpLoop;
-s32 DemoSize;
+Sint32 MemDumpLoop;
+Sint32 DemoSize;
 
 // Externals
 extern "C"
@@ -297,13 +297,13 @@ static const unsigned long DisplayStackAddress =
  * one is valid for the score. Nothing calls this, so the linker kept only
  * its two messages. The rest is inferred from them and from COMPCHECK.h.
  */
-void CheckSum_TestGuesses(u32 Score, s32 MaxTries)
+void CheckSum_TestGuesses(Uint32 Score, Sint32 MaxTries)
 {
-    s32 Tries;
+    Sint32 Tries;
     for (Tries = 1; Tries <= MaxTries; ++Tries)
     {
-        u32 Guess = (Rnd(0x10000) << 16) | Rnd(0x10000);
-        u8 Random = Guess ^ CHECKSUM_FINAL_XOR;
+        Uint32 Guess = (Rnd(0x10000) << 16) | Rnd(0x10000);
+        Uint8 Random = Guess ^ CHECKSUM_FINAL_XOR;
         if (CheckSum_Calculate(Score, Random, 0) == Guess)
         {
             printf("FOUND Valid checksum %lx , score %d, on the %dth try\n",
@@ -323,7 +323,7 @@ void DumpAutoTest(void)
     DISPENV DispEnv;
     DRAWENV DrawEnv;
     char Temp[200];
-    s32 n;
+    Sint32 n;
 
     SetDispMask(1);
     SetGraphDebug(0);
@@ -360,12 +360,12 @@ void ResetMainDemoTimer(void)
  * @param size  Buffer size in bytes.
  * @return The zeroed storage.
  */
-void *CClass::operator new(u32 size) throw()
+void *CClass::operator new(Uint32 size) throw()
 {
     void *pnew = Mem_New(size, 0, 1);
     size = (size + 3) & ~3;
-    u32 *p = (u32 *)pnew;
-    s32 i;
+    Uint32 *p = (Uint32 *)pnew;
+    Sint32 i;
     for (i = 0; i < size / sizeof(*p); i++)
     {
         *p++ = 0;
@@ -382,7 +382,7 @@ void *CClass::operator new(u32 size) throw()
  */
 void CClass::operator delete(void *p)
 {
-    s32 Before = Used[BigHeap];
+    Sint32 Before = Used[BigHeap];
     Mem_Delete(p);
     Before -= Used[BigHeap];
     TotalCClassUsage -= Before;
@@ -395,8 +395,8 @@ void CClass::operator delete(void *p)
  */
 void CalcPolyBufferEnd(void)
 {
-    const s32 PolyBufferReserve = 256;
-    PolyBufferEnd = (u8 *)((u32)(pDoubleBuffer->Polys +
+    const Sint32 PolyBufferReserve = 256;
+    PolyBufferEnd = (Uint8 *)((Uint32)(pDoubleBuffer->Polys +
                                        POLYBUFFERSIZE - PolyBufferReserve) &
         DbCachedAddressMask);
 }
@@ -478,18 +478,18 @@ void Mick_Darken(void)
 {
     POLY_F4 *aPoly;
     DR_TPAGE *ptpage;
-    u8 *newppoly;
-    u32 *OTPos = pDoubleBuffer->PanelOT;
+    Uint8 *newppoly;
+    Uint32 *OTPos = pDoubleBuffer->PanelOT;
 
     if (Mick_Darkness < 40)
         Mick_Darkness += 4;
 
     aPoly = (POLY_F4 *)pPoly;
     ptpage = (DR_TPAGE *)(aPoly + 1);
-    newppoly = (u8 *)(aPoly + 1) + sizeof(DR_TPAGE);
+    newppoly = (Uint8 *)(aPoly + 1) + sizeof(DR_TPAGE);
     if (newppoly <= PolyBufferEnd)
     {
-        pPoly = (u32 *)newppoly;
+        pPoly = (Uint32 *)newppoly;
 
         setPolyF4(aPoly);
         setSemiTrans(aPoly, 1);
@@ -522,31 +522,31 @@ void Mick_Darken(void)
  * @param ClutX  VRAM X coordinate for the uploaded color table.
  * @param ClutY  VRAM Y coordinate for the uploaded color table.
  */
-void DownloadBMP(char *pData, s32 x, s32 y, s32 ClutX, s32 ClutY)
+void DownloadBMP(char *pData, Sint32 x, Sint32 y, Sint32 ClutX, Sint32 ClutY)
 {
-    u16 colorTab[Bmp8PaletteSize];
+    Uint16 colorTab[Bmp8PaletteSize];
     RECT r;
 
-    const u16 *header = (const u16 *)pData;
-    s32 w, h;
+    const Uint16 *header = (const Uint16 *)pData;
+    Sint32 w, h;
     w = header[Bmp8WidthWord];
     h = header[Bmp8HeightWord];
 
-    s32 colors = header[Bmp8ColorCountWord];
+    Sint32 colors = header[Bmp8ColorCountWord];
     if (colors == 0)
         colors = Bmp8PaletteSize;
 
     char *pColor = pData + Bmp8PaletteOffset;
-    s32 i = 0;
-    s32 transparent_color = 0;
+    Sint32 i = 0;
+    Sint32 transparent_color = 0;
     if (colors != 0)
     {
-        s32 solidBlack = 0x8000;
-        u16 *cp = colorTab;
+        Sint32 solidBlack = 0x8000;
+        Uint16 *cp = colorTab;
         char *pRed = pColor + 2;
         do
         {
-            u16 r, g, b;
+            Uint16 r, g, b;
             b = *pColor;
             g = *(pRed - 1);
             r = *pRed;
@@ -579,7 +579,7 @@ void DownloadBMP(char *pData, s32 x, s32 y, s32 ClutX, s32 ClutY)
     LoadImage(&r, (unsigned long *)colorTab);
     DrawSync(0);
 
-    s32 pad = w % 4;
+    Sint32 pad = w % 4;
     if (pad > 0)
         pad = 4 - pad;
     w += pad;
@@ -587,12 +587,12 @@ void DownloadBMP(char *pData, s32 x, s32 y, s32 ClutX, s32 ClutY)
     char *data = (char *)Mem_New((w + 3) * h, 1, 1);
     char *in = pData + Bmp8PaletteOffset + colors * Bmp8PaletteEntryBytes;
     char *out = data + (h - 1) * w;
-    for (s32 row = 0; row < h; row++)
+    for (Sint32 row = 0; row < h; row++)
     {
-        for (s32 c = 0; c < w - pad; c++)
+        for (Sint32 c = 0; c < w - pad; c++)
             *out++ = *in++;
 
-        for (s32 f = 0; f < pad; f++)
+        for (Sint32 f = 0; f < pad; f++)
         {
             *out++ = transparent_color;
             in++;
@@ -620,13 +620,13 @@ void DownloadBMP(char *pData, s32 x, s32 y, s32 ClutX, s32 ClutY)
  * @param Checksum  Checksum of the loaded texture to replace.
  * @param pFile  Name of the BMP file to load.
  */
-void ReplaceTexture(u32 Checksum, char *pFile)
+void ReplaceTexture(Uint32 Checksum, char *pFile)
 {
     Texture *pTexture;
-    s32 X;
-    s32 Y;
-    s32 ClutX;
-    s32 ClutY;
+    Sint32 X;
+    Sint32 Y;
+    Sint32 ClutX;
+    Sint32 ClutY;
     char *buf;
 
     pTexture = Spool_FindTextureEntry(Checksum);
@@ -764,13 +764,13 @@ void FlipPrimitives(void)
  * @param pViewport  Projection and screen bounds for this render pass.
  * @param ViewportNumber  Camera and ordering-table slice used by the viewport.
  */
-s32 Display_Viewport(SViewport *pViewport, s32 ViewportNumber)
+Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
 {
     Camera_CurrentMikeCamera = ViewportNumber;
 
     SDoubleBuffer *doubleBuffer =
         pDoubleBuffer;
-    u32 *viewportOT =
+    Uint32 *viewportOT =
         doubleBuffer->OrderingTable + ViewportNumber * DbViewportEntries;
     doubleBuffer->ViewportOT = viewportOT;
     M3d_RenderSetup(
@@ -789,9 +789,9 @@ s32 Display_Viewport(SViewport *pViewport, s32 ViewportNumber)
     }
     SetSp((unsigned long)OldSP);
 
-    s32 t1 = M3d_OTPushback;
+    Sint32 t1 = M3d_OTPushback;
     CBruce *skater = GSkater[0];
-    s32 t2 = M3d_OTPushback2;
+    Sint32 t2 = M3d_OTPushback2;
     M3d_OTPushback = -64;
 
     if (skater->mPhysicsState != PHYSICS_ON_GROUND &&
@@ -845,10 +845,10 @@ s32 Display_Viewport(SViewport *pViewport, s32 ViewportNumber)
  * @param Y3  Fourth corner Y coordinate.
  * @param c  Packed primitive command and flat color.
  */
-void Draw_Rect(s32 X0, s32 Y0, s32 X1, s32 Y1, s32 X2, s32 Y2, s32 X3, s32 Y3, s32 c)
+void Draw_Rect(Sint32 X0, Sint32 Y0, Sint32 X1, Sint32 Y1, Sint32 X2, Sint32 Y2, Sint32 X3, Sint32 Y3, Sint32 c)
 {
     POLY_F4 *pF4 = (POLY_F4 *)pPoly;
-    u8 *newppoly = (u8 *)(pF4 + 1);
+    Uint8 *newppoly = (Uint8 *)(pF4 + 1);
     memcpy(&pF4->r0, &c, sizeof(P_CODE));
 
     pF4->x0 = X0;
@@ -863,7 +863,7 @@ void Draw_Rect(s32 X0, s32 Y0, s32 X1, s32 Y1, s32 X2, s32 Y2, s32 X3, s32 Y3, s
     SetPolyF4(pF4);
     addPrim(pDoubleBuffer->OrderingTable,
             pPoly);
-    pPoly = (u32 *)newppoly;
+    pPoly = (Uint32 *)newppoly;
 }
 
 /**
@@ -875,10 +875,10 @@ void Draw_Rect(s32 X0, s32 Y0, s32 X1, s32 Y1, s32 X2, s32 Y2, s32 X3, s32 Y3, s
  * @param w  Width in pixels.
  * @param h  Height in pixels.
  */
-void BlackOut(s32 x, s32 y, s32 w, s32 h)
+void BlackOut(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
 {
-    s32 x2 = x + w;
-    s32 y2 = y + h;
+    Sint32 x2 = x + w;
+    Sint32 y2 = y + h;
     Draw_Rect(x, y, x2, y, x2, y2, x, y2, 0x40000000);
 }
 
@@ -889,7 +889,7 @@ void BlackOut(s32 x, s32 y, s32 w, s32 h)
 void Display(void)
 {
     // Select-button edge latch.
-    static s32 Released = 1;
+    static Sint32 Released = 1;
 
     if (pAutoTestRestartName)
     {
@@ -1068,14 +1068,14 @@ void Display(void)
     Flash_Display();
 
     PolyBufferBytesUsed =
-        ((u32)pPoly & DbCachedAddressMask) -
-        ((u32)pDoubleBuffer->Polys & DbCachedAddressMask);
+        ((Uint32)pPoly & DbCachedAddressMask) -
+        ((Uint32)pDoubleBuffer->Polys & DbCachedAddressMask);
 }
 
 /** Unused frame-loop timer. */
-static u32 LoopTimer = 0;
+static Uint32 LoopTimer = 0;
 
-s32 FPSIndex = 0;
+Sint32 FPSIndex = 0;
 
 /**
  * Initializes FPS tracking: sets 3 frame counters to 2 and stores
@@ -1083,11 +1083,11 @@ s32 FPSIndex = 0;
  *
  * Declared to return int but has no return statement.
  */
-s32 FPS_Init(void)
+Sint32 FPS_Init(void)
 {
-    s32 i = 0;
-    s32 value = 2;
-    s32 *pFPS = FPS;
+    Sint32 i = 0;
+    Sint32 value = 2;
+    Sint32 *pFPS = FPS;
     do
     {
         *pFPS = value;
@@ -1103,7 +1103,7 @@ s32 FPS_Init(void)
  *
  * Declared to return int but has no return statement.
  */
-s32 FPS_Display(void)
+Sint32 FPS_Display(void)
 {
     if (!GamePaused)
     {
@@ -1117,16 +1117,16 @@ s32 FPS_Display(void)
 
     LastXblanks = Xblanks;
 
-    s32 Total = 0;
-    s32 i = 0;
-    s32 *fps = FPS;
+    Sint32 Total = 0;
+    Sint32 i = 0;
+    Sint32 *fps = FPS;
     do
     {
         Total += *fps++;
         i++;
     } while (i < 3);
 
-    s32 averageFPS = 60 * 3 / Total;
+    Sint32 averageFPS = 60 * 3 / Total;
     if (Total > 5 * 3)
     {
         Total = 5 * 3;
@@ -1147,7 +1147,7 @@ s32 FPS_Display(void)
 
     if (Cheat_FPS)
     {
-        static s32 FPS_Pulse;
+        static Sint32 FPS_Pulse;
         FPS_Pulse += 10;
         FPS_Pulse &= 127;
 
@@ -1183,7 +1183,7 @@ s32 FPS_Display(void)
  *
  * @return Nonzero once the XA track has started seeking.
  */
-s32 PlayAway_Init(void)
+Sint32 PlayAway_Init(void)
 {
     char tex[2][16];
 
@@ -1193,7 +1193,7 @@ s32 PlayAway_Init(void)
     strcpy(tex[0], Stats[SelectedSkater].Boards[GCareer.LastDeck[0]].BoardTexture);
     strcpy(tex[1], Stats[SelectedSkater2].Boards[GCareer.LastDeck[1]].BoardTexture);
 
-    for (s32 i = 0; i < 2; i++)
+    for (Sint32 i = 0; i < 2; i++)
         tex[i][1] = '_';
 
     GState = 0;
@@ -1245,9 +1245,9 @@ void SetSkater(CBruce *pBruce, char *filename)
     }
     pBruce->InitItem(filename);
     char *PSH_AnimHierarchy[32];
-    s32 mAnimPartCount = 0;
+    Sint32 mAnimPartCount = 0;
     char *PSH_ModelHierarchy[32];
-    s32 mModelPartCount = 0;
+    Sint32 mModelPartCount = 0;
     char *pData1 = Spool_LoadPSH(
         "sk2anim", PSH_AnimHierarchy, &mAnimPartCount, 32);
     char *pData2 = Spool_LoadPSH(
@@ -1273,16 +1273,16 @@ void SetSkater(CBruce *pBruce, char *filename)
 void CreateSkatersAndCameras(void)
 {
     TrickTips_Init();
-    s32 NumberOfOnscreenSkaters = 1;
+    Sint32 NumberOfOnscreenSkaters = 1;
     CBruce **skaters = GSkater;
     skaters[0] = 0;
     skaters[1] = 0;
     if (GNumberOfPlayers == 2 && GGame != GAME_HORSE)
         NumberOfOnscreenSkaters = 2;
-    s32 i = 0;
+    Sint32 i = 0;
     if (NumberOfOnscreenSkaters != 0)
     {
-        s32 oneP = NumberOfOnscreenSkaters < 2;
+        Sint32 oneP = NumberOfOnscreenSkaters < 2;
         SStats *stats = Stats;
         char *multiplayerStats = (char *)&stats[0].PSXName2;
         BoardStats *bs = GBoardStats;
@@ -1290,7 +1290,7 @@ void CreateSkatersAndCameras(void)
         do
         {
             CBruce *pBruce = new CBruce;
-            s32 selectedSkater = SelectedSkater;
+            Sint32 selectedSkater = SelectedSkater;
             GSkater[i] = pBruce;
             pBruce->mIndex = i;
             pBruce->mSkaterType = selectedSkater;
@@ -1339,7 +1339,7 @@ void CreateSkatersAndCameras(void)
  */
 void Game_Init(void)
 {
-    s32 XStart;
+    Sint32 XStart;
 
     PlayAway_Init();
     XStart = Xblanks;
@@ -1354,7 +1354,7 @@ void Game_Init(void)
     {
         if (DemoTimer != 0)
         {
-            s32 LoadError;
+            Sint32 LoadError;
 
             Front_SetLoadAction(LOAD_VIDEO);
             VblankUpdateBar = 1;
@@ -1397,7 +1397,7 @@ void Game_Init(void)
                 return;
             }
             {
-                s32 i;
+                Sint32 i;
                 SVideoHead *VH1 = Card_VideoHeader(GVInfo1.pBlockStart);
                 SHighlight *pDst;
                 SHighlight *pSrc;
@@ -1416,7 +1416,7 @@ void Game_Init(void)
             }
             if (GVideoRestart.NumSkaters == 2)
             {
-                s32 i;
+                Sint32 i;
                 SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
                 SHighlight *pDst;
                 SHighlight *pSrc;
@@ -1441,7 +1441,7 @@ void Game_Init(void)
 
     if (DemoTimer == 0)
     {
-        s32 LoadError;
+        Sint32 LoadError;
         SVideoHead *VH;
 
         VblankUpdateBar = 1;
@@ -1465,7 +1465,7 @@ void Game_Init(void)
         GVideoRestart.Level = VH->Level;
         GVideoRestart.GGame = VH->GGame;
         {
-            s32 i;
+            Sint32 i;
             SHighlight *pDst;
             SHighlight *pSrc;
 
@@ -1483,7 +1483,7 @@ void Game_Init(void)
         }
         if (GVideoRestart.NumSkaters == 2)
         {
-            s32 i;
+            Sint32 i;
             SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
             SHighlight *pDst;
             SHighlight *pSrc;
@@ -1619,7 +1619,7 @@ void Game_Init(void)
     GSkater[0]->mVel.vy = GSkater[0]->mFront.vy * 20;
     GSkater[0]->mVel.vz = GSkater[0]->mFront.vz * 20;
     {
-        s32 i;
+        Sint32 i;
 
         for (i = 0; i < 10; i++)
         {
@@ -1633,7 +1633,7 @@ void Game_Init(void)
 }
 
 /** Running byte count for the memory report. */
-s32 MemTotal = 0;
+Sint32 MemTotal = 0;
 
 /**
  * Reads the controllers for this frame.  The button configuration is undone,
@@ -1746,7 +1746,7 @@ void CheckEndGame(void)
  */
 void CheckSkatersStop(void)
 {
-    s32 state = GState;
+    Sint32 state = GState;
     if (state != 1)
         return;
     if (GamePaused != 0)
@@ -1757,7 +1757,7 @@ void CheckSkatersStop(void)
     {
         if (player0->mManual == 0)
         {
-            s32 t = Pad[0].Circle.Pressed;
+            Sint32 t = Pad[0].Circle.Pressed;
             Pad_ClearAllOne(0);
             Pad[0].Down.Pressed = state;
             Pad[0].Circle.Pressed = t;
@@ -1773,7 +1773,7 @@ void CheckSkatersStop(void)
     if (player1->mManual != 0)
         return;
 
-    s32 t = Pad[1].Circle.Pressed;
+    Sint32 t = Pad[1].Circle.Pressed;
     Pad_ClearAllOne(1);
     Pad[1].Down.Pressed = 1;
     Pad[1].Circle.Pressed = t;
@@ -1804,7 +1804,7 @@ void Game_Logic(void)
         Cheat_ScreenShots == 0)
     {
         /* Preserve player 2's Select across the input clear. */
-        s32 t = Pad[1].Select.Pressed;
+        Sint32 t = Pad[1].Select.Pressed;
         Pad_ClearAllOne(1);
         Pad[1].Select.Pressed = t;
     }
@@ -1812,7 +1812,7 @@ void Game_Logic(void)
 
     Font_Reset();
 
-    s32 Frozen = GamePaused || GameFrozen;
+    Sint32 Frozen = GamePaused || GameFrozen;
 
     if (!Frozen)
     {
@@ -1943,7 +1943,7 @@ void Game_Display(void)
  * renders, pauses again if only one has passed, then records the
  * new GStartTime and polls the host.
  */
-s32 MainLoop_End(void)
+Sint32 MainLoop_End(void)
 {
     if (Vblanks == GStartTime)
     {
@@ -1962,9 +1962,9 @@ s32 MainLoop_End(void)
  * Print a signed byte count in decimal thousands and its percentage of PS1 RAM.
  * A negative unaccounted balance also reduces the running total.
  */
-void PrintMemoryUsage(const char *name, s32 bytes)
+void PrintMemoryUsage(const char *name, Sint32 bytes)
 {
-    const s32 ramBytes = 2 * 1024 * 1024;
+    const Sint32 ramBytes = 2 * 1024 * 1024;
     printf("%5d,%03d - %s (%d%%)\n", bytes / 1000, bytes % 1000, name,
            bytes * 100 / ramBytes);
     MemTotal += bytes;
@@ -1981,7 +1981,7 @@ void PrintMemoryUsage(const char *name, s32 bytes)
  * @param codeStart Load address of the executable.
  * @param codeEnd First address after the game code.
  */
-void DumpMemoryUsage(s32 codeStart, s32 codeEnd)
+void DumpMemoryUsage(Sint32 codeStart, Sint32 codeEnd)
 {
     printf("\nMEMORY USAGE  (1K = 1000 bytes\n\n");
     PrintMemoryUsage("System Area", 32 * 1024);
@@ -1992,12 +1992,12 @@ void DumpMemoryUsage(s32 codeStart, s32 codeEnd)
     MemTotal = 0;
     PrintMemoryUsage("2 Poly Buffers ", 2 * POLYBUFFERSIZE);
     // Db_Init requests two extra bytes after each table of 32-bit entries.
-    const s32 tableBytes = Db_OTSize() * sizeof(u32) + 2;
+    const Sint32 tableBytes = Db_OTSize() * sizeof(Uint32) + 2;
     PrintMemoryUsage("2 OTs", 2 * tableBytes);
     PrintMemoryUsage("Tricks.bin", Mem_GetBlockSize(GTricks));
 
-    const s32 regionCount = sizeof(PSXRegion) / sizeof(PSXRegion[0]);
-    for (s32 i = 0; i < regionCount; ++i)
+    const Sint32 regionCount = sizeof(PSXRegion) / sizeof(PSXRegion[0]);
+    for (Sint32 i = 0; i < regionCount; ++i)
     {
         if (PSXRegion[i].pPSX)
             PrintMemoryUsage(PSXRegion[i].Filename, PSXRegion[i].Size);
@@ -2067,7 +2067,7 @@ void PlayAway(void)
 }
 
 /** Set when the build runs from the demo disk; unused. */
-s32 DemoDiskMode = 0;
+Sint32 DemoDiskMode = 0;
 
 #include "FRONTSPLASH.h"
 
@@ -2077,7 +2077,7 @@ s32 DemoDiskMode = 0;
  *
  * @return 0 after the title-screen flow finishes
  */
-s32 main(void)
+Sint32 main(void)
 {
     printf("xxx main\n");
     printf("9,");
@@ -2164,9 +2164,9 @@ s32 main(void)
  *
  * @return 0
  */
-s32 LaunchGame(void)
+Sint32 LaunchGame(void)
 {
-    s32 Result = 0;
+    Sint32 Result = 0;
 
     if (Pad[0].RightOne.Pressed)
     {

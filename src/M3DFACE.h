@@ -6,9 +6,9 @@
 #include <LIBGTE.H>
 
 /** The packed face list starts immediately after the model's normals. */
-static inline u32 *M3dFace_First(SVECTOR *normals, s32 normalCount)
+static inline Uint32 *M3dFace_First(SVECTOR *normals, Sint32 normalCount)
 {
-    return (u32 *)(normals + normalCount);
+    return (Uint32 *)(normals + normalCount);
 }
 
 /** Word offsets within one packed polygon. All faces share the first four. */
@@ -62,7 +62,7 @@ enum {
 };
 
 /** The high halfword is the face size in bytes with two low bits reserved. */
-static inline u32 M3dFace_Words(u32 header)
+static inline Uint32 M3dFace_Words(Uint32 header)
 {
     return header >> 18;
 }
@@ -73,12 +73,12 @@ static inline u32 M3dFace_Words(u32 header)
  */
 struct M3dFaceHeader
 {
-    u16 flags;
-    u16 bytes;
-    u8 vertexIndices[4];
-    u32 color;
-    u16 normal;
-    u16 surfaceFlags;
+    Uint16 flags;
+    Uint16 bytes;
+    Uint8 vertexIndices[4];
+    Uint32 color;
+    Uint16 normal;
+    Uint16 surfaceFlags;
 };
 
 /** Read a face in a serialized model or the loaded word stream. */
@@ -107,20 +107,20 @@ static inline M3dTexturedFace &M3dFace_TexturedPacket(void *face)
 }
 
 /** Gouraud faces store four corner intensities in place of flat RGB. */
-static inline u8 *M3dFace_Intensities(M3dFaceHeader &face)
+static inline Uint8 *M3dFace_Intensities(M3dFaceHeader &face)
 {
-    return (u8 *)&face.color;
+    return (Uint8 *)&face.color;
 }
 
 /** Close a loaded triangle by repeating its last corner in the fourth slot. */
-static inline void M3dFace_CloseTriangle(u32 *face)
+static inline void M3dFace_CloseTriangle(Uint32 *face)
 {
     M3dFaceHeader &header = M3dFace_Header(face);
     header.vertexIndices[3] = header.vertexIndices[2];
 }
 
 /** The loader shifts the normal index left by three in the low halfword. */
-static inline s32 M3dFace_NormalIndex(const M3dFaceHeader &header)
+static inline Sint32 M3dFace_NormalIndex(const M3dFaceHeader &header)
 {
     return header.normal / sizeof(SVECTOR);
 }
@@ -136,7 +136,7 @@ enum {
 };
 
 /** Return the surface flags without the normal index in the low halfword. */
-static inline u32 M3dFace_SurfaceFlags(const u32 *face)
+static inline Uint32 M3dFace_SurfaceFlags(const Uint32 *face)
 {
     return face[M3dFace_NormalAndFlagsWord] >> 16;
 }

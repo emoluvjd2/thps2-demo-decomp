@@ -46,7 +46,7 @@
 /**
  * Access one of the five packed words loaded into the GTE rotation registers.
  */
-#define CAR_ROTATION_WORD(matrix, index) (((const s32 *)&(matrix))[index])
+#define CAR_ROTATION_WORD(matrix, index) (((const Sint32 *)&(matrix))[index])
 
 /** Named fixed-point and angle constants used by traffic-car simulation. */
 enum {
@@ -87,19 +87,19 @@ enum ECarSound {
 };
 
 /** Return the magnitude of a signed scalar without introducing a branch. */
-static inline s32 CarAbs(s32 value)
+static inline Sint32 CarAbs(Sint32 value)
 {
-    s32 sign = value >> 31;
+    Sint32 sign = value >> 31;
     return (value ^ sign) - sign;
 }
 
 // Prototypes
-static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16 *pBox);
+static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, Sint16 *pBox);
 static void CollideWithSkaters(CCar *pCar);
 static void HonkAtSkaters(CCar *pCar, CVector Front);
 
 // Globals
-s32 CarVol;
+Sint32 CarVol;
 
 // Functions
 
@@ -113,7 +113,7 @@ s32 CarVol;
  * @param NodeIndex Index of the car's trigger node in OffsetList.
  * @param Type Traffic-car subtype.
  */
-CCar::CCar(s16 *pInfo, s32 NodeIndex, s32 Type)
+CCar::CCar(Sint16 *pInfo, Sint32 NodeIndex, Sint32 Type)
 {
     mType = Type;
     mLoopingSoundUpdate = 1;
@@ -159,11 +159,11 @@ CCar::CCar(s16 *pInfo, s32 NodeIndex, s32 Type)
     mGroundToOrigin = 52;
     mOriginToEye = 32;
     mHealth = 60;
-    s16 *pos = SquirtPos(pInfo);
+    Sint16 *pos = SquirtPos(pInfo);
     SquirtAngles(pos);
 
     mNode = NodeIndex;
-    u16 *links = Trig_GetLinksPointer(NodeIndex);
+    Uint16 *links = Trig_GetLinksPointer(NodeIndex);
     mCurrentRoadSegment = links[1];
     Trig_GetPosition(
         mPos,
@@ -185,9 +185,9 @@ CCar::~CCar()
  * @param EndAngle Destination angle.
  * @return Wrapped difference in the half-open range [-2048, 2048).
  */
-s32 GetDeltaAngle(s32 StartAngle, s32 EndAngle)
+Sint32 GetDeltaAngle(Sint32 StartAngle, Sint32 EndAngle)
 {
-    s32 d = EndAngle - StartAngle;
+    Sint32 d = EndAngle - StartAngle;
     if (d < -CAR_HALF_TURN)
     {
         d += CAR_FULL_TURN;
@@ -207,7 +207,7 @@ s32 GetDeltaAngle(s32 StartAngle, s32 EndAngle)
  * @param tm Inverse car rotation used to transform the skater path.
  * @param pBox Six signed model limits, maximum then minimum for each axis.
  */
-static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16 *pBox)
+static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, Sint16 *pBox)
 {
     if (pCar == pSkater->mIgnoreCar)
         return;
@@ -219,12 +219,12 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
             pCar->mPos) >= 500)
         return;
 
-    s32 OldX;
-    s32 OldY;
-    s32 OldZ;
-    s32 NewX;
-    s32 NewY;
-    s32 NewZ;
+    Sint32 OldX;
+    Sint32 OldY;
+    Sint32 OldZ;
+    Sint32 NewX;
+    Sint32 NewY;
+    Sint32 NewZ;
 
     OldX = pSkater->mOldPos.vx -
         pCar->mPos.vx;
@@ -265,33 +265,33 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
     gte_rtir_sf0();
     gte_stlvnl(&Pos);
 
-    s32 XMin = OldPos.vx;
-    s32 XMax = Pos.vx;
+    Sint32 XMin = OldPos.vx;
+    Sint32 XMax = Pos.vx;
     if (XMax < XMin)
     {
-        s32 tmp = XMin;
+        Sint32 tmp = XMin;
         XMin = XMax;
         XMax = tmp;
     }
     XMin -= CAR_MODEL_BOX_MARGIN;
     XMax += CAR_MODEL_BOX_MARGIN;
 
-    s32 YMin = OldPos.vy;
-    s32 YMax = Pos.vy;
+    Sint32 YMin = OldPos.vy;
+    Sint32 YMax = Pos.vy;
     if (YMax < YMin)
     {
-        s32 tmp = YMin;
+        Sint32 tmp = YMin;
         YMin = YMax;
         YMax = tmp;
     }
     YMin -= CAR_MODEL_BOX_MARGIN;
     YMax += CAR_MODEL_BOX_MARGIN;
 
-    s32 ZMin = OldPos.vz;
-    s32 ZMax = Pos.vz;
+    Sint32 ZMin = OldPos.vz;
+    Sint32 ZMax = Pos.vz;
     if (ZMax < ZMin)
     {
-        s32 tmp = ZMin;
+        Sint32 tmp = ZMin;
         ZMin = ZMax;
         ZMax = tmp;
     }
@@ -306,7 +306,7 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
         pBox[ModelYMax] * CAR_FIXED_ONE < YMin)
         return;
 
-    s32 CarHeight = 0;
+    Sint32 CarHeight = 0;
     if (pCar->mType == CAR_TYPE_VAN)
         CarHeight = CAR_VAN_HEIGHT;
     else if (pCar->mType == CAR_TYPE_CABLE)
@@ -327,7 +327,7 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
         SFX_Grunt(pSkater);
         SFX_PlayX(CAR_SOUND_OVERHEAD_HIT, CAR_SOUND_VOLUME, 0);
         pSkater->Trick_Trick(GameText.pCarPlant, -1000, 0);
-        s32 canSpawnBits = BitCount < 200;
+        Sint32 canSpawnBits = BitCount < 200;
         pSkater->mIgnoreCar = pCar;
 
         if (canSpawnBits)
@@ -343,7 +343,7 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
             Bit_SetSparkTrajectoryCone(cone);
 
             UseCacheForBits = 0;
-            for (s32 i = 0; i < 20; i++)
+            for (Sint32 i = 0; i < 20; i++)
             {
                 new CGrindSpark(pSkater, ZeroVector, -40, CAR_FIXED_ONE, 5);
             }
@@ -352,19 +352,19 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
         return;
     }
 
-    s32 t = Rnd(CAR_RANDOM_SIDE_COUNT) >> 3;
+    Sint32 t = Rnd(CAR_RANDOM_SIDE_COUNT) >> 3;
     switch (t)
     {
     case 0:
     {
-        s32 vx = pCar->mVel.vx;
-        s32 vz = pCar->mVel.vz;
-        s32 absX = CarAbs(vx);
-        s32 absZ = CarAbs(vz);
+        Sint32 vx = pCar->mVel.vx;
+        Sint32 vz = pCar->mVel.vz;
+        Sint32 absX = CarAbs(vx);
+        Sint32 absZ = CarAbs(vz);
         if (absZ < absX)
         {
             vx += vx >> 1;
-            s32 offset = Rnd(vx >> 1) + (vx >> 2);
+            Sint32 offset = Rnd(vx >> 1) + (vx >> 2);
             if ((Rnd(CAR_RANDOM_SIDE_COUNT) >> 3) != 0)
                 offset = -offset;
             vz += offset;
@@ -372,21 +372,21 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
         else
         {
             vz += vz >> 1;
-            s32 offset = Rnd(vz >> 1) + (vz >> 2);
+            Sint32 offset = Rnd(vz >> 1) + (vz >> 2);
             if ((Rnd(CAR_RANDOM_SIDE_COUNT) >> 3) != 0)
                 offset = -offset;
             vx += offset;
         }
         pSkater->mVel.vx = vx;
         // Launch the skater vertically relative to the car's own vertical velocity.
-        s32 carVelY = pCar->mVel.vy;
+        Sint32 carVelY = pCar->mVel.vy;
         pSkater->mVel.vz = vz;
         pSkater->mVel.vy = carVelY - CAR_LAUNCH_Y_OFFSET;
         break;
     }
     case 1:
     {
-        s32 carVelX = pCar->mVel.vx;
+        Sint32 carVelX = pCar->mVel.vx;
         pSkater->mVel.vy = -CAR_SIDE_Y_IMPULSE;
         pSkater->mVel.vx = -carVelX >> 2;
         pSkater->mVel.vz =
@@ -403,7 +403,7 @@ static void CollideWithSkater(CCar *pCar, CBruce *pSkater, const MATRIX &tm, s16
     SFX_PlayX(CAR_SOUND_BODY_HIT, CAR_SOUND_VOLUME, 0);
 
     /* Each car type has its own impact sound. */
-    s32 carType = pCar->mType;
+    Sint32 carType = pCar->mType;
     carType -= CAR_TYPE_TAXI;
     switch (carType)
     {
@@ -439,14 +439,14 @@ static void CollideWithSkaters(CCar *pCar)
 {
     MATRIX tm;
     SModel *m;
-    s16 *pBox;
+    Sint16 *pBox;
 
     if ((GVInfo1.VideoMode != 2) && (GVInfo2.VideoMode != 2)) {
         m = PSXRegion[pCar->mRegion].ppModels[4];
-        pBox = (s16 *)&m->Box;
+        pBox = (Sint16 *)&m->Box;
         M3dMaths_TransposeMat(
-            (u16 *)&pCar->mTransform,
-            (u16 *)&tm);
+            (Uint16 *)&pCar->mTransform,
+            (Uint16 *)&tm);
         CollideWithSkater(pCar, GSkater[0], tm, pBox);
         if (GSkater[1] != 0) {
             CollideWithSkater(pCar, GSkater[1], tm, pBox);
@@ -466,27 +466,27 @@ static void CollideWithSkaters(CCar *pCar)
  */
 static void HonkAtSkaters(CCar *pCar, CVector Front)
 {
-    s32 Honk = 0;
+    Sint32 Honk = 0;
 
     if (GVInfo1.VideoMode == 2)
         return;
     if (GVInfo2.VideoMode == 2)
         return;
 
-    s32 Skater = 0;
+    Sint32 Skater = 0;
     if (GNumberOfPlayers > 0)
     {
         CBruce **ppSkater = GSkater;
         for (; Skater < GNumberOfPlayers; ppSkater++, Skater++)
         {
-            if ((s32)Utils_CrapDist(pCar->mPos, ((*ppSkater)->mPos)) < 2000)
+            if ((Sint32)Utils_CrapDist(pCar->mPos, ((*ppSkater)->mPos)) < 2000)
             {
-                s32 LeftZ = Front.vz;
-                s32 VecX = (*ppSkater)->mPos.vx -
+                Sint32 LeftZ = Front.vz;
+                Sint32 VecX = (*ppSkater)->mPos.vx -
                     pCar->mPos.vx;
-                s32 VecZ = (*ppSkater)->mPos.vz -
+                Sint32 VecZ = (*ppSkater)->mPos.vz -
                     pCar->mPos.vz;
-                s32 RightX;
+                Sint32 RightX;
                 if (Mips_DotProd2Sign(
                         Front.vx - LeftZ, VecX, Front.vx + LeftZ, VecZ) > 0)
                 {
@@ -548,22 +548,22 @@ void CCar::AI()
     CVector SegStart;
     CVector SegEnd;
     CVector SegDir;
-    s32 Speed;
-    s32 InitialSpeed;
-    s32 RemainingSpeed;
-    s32 NextSegment;
-    s32 Length;
-    s32 t;
-    s32 MajorAxis;
-    s32 FirstTimeThroughLoop;
+    Sint32 Speed;
+    Sint32 InitialSpeed;
+    Sint32 RemainingSpeed;
+    Sint32 NextSegment;
+    Sint32 Length;
+    Sint32 t;
+    Sint32 MajorAxis;
+    Sint32 FirstTimeThroughLoop;
 
     if (this->mLoopingSoundUpdate != -1)
     {
-        u32 loopingSound = this->mLoopingSound;
+        Uint32 loopingSound = this->mLoopingSound;
         if (loopingSound != 0)
         {
-            s32 remainder = XFrames % this->mLoopingSoundUpdate;
-            s32 t = SFXLEVEL;
+            Sint32 remainder = XFrames % this->mLoopingSoundUpdate;
+            Sint32 t = SFXLEVEL;
             SFXLEVEL = SFXLEVEL * CarVol / 100;
             if (remainder == 0)
             {
@@ -581,7 +581,7 @@ void CCar::AI()
 
     do
     {
-        u16 *links =
+        Uint16 *links =
             Trig_GetLinksPointer(this->mCurrentRoadSegment);
         NextSegment = links[1];
 
@@ -694,8 +694,8 @@ void CCar::AI()
 
     } while ((Speed = RemainingSpeed) != 0);
 
-    s32 TargetAngle = ratan2(-SegDir.vx, -SegDir.vz) & CAR_ANGLE_MASK;
-    s32 d = GetDeltaAngle(
+    Sint32 TargetAngle = ratan2(-SegDir.vx, -SegDir.vz) & CAR_ANGLE_MASK;
+    Sint32 d = GetDeltaAngle(
         this->mAngles.vy, TargetAngle);
     if (CarAbs(d) < CAR_TURN_SNAP_THRESHOLD)
     {
@@ -731,7 +731,7 @@ void CCar::AI()
  * @param command Command identifier.
  * @return One to report that the command was handled.
  */
-s32 CCar::ExecuteCommand(u16 command)
+Sint32 CCar::ExecuteCommand(Uint16 command)
 {
     return 1;
 }

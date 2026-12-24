@@ -47,29 +47,29 @@ static inline STexWibItemInfo *M3dInit_GetNextWibItem(
 }
 
 /** Return the model header that follows the end of a model's face list. */
-static inline SModel *M3dInit_GetNextModel(u32 *pFace)
+static inline SModel *M3dInit_GetNextModel(Uint32 *pFace)
 {
     return (SModel *)pFace;
 }
 
 /** Skater parts and neck offset for the big-head cheat. */
-s32 GHeadPart = NoSkaterPart;
-s32 GBoardPart = NoSkaterPart;
-s32 GWheel1Part = NoSkaterPart;
-s32 GWheel2Part = NoSkaterPart;
-s32 GHeadUp = 7;
+Sint32 GHeadPart = NoSkaterPart;
+Sint32 GBoardPart = NoSkaterPart;
+Sint32 GWheel1Part = NoSkaterPart;
+Sint32 GWheel2Part = NoSkaterPart;
+Sint32 GHeadUp = 7;
 
 /** Fog maximum from the last M3dInit_SetFoggingParams call. */
-s32 LastDpqMax;
+Sint32 LastDpqMax;
 
 /**
  * Fog minimum from the last M3dInit_SetFoggingParams call; camera points move
  * the fog range out from these two values.
  */
-s32 LastDpqMin;
+Sint32 LastDpqMin;
 
 /** Fog shift from the last M3dInit_SetFoggingParams call. */
-s32 LastDpqShift;
+Sint32 LastDpqShift;
 
 // Functions
 
@@ -86,10 +86,10 @@ void M3dInit_InitAtStart(void) {
     M3dInit_SetResolution(DbScreenWidth, DbScreenHeight);
     M3dInit_SetFoggingParams(0, M3dDefaultFogMinimum, M3dDefaultFogRange);
 
-    s32 Amp = 0;
-    s16 *pHalfword = WibbleTables;
+    Sint32 Amp = 0;
+    Sint16 *pHalfword = WibbleTables;
     while (Amp < WibbleAmplitudeCount) {
-        for (s32 Angle = 0; Angle <= SinCosAngleMask;
+        for (Sint32 Angle = 0; Angle <= SinCosAngleMask;
              Angle += (SinCosAngleMask + 1) / WibbleSamplesPerCycle) {
             *pHalfword++ = (SinCosTable[Angle].Sin * Amp) >> 4;
         }
@@ -105,9 +105,9 @@ void M3dInit_InitAtStart(void) {
  * @param X Display width in pixels.
  * @param Y Display height in pixels.
  */
-void M3dInit_SetResolution(u32 X, u32 Y) {
-    u32 widthTimes3 = (X << 1) + X;
-    u32 heightTimes4 = Y << 2;
+void M3dInit_SetResolution(Uint32 X, Uint32 Y) {
+    Uint32 widthTimes3 = (X << 1) + X;
+    Uint32 heightTimes4 = Y << 2;
     Xres = X;
     Yres = Y;
     if (heightTimes4 < widthTimes3) {
@@ -127,7 +127,7 @@ void M3dInit_SetResolution(u32 X, u32 Y) {
  * @param Min Fog minimum distance.
  * @param Range Fog distance range.
  */
-void M3dInit_SetFoggingParams(s32 Dummy, s32 Min, u32 Range) {
+void M3dInit_SetFoggingParams(Sint32 Dummy, Sint32 Min, Uint32 Range) {
     DpqMin = Min;
     Min += Range;
     DpqMax = Min;
@@ -188,31 +188,31 @@ void M3dInit_SetFoggingParams(s32 Dummy, s32 Min, u32 Range) {
  *
  * @param Region  PSX region index.
  */
-void M3dInit_ParsePSX(s32 Region) {
+void M3dInit_ParsePSX(Sint32 Region) {
     SModel *pModel;
     Item *pItem;
-    u32 *pFace;
-    u32 Fastable;
-    s32 i;
-    s32 j;
-    s32 NumModels;
-    s32 NumParts;
-    s32 NumItems;
-    s32 NumVertices; // Mesh vertex count
-    s32 NumNormals; // Mesh normal count
-    s32 NumFaces;  // Mesh face count
-    s32 NumStitchVertices;
+    Uint32 *pFace;
+    Uint32 Fastable;
+    Sint32 i;
+    Sint32 j;
+    Sint32 NumModels;
+    Sint32 NumParts;
+    Sint32 NumItems;
+    Sint32 NumVertices; // Mesh vertex count
+    Sint32 NumNormals; // Mesh normal count
+    Sint32 NumFaces;  // Mesh face count
+    Sint32 NumStitchVertices;
     Texture *pTex;
     SVECTOR *pVertex;
     SVECTOR *pNormal;
-    u16 clut;
-    u16 tpage;
-    u16 u0v0;
-    u16 u1v1;
-    u16 u2v2;
-    u16 u3v3;
-    u32 OrOfFlags;
-    u32 AndOfFUFlags;
+    Uint16 clut;
+    Uint16 tpage;
+    Uint16 u0v0;
+    Uint16 u1v1;
+    Uint16 u2v2;
+    Uint16 u3v3;
+    Uint32 OrOfFlags;
+    Uint32 AndOfFUFlags;
 
     // With a head part set, the board and wheels are parts 0-2 when the head is
     // part 18, otherwise parts 16-18.
@@ -255,7 +255,7 @@ void M3dInit_ParsePSX(s32 Region) {
 
         // VERTEX LOOP
         if (NumVertices != 0) {
-            s32 headUp = GHeadUp;
+            Sint32 headUp = GHeadUp;
             do {
                 // Head-part enlargement for the big-head cheat.
                 if ((i == GHeadPart) &&
@@ -315,7 +315,7 @@ void M3dInit_ParsePSX(s32 Region) {
         // before the renderer and collision cache start reading faces.
         pFace = M3dFace_First(pVertex, NumNormals);
         for (j = 0; j < NumFaces; j++) {
-            u32 faceWord = pFace[M3dFace_HeaderWord];
+            Uint32 faceWord = pFace[M3dFace_HeaderWord];
 
             // Loaded faces address normals by byte offset.
             M3dFaceHeader &header = M3dFace_Header(pFace);
@@ -346,8 +346,8 @@ void M3dInit_ParsePSX(s32 Region) {
                 if ((faceWord & M3dFace_TextureWindow) != 0) {
                     pFace[M3dFace_TextureWindowWord] = pTex->TexWin;
                 } else {
-                    u32 baseUV = 0;
-                    memcpy(&baseUV, pTex, sizeof(u16));
+                    Uint32 baseUV = 0;
+                    memcpy(&baseUV, pTex, sizeof(Uint16));
                     u0v0 = u0v0 + baseUV;
                     u1v1 = u1v1 + baseUV;
                     u2v2 = u2v2 + baseUV;
@@ -433,8 +433,8 @@ void M3dInit_FlagZeroWibbles(STexWibItemInfo *pTexWibItemInfo) {
         {
             STexWibVertInfo *pTexWibVertInfo =
                 M3dInit_GetFirstWibVertex(pTexWibItemInfo);
-            s32 NumFaces = pTexWibItemInfo->NumFaces;
-            s32 i = 0;
+            Sint32 NumFaces = pTexWibItemInfo->NumFaces;
+            Sint32 i = 0;
             pTexWibItemInfo->ZeroUAmplitudes = 1;
 
             pTexWibItemInfo->ZeroVAmplitudes = 1;

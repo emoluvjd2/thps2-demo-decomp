@@ -33,14 +33,14 @@
 
 /** Emits a configurable group of short-lived motion-blur particles. */
 struct CSmokeGenerator : CNonRenderedBit {
-    s32 mPuffs;
-    u8 mR;
-    u8 mG;
-    u8 mB;
-    s32 mVBase;
-    s32 mVRandom;
-    s32 mScaleBase;
-    s32 mScaleRandom;
+    Sint32 mPuffs;
+    Uint8 mR;
+    Uint8 mG;
+    Uint8 mB;
+    Sint32 mVBase;
+    Sint32 mVRandom;
+    Sint32 mScaleBase;
+    Sint32 mScaleRandom;
 
     /** Destroy the non-rendered smoke emitter. */
     virtual ~CSmokeGenerator();
@@ -57,14 +57,14 @@ enum LineCommand { FlatLine = 0x40, GouraudLine = 0x50 };
 enum { LineEndPad = 0x55 };
 
 /** A GPU line vertex carries a command or pad byte above its RGB channels. */
-static inline u32 Bit2_LineColor(
-    u32 code, u32 red, u32 green, u32 blue)
+static inline Uint32 Bit2_LineColor(
+    Uint32 code, Uint32 red, Uint32 green, Uint32 blue)
 {
     return red | (green << 8) | (blue << 16) | (code << 24);
 }
 
 /** Reserve space for a polyline's segment array. */
-static inline SLineSeg *Bit2_AllocSegments(s32 count)
+static inline SLineSeg *Bit2_AllocSegments(Sint32 count)
 {
     return (SLineSeg *)Mem_New(count * sizeof(SLineSeg), 0, 1);
 }
@@ -72,9 +72,9 @@ static inline SLineSeg *Bit2_AllocSegments(s32 count)
 /** Each segment ends with a white RGB triplet and the GPU command byte. */
 static inline void Bit2_InitSegment(SLineSeg *segment, LineCommand command)
 {
-    const u32 color = Bit2_LineColor(command, 255, 255, 255);
+    const Uint32 color = Bit2_LineColor(command, 255, 255, 255);
     new (segment) SLineSeg;
-    memcpy((u8 *)segment + sizeof(segment->End),
+    memcpy((Uint8 *)segment + sizeof(segment->End),
            &color, sizeof(color));
 }
 
@@ -86,8 +86,8 @@ static inline void Bit2_InitSegment(SLineSeg *segment, LineCommand command)
  *
  * @param numsegs  Number of line segments to allocate and initialize.
  */
-CPolyLine::CPolyLine(s32 numsegs) {
-    s32 i;
+CPolyLine::CPolyLine(Sint32 numsegs) {
+    Sint32 i;
     mSegs = Bit2_AllocSegments(numsegs);
     TotalBitUsage += Mem_GetBlockSize(mSegs) + MemAllocationOverhead;
     for (i = 0; i < numsegs; i++) {
@@ -111,7 +111,7 @@ CPolyLine::~CPolyLine() {
  * Mark every packed segment command as semitransparent.
  */
 void CPolyLine::SetSemiTransparent() {
-    for (s32 i = 0; i < mNumSegs; i++) {
+    for (Sint32 i = 0; i < mNumSegs; i++) {
         mSegs[i].SetSemiTransparent();
     }
 }
@@ -122,8 +122,8 @@ void CPolyLine::SetSemiTransparent() {
  *
  * @param numsegs  Number of line segments to allocate and initialize.
  */
-CGPolyLine::CGPolyLine(s32 numsegs) {
-    s32 i;
+CGPolyLine::CGPolyLine(Sint32 numsegs) {
+    Sint32 i;
     mSegs = Bit2_AllocSegments(numsegs);
     TotalBitUsage += Mem_GetBlockSize(mSegs) + MemAllocationOverhead;
     for (i = 0; i < numsegs; i++) {
@@ -151,7 +151,7 @@ CGPolyLine::~CGPolyLine() {
  * Mark every segment and the line's own draw command as semitransparent.
  */
 void CGPolyLine::SetSemiTransparent() {
-    for (s32 i = 0; i < mNumSegs; i++) {
+    for (Sint32 i = 0; i < mNumSegs; i++) {
         mSegs[i].SetSemiTransparent();
     }
     mCode |= SLineSeg::SemiTransparent;
@@ -174,11 +174,11 @@ void CSmokeGenerator::Move()
     enum { FullTurn = 4096, InfiniteLifetime = 65535 };
 
     CVector upvel(0, 0, 0);
-    s32 i = 0;
+    Sint32 i = 0;
     if (mPuffs > 0) {
-        s32 depthBias = 100;
+        Sint32 depthBias = 100;
         do {
-            const u32 speedOffset = Rnd(mVRandom);
+            const Uint32 speedOffset = Rnd(mVRandom);
             upvel.vy = -(mVBase + speedOffset) * ONE;
             CMotionBlur *foo = new CMotionBlur(
                 mPos, upvel, "Smoke", mScaleBase + Rnd(mScaleRandom), 0, 10);
@@ -218,11 +218,11 @@ CGLine::~CGLine() {
  * @param gravity  Vertical acceleration applied to the spark.
  * @param life  Exclusive upper bound used to randomize the lifetime.
  */
-CGrindSpark::CGrindSpark(CBody *pParent, CVector &pos, s32 vel, s32 gravity, s32 life)
+CGrindSpark::CGrindSpark(CBody *pParent, CVector &pos, Sint32 vel, Sint32 gravity, Sint32 life)
 {
-    s32 vel2;
+    Sint32 vel2;
     if (vel < 0) {
-        s32 magnitude = -vel;
+        Sint32 magnitude = -vel;
         vel2 = -((magnitude >> 1) + Rnd(magnitude));
     } else {
         vel2 = (vel >> 1) + Rnd(vel);
@@ -241,7 +241,7 @@ CGrindSpark::CGrindSpark(CBody *pParent, CVector &pos, s32 vel, s32 gravity, s32
     mStart = mEnd;
     mCodeBGR0 = Bit2_LineColor(
         GouraudLine | SLineSeg::SemiTransparent, 128, 0, 0);
-    s32 color = Rnd(159);
+    Sint32 color = Rnd(159);
     mPadBGR1 = Bit2_LineColor(LineEndPad, 0, 0, 0);
     // The green channel ranges from 32 to 96 in steps of 16.
     mCodeBGR0 |= ((color >> 5) + 2) << 12;
@@ -261,9 +261,9 @@ CGrindSpark::~CGrindSpark()
  */
 void CGrindSpark::Move()
 {
-    s32 px, py, pz;
-    s32 nx, ny, nz;
-    s32 sx, sy, sz;
+    Sint32 px, py, pz;
+    Sint32 nx, ny, nz;
+    Sint32 sx, sy, sz;
 
     px = mPos.vx;
     py = mPos.vy;

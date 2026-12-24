@@ -51,10 +51,10 @@
 #include "CSMOKEJET.h"
 
 // Globals
-s32 NumBaddies = 0;
-s32 NumGenericBaddies = 0;
-s32 NumHoverSWATS = 0;
-s32 NumZombies = 0;
+Sint32 NumBaddies = 0;
+Sint32 NumGenericBaddies = 0;
+Sint32 NumHoverSWATS = 0;
+Sint32 NumZombies = 0;
 CBody *BaddyList;
 
 // Functions
@@ -80,8 +80,8 @@ CBaddy::CBaddy()
  */
 CBaddy::~CBaddy()
 {
-    s32 cnt = NumBaddies;
-    s32 scriptData = mLoopingSound;
+    Sint32 cnt = NumBaddies;
+    Sint32 scriptData = mLoopingSound;
     NumBaddies = cnt - 1;
     if (scriptData != 0)
     {
@@ -107,13 +107,13 @@ void CBaddy::Die()
  */
 void CBaddy::SendDeathPulse()
 {
-    u16 node;
+    Uint16 node;
 
     if ((mDeathPulseSent == '\0') &&
         (mNode != 0xffff)) {
         node = mNode;
         mDeathPulseSent = '\x01';
-        Trig_SendPulse((u16 *)(OffsetList[node] + 3));
+        Trig_SendPulse((Uint16 *)(OffsetList[node] + 3));
     }
 }
 
@@ -125,13 +125,13 @@ void CBaddy::SendDeathPulse()
  */
 void CBaddy::SkipToEndif()
 {
-    s32 conditionals = 0;
-    s32 endif_cmd = 16672;
-    s32 if_cmd = 0x4100;
-    u16 token;
+    Sint32 conditionals = 0;
+    Sint32 endif_cmd = 16672;
+    Sint32 if_cmd = 0x4100;
+    Uint16 token;
     do
     {
-        u16 *scriptPtr = mpScript;
+        Uint16 *scriptPtr = mpScript;
         token = *scriptPtr;
         mpScript = scriptPtr + 1;
         if (token == endif_cmd)
@@ -159,12 +159,12 @@ void CBaddy::SkipToEndif()
  *
  * @param p_script  Script command stream to execute.
  */
-void CBaddy::ParseScript(u16 *p_script)
+void CBaddy::ParseScript(Uint16 *p_script)
 {
     mpScript = p_script;
     while (*mpScript != 0x4100)
     {
-        u16 command = *mpScript++;
+        Uint16 command = *mpScript++;
         if (command & 0x4000)
         {
             if (ExecuteCommand(command) == 0)
@@ -192,21 +192,21 @@ void CBaddy::ParseScript(u16 *p_script)
  * @param command  Script opcode to execute.
  * @return 0 when script execution must pause; otherwise 1.
  */
-s32 CBaddy::ExecuteCommand(u16 command)
+Sint32 CBaddy::ExecuteCommand(Uint16 command)
 {
     switch (command)
     {
     case 0x42A0:
     {
-        u16 type = *mpScript++;
+        Uint16 type = *mpScript++;
         if (type & 0x2000)
         {
             type = GetVariable(type);
         }
 
-        u32 flags = *mpScript++;
-        s32 lifetime = *mpScript++;
-        s32 gravity = *mpScript++;
+        Uint32 flags = *mpScript++;
+        Sint32 lifetime = *mpScript++;
+        Sint32 gravity = *mpScript++;
         CPowerUp *p_powerup = PowerUp_Create(
             type, mPos,
             flags, lifetime, ZeroVector);
@@ -243,7 +243,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
         CVector pos;
         if (command == 0x429A)
         {
-            u16 node = *mpScript++;
+            Uint16 node = *mpScript++;
             if (node & 0x2000)
             {
                 node = GetVariable(node);
@@ -269,7 +269,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4227:
     {
-        u16 interval = *mpScript++;
+        Uint16 interval = *mpScript++;
         if (interval)
         {
             mComplexSurfaceInterval = interval;
@@ -283,7 +283,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4298:
     {
-        u16 shake = *mpScript++;
+        Uint16 shake = *mpScript++;
         if (shake & 0x2000)
         {
             shake = GetVariable(shake);
@@ -327,10 +327,10 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4293:
     {
-        u32 *p_checksum = (u32 *)
-            (((u32)mpScript + 3) & ~3);
+        Uint32 *p_checksum = (Uint32 *)
+            (((Uint32)mpScript + 3) & ~3);
         printf("ignoring script cmd: setting fmv checksum %x\n", p_checksum);
-        mpScript = (u16 *)(p_checksum + 1);
+        mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
 
@@ -345,12 +345,12 @@ s32 CBaddy::ExecuteCommand(u16 command)
     case 0x42B1:
     case 0x42B2:
     {
-        u16 node = *mpScript++;
+        Uint16 node = *mpScript++;
         if (node & 0x2000)
         {
             node = GetVariable(node);
         }
-        u16 *p_links = Trig_GetLinksPointer(node);
+        Uint16 *p_links = Trig_GetLinksPointer(node);
         if (command == 0x42B1)
         {
             SendSignalToLinks(p_links);
@@ -365,7 +365,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
     case 0x42B3:
     case 0x42B4:
     {
-        u16 node = *mpScript++;
+        Uint16 node = *mpScript++;
         if (node & 0x2000)
         {
             node = GetVariable(node);
@@ -384,7 +384,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x42C0:
     {
-        u16 goal = *mpScript++;
+        Uint16 goal = *mpScript++;
         if ((GGame == 1) && !Career_Got(1) &&
             ((GVInfo1.VideoMode ^ VIDEO_PLAYBACK) != 0))
         {
@@ -400,13 +400,13 @@ s32 CBaddy::ExecuteCommand(u16 command)
         {
             ++p_string;
         }
-        if ((u32)p_string & 1)
+        if ((Uint32)p_string & 1)
         {
-            mpScript = (u16 *)(p_string + 1);
+            mpScript = (Uint16 *)(p_string + 1);
         }
         else
         {
-            mpScript = (u16 *)(p_string + 2);
+            mpScript = (Uint16 *)(p_string + 2);
         }
         return 1;
     }
@@ -423,13 +423,13 @@ s32 CBaddy::ExecuteCommand(u16 command)
         {
             ++p_string;
         }
-        if ((u32)p_string & 1)
+        if ((Uint32)p_string & 1)
         {
-            mpScript = (u16 *)(p_string + 1);
+            mpScript = (Uint16 *)(p_string + 1);
         }
         else
         {
-            mpScript = (u16 *)(p_string + 2);
+            mpScript = (Uint16 *)(p_string + 2);
         }
         return 1;
     }
@@ -437,32 +437,32 @@ s32 CBaddy::ExecuteCommand(u16 command)
     case 0x4106:
     {
         CVector dummy;
-        u16 node = *mpScript++;
+        Uint16 node = *mpScript++;
         if (node & 0x2000)
         {
             node = GetVariable(node);
         }
-        u16 *pNode = Trig_GetPosition(dummy, node);
+        Uint16 *pNode = Trig_GetPosition(dummy, node);
         mpScript = pNode + 3;
         return 1;
     }
 
     case 0x4104:
     {
-        u16 label = *mpScript++;
+        Uint16 label = *mpScript++;
         mpScriptLabel[label] = mpScript;
         break;
     }
 
     case 0x4105:
     {
-        u16 *p_return = mpScript;
+        Uint16 *p_return = mpScript;
         while (*mpScript != 0x4100)
         {
-            u16 script_command = *mpScript++;
+            Uint16 script_command = *mpScript++;
             if (script_command == 0x4104)
             {
-                u16 label = *mpScript++;
+                Uint16 label = *mpScript++;
                 mpScriptLabel[label] = mpScript;
             }
         }
@@ -472,21 +472,21 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4101:
     {
-        u16 label = *mpScript++;
+        Uint16 label = *mpScript++;
         mpScript = mpScriptLabel[label];
         break;
     }
 
     case 0x4102:
     {
-        u16 label = *mpScript++;
+        Uint16 label = *mpScript++;
         mpScript = mpScriptLabel[label];
         return 0;
     }
 
     case 0x4116:
     {
-        u32 flags = *mpScript++;
+        Uint32 flags = *mpScript++;
         if ((mSpecificFlags & flags) != 0)
         {
             SkipToEndif();
@@ -496,7 +496,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4115:
     {
-        u32 flags = *mpScript++;
+        Uint32 flags = *mpScript++;
         if ((mSpecificFlags & flags) != flags)
         {
             SkipToEndif();
@@ -507,18 +507,18 @@ s32 CBaddy::ExecuteCommand(u16 command)
     case 0x4110:
     case 0x4111:
     {
-        u16 dummy_script[8];
-        s32 dummy_script_index = 0;
-        s32 var_id = *mpScript++;
-        u16 *p_start = mpScript;
-        s32 v0 = GetVariable(var_id);
+        Uint16 dummy_script[8];
+        Sint32 dummy_script_index = 0;
+        Sint32 var_id = *mpScript++;
+        Uint16 *p_start = mpScript;
+        Sint32 v0 = GetVariable(var_id);
         while (p_start != mpScript)
         {
             dummy_script[dummy_script_index] = *p_start++;
             ++dummy_script_index;
         }
 
-        s32 v1 = *mpScript++;
+        Sint32 v1 = *mpScript++;
         if (v1 & 0x2000)
         {
             v1 = GetVariable(v1);
@@ -535,13 +535,13 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4112:
     {
-        s32 v0 = *mpScript++;
+        Sint32 v0 = *mpScript++;
         if (v0 & 0x2000)
         {
             v0 = GetVariable(v0);
         }
 
-        s32 v1 = *mpScript++;
+        Sint32 v1 = *mpScript++;
         if (v1 & 0x2000)
         {
             v1 = GetVariable(v1);
@@ -556,13 +556,13 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4113:
     {
-        s32 v0 = *mpScript++;
+        Sint32 v0 = *mpScript++;
         if (v0 & 0x2000)
         {
             v0 = GetVariable(v0);
         }
 
-        s32 v1 = *mpScript++;
+        Sint32 v1 = *mpScript++;
         if (v1 & 0x2000)
         {
             v1 = GetVariable(v1);
@@ -577,13 +577,13 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4114:
     {
-        s32 v0 = *mpScript++;
+        Sint32 v0 = *mpScript++;
         if (v0 & 0x2000)
         {
             v0 = GetVariable(v0);
         }
 
-        s32 v1 = *mpScript++;
+        Sint32 v1 = *mpScript++;
         if (v1 & 0x2000)
         {
             v1 = GetVariable(v1);
@@ -624,8 +624,8 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4201:
     {
-        s32 anim = *mpScript++;
-        s32 direction = *mpScript++;
+        Sint32 anim = *mpScript++;
+        Sint32 direction = *mpScript++;
         CycleAnim(anim, direction);
         return 1;
     }
@@ -650,18 +650,18 @@ s32 CBaddy::ExecuteCommand(u16 command)
 
     case 0x4290:
         // Unlike the looping command, this sound operand is sign-extended.
-        SFX_PlayX((s16)*mpScript++, SfxUnityGain / 2, 0);
+        SFX_PlayX((Sint16)*mpScript++, SfxUnityGain / 2, 0);
         return 1;
 
     case 0x4291:
         SFX_PlayPos(
-            (s16)*mpScript++,
+            (Sint16)*mpScript++,
             mPos, 0);
         return 1;
 
     case 0x4292:
     {
-        u16 sparks = *mpScript++;
+        Uint16 sparks = *mpScript++;
         if (BitCount >= 200)
         {
             return 1;
@@ -677,7 +677,7 @@ s32 CBaddy::ExecuteCommand(u16 command)
         Bit_SetSparkFadeRGB(4, 4, 4);
 
         UseCacheForBits = 0;
-        for (s32 i = 0; i < sparks; ++i)
+        for (Sint32 i = 0; i < sparks; ++i)
         {
             if (Mem_GetFree(1) > 10000)
             {
@@ -714,10 +714,10 @@ s32 CBaddy::ExecuteCommand(u16 command)
  *
  * @return Script literal or virtual variable value.
  */
-u16 CBaddy::GetScriptValue()
+Uint16 CBaddy::GetScriptValue()
 {
-    u16 *scriptPtr = mpScript;
-    u16 value = *scriptPtr;
+    Uint16 *scriptPtr = mpScript;
+    Uint16 value = *scriptPtr;
     mpScript = scriptPtr + 1;
     if ((value & 0x8000) == 0)
     {
@@ -734,51 +734,51 @@ u16 CBaddy::GetScriptValue()
  *
  * @param variable  Script variable selector.
  */
-void CBaddy::SetVariable(u16 variable)
+void CBaddy::SetVariable(Uint16 variable)
 {
     switch (variable)
     {
     case 0x2135:
     {
-        u32 *p_checksum =
-            (u32 *)(((s32)mpScript + 3) & ~3);
-        u32 val = *p_checksum;
-        mpScript = (u16 *)(p_checksum + 1);
+        Uint32 *p_checksum =
+            (Uint32 *)(((Sint32)mpScript + 3) & ~3);
+        Uint32 val = *p_checksum;
+        mpScript = (Uint16 *)(p_checksum + 1);
         mDeadChecksum = val;
         break;
     }
     case 0x212f:
     {
-        u32 *p_checksum =
-            (u32 *)(((s32)mpScript + 3) & ~3);
-        u16 model = Spool_GetModel(
+        Uint32 *p_checksum =
+            (Uint32 *)(((Sint32)mpScript + 3) & ~3);
+        Uint16 model = Spool_GetModel(
             *p_checksum, mRegion);
         mModel = model;
-        mpScript = (u16 *)(p_checksum + 1);
+        mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
     case 0x2140:
     {
-        s32 val = GetScriptValue();
+        Sint32 val = GetScriptValue();
         mPos.vx = (val << 16) >> 4;
         break;
     }
     case 0x2141:
     {
-        s32 val = GetScriptValue();
+        Sint32 val = GetScriptValue();
         mPos.vy = (val << 16) >> 4;
         break;
     }
     case 0x2142:
     {
-        s32 val = GetScriptValue();
+        Sint32 val = GetScriptValue();
         mPos.vz = (val << 16) >> 4;
         break;
     }
     case 0x2131:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         if (val != 0)
         {
@@ -794,51 +794,51 @@ void CBaddy::SetVariable(u16 variable)
     }
     case 0x212e:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mVerticalCompliance = val;
         break;
     }
     case 0x212c:
     {
-        u16 *scriptPtr = mpScript;
-        u8 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint8 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mInputSignal = val;
         break;
     }
     case 0x212d:
     {
-        u16 *scriptPtr = mpScript;
-        u8 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint8 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mHit = val;
         break;
     }
     case 0x2100:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mHealth = val;
         break;
     }
     case 0x2101:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mRMinor = val;
         break;
     }
     case 0x2125:
     {
-        u16 *p = mpScript;
-        u16 idx = *p;
+        Uint16 *p = mpScript;
+        Uint16 idx = *p;
         p++;
         mpScript = p;
-        u16 val2 = *p;
+        Uint16 val2 = *p;
         p++;
         mBaddyAttributes[idx] = val2;
         mpScript = p;
@@ -846,41 +846,41 @@ void CBaddy::SetVariable(u16 variable)
     }
     case 0x2114:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mPattern = val;
         break;
     }
     case 0x2115:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mSubPattern = val;
         break;
     }
     case 0x2120:
     {
-        u16 *scriptPtr = mpScript;
-        u16 idx = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 idx = *scriptPtr;
         mpScript = scriptPtr + 1;
-        u16 val = GetScriptValue();
+        Uint16 val = GetScriptValue();
         mRegister[idx & 0xFF] = val;
         break;
     }
     case 0x2121:
     {
-        u16 *scriptPtr = mpScript;
-        s16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Sint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mAnimSpeed = val;
         break;
     }
     case 0x2122:
     {
-        u16 *scriptPtr = mpScript;
-        u16 val = *scriptPtr;
+        Uint16 *scriptPtr = mpScript;
+        Uint16 val = *scriptPtr;
         mpScript = scriptPtr + 1;
         mGroundToOrigin = val;
         break;
@@ -894,9 +894,9 @@ void CBaddy::SetVariable(u16 variable)
  * @param variable Script variable selector.
  * @return The selected signed 16-bit value, or zero when unavailable.
  */
-s16 CBaddy::GetVariable(u16 variable)
+Sint16 CBaddy::GetVariable(Uint16 variable)
 {
-    s16 value;
+    Sint16 value;
 
     switch (variable)
     {
@@ -907,7 +907,7 @@ s16 CBaddy::GetVariable(u16 variable)
     case 0x2132:
         if (MechList != 0)
         {
-            u32 dist = Utils_XZDist(
+            Uint32 dist = Utils_XZDist(
                 this->mPos,
                 MechList->mPos);
             if (dist >= 0x2000)
@@ -924,7 +924,7 @@ s16 CBaddy::GetVariable(u16 variable)
         {
             CVector eye_pos = this->mPos;
             eye_pos.vy -= this->mOriginToEye << 12;
-            return (s16)Utils_LineOfSight(
+            return (Sint16)Utils_LineOfSight(
                 eye_pos,
                 MechList->mPos);
         }
@@ -943,35 +943,35 @@ s16 CBaddy::GetVariable(u16 variable)
         break;
 
     case 0x2140:
-        value = (s16)(this->mPos.vx >> 12);
+        value = (Sint16)(this->mPos.vx >> 12);
         break;
 
     case 0x2141:
-        value = (s16)(this->mPos.vy >> 12);
+        value = (Sint16)(this->mPos.vy >> 12);
         break;
 
     case 0x2142:
-        value = (s16)(this->mPos.vz >> 12);
+        value = (Sint16)(this->mPos.vz >> 12);
         break;
 
     case 0x2150:
         if (MechList != 0)
         {
-            return (s16)(MechList->mPos.vx >> 12);
+            return (Sint16)(MechList->mPos.vx >> 12);
         }
         return 0;
 
     case 0x2151:
         if (MechList != 0)
         {
-            return (s16)(MechList->mPos.vy >> 12);
+            return (Sint16)(MechList->mPos.vy >> 12);
         }
         return 0;
 
     case 0x2152:
         if (MechList != 0)
         {
-            return (s16)(MechList->mPos.vz >> 12);
+            return (Sint16)(MechList->mPos.vz >> 12);
         }
         return 0;
 
@@ -981,8 +981,8 @@ s16 CBaddy::GetVariable(u16 variable)
 
     case 0x2129:
     {
-        u16 *script = this->mpScript;
-        u16 limit = *script;
+        Uint16 *script = this->mpScript;
+        Uint16 limit = *script;
         this->mpScript = script + 1;
         value = Rnd(limit);
         break;
@@ -990,8 +990,8 @@ s16 CBaddy::GetVariable(u16 variable)
 
     case 0x2120:
     {
-        u16 *script = this->mpScript;
-        u8 index = *script;
+        Uint16 *script = this->mpScript;
+        Uint8 index = *script;
         this->mpScript = script + 1;
         value = this->mRegister[index];
         break;
@@ -1003,18 +1003,18 @@ s16 CBaddy::GetVariable(u16 variable)
 
     case 0x212B:
     {
-        u16 *script = this->mpScript;
-        u16 node = *script;
+        Uint16 *script = this->mpScript;
+        Uint16 node = *script;
         this->mpScript = script + 1;
         if (node & 0x2000)
         {
             node = GetVariable(node) & 0xFFFF;
         }
 
-        u16 *p_links = Trig_GetLinksPointer(node);
+        Uint16 *p_links = Trig_GetLinksPointer(node);
         if (p_links[0] != 0)
         {
-            return (s16)p_links[1];
+            return (Sint16)p_links[1];
         }
         return 0;
     }
@@ -1032,16 +1032,16 @@ s16 CBaddy::GetVariable(u16 variable)
  * @param p_info  Packed position, angle, and script data.
  * @param node_index  Index of the baddy's trigger node in OffsetList.
  */
-CScriptOnlyBaddy::CScriptOnlyBaddy(s16 *p_info, s32 node_index)
+CScriptOnlyBaddy::CScriptOnlyBaddy(Sint16 *p_info, Sint32 node_index)
 {
     CBruce *createdByPlayer = pCurrentPlayer;
     mpCreatedByPlayer = createdByPlayer;
-    s16 *pos = SquirtPos(p_info);
-    s16 *angles = SquirtAngles(pos);
-    mpScript = (u16 *)angles;
-    u16 flags = mFlags;
+    Sint16 *pos = SquirtPos(p_info);
+    Sint16 *angles = SquirtAngles(pos);
+    mpScript = (Uint16 *)angles;
+    Uint16 flags = mFlags;
     mLoopingSoundUpdate = -1;
-    u16 bodyFlags = mCBodyFlags;
+    Uint16 bodyFlags = mCBodyFlags;
     mDoScript = 1;
     mNode = node_index;
     flags |= M3dItem_HiddenInBothViews;
@@ -1077,9 +1077,9 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
         SRainEntry *arr = mpWeather;
         if (arr != 0)
         {
-            for (s32 i = 0; i < mWeatherData; i++)
+            for (Sint32 i = 0; i < mWeatherData; i++)
             {
-                s32 idx = i;
+                Sint32 idx = i;
                 SRainEntry *base = mpWeather;
                 SRainEntry *p_entry = &base[idx];
                 CGPolyLine *obj = p_entry->p_line;
@@ -1100,7 +1100,7 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
  */
 void CScriptOnlyBaddy::AI()
 {
-    u16 inputFlags = mInputFlags;
+    Uint16 inputFlags = mInputFlags;
     mFlags |= M3dItem_HiddenInBothViews;
     mInputFlagsCopy = inputFlags;
 
@@ -1130,7 +1130,7 @@ void CScriptOnlyBaddy::AI()
         TTime % mLoopingSoundUpdate == 0)
     {
         // The actor saves SFX_v as a percentage when the loop starts.
-        s32 t = SFXLEVEL;
+        Sint32 t = SFXLEVEL;
         SFXLEVEL = t * mLoopingSoundVol / 100;
         SFX_ModifyPos(mLoopingSound, mPos, 0);
         SFXLEVEL = t;
@@ -1138,8 +1138,8 @@ void CScriptOnlyBaddy::AI()
 
     if (mpWeather != 0)
     {
-        s32 ground = MechList->mShadowPos.vy;
-        s32 i = 0;
+        Sint32 ground = MechList->mShadowPos.vy;
+        Sint32 i = 0;
 
         if (mWeatherData != 0)
         {
@@ -1158,9 +1158,9 @@ void CScriptOnlyBaddy::AI()
                 if (ground < pos.vy)
                 {
                     CVector offset;
-                    s32 randomX = (Rnd(2400) - 1200) << 12;
-                    s32 randomY = (Rnd(400) - 1200) << 12;
-                    s32 randomZ = (Rnd(2400) - 1200) << 12;
+                    Sint32 randomX = (Rnd(2400) - 1200) << 12;
+                    Sint32 randomY = (Rnd(400) - 1200) << 12;
+                    Sint32 randomZ = (Rnd(2400) - 1200) << 12;
                     offset.vx = randomX;
                     offset.vy = randomY;
                     offset.vz = randomZ;
@@ -1185,7 +1185,7 @@ void CScriptOnlyBaddy::AI()
  *
  * @param variable  Script variable selector.
  */
-void CScriptOnlyBaddy::SetVariable(u16 variable)
+void CScriptOnlyBaddy::SetVariable(Uint16 variable)
 {
     CBaddy::SetVariable(variable);
 }
@@ -1197,10 +1197,10 @@ void CScriptOnlyBaddy::SetVariable(u16 variable)
  * @param command  Script opcode to execute.
  * @return One when the command was handled, otherwise the base handler's result.
  */
-s32 CScriptOnlyBaddy::ExecuteCommand(u16 command)
+Sint32 CScriptOnlyBaddy::ExecuteCommand(Uint16 command)
 {
     CVector origin;
-    s32 i;
+    Sint32 i;
     SRainEntry *p_entry;
     CVector offset;
     CGPolyLine *p_droplet;
@@ -1227,7 +1227,7 @@ s32 CScriptOnlyBaddy::ExecuteCommand(u16 command)
             SFX_Stop(mLoopingSound);
         }
 
-        u16 sound = *mpScript++;
+        Uint16 sound = *mpScript++;
         mLoopingSoundUpdate = *mpScript++;
         mLoopingSound = SFX_PlayPos(sound, mPos, 0);
         mLoopingSoundVol = SFX_v;
@@ -1252,8 +1252,8 @@ s32 CScriptOnlyBaddy::ExecuteCommand(u16 command)
 
     case 0x4700:
     {
-        u16 *script = mpScript;
-        u16 enabled = *script;
+        Uint16 *script = mpScript;
+        Uint16 enabled = *script;
         mpScript = script + 1;
         if (enabled != 0)
         {
@@ -1311,7 +1311,7 @@ s32 CScriptOnlyBaddy::ExecuteCommand(u16 command)
         SRainEntry *weather = (SRainEntry *)Mem_New(
             mWeatherData << 4, 0, 1);
         CBody *mech = MechList;
-        u32 weatherCount = mWeatherData;
+        Uint32 weatherCount = mWeatherData;
         mpWeather = weather;
         UseCacheForBits = 0;
 
@@ -1320,17 +1320,17 @@ s32 CScriptOnlyBaddy::ExecuteCommand(u16 command)
         {
             p_entry = &mpWeather[i];
 
-            s32 offsetX = (Rnd(2400) - 1200) << 12;
-            s32 offsetY = (Rnd(400) - 1200) << 12;
-            s32 offsetZ = (Rnd(2400) - 1200) << 12;
+            Sint32 offsetX = (Rnd(2400) - 1200) << 12;
+            Sint32 offsetY = (Rnd(400) - 1200) << 12;
+            Sint32 offsetZ = (Rnd(2400) - 1200) << 12;
             offset.vx = offsetX;
             offset.vy = offsetY;
             offset.vz = offsetZ;
             offset += origin;
 
-            s32 velocityX = (Rnd(16) - 8) << 12;
-            s32 velocityY = (Rnd(48) + 48) << 12;
-            s32 velocityZ = (Rnd(16) - 8) << 12;
+            Sint32 velocityX = (Rnd(16) - 8) << 12;
+            Sint32 velocityY = (Rnd(48) + 48) << 12;
+            Sint32 velocityZ = (Rnd(16) - 8) << 12;
             p_entry->vel.Set(velocityX, velocityY, velocityZ);
 
             p_droplet = new CGPolyLine(1);

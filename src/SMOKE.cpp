@@ -52,14 +52,14 @@ enum
 CSmokeJet::CSmokeJet(
     const CVector &BasePos,
     const CSVector &Angles,
-    s32 Length,
-    u16 Duration,
-    s32 Damage,
-    s32 r,
-    s32 g,
-    s32 b,
-    u8 ScrollSpeed,
-    u32 Checksum)
+    Sint32 Length,
+    Uint16 Duration,
+    Sint32 Damage,
+    Sint32 r,
+    Sint32 g,
+    Sint32 b,
+    Uint8 ScrollSpeed,
+    Uint32 Checksum)
     : CTexturedRibbon(SMOKE_POINT_COUNT, 0)
 {
     mAngles = Angles;
@@ -77,13 +77,13 @@ CSmokeJet::CSmokeJet(
     SetTexture(Checksum);
 
     {
-        s32 i;
+        Sint32 i;
 
         for (i = 0; i < SMOKE_POINT_COUNT; i++) {
-            s32 scaledr;
-            s32 scaledg;
-            s32 scaledb;
-            s32 *amp;
+            Sint32 scaledr;
+            Sint32 scaledg;
+            Sint32 scaledb;
+            Sint32 *amp;
 
             amp = &mAmp[i];
             mOrgX[i] = mpPoints[i].Pos.vx;
@@ -146,7 +146,7 @@ void CSmokeJet::SetPos(const CVector &Pos)
     Off /= SMOKE_LAST_POINT;
     pos = Pos;
 
-    for (s32 i = 0; i < SMOKE_POINT_COUNT; i++)
+    for (Sint32 i = 0; i < SMOKE_POINT_COUNT; i++)
     {
         mpPoints[i].Pos = pos;
         pos += Off;
@@ -162,15 +162,15 @@ void CSmokeJet::Move()
 {
     if (mLifetime ==
         SMOKE_PERMANENT_LIFETIME) {
-        s32 dx = (mpPoints[0].Pos.vx -
+        Sint32 dx = (mpPoints[0].Pos.vx -
                   MechList->mPos.vx) >> 12;
         if (dx < 0) dx = -dx;
 
-        s32 dz = (mpPoints[0].Pos.vz -
+        Sint32 dz = (mpPoints[0].Pos.vz -
                   MechList->mPos.vz) >> 12;
         if (dz < 0) dz = -dz;
 
-        s32 Dist;
+        Sint32 Dist;
         if (dx < dz) {
             Dist = dz + dx / 2;
         } else {
@@ -191,7 +191,7 @@ void CSmokeJet::Move()
         Smoke_Sine(TTime << 4) / 128;
     mV += mScrollSpeed;
 
-    for (s32 i = 0; i < SMOKE_POINT_COUNT; i++) {
+    for (Sint32 i = 0; i < SMOKE_POINT_COUNT; i++) {
         mpPoints[i].Pos.vx =
             mOrgX[i] +
             ((mAmp[i] *
@@ -203,7 +203,7 @@ void CSmokeJet::Move()
     mpPoints[0].WidthB = 60;
     mWidthWobble[0].TargetWidth = Rnd(60) + 20;
 
-    for (s32 i = 1; i < 10; i++) {
+    for (Sint32 i = 1; i < 10; i++) {
         mpPoints[i].Width +=
             (mWidthWobble[i].TargetWidth -
              mpPoints[i].Width) / 8;

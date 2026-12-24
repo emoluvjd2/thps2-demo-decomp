@@ -8,6 +8,6 @@
  */
 
 /** Nonzero while the shell renders through its high-resolution path. */
-extern s32 HiresMode;
+extern Sint32 HiresMode;
 
 #endif // HIRESMODE_INC_H

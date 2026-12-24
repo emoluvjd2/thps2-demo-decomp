@@ -6,6 +6,6 @@
 /* Active trick-player word, defined by TRICKOB.cpp. */
 
 /** Player index associated with the active trick object. */
-extern s32 TrickPlayer;
+extern Sint32 TrickPlayer;
 
 #endif // TRICKPLAYER_INC_H

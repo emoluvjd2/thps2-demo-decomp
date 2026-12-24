@@ -16,23 +16,23 @@ struct CRibbonBit : CLinked2EndedBit {
 
 /** History-backed chain of animated ribbon segments. */
 struct CRibbon : CNonRenderedBit {
-    s32 mNumBits;
-    s32 mPointsPerBit;
-    s32 mNumPoints;
-    s32 mCurrent;
+    Sint32 mNumBits;
+    Sint32 mPointsPerBit;
+    Sint32 mNumPoints;
+    Sint32 mCurrent;
     CVector *mPoints;
     CRibbonBit **mBits;
 
     /** Construct a ribbon from position history and animated segments. */
-    CRibbon(const CVector &pos, s32 numbits, s32 pointsperbit,
-            char *pMiddleAnimName, char *pEndAnimName, s32 scale,
-            s32 semitrans);
+    CRibbon(const CVector &pos, Sint32 numbits, Sint32 pointsperbit,
+            char *pMiddleAnimName, char *pEndAnimName, Sint32 scale,
+            Sint32 semitrans);
     /** Destroy the ribbon's animated segments and position history. */
     ~CRibbon();
     /** Apply one tint to every animated ribbon segment. */
-    void SetTint(u8 r, u8 g, u8 b);
+    void SetTint(Uint8 r, Uint8 g, Uint8 b);
     /** Apply one scale to every animated ribbon segment. */
-    void SetScale(s32 Scale);
+    void SetScale(Sint32 Scale);
     /** Advance the ribbon history to the supplied position. */
     void SetPos(CVector &pos);
 };

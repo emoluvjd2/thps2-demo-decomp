@@ -22,9 +22,9 @@
 #include <LIBGPU.H>
 
 /** The disc table has 28 configured movies and two unused slots. */
-static const s32 MovieCount = 30;
-static const s32 FirstMusicVideoIndex = MovieAnthrax - 1;
-static const s32 MusicVideoWidth = 96;
+static const Sint32 MovieCount = 30;
+static const Sint32 FirstMusicVideoIndex = MovieAnthrax - 1;
+static const Sint32 MusicVideoWidth = 96;
 
 /** The stream stays open through the last representable frame. */
 static const unsigned long StreamEndFrame = ~0UL;
@@ -32,35 +32,35 @@ static const unsigned long StreamEndFrame = ~0UL;
 /** Geometry, buffer sizing, and playback options for one disc movie. */
 struct SMovieDetails {
     char *name;
-    u16 width;
-    u16 height;
-    u16 endframe;
-    u32 vlcbuffersize;
-    u32 ringbuffersectors;
+    Uint16 width;
+    Uint16 height;
+    Uint16 endframe;
+    Uint32 vlcbuffersize;
+    Uint32 ringbuffersectors;
     bool is24bit;
-    s32 startsector;
-    s32 musicScale;
+    Sint32 startsector;
+    Sint32 musicScale;
 };
 
 /** True for full-screen movie playback, false for asynchronous in-game FMV. */
 bool GameFMV_IsMovie = false;
 
 /** Set to restart the stream: ends a full-screen movie, re-seeks in-game FMV. */
-s32 GameFMV_RewindSwitch = 0;
+Sint32 GameFMV_RewindSwitch = 0;
 
 /** Whether asynchronous movie playback currently owns the decoder. */
-s32 GameFMV_Active = 0;
+Sint32 GameFMV_Active = 0;
 
 /** Frame-buffer copy flag; GameFMV_StopFMV clears it. */
-s32 GameFMV_FrameBufferCopyActive = 0;
+Sint32 GameFMV_FrameBufferCopyActive = 0;
 
 /**
  * File-local decoder state: the active decode-slice and VLC buffer indices and
  * whether a decoded VLC buffer is waiting to be sent to the MDEC.
  */
-static s32 currentDecodeBuffer = 0;
-static s32 currentVlcBuffer = 0;
-static s32 sendVLC = 0;
+static Sint32 currentDecodeBuffer = 0;
+static Sint32 currentVlcBuffer = 0;
+static Sint32 sendVLC = 0;
 
 /** Eight positional movie-audio sources. */
 CVector GameFMV_SoundSource[8];
@@ -104,7 +104,7 @@ static SMovieDetails movieDetails[MovieCount] = {
 };
 
 /** Next movieDetails entry GameFMV_SetStartTrack takes from the cycle list. */
-s32 CycleTracks = FirstMusicVideoIndex;
+Sint32 CycleTracks = FirstMusicVideoIndex;
 
 /** Lookup order for GameFMV_Init, expressed as zero-based table indices. */
 static char indices[MovieCount] = {
@@ -114,39 +114,39 @@ static char indices[MovieCount] = {
 };
 
 /** Decoder output slices allocated for the active movie. */
-u16 *decodeSliceBuffer[11] = {};
+Uint16 *decodeSliceBuffer[11] = {};
 
 /** Whether the current pause has already stopped the CD stream. */
-static s32 alreadyHandledPause = 0;
+static Sint32 alreadyHandledPause = 0;
 
 /** The stream ring buffer. */
 static unsigned long *pRingBuffer;
 
 /** Active movie state, set up by GameFMV_SetStartTrack and the players. */
-s32 GameFMV_CurrentFrame;
-s16 GameFMV_StartX;
-s32 GameFMV_StartSector;
-s32 GameFMV_EndFrame;
-u32 GameFMV_VLCBufferSize;
-u32 GameFMV_RingBufferSectors;
-u8 GameFMV_SliceBuffers;
-s16 GameFMV_StartY;
-u16 GameFMV_EndX;
-u16 GameFMV_Width;
-u16 GameFMV_Height;
-s32 GameFMV_NumSoundSources;
-u8 GameFMV_Is24Bit;
-u8 GameFMV_CurrentTrack;
-s32 GameFMV_MusicScale;
+Sint32 GameFMV_CurrentFrame;
+Sint16 GameFMV_StartX;
+Sint32 GameFMV_StartSector;
+Sint32 GameFMV_EndFrame;
+Uint32 GameFMV_VLCBufferSize;
+Uint32 GameFMV_RingBufferSectors;
+Uint8 GameFMV_SliceBuffers;
+Sint16 GameFMV_StartY;
+Uint16 GameFMV_EndX;
+Uint16 GameFMV_Width;
+Uint16 GameFMV_Height;
+Sint32 GameFMV_NumSoundSources;
+Uint8 GameFMV_Is24Bit;
+Uint8 GameFMV_CurrentTrack;
+Sint32 GameFMV_MusicScale;
 RECT decodeSlice;
-u32 *vlcBuffer[2];
+Uint32 *vlcBuffer[2];
 
 // Stream helper and MDEC callback declarations
 static void handleLidOpen(void);
 static void strInit(void);
 static void strCallback(void);
 static unsigned long *strNext(void);
-static s32 strNextVlc(s32 DecodeData);
+static Sint32 strNextVlc(Sint32 DecodeData);
 static void strKickCD(void);
 
 // Functions
@@ -155,7 +155,7 @@ static void strKickCD(void);
  * Resolves every configured movie filename to its starting disc sector.
  */
 void GameFMV_Init(void) {
-    s32 i = 0;
+    Sint32 i = 0;
     CdlFILE fmv_file;
 
     do {
@@ -176,9 +176,9 @@ void GameFMV_Init(void) {
  * @param track Encoded movie request; negative values select `~track`, while
  *              nonnegative values advance the cycling movie list.
  */
-void GameFMV_PlayMovie(s32 track) {
+void GameFMV_PlayMovie(Sint32 track) {
     DISPENV disp;
-    s16 old_screen_w;
+    Sint16 old_screen_w;
     CdlATV atv;
 
     if (GameFMV_Active) {
@@ -208,10 +208,10 @@ void GameFMV_PlayMovie(s32 track) {
         currentVlcBuffer = 0;
         sendVLC = 0;
         old_screen_w = DoubleBuffer[0].Disp.screen.w;
-        s32 i = 0;
-        u32 **vlc_buffer = vlcBuffer;
+        Sint32 i = 0;
+        Uint32 **vlc_buffer = vlcBuffer;
         do {
-            *vlc_buffer = (u32 *)Mem_New(GameFMV_VLCBufferSize, 1, 0);
+            *vlc_buffer = (Uint32 *)Mem_New(GameFMV_VLCBufferSize, 1, 0);
             if (*vlc_buffer == 0) {
                 goto InsufficientMemory;
             }
@@ -227,16 +227,16 @@ void GameFMV_PlayMovie(s32 track) {
 
     {
         GameFMV_SliceBuffers = 2;
-        s32 i = 0;
-        u16 **slice_buffer = decodeSliceBuffer;
+        Sint32 i = 0;
+        Uint16 **slice_buffer = decodeSliceBuffer;
         do {
-            u32 buffer_size = GameFMV_Height;
+            Uint32 buffer_size = GameFMV_Height;
             if (GameFMV_Is24Bit) {
                 buffer_size = (buffer_size * 3) << 4;
             } else {
                 buffer_size <<= 5;
             }
-            *slice_buffer = (u16 *)Mem_New(buffer_size, 1, 0);
+            *slice_buffer = (Uint16 *)Mem_New(buffer_size, 1, 0);
             if (*slice_buffer == 0) {
                 goto InsufficientMemory;
             }
@@ -258,7 +258,7 @@ void GameFMV_PlayMovie(s32 track) {
         atv.val0 = 192;
         atv.val1 = atv.val0;
     } else {
-        s32 fmv_level;
+        Sint32 fmv_level;
         if (MIDILEVEL < 64) {
             fmv_level = MIDILEVEL * 3;
         } else {
@@ -278,8 +278,8 @@ void GameFMV_PlayMovie(s32 track) {
     }
 
     {
-        u8 result[8];
-        s32 count;
+        Uint8 result[8];
+        Sint32 count;
 
         for (;;) {
             DecDCTin(
@@ -325,7 +325,7 @@ void GameFMV_PlayMovie(s32 track) {
                 240);
             if (GameFMV_Is24Bit) {
                 disp.isrgb24 = 1;
-                disp.disp.w = (s16)((disp.disp.w * 2) / 3);
+                disp.disp.w = (Sint16)((disp.disp.w * 2) / 3);
             }
             VSync(0);
             PutDispEnv(&disp);
@@ -368,8 +368,8 @@ InsufficientMemory:
 
 FreeVlcBuffers:
     {
-        s32 i = 0;
-        u32 **vlc_buffer = vlcBuffer;
+        Sint32 i = 0;
+        Uint32 **vlc_buffer = vlcBuffer;
         do {
             if (*vlc_buffer) {
                 Mem_Delete(*vlc_buffer);
@@ -381,10 +381,10 @@ FreeVlcBuffers:
     }
 
     {
-        s32 i = 0;
-        u32 count = GameFMV_SliceBuffers;
+        Sint32 i = 0;
+        Uint32 count = GameFMV_SliceBuffers;
         if (count) {
-            u16 **slice_buffer = decodeSliceBuffer;
+            Uint16 **slice_buffer = decodeSliceBuffer;
             do {
                 if (*slice_buffer) {
                     Mem_Delete(*slice_buffer);
@@ -393,7 +393,7 @@ FreeVlcBuffers:
                 }
                 i++;
                 slice_buffer++;
-            } while (i < (s32)count);
+            } while (i < (Sint32)count);
         }
     }
 }
@@ -406,7 +406,7 @@ FreeVlcBuffers:
  *              the next movie in the cycle list (the 96-pixel-wide entries,
  *              wrapping back to entry 2) and advances it.
  */
-void GameFMV_SetStartTrack(s32 track) {
+void GameFMV_SetStartTrack(Sint32 track) {
     if (GameFMV_Active != 0) {
         return;
     }
@@ -443,7 +443,7 @@ void GameFMV_SetStartTrack(s32 track) {
  *
  * @param Decoding Nonzero to allocate VLC/slice buffers and decode stream data.
  */
-void GameFMV_StartFMV(s32 Decoding) {
+void GameFMV_StartFMV(Sint32 Decoding) {
     if (GameFMV_Active) return;
 
     if (movieDetails[GameFMV_CurrentTrack].startsector == 0) return;
@@ -459,8 +459,8 @@ void GameFMV_StartFMV(s32 Decoding) {
     decodeSlice.h = GameFMV_Height;
 
     if (Decoding) {
-        for (s32 i = 0; i < 2; i++) {
-            vlcBuffer[i] = (u32 *)Mem_New(GameFMV_VLCBufferSize, 1, 1);
+        for (Sint32 i = 0; i < 2; i++) {
+            vlcBuffer[i] = (Uint32 *)Mem_New(GameFMV_VLCBufferSize, 1, 1);
         }
     }
 
@@ -468,8 +468,8 @@ void GameFMV_StartFMV(s32 Decoding) {
     GameFMV_SliceBuffers = GameFMV_Width >> 4;
 
     if (Decoding) {
-        for (s32 i = 0; i < GameFMV_SliceBuffers; i++) {
-            decodeSliceBuffer[i] = (u16 *)Mem_New(GameFMV_Height << 5, 1, 1);
+        for (Sint32 i = 0; i < GameFMV_SliceBuffers; i++) {
+            decodeSliceBuffer[i] = (Uint16 *)Mem_New(GameFMV_Height << 5, 1, 1);
         }
         DecDCTvlcBuild3();
     }
@@ -504,7 +504,7 @@ void GameFMV_StopFMV(void) {
     StUnSetRing();
 
     CdIntToPos(GameFMV_StartSector, &pos);
-    CdControl(22, (u8 *)&pos, 0);
+    CdControl(22, (Uint8 *)&pos, 0);
 
     if (pRingBuffer) {
         Mem_Delete(pRingBuffer);
@@ -512,10 +512,10 @@ void GameFMV_StopFMV(void) {
     }
 
     {
-        s32 i = 0;
-        s32 slice_count = GameFMV_SliceBuffers;
+        Sint32 i = 0;
+        Sint32 slice_count = GameFMV_SliceBuffers;
         if (slice_count) {
-            u16 **slice_buffer = decodeSliceBuffer;
+            Uint16 **slice_buffer = decodeSliceBuffer;
             do {
                 if (*slice_buffer) {
                     Mem_Delete(*slice_buffer);
@@ -529,8 +529,8 @@ void GameFMV_StopFMV(void) {
     }
 
     {
-        s32 i = 0;
-        u32 **vlc_buffer = vlcBuffer;
+        Sint32 i = 0;
+        Uint32 **vlc_buffer = vlcBuffer;
         do {
             if (*vlc_buffer) {
                 Mem_Delete(*vlc_buffer);
@@ -557,8 +557,8 @@ void GameFMV_StopFMV(void) {
  *
  * @param DecodeData Nonzero to VLC-decode the next available stream sector.
  */
-void GameFMV_SyncFMV(s32 DecodeData) {
-    static s32 recalculate_attenuation_timer = 4;
+void GameFMV_SyncFMV(Sint32 DecodeData) {
+    static Sint32 recalculate_attenuation_timer = 4;
 
     if (!GameFMV_Active) {
         return;
@@ -599,7 +599,7 @@ void GameFMV_SyncFMV(s32 DecodeData) {
  * Waits for the CD lid to close and for the drive to report a ready state.
  */
 static void handleLidOpen(void) {
-    u8 result[8];
+    Uint8 result[8];
     do {
         CdControlB(1, 0, result);
     } while (result[0] & 0x10);
@@ -640,12 +640,12 @@ static void strCallback(void) {
     }
 
     {
-        s32 decode_index = currentDecodeBuffer;
-        s32 slice_count = GameFMV_SliceBuffers;
-        u16 **slice_buffers = decodeSliceBuffer;
+        Sint32 decode_index = currentDecodeBuffer;
+        Sint32 slice_count = GameFMV_SliceBuffers;
+        Uint16 **slice_buffers = decodeSliceBuffer;
         old_slice = decodeSlice;
-        s32 next_decode_index = decode_index + 1;
-        u16 **old_buffer_entry = slice_buffers + decode_index;
+        Sint32 next_decode_index = decode_index + 1;
+        Uint16 **old_buffer_entry = slice_buffers + decode_index;
         currentDecodeBuffer = next_decode_index;
         p_old_buffer = (unsigned long *)*old_buffer_entry;
         if (next_decode_index >= slice_count) {
@@ -654,21 +654,21 @@ static void strCallback(void) {
     }
 
     {
-        u16 slice_x = decodeSlice.x;
-        u16 word_width = decodeSlice.w;
-        s32 next_x = slice_x + word_width;
+        Uint16 slice_x = decodeSlice.x;
+        Uint16 word_width = decodeSlice.w;
+        Sint32 next_x = slice_x + word_width;
         decodeSlice.x = next_x;
-        if ((s16)next_x < GameFMV_EndX) {
-            s32 slice_width = (s16)word_width;
-            s32 slice_height = decodeSlice.h;
+        if ((Sint16)next_x < GameFMV_EndX) {
+            Sint32 slice_width = (Sint16)word_width;
+            Sint32 slice_height = decodeSlice.h;
             unsigned long *output_buffer =
                 (unsigned long *)decodeSliceBuffer[currentDecodeBuffer];
             DecDCTout(output_buffer, (slice_width * slice_height) / 2);
         } else {
             decodeSlice.x = GameFMV_StartX;
             if (GameFMV_IsMovie) {
-                s16 signed_y = decodeSlice.y;
-                u16 unsigned_y = decodeSlice.y;
+                Sint16 signed_y = decodeSlice.y;
+                Uint16 unsigned_y = decodeSlice.y;
                 if (signed_y < 256) {
                     decodeSlice.y = unsigned_y + 256;
                 } else {
@@ -691,10 +691,10 @@ static void strCallback(void) {
 static unsigned long *strNext(void) {
     unsigned long *addr;
     StHEADER *sector;
-    s32 err = StGetNext(&addr, (u_long **)&sector);
+    Sint32 err = StGetNext(&addr, (u_long **)&sector);
     if (err != 0) return 0;
-    s32 end_frame = GameFMV_EndFrame;
-    s32 frame = sector->frameCount;
+    Sint32 end_frame = GameFMV_EndFrame;
+    Sint32 frame = sector->frameCount;
     GameFMV_CurrentFrame = frame;
     if (frame >= end_frame) {
         GameFMV_RewindSwitch = 1;
@@ -708,12 +708,12 @@ static unsigned long *strNext(void) {
  * @param DecodeData Nonzero to decode into the active VLC buffer.
  * @return `DecodeData` when a sector was consumed, otherwise zero.
  */
-static s32 strNextVlc(s32 DecodeData) {
+static Sint32 strNextVlc(Sint32 DecodeData) {
     unsigned long *next = strNext();
     if (next == 0) return 0;
     if (DecodeData) {
         DecDCTvlc3(
-            (const u32 *)next,
+            (const Uint32 *)next,
             vlcBuffer[currentVlcBuffer]
         );
     }
@@ -726,10 +726,10 @@ static s32 strNextVlc(s32 DecodeData) {
  */
 static void strKickCD(void) {
     CdlLOC loc;
-    u8 param = 128;
+    Uint8 param = 128;
     CdIntToPos(GameFMV_StartSector, &loc);
     do {
-        do {} while (CdControl(2, (u8 *)&loc, 0) == 0);
+        do {} while (CdControl(2, (Uint8 *)&loc, 0) == 0);
         do {} while (CdControl(14, &param, 0) == 0);
     } while (CdRead2(480) == 0);
 }

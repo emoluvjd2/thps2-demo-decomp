@@ -7,6 +7,6 @@
  * Whether the front end accepts the start/select soft-reset chord, defined by
  * FRONT.cpp.
  */
-extern s32 GSoftResetEnabled;
+extern Sint32 GSoftResetEnabled;
 
 #endif // SOFTRESETSTATE_INC_H
