@@ -4,24 +4,25 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
 check=false
-report_compiler=false
+fallback=false
 for arg in "$@"; do
     case "$arg" in
         --check) check=true ;;
         --compile) check=false ;;
-        --egcs-1.1.1) report_compiler=true ;;
-        *) echo "Usage: bash build.sh [--check|--compile] [--egcs-1.1.1]" >&2; exit 2 ;;
+        --egcs-1.1.2) fallback=true ;;
+        *) echo "Usage: bash build.sh [--check|--compile] [--egcs-1.1.2]" >&2; exit 2 ;;
     esac
 done
 
 verify=(python3 toolchain/verify_compiler.py --check)
-if "$report_compiler"; then
-    # The wrapper runs toolchain/gcc-2.91.60-psx/cc1plus and writes data before functions.
-    verify+=(--egcs-1.1.1)
-    compiler=(python3 toolchain/egcs-1.1.1-psx/cc1plus)
-    output=output/assembly-egcs-1.1.1
-else
+if "$fallback"; then
+    # EGCS 1.1.2 compiles the source but is not the demo's compiler.
+    verify+=(--egcs-1.1.2)
     compiler=(toolchain/gcc-2.91.66-psx/cc1plus)
+    output=output/assembly-egcs-1.1.2
+else
+    # The wrapper runs toolchain/gcc-2.91.60-psx/cc1plus and writes data before functions.
+    compiler=(python3 toolchain/egcs-1.1.1-psx/cc1plus)
     output=output/assembly
 fi
 "${verify[@]}" >/dev/null

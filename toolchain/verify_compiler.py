@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the compiler binaries for the selected compile check."""
+"""Verify the compiler binaries for the compile check."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ import sys
 from pathlib import Path
 
 
-# The decompals build of egcs-2.91.60 (EGCS 1.1.1), the compiler the report uses.
+# The decompals build of egcs-2.91.60 (EGCS 1.1.1), the compiler the demo matches.
 EGCS_1_1_1_SHA256 = {
     "cc1plus": "558334b8f5c3f83796033fcda54a7d9e3641564b31148e05ca3e963df05b1f25",
 }
 
-# The decompals build of egcs-2.91.66 (EGCS 1.1.2), which setup downloads.
+# The decompals build of egcs-2.91.66 (EGCS 1.1.2), the fallback from a release.
 EGCS_1_1_2_SHA256 = {
     "cc1": "dfd5077618c62b4e439d6efdbfec8b9a6a157d5c15a515ca50752f7f76b8e30a",
     "cc1plus": "75d1f249a5c879ca583cbb9ad99e9e88f5b7e8d766f8a792735c6c58e80b0890",
@@ -55,14 +55,14 @@ def sha256_file(path: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", required=True)
-    parser.add_argument("--egcs-1.1.1", dest="egcs_1_1_1", action="store_true",
-                        help="verify the EGCS 1.1.1 compiler the report uses")
+    parser.add_argument("--egcs-1.1.2", dest="egcs_1_1_2", action="store_true",
+                        help="verify the EGCS 1.1.2 fallback instead of EGCS 1.1.1")
     parser.add_argument("compiler_dir", nargs="?", type=Path, help="alternate compiler directory")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent
-    default = root / ("gcc-2.91.60-psx" if args.egcs_1_1_1 else "gcc-2.91.66-psx")
+    default = root / ("gcc-2.91.66-psx" if args.egcs_1_1_2 else "gcc-2.91.60-psx")
     directory = args.compiler_dir or default
-    hashes = EGCS_1_1_1_SHA256 if args.egcs_1_1_1 else EGCS_1_1_2_SHA256
+    hashes = EGCS_1_1_2_SHA256 if args.egcs_1_1_2 else EGCS_1_1_1_SHA256
     try:
         for name, expected in hashes.items():
             path = directory / name

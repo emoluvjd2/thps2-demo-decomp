@@ -62,9 +62,26 @@ About 1,000 casts and 174 `do`/`while` loops still need review.
 
 ## Compile the source
 
-Use Linux or WSL with Bash, Python 3.10 or later, GNU `cpp`, `wget`, `tar`
-and `sha256sum`. Put your licensed Psy-Q 4.6 (DTL-S2360) headers in
-`toolchain/psyq-4.6-sdk/INCLUDE/`. From the repository root, run
+Use Linux or WSL with Bash, Python 3.10 or later, GNU `cpp`, `tar` and
+`sha256sum`. Two inputs are not in this repository.
+
+- **Psy-Q headers.** Put your licensed Psy-Q 4.6 (DTL-S2360) headers in
+  `toolchain/psyq-4.6-sdk/INCLUDE/`.
+- **The compiler.** The demo matches EGCS 1.1.1 (`egcs-2.91.60`), and the
+  project uses the unmodified [decompals/old-gcc](https://github.com/decompals/old-gcc)
+  build of it. No old-gcc release includes it yet. It comes from that
+  project's build run, which needs a GitHub sign-in. Open [the run](https://github.com/decompals/old-gcc/actions/runs/38361860199),
+  download the artifact `gcc-2.91.60-psx` and save it as
+  `toolchain/gcc-2.91.60-psx.zip`.
+
+The GitHub CLI can fetch the compiler instead. It leaves
+`toolchain/gcc-2.91.60-psx.tar.gz`, which setup also accepts.
+
+```bash
+gh run download 38361860199 --repo decompals/old-gcc --name gcc-2.91.60-psx --dir toolchain
+```
+
+Then, from the repository root, run
 
 ```bash
 bash setup_toolchain.sh
@@ -72,23 +89,33 @@ bash test_all_tu.sh
 bash build.sh
 ```
 
-Setup validates the headers and downloads the [Linux EGCS 1.1.2 PSX build](https://github.com/decompals/old-gcc/releases/tag/0.13)
-if absent. It verifies the archive and compiler hashes. The test compiles
-all 92 C++ files and discards the output. The build keeps the listings in
-`output/assembly/`. Both checks can emit warnings.
+Setup validates the headers, checks the archive's hash, unpacks the compiler
+to `toolchain/gcc-2.91.60-psx/` and checks the hash of `cc1plus`. The test
+compiles all 92 C++ files and discards the output. The build keeps the
+listings in `output/assembly/`. Both checks can emit warnings. The compiler
+runs through [the wrapper](toolchain/egcs-1.1.1-psx/cc1plus) that writes each
+unit's data before its functions.
 
-EGCS 1.1.2 is the build anyone can download. It compiles the same source,
-but the report uses EGCS 1.1.1. That compiler is a CI artifact of
-[decompals/old-gcc](https://github.com/decompals/old-gcc) and not yet part
-of a release. To use it, supply its `cc1plus` at
-`toolchain/gcc-2.91.60-psx/cc1plus`. This mode checks the hash, runs the
-compiler through the wrapper and writes listings to
-`output/assembly-egcs-1.1.1/`.
+GitHub keeps the artifact until January 11, 2027. After that, the compiler
+has to be built from old-gcc's `gcc-2.91.60-psx.Dockerfile` at commit
+`cf70ec5`. Setup accepts only the hash of the CI build, so it may refuse a
+local build.
+
+### Without a GitHub sign-in
+
+EGCS 1.1.2 (`egcs-2.91.66`) is in an [old-gcc release](https://github.com/decompals/old-gcc/releases/tag/0.13),
+so setup can download it without an account. It compiles the same source,
+which is enough to check that a change still compiles. It is not the demo's
+compiler, and nothing in the report comes from it.
 
 ```bash
-bash setup_toolchain.sh --egcs-1.1.1
-bash build.sh --egcs-1.1.1
+bash setup_toolchain.sh --egcs-1.1.2
+bash test_all_tu.sh --egcs-1.1.2
+bash build.sh --egcs-1.1.2
 ```
+
+This mode needs `wget`. It writes the listings to
+`output/assembly-egcs-1.1.2/`.
 
 The public build stops at assembly. Reproducing the report or linking the
 image also requires ASPSX and the libraries from Psy-Q 4.5, SLINK, target

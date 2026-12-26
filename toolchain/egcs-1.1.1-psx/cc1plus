@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The report's C++ compiler: EGCS 1.1.1 with data emitted before functions.
+"""The project's C++ compiler: EGCS 1.1.1 with data emitted before functions.
 
 Runs the pinned ``toolchain/gcc-2.91.60-psx/cc1plus``, the unmodified decompals
 build of ``egcs-2.91.60 19981201 (egcs-1.1.1 release)``, and orders its
@@ -19,7 +19,7 @@ Usage: ``cc1plus [options] [input] [-o output]``. The compiler reads standard
 input without an input file, and the result goes to standard output without
 ``-o`` (or with ``-o -``).
 
-``toolchain/verify_compiler.py --check --egcs-1.1.1`` checks the compiler's SHA-256.
+``toolchain/verify_compiler.py --check`` checks the compiler's SHA-256.
 """
 
 import subprocess
