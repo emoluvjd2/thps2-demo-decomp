@@ -2578,8 +2578,7 @@ void Bit_Display(void)
 
         // Keep seven fractional bits in the projected scale.
         Scale = pFlatBit->mScale;
-        Scale *= FlatScaleOne;
-        Scale /= zed;
+        Scale = Scale * FlatScaleOne / zed;
         if (Scale > 4 * FlatScaleOne && !(pFlatBit->mBitFlags & AllowLargeScale))
         {
             SetPrimitiveCursor(apoly);
@@ -2628,14 +2627,19 @@ void Bit_Display(void)
         y_post_scale = pFlatBit->mPostScale >> 16;
         const Uint32 projectedScaleX = Scale * x_post_scale;
         const Uint32 projectedScaleY = Scale * y_post_scale;
+
+        // The flip flag is tested here to no effect: the scaled values above are
+        // already taken, and the corner order below does the mirroring. The guarded
+        // statement is inferred; the demo keeps no code for it.
+        if (Flipped)
+            x_post_scale = -x_post_scale;
         if (Angle == 0)
         {
             // Keep the signed 16-bit X displacement. Y wraps in the high halfword.
-            Sint32 X1 = (Scale * OffX) << (16 - FlatScaleShift);
-            X1 >>= 16;
-            Sint32 Y1 = Scale * OffY / FlatScaleOne;
+            Sint16 X1 = Scale * OffX / FlatScaleOne;
+            Sint32 Y1 = (Scale * OffY / FlatScaleOne) * PackedYUnit;
             // Add the packed offset as one word, including any carry out of X.
-            y0x0 += Y1 * PackedYUnit + X1;
+            y0x0 += Y1 + X1;
             Width = Scale * Width / FlatScaleOne;
             Height = (Scale * Height / FlatScaleOne) * PackedYUnit;
             // Width is measured in pixels. Height occupies the upper halfword.

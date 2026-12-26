@@ -8,14 +8,13 @@ the final game.
 
 ## How close is the rebuild?
 
-**The linked image is 5 bytes from the demo's.** All five are inside
-`Bit_Display`, the one function that does not match yet.
+**The linked image is identical to the demo's.** Every function matches.
 
 | Measurement | Matches | Percent |
 | --- | ---: | ---: |
-| Complete functions | 1,645 / 1,646 | 99.94% |
-| Instruction words | 138,721 / 138,725 | 99.997% |
-| Bytes of the linked image | 878,639 / 878,644 | 99.999% |
+| Complete functions | 1,646 / 1,646 | 100% |
+| Instruction words | 138,725 / 138,725 | 100% |
+| Bytes of the linked image | 878,644 / 878,644 | 100% |
 
 A function counts only if its length and every instruction word agree,
 including the relocation fields. [The progress report](build/report.json)
