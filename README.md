@@ -8,13 +8,14 @@ the final game.
 
 ## How close is the rebuild?
 
-**The linked image is identical to the demo's.** Every function matches.
+**The rebuilt executable is identical to the demo's.** Every function matches.
 
 | Measurement | Matches | Percent |
 | --- | ---: | ---: |
 | Complete functions | 1,646 / 1,646 | 100% |
 | Instruction words | 138,725 / 138,725 | 100% |
 | Bytes of the linked image | 878,644 / 878,644 | 100% |
+| Bytes of the executable file | 882,688 / 882,688 | 100% |
 
 A function counts only if its length and every instruction word agree,
 including the relocation fields. [The progress report](build/report.json)
@@ -22,9 +23,10 @@ counts partial matches by whole instruction words. The [GitHub workflow](.github
 validates the report and uploads it for [decomp.dev](https://decomp.dev).
 
 The image is compared with the demo's payload at the same offsets. The
-payload continues with zero padding to a 2,048-byte boundary. The research
-build stops at the raw image and does not write the PS-X EXE header yet, so
-its output is not a drop-in replacement for the demo executable.
+research build then writes the PS-X EXE header and the zero padding to a
+2,048-byte boundary, and compares the whole file with `SLUS_900.86`. This
+repository has the source and that last step, but not the assembler, linker
+or libraries needed to link the image.
 
 ### What changed since December 19
 
@@ -139,6 +141,19 @@ counts any missing or extra bytes as differences and reports the first
 difference. It returns 0 for identical payloads, 1 for differences and 2
 for invalid input. It does not move functions or adjust addresses. An image
 without the payload's padding therefore reports the padding as missing.
+
+### Write the executable
+
+[The last step of the build](tools/psx_exe.py) turns a raw image and SLINK's
+link map into a PS-X EXE. It takes the entry point from the map and adds the
+header and the padding. With `--reference`, it compares the result with your
+own copy of the executable, byte for byte.
+
+```bash
+python3 tools/psx_exe.py --image output/rebuilt.bin --map output/rebuilt.map --reference original/SLUS_900.86 --output output/SLUS_900.86
+```
+
+It returns 0 for an identical file and 1 for any difference.
 
 ## Details worth exploring
 
