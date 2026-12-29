@@ -3,38 +3,38 @@
 
 #include "TYPES.h"
 #include "MENU.h"
+#include "MENUINPUT.h"
 
 #include "IMAGE.h"
 
 #include "SFX.h"
+#include "SOUNDLEVELS.h"
 #include "PAD.h"
+#include "DBAPI.h"
 
 #include <STDIO.H>
 #include <STRINGS.H>
-
-// Functions
 
 /**
  * Consume the first triggered direction on pad 0, checking left, right, up and
  * down in that order, and clear its triggered flag.
  *
- * @return Press code: 0 left, 1 right, 2 up, 3 down, or -1 when none triggered.
+ * @return PressLeft, PressRight, PressUp or PressDown, or PressNone.
  */
 Sint32 Menu_GetPress(void) {
-    SControl *pad = &Pad[0];
-    Sint32 press = -1;
-    if (pad->Left.Triggered != 0) {
-        pad->Left.Triggered = 0;
-        press = 0;
-    } else if (pad->Right.Triggered != 0) {
-        pad->Right.Triggered = 0;
-        press = 1;
-    } else if (pad->Up.Triggered != 0) {
-        pad->Up.Triggered = 0;
-        press = 2;
-    } else if (pad->Down.Triggered != 0) {
-        pad->Down.Triggered = 0;
-        press = 3;
+    Sint32 press = PressNone;
+    if (Pad[0].Left.Triggered) {
+        Pad[0].Left.Triggered = 0;
+        press = PressLeft;
+    } else if (Pad[0].Right.Triggered) {
+        Pad[0].Right.Triggered = 0;
+        press = PressRight;
+    } else if (Pad[0].Up.Triggered) {
+        Pad[0].Up.Triggered = 0;
+        press = PressUp;
+    } else if (Pad[0].Down.Triggered) {
+        Pad[0].Down.Triggered = 0;
+        press = PressDown;
     }
     return press;
 }
@@ -45,7 +45,7 @@ Sint32 Menu_GetPress(void) {
  * @param id  Identifier a menu reports while the item is highlighted.
  */
 MenuItem::MenuItem(Sint32 id) {
-    this->ID = id;
+    ID = id;
 }
 
 /**
@@ -60,7 +60,7 @@ MenuItem::~MenuItem() {
  * @param highlight_state  True to highlight the item, false to clear it.
  */
 void MenuItem::setHighlightState(bool highlight_state) {
-    this->Highlighted = highlight_state;
+    Highlighted = highlight_state;
 }
 
 /**
@@ -70,7 +70,7 @@ void MenuItem::setHighlightState(bool highlight_state) {
  *               its chosen option there.
  */
 void MenuItem::setItemState(Sint32 state) {
-    this->InternalState = state;
+    InternalState = state;
 }
 
 /**
@@ -79,7 +79,7 @@ void MenuItem::setItemState(Sint32 state) {
  * @param press  Press code from Menu_GetPress; not used.
  */
 void MenuItem::processPress(Sint32 press) {
-    printf("Highlighted is %d\n", this->Highlighted);
+    printf("Highlighted is %d\n", Highlighted);
 }
 
 /**
@@ -97,30 +97,28 @@ VMenuItem::VMenuItem(Sint32 id) : MenuItem(id) {
 }
 
 /**
- * Return the identifier recorded for the highlighted item.
- *
- * @return Identifier cached for the highlighted menu item.
+ * Return the identifier that TestComplete recorded.
  */
 Sint32 MenuWrapper::GetHighlightedId() {
-    return this->HighlightedId;
+    return HighlightedId;
 }
 
 /**
  * Construct text-menu styling with default scales and selected, normal and
- * gray colours.
+ * gray colors.
  */
 TextMenuProperties::TextMenuProperties() {
-    this->BigScale = 4900;
-    this->NormalScale = 0x1000;
-    this->SelectedR = 182;
-    this->SelectedG = 132;
-    this->SelectedB = 36;
-    this->NormalR = 122;
-    this->NormalG = 122;
-    this->NormalB = 122;
-    this->GrayR = 64;
-    this->GrayG = 64;
-    this->GrayB = 64;
+    BigScale = LargeTextScale;
+    NormalScale = NormalTextScale;
+    SelectedR = GoldRed;
+    SelectedG = GoldGreen;
+    SelectedB = GoldBlue;
+    NormalR = GrayLevel;
+    NormalG = GrayLevel;
+    NormalB = GrayLevel;
+    GrayR = DimGrayLevel;
+    GrayG = DimGrayLevel;
+    GrayB = DimGrayLevel;
 }
 
 /**
@@ -137,17 +135,15 @@ TextMenuItem::TextMenuItem(
     strcpy(Text, text);
     ID = id;
     TheProperties = &properties;
-    Selectable = 1;
-    Choosable = 1;
+    Selectable = true;
+    Choosable = true;
     properties.TheFont.Scale = properties.BigScale;
-    Sint32 w = TheProperties->TheFont.width(Text);
-    W = w;
-    Sint32 h = TheProperties->TheFont.height(Text);
-    H = h;
+    W = TheProperties->TheFont.width(Text);
+    H = TheProperties->TheFont.height(Text);
 }
 
 /**
- * Destroy a text menu item through its MenuItem base.
+ * Destroy the item.
  */
 TextMenuItem::~TextMenuItem() {
 }
@@ -159,45 +155,33 @@ TextMenuItem::~TextMenuItem() {
  * @param y  Screen Y of the item's top edge.
  */
 void TextMenuItem::setXY(Sint32 x, Sint32 y) {
-    this->X = x;
-    this->Y = y;
+    X = x;
+    Y = y;
 }
 
 /**
- * Draws a text menu item with the current selection and disabled-state styling.
+ * Draw the label in gray when it cannot be selected, else in the normal or the
+ * selected color. A highlighted item is drawn at the big scale.
  */
 void TextMenuItem::draw() {
-    TextMenuProperties *props = TheProperties;
-    props->TheFont.JustX = JustX;
-    TextMenuProperties *props2 = TheProperties;
-    props2->TheFont.JustY = 1;
-    TextMenuProperties *font = TheProperties;
-    font->TheFont.Scale = font->NormalScale;
-    if (Selectable == 0) {
-        TextMenuProperties *p = TheProperties;
-        p->TheFont.R = p->GrayR;
-        TextMenuProperties *p2 = TheProperties;
-        p2->TheFont.G = p2->GrayG;
-        TextMenuProperties *p3 = TheProperties;
-        p3->TheFont.B = p3->GrayB;
-    } else if (Highlighted == 0) {
-        TextMenuProperties *p = TheProperties;
-        p->TheFont.R = p->NormalR;
-        TextMenuProperties *p2 = TheProperties;
-        p2->TheFont.G = p2->NormalG;
-        TextMenuProperties *p3 = TheProperties;
-        p3->TheFont.B = p3->NormalB;
+    TheProperties->TheFont.JustX = JustX;
+    TheProperties->TheFont.JustY = JUST_CENTER;
+    TheProperties->TheFont.Scale = TheProperties->NormalScale;
+    if (!Selectable) {
+        TheProperties->TheFont.R = TheProperties->GrayR;
+        TheProperties->TheFont.G = TheProperties->GrayG;
+        TheProperties->TheFont.B = TheProperties->GrayB;
+    } else if (!Highlighted) {
+        TheProperties->TheFont.R = TheProperties->NormalR;
+        TheProperties->TheFont.G = TheProperties->NormalG;
+        TheProperties->TheFont.B = TheProperties->NormalB;
     } else {
-        TextMenuProperties *p = TheProperties;
-        p->TheFont.Scale = p->BigScale;
-        TextMenuProperties *p2 = TheProperties;
-        p2->TheFont.R = p2->SelectedR;
-        TextMenuProperties *p3 = TheProperties;
-        p3->TheFont.G = p3->SelectedG;
-        TextMenuProperties *p4 = TheProperties;
-        p4->TheFont.B = p4->SelectedB;
+        TheProperties->TheFont.Scale = TheProperties->BigScale;
+        TheProperties->TheFont.R = TheProperties->SelectedR;
+        TheProperties->TheFont.G = TheProperties->SelectedG;
+        TheProperties->TheFont.B = TheProperties->SelectedB;
     }
-    if (TheProperties->TheFont.JustX == 1) {
+    if (TheProperties->TheFont.JustX == JUST_CENTER) {
         TheProperties->TheFont.draw(X + (W >> 1), Y + (H >> 1), Text, 0);
     } else {
         TheProperties->TheFont.draw(X, Y + (H >> 1), Text, 0);
@@ -208,54 +192,39 @@ void TextMenuItem::draw() {
  * Construct a non-selectable title item one and a half times as tall as a
  * text item.
  *
- * @param id  Identifier stored in ID; TextMenuWrapper passes -1 for titles.
+ * @param id  Identifier stored in ID; TextMenuWrapper passes MenuTitleId.
  * @param text  Label displayed by the title.
  * @param properties  Shared font and styling properties.
  */
 TitleMenuItem::TitleMenuItem(
     Sint32 id, const char *text, TextMenuProperties &properties)
     : TextMenuItem(id, text, properties) {
-    Selectable = 0;
-    Sint32 h = H;
-    h = h + (h >> 1);
-    H = h;
+    Selectable = false;
+    H += H >> 1;
 }
 
 /**
- * Draws a title menu item with the selected title color and scale.
+ * Draw the title in the selected color at the normal scale.
  */
 void TitleMenuItem::draw() {
-    TextMenuProperties *props = TheProperties;
-    props->TheFont.JustX = JustX;
-    TextMenuProperties *props2 = TheProperties;
-    props2->TheFont.JustY = 1;
-    TextMenuProperties *fnt = TheProperties;
-    fnt->TheFont.Scale = fnt->NormalScale;
-    TextMenuProperties *p2 = TheProperties;
-    p2->TheFont.R = p2->SelectedR;
-    TextMenuProperties *p3 = TheProperties;
-    p3->TheFont.G = p3->SelectedG;
-    TextMenuProperties *p4 = TheProperties;
-    p4->TheFont.B = p4->SelectedB;
-    if (TheProperties->TheFont.JustX == 1) {
+    TheProperties->TheFont.JustX = JustX;
+    TheProperties->TheFont.JustY = JUST_CENTER;
+    TheProperties->TheFont.Scale = TheProperties->NormalScale;
+    TheProperties->TheFont.R = TheProperties->SelectedR;
+    TheProperties->TheFont.G = TheProperties->SelectedG;
+    TheProperties->TheFont.B = TheProperties->SelectedB;
+    if (TheProperties->TheFont.JustX == JUST_CENTER) {
         TheProperties->TheFont.draw(X + (W >> 1), Y + (H >> 1), Text, 0);
     } else {
         TheProperties->TheFont.draw(X, Y + (H >> 1), Text, 0);
     }
 }
 
-/**
- * Destroy a select menu item through its MenuItem base.
- */
+/** Destroy the item. */
 SelectMenuItem::~SelectMenuItem() {
 }
 
-/**
- * Set the item's top-left position.
- *
- * @param x  Screen X of the item's left edge.
- * @param y  Screen Y of the item's top edge.
- */
+/** Set the position of the item's top left corner. */
 void SelectMenuItem::setXY(Sint32 x, Sint32 y) {
     X = x;
     Y = y;
@@ -264,71 +233,44 @@ void SelectMenuItem::setXY(Sint32 x, Sint32 y) {
 /**
  * Draw the item's option strings left to right on one line.
  *
- * The first option and the option at InternalState use the selected colour when
- * the item is highlighted and the normal colour otherwise; every other option is
+ * The first option and the option at InternalState use the selected color when
+ * the item is highlighted and the normal color otherwise; every other option is
  * drawn gray. The font uses the big scale while highlighted. When the item is
- * centered (JustX == 1) and AmHighlighted is clear, the start X centers the
+ * centered (JustX == JUST_CENTER) and AmHighlighted is clear, the start X centers the
  * item width scaled by NormalScale / BigScale.
  */
 void SelectMenuItem::draw(void) {
-    TextMenuProperties *props = TheProperties;
-    props->TheFont.JustX = 0;
-    TextMenuProperties *props2 = TheProperties;
-    props2->TheFont.JustY = 1;
-    if (Highlighted != 0) {
-        TextMenuProperties *p = TheProperties;
-        p->TheFont.Scale = p->BigScale;
+    TheProperties->TheFont.JustX = JUST_LEFT;
+    TheProperties->TheFont.JustY = JUST_CENTER;
+    if (Highlighted) {
+        TheProperties->TheFont.Scale = TheProperties->BigScale;
     } else {
-        TextMenuProperties *p = TheProperties;
-        p->TheFont.Scale = p->NormalScale;
+        TheProperties->TheFont.Scale = TheProperties->NormalScale;
     }
     Sint32 x;
-    if (JustX == 1 && AmHighlighted == 0) {
-        Sint32 scale = (Sint32)TheProperties;
-        Sint32 w = W;
-        Sint32 scaled = w * ((TextMenuProperties *)scale)->NormalScale;
-        scale = ((TextMenuProperties *)scale)->BigScale;
-        scaled = scaled / scale;
-        x = X + (w >> 1) - (scaled >> 1);
+    if (JustX == JUST_CENTER && !AmHighlighted) {
+        x = X + (W >> 1) - (W * TheProperties->NormalScale / TheProperties->BigScale >> 1);
     } else {
         x = X;
     }
-    Sint32 count = NumOptions;
-    if (count > 0) {
-        Sint32 i = 0;
-        char *str = Option[0];
-        do {
-            TextMenuProperties *p = TheProperties;
-            if (i == 0 || i == InternalState) {
-                if (Highlighted != 0) {
-                    p->TheFont.R = p->SelectedR;
-                    TextMenuProperties *p2 = TheProperties;
-                    p2->TheFont.G = p2->SelectedG;
-                    TextMenuProperties *p3 = TheProperties;
-                    p3->TheFont.B = p3->SelectedB;
-                } else {
-                    p->TheFont.R = p->NormalR;
-                    TextMenuProperties *p2 = TheProperties;
-                    p2->TheFont.G = p2->NormalG;
-                    TextMenuProperties *p3 = TheProperties;
-                    p3->TheFont.B = p3->NormalB;
-                }
+    for (Sint32 i = 0; i < NumOptions; i++) {
+        if (i == 0 || i == InternalState) {
+            if (Highlighted) {
+                TheProperties->TheFont.R = TheProperties->SelectedR;
+                TheProperties->TheFont.G = TheProperties->SelectedG;
+                TheProperties->TheFont.B = TheProperties->SelectedB;
             } else {
-                p->TheFont.R = p->GrayR;
-                TextMenuProperties *p2 = TheProperties;
-                p2->TheFont.G = p2->GrayG;
-                TextMenuProperties *p3 = TheProperties;
-                p3->TheFont.B = p3->GrayB;
+                TheProperties->TheFont.R = TheProperties->NormalR;
+                TheProperties->TheFont.G = TheProperties->NormalG;
+                TheProperties->TheFont.B = TheProperties->NormalB;
             }
-            TextMenuProperties *fnt = TheProperties;
-            Sint32 h = H;
-            Sint32 y = Y;
-            fnt->TheFont.draw(x, y + (h >> 1), str, 0);
-            i++;
-            TextMenuProperties *fnt2 = TheProperties;
-            x += fnt2->TheFont.width(str);
-            str += 32;
-        } while (i < NumOptions);
+        } else {
+            TheProperties->TheFont.R = TheProperties->GrayR;
+            TheProperties->TheFont.G = TheProperties->GrayG;
+            TheProperties->TheFont.B = TheProperties->GrayB;
+        }
+        TheProperties->TheFont.draw(x, Y + (H >> 1), Option[i], 0);
+        x += TheProperties->TheFont.width(Option[i]);
     }
 }
 
@@ -339,17 +281,17 @@ void SelectMenuItem::draw(void) {
  * The choices are options 1 to NumOptions - 1 (option 0 is the item's label),
  * and the choice wraps at either end.
  *
- * @param press  Press code from Menu_GetPress: 0 (left) chooses the previous
- *               option and 1 (right) the next; other codes are ignored.
+ * @param press  Press code from Menu_GetPress: left chooses the previous
+ *               option and right the next; other codes are ignored.
  */
 void SelectMenuItem::processPress(Sint32 press) {
-    if (Highlighted == 0) return;
-    if (press == 0) {
+    if (!Highlighted) return;
+    if (press == PressLeft) {
         InternalState--;
         if (InternalState <= 0) {
             InternalState = NumOptions - 1;
         }
-    } else if (press == 1) {
+    } else if (press == PressRight) {
         InternalState++;
         if (InternalState >= NumOptions) {
             InternalState = 1;
@@ -372,59 +314,40 @@ void BasicMenu::setArrows(
     LeftArrow = left;
     RightArrow = right;
     ArrowSpace = spacing;
-    if (left) {
-        left->JustX = 2;
-        SlicedImage2 *a = LeftArrow;
-        a->JustY = 1;
+    if (LeftArrow) {
+        LeftArrow->JustX = JUST_RIGHT;
+        LeftArrow->JustY = JUST_CENTER;
     }
-    {
-        SlicedImage2 *d = RightArrow;
-        if (d) {
-            d->JustX = 0;
-            SlicedImage2 *d2 = RightArrow;
-            d2->JustY = 1;
-        }
+    if (RightArrow) {
+        RightArrow->JustX = JUST_LEFT;
+        RightArrow->JustY = JUST_CENTER;
     }
 }
 
 /**
  * Return the identifier of the currently highlighted menu item.
  *
- * @return Identifier of the highlighted item, or -1 when none is highlighted.
+ * @return Identifier of the highlighted item, or NoMenuItem.
  */
 Sint32 BasicMenu::getHighlighted(void) {
-    Sint32 i = 0;
-    VMenuItem **ptr = Item;
-
-    do {
-        VMenuItem *item = *ptr;
-        if (item != 0) {
-            if (item->Highlighted != 0) {
-                return item->ID;
-            }
-        }
-        i++;
-        ptr++;
-    } while (i < 16);
-    return -1;
+    for (Sint32 i = 0; i < MaxMenuItems; i++) {
+        if (Item[i] && Item[i]->Highlighted)
+            return Item[i]->ID;
+    }
+    return NoMenuItem;
 }
 
 /**
  * Clear the current highlight, select the first item whose identifier matches,
- * and highlight it.
+ * and highlight it. There has to be one.
  *
- * @param id Item identifier to select.
+ * @param id  Item identifier to select.
  */
 void BasicMenu::setHighlighted(Sint32 id) {
     Item[Selected]->setHighlightState(0);
-    Selected = 0;
-    while (1) {
-        Sint32 selected = Selected;
-        VMenuItem *current = Item[selected];
-        if (current != 0 && current->ID == id) break;
-        Sint32 next = selected + 1;
-        Selected = next;
-        if (next >= 16) break;
+    for (Selected = 0; Selected < MaxMenuItems; Selected++) {
+        if (Item[Selected] && Item[Selected]->ID == id)
+            break;
     }
     Item[Selected]->setHighlightState(1);
 }
@@ -436,21 +359,17 @@ void BasicMenu::setHighlighted(Sint32 id) {
  * @param y        Screen Y of the menu rectangle's top edge.
  * @param w        Width of the menu rectangle.
  * @param h        Height of the menu rectangle.
- * @param just_x   Item alignment: 1 centres each item in the rectangle; other
+ * @param just_x   Item alignment: JUST_CENTER centers each item in the rectangle; other
  *                 values place items at the left edge, past the arrow.
- * @param just_y   1 centres the items vertically in the rectangle; other
+ * @param just_y   JUST_CENTER centers the items vertically in the rectangle; other
  *                 values start them at the top.
  * @param spacing  Vertical gap between items.
  */
 VerticalMenu2::VerticalMenu2(
     Sint32 x, Sint32 y, Sint32 w, Sint32 h, Sint32 just_x, Sint32 just_y, Sint32 spacing) {
-    Sint32 i = 0;
-    VMenuItem **ptr = Item;
-    do {
-        *ptr = 0;
-        i++;
-        ptr++;
-    } while (i < 16);
+    for (Sint32 i = 0; i < MaxMenuItems; i++) {
+        Item[i] = 0;
+    }
     H = h;
     JustX = just_x;
     HighestSlot = 0;
@@ -472,84 +391,38 @@ VerticalMenu2::~VerticalMenu2() {
 }
 
 /**
- * Lay out the entries top to bottom (vertically centered when JustY is 1),
- * advance the selection by one slot if it is not selectable, and highlight the
- * selected entry.
+ * Lay out the items top to bottom, vertically centered with JUST_CENTER, and
+ * highlight the selected one. When that one cannot be selected, the selection
+ * first moves on by one item, whether or not the next can be.
  */
 void VerticalMenu2::activate() {
-    Sint32 total_h;
-    Sint32 initialCount;
-    VMenuItem **items;
-    {
-        Sint32 i = 0;
-        total_h = 0;
-        initialCount = HighestSlot;
-        items = Item;
-        if (initialCount > 0) {
-            Sint32 spacing = Spacing;
-            VMenuItem **ptr = items;
-            do {
-                VMenuItem *item = *ptr;
-                ptr++;
-                i++;
-                Sint32 h = item->H;
-                h += spacing;
-                total_h += h;
-            } while (i < initialCount);
-        }
+    Sint32 total_h = 0;
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        total_h += Item[i]->H + Spacing;
     }
     Sint32 y;
-    if (JustY == 1) {
-        Sint32 space = H - total_h;
-        y = Y + (space >> 1);
+    if (JustY == JUST_CENTER) {
+        y = Y + ((H - total_h) >> 1);
     } else {
         y = Y;
     }
     Sint32 arrow_x = ArrowSpace;
-    SlicedImage2 *upArrow = LeftArrow;
-    if (upArrow != 0) {
-        Sint32 h = upArrow->W;
-        h = h << 1;
-        arrow_x += h;
+    if (LeftArrow)
+        arrow_x += LeftArrow->W << 1;
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        Item[i]->JustX = JustX;
+        if (JustX == JUST_CENTER)
+            Item[i]->setXY(X + (W >> 1) - (Item[i]->W >> 1), y);
+        else
+            Item[i]->setXY(X + arrow_x, y);
+        y += Item[i]->H + Spacing;
     }
-    {
-        Sint32 i = 0;
-        if (initialCount > 0) {
-            VMenuItem **ptr = items;
-            do {
-                (*ptr)->JustX = JustX;
-                Sint32 alignment = JustX;
-                if (alignment == 1) {
-                    Sint32 halfW = W >> 1;
-                    Sint32 centerX = X + halfW;
-                    VMenuItem *item = *ptr;
-                    Sint32 itemHalfW = item->W >> 1;
-                    item->setXY(centerX - itemHalfW, y);
-                } else {
-                    VMenuItem *item = *ptr;
-                    item->setXY(X + arrow_x, y);
-                }
-                Sint32 h = (*ptr)->H;
-                ptr++;
-                i++;
-                Sint32 spacing = Spacing;
-                h += spacing;
-                y += h;
-            } while (i < HighestSlot);
-        }
-    }
-    {
-        Sint32 i = 0;
-        Sint32 count = HighestSlot;
-        for (; i < count; i++) {
-            if (Item[Selected]->Selectable == 0) {
-                Selected++;
-                if (Selected == count) {
-                    Selected = 0;
-                }
-                break;
-            }
-            count = HighestSlot;
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        if (!Item[Selected]->Selectable) {
+            Selected++;
+            if (Selected == HighestSlot)
+                Selected = 0;
+            break;
         }
     }
     Item[Selected]->setHighlightState(1);
@@ -559,52 +432,26 @@ void VerticalMenu2::activate() {
  * Draw the optional arrows beside the selected item, then every populated item.
  */
 void VerticalMenu2::draw() {
-    SlicedImage2 *upArrow = LeftArrow;
-    if (upArrow != 0) {
-        VMenuItem *item = Item[Selected];
-        Sint32 x = item->X - ArrowSpace;
-        Sint32 y = item->Y + (item->H >> 1);
-        upArrow->draw(x, y + (Spacing >> 1), 0);
+    if (LeftArrow) {
+        LeftArrow->draw(Item[Selected]->X - ArrowSpace,
+                        Item[Selected]->Y + (Item[Selected]->H >> 1) + (Spacing >> 1), 0);
     }
-    VMenuItem **items = Item;
-    SlicedImage2 *downArrow = RightArrow;
-    if (downArrow != 0) {
-        Sint32 itemOffset = Selected * sizeof(*items);
-        char *itemAddress = (char *)items;
-        itemAddress += itemOffset;
-        VMenuItem **itemSlot = (VMenuItem **)itemAddress;
-        VMenuItem *item = *itemSlot;
-        Sint32 x = item->X + item->W + ArrowSpace;
-        Sint32 y = item->Y + (item->H >> 1);
-        downArrow->draw(x, y + (Spacing >> 1), 0);
+    if (RightArrow) {
+        RightArrow->draw(Item[Selected]->X + Item[Selected]->W + ArrowSpace,
+                         Item[Selected]->Y + (Item[Selected]->H >> 1) + (Spacing >> 1), 0);
     }
-    Sint32 i = 15;
-    VMenuItem **ptr = &Item[15];
-    do {
-        VMenuItem *item = *ptr;
-        if (item != 0) {
-            item->draw();
-        }
-        i--;
-        ptr--;
-    } while (i >= 0);
+    for (Sint32 i = MaxMenuItems - 1; i >= 0; i--) {
+        if (Item[i])
+            Item[i]->draw();
+    }
 }
 
 /**
  * Update each populated item in this vertical menu.
  */
 void VerticalMenu2::update(void) {
-    Sint32 count = HighestSlot;
-    if (count > 0) {
-        Sint32 i = 0;
-        VMenuItem **ptr = Item;
-        do {
-            VMenuItem *item = *ptr;
-            item->update();
-            ptr++;
-            count = HighestSlot;
-            i++;
-        } while (i < count);
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        Item[i]->update();
     }
 }
 
@@ -612,32 +459,32 @@ void VerticalMenu2::update(void) {
  * Pass a press to the selected item and move the highlight through selectable
  * entries, wrapping at either end of the menu.
  *
- * @param press  Press code from Menu_GetPress: left and right (0, 1) are passed
- *               to the selected item, up and down (2, 3) move the highlight.
+ * @param press  Press code from Menu_GetPress: left and right are passed
+ *               to the selected item, up and down move the highlight.
  */
 void VerticalMenu2::processPress(Sint32 press) {
     Item[Selected]->setHighlightState(0);
 
-    if ((Uint32)press < 2) {
+    if (press == PressLeft || press == PressRight) {
         Item[Selected]->processPress(press);
     }
 
-    if (press == 2) {
+    if (press == PressUp) {
         do {
             Selected--;
             if (Selected < 0) {
                 Selected = HighestSlot - 1;
             }
-        } while (Item[Selected]->Selectable == 0);
+        } while (!Item[Selected]->Selectable);
     }
 
-    if (press == 3) {
+    if (press == PressDown) {
         do {
             Selected++;
             if (Selected >= HighestSlot) {
                 Selected = 0;
             }
-        } while (Item[Selected]->Selectable == 0);
+        } while (!Item[Selected]->Selectable);
     }
 
     Item[Selected]->setHighlightState(1);
@@ -649,9 +496,8 @@ void VerticalMenu2::processPress(Sint32 press) {
  * @param item  Menu item to append.
  */
 void VerticalMenu2::addItem(VMenuItem *item) {
-    Sint32 count = this->HighestSlot;
-    this->Item[count] = item;
-    this->HighestSlot = this->HighestSlot + 1;
+    Item[HighestSlot] = item;
+    HighestSlot++;
 }
 
 /**
@@ -661,20 +507,16 @@ void VerticalMenu2::addItem(VMenuItem *item) {
  * @param y             Screen Y of the visible rectangle's top edge.
  * @param w             Width of the visible rectangle.
  * @param h             Height of the visible rectangle.
- * @param just_x        Item alignment: 1 centres each item in the rectangle;
+ * @param just_x        Item alignment: JUST_CENTER centers each item in the rectangle;
  *                      other values place items at the left edge, past the
  *                      arrow.
  * @param slide_amount  Distance the view scrolls per update.
  */
 ScrollingMenu2::ScrollingMenu2(
     Sint32 x, Sint32 y, Sint32 w, Sint32 h, Sint32 just_x, Sint32 slide_amount) {
-    Sint32 i = 0;
-    VMenuItem **ptr = Item;
-    do {
-        *ptr = 0;
-        i++;
-        ptr++;
-    } while (i < 16);
+    for (Sint32 i = 0; i < MaxMenuItems; i++) {
+        Item[i] = 0;
+    }
     HighestSlot = 0;
     X = x;
     Y = y;
@@ -697,54 +539,31 @@ ScrollingMenu2::~ScrollingMenu2() {
 }
 
 /**
- * Lay out the entries top to bottom starting from the scroll position, advance
- * the selection by one slot if it is not selectable, and highlight the
- * selected entry.
+ * Lay out the items top to bottom starting from the scroll position and
+ * highlight the selected one. When that one cannot be selected, the selection
+ * first moves on by one item, whether or not the next can be.
  */
 void ScrollingMenu2::activate() {
     Sint32 arrow_x = ArrowSpace;
-    SlicedImage2 *upArrow = LeftArrow;
-    if (upArrow != 0) {
-        Sint32 h = upArrow->W;
-        h = h << 1;
-        arrow_x += h;
-    }
-    Sint32 j = 0;
-    VMenuItem **items = Item;
+    if (LeftArrow)
+        arrow_x += LeftArrow->W << 1;
     Sint32 y = Y - Top;
-    if (HighestSlot > 0) {
-        VMenuItem **ptr = items;
-        do {
-            (*ptr)->JustX = JustX;
-            Sint32 alignment = JustX;
-            if (alignment == 1) {
-                Sint32 halfW = W >> 1;
-                Sint32 centerX = X + halfW;
-                VMenuItem *item = *ptr;
-                Sint32 itemHalfW = item->W >> 1;
-                item->setXY(centerX - itemHalfW, y);
-            } else {
-                VMenuItem *item = *ptr;
-                item->setXY(X + arrow_x, y);
-            }
-            Sint32 h = (*ptr)->H;
-            ptr++;
-            j++;
-            y += h;
-        } while (j < HighestSlot);
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        Item[i]->JustX = JustX;
+        if (JustX == JUST_CENTER)
+            Item[i]->setXY(X + (W >> 1) - (Item[i]->W >> 1), y);
+        else
+            Item[i]->setXY(X + arrow_x, y);
+        y += Item[i]->H;
     }
-    Sint32 count = HighestSlot;
-    for (Sint32 i = 0; i < count; i++) {
-        if (Item[Selected]->Selectable == 0) {
+    for (Sint32 i = 0; i < HighestSlot; i++) {
+        if (!Item[Selected]->Selectable) {
             Selected++;
-            if (Selected == count) {
+            if (Selected == HighestSlot)
                 Selected = 0;
-            }
             break;
         }
-        count = HighestSlot;
     }
-
     Item[Selected]->setHighlightState(1);
 }
 
@@ -766,9 +585,9 @@ void ScrollingMenu2::draw(void) {
     if (RightArrow != 0) {
         RightArrow->draw(Item[Selected]->X + Item[Selected]->W + ArrowSpace, y, 0);
     }
-    SetClippingBox2(0, 0, 512, 256);
-    for (Sint32 i = 15; i >= 0; i--) {
-        if (Item[i] != 0) {
+    SetClippingBox2(0, 0, SCREENWIDTH, 256);
+    for (Sint32 i = MaxMenuItems - 1; i >= 0; i--) {
+        if (Item[i]) {
             Item[i]->draw();
         }
     }
@@ -805,15 +624,16 @@ void ScrollingMenu2::update() {
  * Pass a press to the selected item and move to the next selectable entry
  * without wrapping beyond the ends of a scrolling menu.
  *
- * @param press  Press code from Menu_GetPress: left and right (0, 1) are passed
- *               to the selected item, up and down (2, 3) move the highlight.
+ * @param press  Press code from Menu_GetPress: left and right are passed
+ *               to the selected item, up and down move the highlight.
  */
 void ScrollingMenu2::processPress(Sint32 press) {
     Item[Selected]->setHighlightState(0);
-    if ((Uint32)press < 2) {
+
+    if (press == PressLeft || press == PressRight) {
         Item[Selected]->processPress(press);
     }
-    if (press == 2) {
+    if (press == PressUp) {
         Sint32 target;
         for (target = Selected - 1; target >= 0; target--) {
             if (Item[target]->Selectable) break;
@@ -822,7 +642,7 @@ void ScrollingMenu2::processPress(Sint32 press) {
             Selected = target;
         }
     }
-    if (press == 3) {
+    if (press == PressDown) {
         Sint32 target;
         for (target = Selected + 1; target < HighestSlot; target++) {
             if (Item[target]->Selectable) break;
@@ -856,12 +676,12 @@ void ScrollingMenu2::addItem(VMenuItem *item) {
  * then activates the menu.
  *
  * The vertical layout fills the screen; the scrolling layout shows a band
- * 0x50 pixels high starting 0x50 pixels down. The ingame1.fnt font is drawn at
+ * 80 pixels high starting 80 pixels down. The ingame1.fnt font is drawn at
  * larger scales than other fonts.
  *
  * @param string_list         Text for each menu entry.
- * @param id_list             Identifier for each entry; -1 makes the entry a
- *                            title.
+ * @param id_list             Identifier for each entry; MenuTitleId makes the
+ *                            entry a title.
  * @param num_items           Number of entries to create.
  * @param font_name           Name of a registered font; the menu draws with a
  *                            copy of it.
@@ -871,61 +691,40 @@ TextMenuWrapper::TextMenuWrapper(
     char *const *string_list, Sint32 *id_list, Sint32 num_items,
     char *font_name, bool use_scrolling_menu)
 {
-    TextMenuProperties *properties = &Props;
-
     if (use_scrolling_menu)
-        Menu = new ScrollingMenu2(0, 80, 512, 80, 1, 4);
+        Menu = new ScrollingMenu2(0, 80, SCREENWIDTH, 80, JUST_CENTER, 4);
     else
-        Menu = new VerticalMenu2(0, 0, 512, 256, 1, 1, 4);
+        Menu = new VerticalMenu2(0, 0, SCREENWIDTH, 256, JUST_CENTER, JUST_CENTER, 4);
 
     Props.TheFont = *FontManager::GetFont(font_name);
 
     if (strcmp(font_name, "ingame1.fnt") == 0)
     {
-        Props.BigScale = 4900;
-        Props.NormalScale = 0x1000;
+        Props.BigScale = LargeTextScale;
+        Props.NormalScale = NormalTextScale;
     }
     else
     {
         Props.BigScale = 3675;
-        Props.NormalScale = 0xc00;
+        Props.NormalScale = SmallTextScale;
     }
 
+    Props.TheFont.ShadowDx = 2;
+    Props.TheFont.ShadowDy = 2;
+    NumItems = num_items;
+    for (Sint32 i = 0; i < NumItems; i++)
     {
-        Sint32 i = 0;
-
-        Props.TheFont.ShadowDx = 2;
-        Props.TheFont.ShadowDy = 2;
-        NumItems = num_items;
-        if (num_items > 0)
-        {
-            Sint32 titleId = -1;
-            VMenuItem **itemsPtr = ItemList;
-            char *const *strPtr = string_list;
-            Sint32 *idsPtr = id_list;
-
-            do
-            {
-                if (*idsPtr == titleId)
-                    *itemsPtr = new TitleMenuItem(*idsPtr, *strPtr, *properties);
-                else
-                    *itemsPtr = new TextMenuItem(*idsPtr, *strPtr, *properties);
-
-                Menu->addItem(*itemsPtr);
-                itemsPtr++;
-                strPtr++;
-                idsPtr++;
-                i++;
-            } while (i < NumItems);
-        }
+        if (id_list[i] == MenuTitleId)
+            ItemList[i] = new TitleMenuItem(id_list[i], string_list[i], Props);
+        else
+            ItemList[i] = new TextMenuItem(id_list[i], string_list[i], Props);
+        Menu->addItem(ItemList[i]);
     }
 
     Menu->activate();
 }
 
-/**
- * Destroy every item and the menu container, then the embedded font.
- */
+/** Destroy every item and the menu itself. */
 TextMenuWrapper::~TextMenuWrapper() {
     for (Sint32 i = 0; i < NumItems; i++) {
         delete ItemList[i];
@@ -939,41 +738,40 @@ TextMenuWrapper::~TextMenuWrapper() {
  */
 void TextMenuWrapper::HandleInput(void) {
     Sint32 press = Menu_GetPress();
-    if (press == 2 || press == 3) {
-        SFX_PlayX(144, 0x2000, 0);
+    if (press == PressUp || press == PressDown) {
+        SFX_PlayX(SND_MENUCHANGE2, NormalSoundVolume, 0);
     }
     Menu->processPress(press);
     Menu->update();
 }
 
 /**
- * Test whether this wrapped menu accepted or cancelled input.
+ * Test whether this wrapped menu accepted or canceled input.
  *
- * Start or X accepts, recording the highlighted item's identifier (or -1 when
+ * Start or X accepts, recording the highlighted item's identifier (NoMenuItem when
  * none is highlighted) and clearing both buttons' triggers; Triangle cancels,
- * recording -1 and clearing its trigger. Each plays its own sound.
+ * recording NoMenuItem and clearing its trigger. Each plays its own sound.
  *
  * @return True when the menu accepts or cancels input, otherwise false.
  */
 bool TextMenuWrapper::TestComplete(void) {
-    Sint32 i;
     if (Pad[0].Start.Triggered || Pad[0].X.Triggered) {
         Pad[0].Start.Triggered = 0;
         Pad[0].X.Triggered = 0;
-        HighlightedId = -1;
-        for (i = 0; i < NumItems; i++) {
+        HighlightedId = NoMenuItem;
+        for (Sint32 i = 0; i < NumItems; i++) {
             if (ItemList[i]->Highlighted) {
                 HighlightedId = ItemList[i]->ID;
                 break;
             }
         }
-        SFX_PlayX(145, 0x2000, 0);
+        SFX_PlayX(SND_SELECT1, NormalSoundVolume, 0);
         return true;
     }
     if (Pad[0].Triangle.Triggered) {
         Pad[0].Triangle.Triggered = 0;
-        HighlightedId = -1;
-        SFX_PlayX(147, 0x2000, 0);
+        HighlightedId = NoMenuItem;
+        SFX_PlayX(SND_GOBACK2, NormalSoundVolume, 0);
         return true;
     }
     return false;

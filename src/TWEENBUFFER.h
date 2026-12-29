@@ -5,9 +5,10 @@
 
 #include "SCENE.h"
 
-enum { M3DUTILS_MAX_TWEEN_PARTS = 30 };
+/** Most parts of a model whose pose is worked out here. */
+enum { MAX_PARTS = 30 };
 
 /** One scratch transform per part, indexed by the part's position in the pose. */
-extern SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS];
+extern SMatrix TweenBuffer[MAX_PARTS];
 
 #endif // TWEENBUFFER_INC_H

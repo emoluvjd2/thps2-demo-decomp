@@ -2,8 +2,7 @@
 #include "DEBUG.h"
 
 /**
- * Receives a source-located debug message.  The body is empty, so the
- * message is discarded.
+ * Take a debug message. The game does nothing with it.
  *
  * @param p Debug message text.
  * @param line Source line that produced the message.

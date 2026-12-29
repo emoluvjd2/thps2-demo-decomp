@@ -4,6 +4,6 @@
 #include "SANIMFRAME.h"
 
 /** Fast animation-frame lookup filled and defined by BIT.cpp. */
-extern SAnimFrame *QuickAnimLookup[6];
+extern SAnimFrame *QuickAnimLookup[];
 
 #endif // QUICKANIMLOOKUP_INC_H

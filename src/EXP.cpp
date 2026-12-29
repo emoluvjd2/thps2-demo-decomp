@@ -1,4 +1,4 @@
-// Environmental explosion damage and expanding flat-ripple effects.
+// Damage to the environment, and flat ripples that grow.
 
 #include "TYPES.h"
 #include "EXP.h"
@@ -6,7 +6,6 @@
 #include "globals.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
-#include "SMODEL.h"
 
 #include "ENVIROLIST.h"
 
@@ -18,17 +17,9 @@
 #include "SHATTER.h"
 #include "UTILS.h"
 
-enum ExpRippleConstant {
-    ExpModelDestructible = 2,
-    ExpAngleMask = 0xFFF,
-    ExpFullTurn = 0x1000,
-    ExpForceDamage = 0xFFFF
-};
-
-// Functions
-
 /**
- * Confirm an item belongs to EnviroList, then shatter its face or full model.
+ * Shatter an item of the environment list whose model can be shattered, or else one of its
+ * faces. Only a command of the level's triggers calls this, with ExpForceDamage and no face.
  *
  * @param pItem Environment item receiving the hit.
  * @param pFace Optional face to shatter when the whole model is not destructible.
@@ -48,13 +39,11 @@ void Exp_HitEnvItem(Item *pItem, Uint32 *pFace, Sint32 Damage)
 
     pModel = PSXRegion[pItem->Region].ppModels[pItem->Model];
 
-    if ((pModel->Flags & ExpModelDestructible) != 0)
+    if ((pModel->Flags & MODELFLAGS_SHATTERABLE) != 0)
     {
-        Uint8 Life;
-
-        // The life value is the high word of the model flags; SModel::Flags
-        // is only 16 bits wide, so it is always zero.
-        Life = pModel->Flags >> 16;
+        // A mistake of the original: Flags has only 16 bits, so the life is always zero, and
+        // no damage but ExpForceDamage shatters the item.
+        Uint8 Life = pModel->Flags >> 16;
         if (Life != 0 || Damage == ExpForceDamage)
         {
             if (Damage < Life) return;
@@ -69,13 +58,13 @@ void Exp_HitEnvItem(Item *pItem, Uint32 *pFace, Sint32 Damage)
 /**
  * Build a flat ripple, seed its segments, and randomize its start angle.
  *
- * @param Pos  Centre of the ripple.
+ * @param Pos  Center of the ripple.
  * @param MaxRadius  Radius at which the ripple expires.
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
  * @param b  Blue component (0-255).
  * @param NumSegs  Number of ring segments.
- * @param GrowRate  Radius added on each update.
+ * @param GrowRate  Radius added on each frame.
  */
 CFlatRipple::CFlatRipple(
     const CVector &Pos, Sint32 MaxRadius,
@@ -83,7 +72,6 @@ CFlatRipple::CFlatRipple(
     Sint32 NumSegs, Sint32 GrowRate)
     : CPolyLine(NumSegs)
 {
-    Sint32 i;
 
     mPos = Pos;
     mMaxRadius = MaxRadius;
@@ -95,7 +83,7 @@ CFlatRipple::CFlatRipple(
     mG = g;
     mB = b;
 
-    for (i = 0; i < mNumSegs; i++)
+    for (Sint32 i = 0; i < mNumSegs; i++)
     {
         mSegs[i].r = r;
         mSegs[i].g = g;
@@ -103,7 +91,7 @@ CFlatRipple::CFlatRipple(
         mSegs[i].End = Pos;
     }
 
-    mAngle = Rnd(ExpFullTurn);
+    mAngle = Rnd(FullTurn);
     SetSemiTransparent();
 }
 
@@ -112,7 +100,7 @@ CFlatRipple::~CFlatRipple()
 {
 }
 
-/** Expand a flat ripple, fade its colour, and rebuild its ring segments. */
+/** Expand a flat ripple, fade its color, and rebuild its ring segments. */
 void CFlatRipple::Move()
 {
     mRadius += mGrowRate;
@@ -125,21 +113,11 @@ void CFlatRipple::Move()
 
     Sint32 intensity = ((mMaxRadius - mRadius) << 8) / mMaxRadius;
     Sint32 a = mAngle;
-    const SSinCos *initialTrig = &SinCosTable[a & ExpAngleMask];
-    Sint32 angleStep = ExpFullTurn / mNumSegs;
-    mStart.vx =
-        mPos.vx +
-        (((mRadius * initialTrig->Cos) / ExpFullTurn) << 12);
+    Sint32 angleStep = FullTurn / mNumSegs;
+    mStart.vx = mPos.vx + (((mRadius * Cosine(a)) / ONE) << FRACBITS);
+    mStart.vz = mPos.vz + (((mRadius * Sine(a)) / ONE) << FRACBITS);
 
-    Sint32 i = 0;
-    mStart.vz =
-        mPos.vz +
-        (((mRadius * initialTrig->Sin) / ExpFullTurn) << 12);
-
-    if (mNumSegs <= 0)
-        return;
-
-    do
+    for (Sint32 i = 0; i < mNumSegs; i++)
     {
         mSegs[i].r = (mR * intensity) >> 8;
         mSegs[i].g = (mG * intensity) >> 8;
@@ -148,22 +126,13 @@ void CFlatRipple::Move()
 
         if (i == mNumSegs - 1)
         {
+            // The last segment closes the ring.
             mSegs[i].End = mStart;
         }
         else
         {
-            const SSinCos *loopTrig = &SinCosTable[a & ExpAngleMask];
-            mSegs[i].End.vx =
-                mPos.vx +
-                (((mRadius * loopTrig->Cos) / ExpFullTurn) << 12);
-
-            mSegs[i].End.vz =
-                mPos.vz +
-                (((mRadius * loopTrig->Sin) / ExpFullTurn) << 12);
+            mSegs[i].End.vx = mPos.vx + (((mRadius * Cosine(a)) / ONE) << FRACBITS);
+            mSegs[i].End.vz = mPos.vz + (((mRadius * Sine(a)) / ONE) << FRACBITS);
         }
-
-        i++;
-    } while (i < mNumSegs);
-
-    return;
+    }
 }

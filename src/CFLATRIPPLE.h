@@ -5,7 +5,7 @@
 #include "SLINESEG.h"
 #include "CPOLYLINE.h"
 
-/** Expanding flat-ripple effect state. */
+/** A ring that grows flat on the ground and fades. */
 struct CFlatRipple : CPolyLine
 {
     Uint8 mR;
@@ -18,9 +18,9 @@ struct CFlatRipple : CPolyLine
 
     /** Build a flat ripple and initialize its ring segments. */
     CFlatRipple(
-        const CVector &position, Sint32 maxRadius,
-        Uint8 red, Uint8 green, Uint8 blue,
-        Sint32 numSegments, Sint32 growRate);
+        const CVector &Pos, Sint32 MaxRadius,
+        Uint8 r, Uint8 g, Uint8 b,
+        Sint32 NumSegs, Sint32 GrowRate);
     /** Destroy the ripple and its inherited line-segment storage. */
     virtual ~CFlatRipple();
     /** Expand, fade, and rebuild this ripple for one frame. */

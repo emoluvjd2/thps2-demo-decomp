@@ -10,7 +10,7 @@ struct CSpecialDisplay : CBit {
     CSpecialDisplay();
     /** Detach and destroy a special-display bit. */
     ~CSpecialDisplay();
-    /** Default display hook. */
+    /** Draw the bit; does nothing here. */
     virtual void Display() {}
 };
 

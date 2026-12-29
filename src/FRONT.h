@@ -1,4 +1,4 @@
-// Shared front-end service interface.
+// The pause menu, the screens after a run and the loading of a level.
 #ifndef FRONT_INC_H
 #define FRONT_INC_H
 
@@ -125,17 +125,17 @@ enum EMemCardState
 /** Flash the "demo mode" caption while a demo is running. */
 void Front_PrintDemo(void);
 
-/** Show a full-screen image briefly; the int result is never set. */
-Sint32 Front_DisplayScreen(char *name);
+/** Draw a full-screen image in both display buffers; nothing is returned. */
+Sint32 Front_DisplayScreen(char *pName);
 
 /** Clear video memory to black. */
 void Front_ClearScreen(void);
 
-/** Flicker synchronisation before a hi-res frame is drawn; does nothing. */
+/** Flicker synchronization before a hi-res frame is drawn; does nothing. */
 void FlickerSync(void);
 
 /** Apply a save record's preferences to the game; does nothing. */
-void Front_SetPreferences(const SPreferences &preferences);
+void Front_SetPreferences(const SPreferences &Pref);
 
 /** Reset the saved game states and build the front-end menus for a level. */
 void Front_Init(void);
@@ -143,16 +143,19 @@ void Front_Init(void);
 /** Draw the standard go-back and select prompts. */
 void Front_PrintGoBackSelect(void);
 
-/** Draw one horizontally centered front-end prompt. */
-void Front_PrintCentredPrompt(const char *text);
+/** The buttons in the order of ButtonsAnim: the one that selects and the one that goes back. */
+enum { SelectButton = 0, BackButton = 1 };
 
-/** Draw the active front-end state. */
+/** Draw one horizontally centered front-end prompt. */
+void Front_PrintCentredPrompt(const char *Text);
+
+/** Draw the screen selected by Status. */
 void Front_Display(void);
 
-/** Enter the competition end-heat sequence. */
+/** End a heat and go on to the judges. */
 void Front_SwitchOnEndHeat(void);
 
-/** Enter the normal end-level menu. */
+/** Open the first screen after a run. */
 void Front_SwitchOnEndLevelMenu(void);
 
 /** Open the HORSE turn screen at the start of a go. */
@@ -161,21 +164,21 @@ void Front_SwitchOnStartLevelMenu(void);
 /** Open the HORSE word-entry screen. */
 void Front_PrintHorseLetters(void);
 
-/** Enter the saved-video playback screen. */
+/** Open the menu shown when a replay finishes. */
 void Front_SwitchOnVideoScreen(void);
 
-/** Advance the active front-end state by one frame. */
+/** Run one frame of the screen selected by Status. */
 void Front_Update(void);
 
 /** Snapshot the current gameplay and preference state. */
 void Front_SaveGameState(void);
 
 /** Load the level described by a save record and wait for the player. */
-void Front_LoadGame(SSaveGame *game);
+void Front_LoadGame(SSaveGame *pGame);
 
-/** Decode the shared front-end button actions for one frame. */
-void Front_GetButtons(Sint32 &activated, Sint32 &goBack, Sint32 &anyButton,
-                      Sint32 &start);
+/** Read the menu buttons of both pads for one frame. */
+void Front_GetButtons(Sint32 &Activated, Sint32 &GoBack, Sint32 &AnyButton,
+                      Sint32 &Start);
 
 /** Select which payload the memory-card loader should read. */
 void Front_SetLoadAction(ELoadAction LoadAction);
@@ -196,19 +199,19 @@ void Front_InitMemCardMenus(Sint32 Resolution, EMemCardState StartState,
 /** Draw the active low-resolution memory-card menu. */
 void Front_MemCardDisplay(void);
 
-/** Clear the saved-video restart state. */
+/** Clear the level, mode and skaters a loaded replay starts with. */
 void Front_ClearGVideoRestartData(void);
 
 /** Clear a pending soft reset; does nothing. */
 void ClearSoftReset(void);
 
 /** Tell the loading screen which level is about to load; does nothing. */
-void LoadingScreen_SetCurrentLevel(Sint32 level, Sint32 mode, Sint32 unused);
+void LoadingScreen_SetCurrentLevel(Sint32 a, Sint32 b, Sint32 c);
 
 /** Run the loading screen; does nothing. */
 void LoadingScreen_Main(void);
 
-/** Clear the HORSE game's player, letter, score and word state. */
+/** Start the HORSE game over: no letters, no score and no word. */
 void Horse_Reset(void);
 
 /** Draw both players' HORSE words with the letter counts in pNumLetters. */
@@ -217,7 +220,10 @@ void Horse_DisplayWords(Sint32 *pNumLetters);
 /** Return true during a single-player competition. */
 bool InCompetition(void);
 
-/** On level 8, execute the RE_START_FRIG restart without moving RestartNode. */
+/** At Roswell, execute the RE_START_FRIG restart without moving RestartNode. */
 void RestartCompFrig(void);
+
+/** GHighScoreLineIndex without a new high score. */
+enum { NoHighScoreLine = -1 };
 
 #endif // FRONT_INC_H

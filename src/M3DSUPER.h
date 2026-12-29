@@ -6,20 +6,9 @@
 struct Item;
 
 /** Recover the CSuper when the caller has selected an articulated item. */
-static inline CSuper *M3d_GetSuper(Item *pItem) {
-    return (CSuper *)pItem;
-}
+#define M3d_GetSuper(pItem) ((CSuper *)(pItem))
 
-/** Pass an articulated model through the shared renderer Item interface. */
-static inline Item *M3d_GetItem(CSuper *pSuper) {
-    return (Item *)pSuper;
-}
-
-/** Reflect the first basis vector of a model's rotation matrix. */
-static inline void M3d_MirrorTransform(CSuper *pSuper) {
-    pSuper->mTransform.m[0][0] = -pSuper->mTransform.m[0][0];
-    pSuper->mTransform.m[1][0] = -pSuper->mTransform.m[1][0];
-    pSuper->mTransform.m[2][0] = -pSuper->mTransform.m[2][0];
-}
+/** Return the Item that a body of the game starts with. */
+#define M3d_GetItem(pBody) ((Item *)(pBody))
 
 #endif // THPS2_M3DSUPER_H

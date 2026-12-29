@@ -1,17 +1,15 @@
 // SQRTTAB.cpp -- Square-root lookup table.
-// Object: sqrttab.obj
 
 #include "TYPES.h"
 
 enum
 {
-    SQRT_TABLE_ENTRY_COUNT = 3072,
+    SQRT_TABLE_ENTRY_COUNT = 3072
 };
 
 /**
- * Ten-bit fixed-point square-root samples for inputs from 1024.5 through
- * 4095.5.  SQRTTAB.inc holds the samples; tools/generate_sqrttab.py generates
- * it from an integer formula.
+ * Square roots of 1024.5 to 4095.5 in steps of one, with ten fraction bits.
+ * tools/generate_sqrttab.py makes SQRTTAB.inc.
  */
 Uint16 SqrtTable[SQRT_TABLE_ENTRY_COUNT] = {
 #include "SQRTTAB.inc"

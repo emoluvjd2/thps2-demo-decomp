@@ -3,18 +3,18 @@
 
 /** Object type stored after the trigger node type and copied to CItem::mType. */
 enum TriggerObjectType {
-    ScriptOnlyObjectType = 203,
-    PlatformObjectType = 402
+    SCRIPTONLYBADDY = 203,
+    PLATFORM = 402
 };
 
 /** Script subtype codes for the six traffic-car assets. */
 enum ECarType {
-    CAR_TYPE_TAXI = 0xD5,
-    CAR_TYPE_POLICE = 0xD6,
-    CAR_TYPE_VAN = 0xD7,
-    CAR_TYPE_CABLE = 0xD8,
-    CAR_TYPE_KART = 0xD9,
-    CAR_TYPE_MAR = 0xDA,
+    CAR_TAXI = 0xD5,
+    CAR_POLICE = 0xD6,
+    CAR_VAN = 0xD7,
+    CAR_CABLE = 0xD8,
+    CAR_KART = 0xD9,
+    CAR_MAR = 0xDA,
 };
 
 #endif // TRIGOBJECT_INC_H

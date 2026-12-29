@@ -3,8 +3,6 @@
 
 #include "TYPES.h"
 
-/* Active trick-player word, defined by TRICKOB.cpp. */
-
 /** Player index associated with the active trick object. */
 extern Sint32 TrickPlayer;
 

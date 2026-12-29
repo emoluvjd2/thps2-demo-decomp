@@ -24,8 +24,8 @@ typedef struct Texture {
     S_Pal *pPalette;
     Uint16 x;
     Uint16 y;
-    struct Texture *pNext;
-    struct Texture *pPrevious;
+    Texture *pNext;
+    Texture *pPrevious;
 } STexture;
 
 #endif // TEXTURE_INC_H

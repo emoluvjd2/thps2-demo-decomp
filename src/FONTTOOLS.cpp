@@ -8,60 +8,42 @@
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 #include "TEXTEFFECT.h"
+#include "CVECTOR.h"
 
-// File I/O and palette-slot APIs.
 #include "FILEIO.h"
 #include "PAL.h"
 #include "MEM.h"
 #include <STRINGS.H>
 
-// Read a native int or Uint16 from packed font resource data.
-#define FontTools_ReadInt(data) (*(Sint32 *)(data))
-#define FontTools_ReadU16(data) (*(Uint16 *)(data))
+/** The loaded fonts. An entry without a font is free. */
+Font *FontManager::FontTab[MAX_FONTS];
 
-/** Read the low byte of a little-endian word. */
-inline Uint8 FontTools_LowByte(const Sint32 &word)
-{
-    return word;
-}
+/** The names the loaded fonts are found by. */
+char FontManager::FontName[MAX_FONTS][NameLength];
 
-/** Read the low halfword of a little-endian word. */
-inline Uint16 FontTools_LowHalf(const Sint32 &word)
-{
-    return word;
-}
-
-/**
- * FontManager's registry: up to eight font names (16 bytes each) and the
- * matching loaded-font pointers.
- */
-Font *FontManager::FontTab[8];
-char FontManager::FontName[8][16];
+/** Nothing uses this one. */
 Sint32 FontManager::dumb = 0;
 
-// Both strings precede the Font vtable. Their original use is unknown.
+/** The name of the main font, and a text to try it with. Nothing uses them. */
 static char FontTools_DefaultFontName[] = "mainf.fnt";
 static char FontTools_Greeting[] = "Hello world";
 
-// Functions
-
 /**
- * Initialize an empty font.
- *
- * Marks the Clut unassigned (-1).
+ * Construct a font without glyphs, to be assigned from a loaded one.
  */
 Font::Font()
 {
-    Clut = -1;
+    Clut = NoClut;
 }
 
 /**
- * Construct a font from its packed resource data.
+ * Build a font from the contents of a font file.
  *
- * Initializes font rendering defaults, uploads the embedded 16-color
- * palette, creates glyph images, and builds the fallback glyph.
+ * Sets the defaults for drawing, uploads the 16-color palette, creates the
+ * glyph images, and builds the fallback glyph, which has the size of the first
+ * glyph and stands for characters the font does not have.
  *
- * @param buf   Packed font data.
+ * @param buf  Contents of the font file.
  */
 Font::Font(Uint8 *buf)
 {
@@ -75,8 +57,8 @@ Font::Font(Uint8 *buf)
     Sint32 crap_size;
     Uint8 *crap;
 
-    JustX = 0;
-    JustY = 0;
+    JustX = JUST_LEFT;
+    JustY = JUST_TOP;
     R = 128;
     G = 128;
     B = 128;
@@ -88,89 +70,66 @@ Font::Font(Uint8 *buf)
     ShadowDy = 4;
     CharMap = 0;
     FixedWidth = 0;
-    Scale = 0x1000;
+    Scale = NormalTextScale;
     CurrentTextEffect = 0;
 
-    NumChars = FontTools_ReadInt(buf);
-    CharTab = (FontCharacter *)Mem_New((NumChars + 1) * sizeof(FontCharacter), 1, 1);
+    NumChars = *(Sint32 *)buf;
+    CharTab = (FontCharacter *)Mem_New((NumChars + 1) * sizeof(FontCharacter), BIGHEAP, 1);
 
     clutx = Pal16X;
     cluty = Pal16Y + GetFree16Slot();
-    colors = (Uint16 *)Mem_New(16 * sizeof(Uint16), 1, 1);
-    for (Sint32 i = 0; i < 16; ++i)
-    {
-        colors[i] = FontTools_ReadU16(
-            buf + NumChars * sizeof(FontCharacter) + 4 + i * 2);
-    }
+    colors = (Uint16 *)Mem_New(Palette16ColorCount * sizeof(Uint16), BIGHEAP, 1);
+    for (Sint32 i = 0; i < Palette16ColorCount; ++i)
+        colors[i] = ((Uint16 *)&buf[sizeof(Sint32) + NumChars * sizeof(FontFileCharacter)])[i];
 
     r.x = clutx;
     r.y = cluty;
-    r.w = 16;
+    r.w = Palette16ColorCount;
     r.h = 1;
     LoadImage(&r, (unsigned long *)colors);
     Mem_Delete(colors);
     Clut = GetClut(clutx, cluty);
 
-    tb = buf + 4;
-    Sint32 imageDataOffset = NumChars * sizeof(FontCharacter) + 4;
-    db = &buf[imageDataOffset] + 32;
-    Uint8 *firstCharacter = tb;
+    tb = &buf[sizeof(Sint32)];
+    db = &buf[sizeof(Sint32) + NumChars * sizeof(FontFileCharacter)] + Palette16ColorCount * sizeof(Uint16);
+    for (Sint32 i = 0; i < NumChars; i++)
     {
-        Sint32 i = 0;
-        FontCharacter *characterTable = CharTab;
-        Uint8 *heightField;
-        Uint8 *baselineField;
-        if (NumChars > 0)
-        {
-            baselineField = buf + 12;
-            heightField = buf + 8;
-            do
-            {
-                characterTable[i].W = FontTools_ReadInt(heightField + 8);
-                CharTab[i].H = FontTools_ReadInt(heightField);
-                CharTab[i].Baseline = FontTools_ReadInt(baselineField);
+        FontFileCharacter *pChar = (FontFileCharacter *)tb;
+        CharTab[i].W = pChar->W;
+        CharTab[i].H = pChar->H;
+        CharTab[i].Baseline = pChar->Baseline;
 
-                Sint32 image_w = FontTools_ReadInt(tb);
-                CharTab[i].Image = new SlicedImage2(
-                    db, image_w * 4, CharTab[i].H, 0, 0, 4, Clut);
+        Sint32 image_w = pChar->ImageW;
+        CharTab[i].Image = new SlicedImage2(db, image_w * 4, CharTab[i].H, 0, 0, 4, Clut);
+        CharTab[i].Image->pack();
+        CharTab[i].Image->removeFromMemory();
+        CharTab[i].Image->JustX = JUST_LEFT;
+        CharTab[i].Image->JustY = JUST_TOP;
+        CharTab[i].Image->Shaded = true;
 
-                CharTab[i].Image->pack();
-                CharTab[i].Image->removeFromMemory();
-                CharTab[i].Image->JustX = 0;
-                CharTab[i].Image->JustY = 0;
-                CharTab[i].Image->Shaded = true;
-
-                characterTable = CharTab;
-                Sint32 pixelCount = image_w * characterTable[i].H;
-                Sint32 oddPixelPadding = pixelCount & 1;
-                oddPixelPadding <<= 1;
-                pixelCount <<= 1;
-                pixelCount += oddPixelPadding;
-                heightField += sizeof(FontCharacter);
-                baselineField += sizeof(FontCharacter);
-                tb += sizeof(FontCharacter);
-                db += pixelCount;
-                i++;
-            } while (i < NumChars);
-        }
+        // The pixels are 16-bit words, and every glyph starts at a multiple of four bytes.
+        Sint32 padding = ((image_w * CharTab[i].H) & 1) * 2;
+        db += image_w * CharTab[i].H * 2 + padding;
+        tb += sizeof(FontFileCharacter);
     }
 
-    CharTab[NumChars].W = FontTools_ReadInt(firstCharacter + 12);
-    CharTab[NumChars].H = FontTools_ReadInt(firstCharacter + 4);
-    CharTab[NumChars].Baseline = FontTools_ReadInt(firstCharacter + 8);
+    FontFileCharacter *pFirst = (FontFileCharacter *)&buf[sizeof(Sint32)];
+    CharTab[NumChars].W = pFirst->W;
+    CharTab[NumChars].H = pFirst->H;
+    CharTab[NumChars].Baseline = pFirst->Baseline;
 
-    image_w = FontTools_ReadInt(buf + 4);
-    crap_size = image_w * (CharTab[NumChars].H << 1);
-    crap = (Uint8 *)Mem_New(crap_size, 1, 1);
+    tb = &buf[sizeof(Sint32)];
+    image_w = ((FontFileCharacter *)tb)->ImageW;
+    crap_size = image_w * 2 * CharTab[NumChars].H;
+    crap = (Uint8 *)Mem_New(crap_size, BIGHEAP, 1);
+    // The fallback glyph is a pattern of colors 2 and 1. That a variable holds the
+    // test of this loop is a best guess, as is its name.
+    Sint32 i = 0;
+    bool moreBytes = i < crap_size;
+    while (moreBytes)
     {
-        /* Fill the fallback glyph's pixel buffer with 0x12. */
-        Sint32 i = 0;
-        bool moreBytes = i < crap_size;
-        while (moreBytes)
-        {
-            crap[i++] = 18;
-            moreBytes = i < crap_size;
-        }
+        crap[i++] = 0x12;
+        moreBytes = i < crap_size;
     }
 
     CharTab[NumChars].Image = new SlicedImage2(
@@ -179,8 +138,8 @@ Font::Font(Uint8 *buf)
     Mem_Delete(crap);
     CharTab[NumChars].Image->pack();
     CharTab[NumChars].Image->removeFromMemory();
-    CharTab[NumChars].Image->JustX = 0;
-    CharTab[NumChars].Image->JustY = 0;
+    CharTab[NumChars].Image->JustX = JUST_LEFT;
+    CharTab[NumChars].Image->JustY = JUST_TOP;
     CharTab[NumChars].Image->Shaded = true;
 }
 
@@ -192,79 +151,67 @@ Font::~Font()
 }
 
 /**
- * Draw a string using the font's justification, colour and scale.
+ * Draw a string using the font's justification, color and scale.
  *
- * Escape characters change the colour; spaces advance by the first glyph's
- * width. When a text effect is attached it adjusts each glyph's colour and
- * position before drawing and receives the pre- and post-effect positions
- * afterwards. Aliased and Shadow add extra semi-transparent passes per glyph,
+ * Escape characters change the color; spaces advance by the first glyph's
+ * width. When a text effect is attached it adjusts each glyph's color and
+ * position before drawing and receives the positions before and after its
+ * change afterward. Aliased and Shadow add extra semi-transparent passes per glyph,
  * the shadow pass offset by ShadowDx/ShadowDy.
  *
- * @param x          Screen X of the anchor: the left edge, centre or right
- *                   edge of the string for JustX 0, 1 or 2.
- * @param y          Screen Y of the anchor: the top, centre, bottom or
- *                   baseline of the string for JustY 0, 1, 2 or 3.
- * @param str        Text to draw; may contain colour escape characters.
+ * @param x          Screen X of the anchor: the left edge, center or right
+ *                   edge of the string, as JustX says.
+ * @param y          Screen Y of the anchor: the top, center, bottom or
+ *                   baseline of the string, as JustY says.
+ * @param str        Text to draw; may contain color escape characters.
  * @param drawFirst  Draw-order flag forwarded to each glyph sprite.
  */
 void Font::draw(Sint32 x, Sint32 y, char *str, Sint32 drawFirst)
 {
+    Sint32 xstart;
     Sint32 strWidth;
     if (FixedWidth == 1)
-    {
-        strWidth = this->fixedWidth(str);
-    }
+        strWidth = fixedWidth(str);
     else
-    {
         strWidth = width(str);
-    }
 
-    Sint32 xstart;
+    switch (JustX)
     {
-        switch (JustX)
-        {
-        case 0:
-            xstart = x;
-            break;
-        case 1:
-            xstart = x - (strWidth >> 1);
-            break;
-        case 2:
-            xstart = x - strWidth;
-            break;
-        default:
-            break;
-        }
+    case JUST_LEFT:
+        xstart = x;
+        break;
+    case JUST_CENTER:
+        xstart = x - (strWidth >> 1);
+        break;
+    case JUST_RIGHT:
+        xstart = x - strWidth;
+        break;
     }
 
     Sint32 ystart;
+    switch (JustY)
     {
-        switch (JustY)
-        {
-        case 0:
-            ystart = y + heightAboveBaseline(str);
-            break;
-        case 1:
-            ystart = y - (height(str) >> 1) + heightAboveBaseline(str);
-            break;
-        case 3:
-            ystart = y;
-            break;
-        case 2:
-            ystart = y - height(str) + heightAboveBaseline(str);
-            break;
-        default:
-            break;
-        }
+    case JUST_TOP:
+        ystart = y + heightAboveBaseline(str);
+        break;
+    case JUST_CENTER:
+        ystart = y - (height(str) >> 1) + heightAboveBaseline(str);
+        break;
+    case JUST_BASELINE:
+        ystart = y;
+        break;
+    case JUST_BOTTOM:
+        ystart = y - height(str) + heightAboveBaseline(str);
+        break;
     }
 
-    Sint32 xt = xstart << 12;
-    Sint32 yt = ystart << 12;
     char *ltr = str;
-    for (; *ltr != 0; ltr++)
+    Sint32 xt = xstart << FRACBITS;
+    Sint32 yt = ystart << FRACBITS;
+    while (*ltr != 0)
     {
         Sint32 i = getCharIndex(*ltr);
-        if (i == -1)
+        if (i == NoGlyph)
         {
             if (isEscapeChar(*ltr))
             {
@@ -286,71 +233,61 @@ void Font::draw(Sint32 x, Sint32 y, char *str, Sint32 drawFirst)
 
             CharTab[i].Image->Scale = Scale;
             CharTab[i].Image->Transparent = false;
-            CharTab[i].Image->TransType = 1;
+            CharTab[i].Image->TransType = TransAdd;
             CharTab[i].Image->R = R;
             CharTab[i].Image->G = G;
             CharTab[i].Image->B = B;
 
-            Sint32 aboveScaled = CharTab[i].Baseline * Scale;
             ScreenX = xt;
-            ScreenY = yt - aboveScaled;
+            ScreenY = yt - CharTab[i].Baseline * Scale;
 
-            TextEffect *colourEffect = CurrentTextEffect;
-            if (colourEffect != 0)
+            if (CurrentTextEffect != 0)
             {
                 PreEffectX = ScreenX;
                 PreEffectY = ScreenY;
-                SlicedImage2 *sprite = CharTab[i].Image;
-                colourEffect->getColor(&sprite->R, &sprite->G, &sprite->B);
-                TextEffect *positionEffect = CurrentTextEffect;
-                positionEffect->getScreenPos(&ScreenX, &ScreenY);
+                CurrentTextEffect->getColor(
+                    &CharTab[i].Image->R, &CharTab[i].Image->G, &CharTab[i].Image->B);
+                CurrentTextEffect->getScreenPos(&ScreenX, &ScreenY);
                 PostEffectX = ScreenX;
                 PostEffectY = ScreenY;
             }
 
             if (FixedWidth != 0)
             {
-                ScreenX += (fixedCharWidth(*ltr) << 12) - CharTab[i].W * Scale;
-                xt += fixedCharWidth(*ltr) << 12;
+                ScreenX += (fixedCharWidth(*ltr) << FRACBITS) - CharTab[i].W * Scale;
+                xt += fixedCharWidth(*ltr) << FRACBITS;
             }
             else
             {
                 xt += (CharTab[i].W + SpaceX) * Scale;
             }
 
-            {
-                SlicedImage2 *sprite = CharTab[i].Image;
-                sprite->draw(ScreenX >> 12, ScreenY >> 12, drawFirst);
-            }
+            CharTab[i].Image->draw(ScreenX >> FRACBITS, ScreenY >> FRACBITS, drawFirst);
 
             if (Aliased)
             {
                 CharTab[i].Image->Transparent = true;
-                CharTab[i].Image->TransType = 2;
-                SlicedImage2 *sprite = CharTab[i].Image;
-                sprite->draw(ScreenX >> 12, ScreenY >> 12, drawFirst);
+                CharTab[i].Image->TransType = TransSubtract;
+                CharTab[i].Image->draw(ScreenX >> FRACBITS, ScreenY >> FRACBITS, drawFirst);
             }
 
             if (Shadow)
             {
                 CharTab[i].Image->Transparent = true;
-                CharTab[i].Image->TransType = 2;
-                CharTab[i].Image->R = 0xFF;
-                CharTab[i].Image->G = 0xFF;
-                CharTab[i].Image->B = 0xFF;
+                CharTab[i].Image->TransType = TransSubtract;
+                CharTab[i].Image->R = 255;
+                CharTab[i].Image->G = 255;
+                CharTab[i].Image->B = 255;
 
-                CharTab[i].Image->draw(
-                    (ScreenX += ShadowDx * Scale) >> 12,
-                    (ScreenY += ShadowDy * Scale) >> 12, drawFirst);
+                ScreenX += ShadowDx * Scale;
+                ScreenY += ShadowDy * Scale;
+                CharTab[i].Image->draw(ScreenX >> FRACBITS, ScreenY >> FRACBITS, drawFirst);
             }
 
-            TextEffect *effect = CurrentTextEffect;
-            if (effect != 0)
-            {
-                effect->PostEffect(
-                    PreEffectX, PreEffectY, PostEffectX, PostEffectY);
-            }
+            if (CurrentTextEffect != 0)
+                CurrentTextEffect->PostEffect(PreEffectX, PreEffectY, PostEffectX, PostEffectY);
         }
+        ltr++;
     }
 }
 
@@ -366,18 +303,19 @@ void Font::draw(Sint32 x, Sint32 y, char *str, Sint32 drawFirst)
 Sint32 Font::width(char *str)
 {
     Sint32 w = 0;
-    for (; *str != 0; ++str)
+    while (*str != 0)
     {
         Sint32 i = getCharIndex(*str);
-        if (i == -1)
+        if (i == NoGlyph)
         {
             if (!isEscapeChar(*str))
                 w += CharTab[0].W;
         }
         else
             w += SpaceX + CharTab[i].W;
+        str++;
     }
-    return (w * Scale) >> 12;
+    return (w * Scale) >> FRACBITS;
 }
 
 /**
@@ -404,13 +342,14 @@ Sint32 Font::height(char *str)
 Sint32 Font::heightAboveBaseline(char *str)
 {
     Sint32 max_h = 0;
-    for (; *str != 0; ++str)
+    while (*str != 0)
     {
         Sint32 i = getCharIndex(*str);
-        if (i != -1 && max_h < CharTab[i].Baseline)
+        if (i != NoGlyph && max_h < CharTab[i].Baseline)
             max_h = CharTab[i].Baseline;
+        str++;
     }
-    return (max_h * Scale) >> 12;
+    return (max_h * Scale) >> FRACBITS;
 }
 
 /**
@@ -425,35 +364,37 @@ Sint32 Font::heightAboveBaseline(char *str)
 Sint32 Font::heightBelowBaseline(char *str)
 {
     Sint32 max_h = 0;
-    for (; *str != 0; ++str)
+    while (*str != 0)
     {
         Sint32 i = getCharIndex(*str);
-        if (i != -1 && max_h < CharTab[i].H - CharTab[i].Baseline)
+        if (i != NoGlyph && max_h < CharTab[i].H - CharTab[i].Baseline)
             max_h = CharTab[i].H - CharTab[i].Baseline;
+        str++;
     }
-    return (max_h * Scale) >> 12;
+    return (max_h * Scale) >> FRACBITS;
 }
 
 /**
  * Map a character to its glyph index for the font's CharMap mode.
  *
- * Modes: 0 = letters, digits and punctuation; 1 = digits and ':';
- * 2 = lowercase letters from index 48, otherwise as mode 0.
+ * CHARMAP_ALPHANUMERIC has letters, digits and punctuation, CHARMAP_NUMERIC digits and a
+ * colon, and CHARMAP_LOWERCASE is like the first with its own lowercase letters
+ * behind the punctuation.
  *
  * @param asc  Character to map.
- * @return Glyph index, -1 for space/escape characters, or NumChars (the
- *         fallback glyph) for unmapped characters.
+ * @return Glyph index, NoGlyph for space and escape characters, or NumChars
+ *         (the fallback glyph) for characters the font does not have.
  */
 Sint32 Font::getCharIndex(char asc)
 {
     Sint32 myCharMap = CharMap;
-    if (myCharMap == 2)
+    if (myCharMap == CHARMAP_LOWERCASE)
     {
         if (asc >= 'a' && asc <= 'z')
             return asc - 'a' + 48;
-        myCharMap = 0;
+        myCharMap = CHARMAP_ALPHANUMERIC;
     }
-    if (myCharMap == 0)
+    if (myCharMap == CHARMAP_ALPHANUMERIC)
     {
         if (asc >= 'A' && asc <= 'Z')
             return asc - 'A';
@@ -462,7 +403,7 @@ Sint32 Font::getCharIndex(char asc)
         if (asc >= '0' && asc <= '9')
             return asc - '0' + 26;
         if (asc == ' ')
-            return -1;
+            return NoGlyph;
         // The punctuation a font carries depends on how many characters it has.
         if (asc == '?' && NumChars >= 37)
             return 36;
@@ -489,138 +430,120 @@ Sint32 Font::getCharIndex(char asc)
         if (asc == '$' && NumChars >= 48)
             return 47;
     }
-    else if (myCharMap == 1)
+    else if (myCharMap == CHARMAP_NUMERIC)
     {
         if (asc >= '0' && asc <= '9')
             return asc - '0';
         if (asc == ':')
-            return 10;
+            return NUMERIC_COLON;
         if (asc == ' ')
-            return -1;
+            return NoGlyph;
     }
     if (isEscapeChar(asc))
-        return -1;
+        return NoGlyph;
     return NumChars;
 }
 
 /**
  * Decode a text-formatting escape character.
  *
- * ']', '}', '>', '`' and '&' map to 0xFE; '[', '{', '<', '|', '~'
- * and '^' map to their own codes.
+ * ']', '}', '>', '`' and '&' go back to the color before; '[', '{', '<', '|',
+ * '~' and '^' each have a code of their own.
  *
  * @param asc  Character to test.
- * @return Escape code (0xF8-0xFE), or 0 if not an escape character.
+ * @return ESC_CHAR_GREEN to ESC_CHAR_RESTORE, or 0 if it is not an escape character.
  */
 Sint32 Font::isEscapeChar(char asc)
 {
     if (asc == ']')
-        return 254;
+        return ESC_CHAR_RESTORE;
     if (asc == '[')
-        return 253;
+        return ESC_CHAR_BLUE;
     if (asc == '}')
-        return 254;
+        return ESC_CHAR_RESTORE;
     if (asc == '{')
-        return 252;
+        return ESC_CHAR_ORANGE;
     if (asc == '>')
-        return 254;
+        return ESC_CHAR_RESTORE;
     if (asc == '<')
-        return 251;
+        return ESC_CHAR_GRAY;
     if (asc == '`')
-        return 254;
+        return ESC_CHAR_RESTORE;
     if (asc == '|')
-        return 249;
+        return ESC_CHAR_RED;
     if (asc == '&')
-        return 254;
+        return ESC_CHAR_RESTORE;
     if (asc == '~')
-        return 248;
+        return ESC_CHAR_GREEN;
     if (asc == '^')
-        return 250;
+        return ESC_CHAR_TOGGLESCALE;
     return 0;
 }
 
 /**
- * Apply a colour-changing escape character.
+ * Apply a color-changing escape character.
  *
- * Code 0xFE restores the colour saved in OldR/OldG/OldB. Codes 0xFD, 0xFC,
- * 0xFB, 0xF9 and 0xF8 save the low byte of each current colour component
- * there and set their own colour. Code 0xFA leaves the colour unchanged.
+ * ESC_CHAR_RESTORE goes back to the color saved in OldR, OldG and OldB. The codes
+ * named after a color save the current one there and set their own. ESC_CHAR_TOGGLESCALE
+ * changes nothing.
  *
  * @param asc  Escape character to apply.
  */
 void Font::handleEscapeChar(char asc)
 {
     Sint32 escCode = isEscapeChar(asc);
-    if (escCode == 250)
+    if (escCode == ESC_CHAR_TOGGLESCALE)
         return;
-    if (escCode == 254)
+    if (escCode == ESC_CHAR_RESTORE)
     {
-        Sint32 r = OldR;
-        Sint32 g = OldG;
-        Sint32 b = OldB;
-        R = r;
-        G = g;
-        B = b;
+        R = OldR;
+        G = OldG;
+        B = OldB;
     }
-    else if (escCode == 253)
+    else if (escCode == ESC_CHAR_BLUE)
     {
-        Sint32 oldR = FontTools_LowByte(R);
-        Sint32 oldG = FontTools_LowByte(G);
-        Sint32 oldB = FontTools_LowByte(B);
+        OldR = R;
+        OldG = G;
+        OldB = B;
         R = 0;
         G = 128;
-        B = 0xFF;
-        OldR = oldR;
-        OldG = oldG;
-        OldB = oldB;
+        B = 255;
     }
-    else if (escCode == 252)
+    else if (escCode == ESC_CHAR_ORANGE)
     {
-        Sint32 oldR = FontTools_LowByte(R);
-        Sint32 oldG = FontTools_LowByte(G);
-        Sint32 oldB = FontTools_LowByte(B);
-        R = 0xFF;
+        OldR = R;
+        OldG = G;
+        OldB = B;
+        R = 255;
         G = 128;
         B = 0;
-        OldR = oldR;
-        OldG = oldG;
-        OldB = oldB;
     }
-    else if (escCode == 251)
+    else if (escCode == ESC_CHAR_GRAY)
     {
-        Sint32 oldR = FontTools_LowByte(R);
-        Sint32 oldG = FontTools_LowByte(G);
-        Sint32 oldB = FontTools_LowByte(B);
+        OldR = R;
+        OldG = G;
+        OldB = B;
         R = 64;
         G = 64;
         B = 64;
-        OldR = oldR;
-        OldG = oldG;
-        OldB = oldB;
     }
-    else if (escCode == 249)
+    else if (escCode == ESC_CHAR_RED)
     {
-        Sint32 oldR = FontTools_LowByte(R);
-        Sint32 oldG = FontTools_LowByte(G);
-        Sint32 oldB = FontTools_LowByte(B);
+        OldR = R;
+        OldG = G;
+        OldB = B;
         R = 128;
         G = 64;
         B = 64;
-        OldR = oldR;
-        OldG = oldG;
-        OldB = oldB;
     }
-    else if (escCode == 248)
+    else if (escCode == ESC_CHAR_GREEN)
     {
-        Sint32 oldR = FontTools_LowByte(R);
-        Sint32 oldG = FontTools_LowByte(G);
-        Sint32 oldB = FontTools_LowByte(B);
+        OldR = R;
+        OldG = G;
+        OldB = B;
         R = 64;
         G = 128;
         B = 64;
-        OldR = oldR;
-        OldG = oldG;
-        OldB = oldB;
     }
 }
 
@@ -633,45 +556,38 @@ void Font::handleEscapeChar(char asc)
 Sint32 Font::fixedWidth(char *pString)
 {
     Sint32 width = 0;
-    while (*pString != 0)
-    {
+    for (; *pString != 0; pString++)
         width += fixedCharWidth(*pString);
-        pString++;
-    }
     return width;
 }
 
 /**
  * Return one character's advance in fixed-width layout.
  *
- * Escape characters have no advance. In number mode (CharMap == 1) a ':' is
- * measured from its own glyph entry (CharTab[10]); every other character is
- * measured from the first entry. Any CharMap other than 0, 1 or 2 gives no
- * advance.
+ * Escape characters have no advance. With CHARMAP_NUMERIC a ':' is as wide as its own
+ * glyph (NUMERIC_COLON); every other character is as wide as the first glyph. A
+ * CharMap that is none of the three gives no advance.
  *
  * @param asc  Character to measure.
- * @return Scaled fixed advance of the glyph.
+ * @return Width in pixels, at the font's scale.
  */
 Sint32 Font::fixedCharWidth(char asc)
 {
     Sint32 charWidth = 0;
-    Uint8 character = asc;
-    if (isEscapeChar(character) != 0)
-    {
+    if (isEscapeChar(asc))
         return 0;
-    }
-    if (CharMap == 0 || CharMap == 2)
+    if (CharMap == CHARMAP_ALPHANUMERIC || CharMap == CHARMAP_LOWERCASE)
     {
         charWidth = (CharTab[0].W + SpaceX) * Scale;
     }
-    else if (CharMap == 1)
+    else if (CharMap == CHARMAP_NUMERIC)
     {
-        if (character == ':')
-            charWidth = (CharTab[10].W + SpaceX) * Scale;
+        if (asc == ':')
+            charWidth = (CharTab[NUMERIC_COLON].W + SpaceX) * Scale;
         else
             charWidth = (CharTab[0].W + SpaceX) * Scale;
     }
-    return charWidth >> 12;
+    return charWidth >> FRACBITS;
 }
 
 /**
@@ -691,7 +607,7 @@ void Font::setRGB(Sint32 r, Sint32 g, Sint32 b)
 /**
  * Attach the effect used while drawing text.
  *
- * @param pEffect  Effect that adjusts each glyph's colour and position, or 0
+ * @param pEffect  Effect that adjusts each glyph's color and position, or 0
  *                 for none.
  */
 void Font::SetTextEffect(TextEffect *pEffect)
@@ -705,9 +621,9 @@ void Font::SetTextEffect(TextEffect *pEffect)
  */
 void Font::unload()
 {
-    if (Clut != -1)
+    if (Clut != NoClut)
     {
-        Free16Slot(FontTools_LowHalf(Clut));
+        Free16Slot(Clut);
     }
     for (Sint32 i = 0; i < NumChars + 1; ++i)
         delete CharTab[i].Image;
@@ -724,10 +640,11 @@ void Font::unload()
  */
 Font *FontManager::LoadFont(char *filename)
 {
-    Sint32 handle = FileIO_Open(filename);
-    Uint8 *pData = (Uint8 *)Mem_New(handle, 1, 1);
+    Sint32 size = FileIO_Open(filename);
+    Uint8 *pData = (Uint8 *)Mem_New(size, BIGHEAP, 1);
     FileIO_Load(pData);
     FileIO_Sync();
+    // That a variable holds the font is a best guess, as is its name.
     Font *loadedFont = FontManager::LoadFont(pData, filename);
     Mem_Delete(pData);
     return loadedFont;
@@ -738,14 +655,14 @@ Font *FontManager::LoadFont(char *filename)
  *
  * The registry is assumed to have a free slot; a full one is not checked.
  *
- * @param pData  Packed font data.
+ * @param pData     Packed font data.
  * @param fontname  Name to register the font under.
- * @return Loaded font pointer, or 0 on allocation failure.
+ * @return The registered font.
  */
 Font *FontManager::LoadFont(Uint8 *pData, char *fontname)
 {
     Sint32 slot;
-    for (slot = 0; slot < 8; ++slot)
+    for (slot = 0; slot < MAX_FONTS; ++slot)
     {
         if (FontTab[slot] == 0)
             break;
@@ -764,7 +681,7 @@ Font *FontManager::LoadFont(Uint8 *pData, char *fontname)
 Font *FontManager::GetFont(char *fontname)
 {
     Sint32 slot;
-    for (slot = 0; slot < 8; ++slot)
+    for (slot = 0; slot < MAX_FONTS; ++slot)
     {
         if (strcmp(FontName[slot], fontname) == 0)
             break;
@@ -780,7 +697,7 @@ Font *FontManager::GetFont(char *fontname)
 void FontManager::UnloadFont(char *fontname)
 {
     Sint32 slot;
-    for (slot = 0; slot < 8; ++slot)
+    for (slot = 0; slot < MAX_FONTS; ++slot)
     {
         if (strcmp(FontName[slot], fontname) == 0)
             break;

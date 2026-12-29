@@ -14,26 +14,36 @@ struct SONG_POS {
     Sint32 sector;
 };
 
-/** XA playback position saved by the front end while the game is paused. */
+/** Where the music was when the game was paused, or the start of a newer track. */
 extern SONG_POS Paused_SongPos;
 
-/** State and response storage, defined by REDBOOK.CPP. */
+/** End and current sector of the playing track. */
 extern Sint32 Redbook_XAEndSector;
 extern Sint32 Redbook_XACurrentSector;
+/** CD command result: status bytes, then a CdlLOC position from byte 5. */
 extern Uint8 CdControlComeback[8];
 
-// Public redbook/XA interface
+/** Allow or forbid music; does nothing. */
 void Redbook_XAAllow(bool allow);
+/** Set the volume of the CD, or turn it off after Redbook_XABeginFade. */
 void Redbook_XAUpdateVolume(void);
+/** Find the XA file and reset the playback state. */
 void Redbook_XAInit(void);
-/** Starts a randomly selected valid track and reports whether playback began. */
+/** Start a random track; false when that was not possible yet. */
 bool Redbook_XAPlayRandom(void);
+/** Stop playback and forget the mode of the drive. */
 void Redbook_XAStop(void);
+/** Play the next track. */
 void Redbook_XANextTrack(void);
+/** Pause or resume playback. */
 void Redbook_XAPause(bool pauseIt);
+/** Keep the music going: start, retry and end tracks. */
 void Redbook_XAUpdate(void);
+/** Turn the music off with the next volume update. */
 void Redbook_XABeginFade(void);
+/** Store the current track and sector. */
 void Redbook_XARemember(SONG_POS *pSongPos);
+/** Go back to a stored track, at its sector when it is still the current one. */
 void Redbook_XARestore(SONG_POS *pSongPos);
 
 #endif // REDBOOK_INC_H

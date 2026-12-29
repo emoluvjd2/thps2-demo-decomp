@@ -4,9 +4,11 @@ bin/
 Sample/
 output/
 
-# Keep the helper script alongside locally installed tools.
+# Keep the project's own files beside the tools you supply.
 toolchain/*
+!toolchain/sn.ini
 !toolchain/verify_compiler.py
+!toolchain/verify_toolchain.py
 !toolchain/egcs-1.1.1-psx/
 
 # Archives and binary build products

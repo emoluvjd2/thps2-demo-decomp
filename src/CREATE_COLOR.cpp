@@ -9,23 +9,29 @@
 
 #include "PAL.h"
 
-/** Palette sizes and Q20 fixed-point limits used by the colour conversions. */
+/** Component range, hue circle and Q20 fixed-point limits used by the color conversions. */
 enum CreateColorConstants {
-    FullPaletteColourCount = 256,
-    SmallPaletteColourCount = 16,
-    Palette16ColourFlag = 1,
-    NeutralSaturationScale = 256,
-    NeutralValueScale = 128,
-    FixedFractionBits = 20,
-    FixedOne = 1 << FixedFractionBits,
-    FixedMaximum = FixedOne - 1,
-    HueCycle = 360 << FixedFractionBits,
-    HueMaximum = HueCycle - 1,
-    HSVValueWordCount = sizeof(HSV_VALUE) / sizeof(Sint32),
-    SaturationWordOffsetFromValue = -1
+    /** Number of values a color component has. */
+    COMPONENT_RANGE = 256,
+    /** Degrees in one sixth of the color circle, from one pure color to the next. */
+    HUE_SLICE = HUE_CIRCLE / 6,
+    /** Fraction bits of the hue, the saturation and the value. */
+    HSV_FRACBITS = 20,
+    /** Both sides of a product give up half of the fraction. */
+    HSV_HALF_FRACBITS = HSV_FRACBITS / 2,
+    /** Leaves a value in the range of a component, 0-255. */
+    HSV_COMPONENT_SHIFT = HSV_FRACBITS - 8,
+    HSV_ONE = 1 << HSV_FRACBITS,
+    /** All bits of the fraction, which is also the most that the saturation and the value can be. */
+    HSV_LOWMASK = HSV_ONE - 1,
+    HSV_HUE_CYCLE = HUE_CIRCLE << HSV_FRACBITS,
+    HSV_HUE_MAX = HSV_HUE_CYCLE - 1
 };
 
-/** Saturation response curve used by the character color editor (33 samples). */
+/** The five highest bits of a component, which are those that a palette keeps. */
+enum { PaletteKeptBits = PaletteComponentMask << PaletteComponentShift };
+
+/** Saturation response curve with 33 samples. Nothing uses it. */
 Sint32 saturationCurve[33] = {
       8,  12,  14,  18,  24,  36,  46,  60,
      76,  94, 114, 140, 168, 192, 214, 230,
@@ -33,8 +39,6 @@ Sint32 saturationCurve[33] = {
     246, 230, 210, 192, 180, 168, 154, 130,
       0,
 };
-
-// Functions
 
 /**
  * Returns the least of three eight-bit color components.
@@ -51,7 +55,6 @@ Uint8 MIN3(Uint8 r, Uint8 g, Uint8 b) {
     return min;
 }
 
-
 /**
  * Returns the greatest of three eight-bit color components.
  *
@@ -66,7 +69,6 @@ Uint8 MAX3(Uint8 r, Uint8 g, Uint8 b) {
     if (max < b) max = b;
     return max;
 }
-
 
 /**
  * Converts an RGB color to Q20 fixed-point HSV components.
@@ -90,11 +92,12 @@ void Create_RGB2HSV(
     min = MIN3(r, g, b);
     max = MAX3(r, g, b);
 
-    *pV = (max << FixedFractionBits) / FullPaletteColourCount;
+    *pV = (max << HSV_FRACBITS) / COMPONENT_RANGE;
     delta = max - min;
     if (max != 0) {
-        *pS = (delta << FixedFractionBits) / max;
+        *pS = (delta << HSV_FRACBITS) / max;
     }
+    // Black has neither saturation nor hue.
     if (max == 0) {
         *pS = 0;
         *pH = 0;
@@ -112,20 +115,19 @@ void Create_RGB2HSV(
         rotOffset = 4;
     }
 
-    *pH = (
-        rotOffset * FixedOne + ((diff << FixedFractionBits) / delta)) * 60;
+    // For a gray delta is zero, and this divides by it: a mistake of the original.
+    *pH = (rotOffset * HSV_ONE + (diff << HSV_FRACBITS) / delta) * HUE_SLICE;
     if (*pH < 0) {
-        *pH += HueCycle;
+        *pH += HSV_HUE_CYCLE;
     }
 }
-
 
 /**
  * Converts Q20 fixed-point HSV components to an RGB color.
  *
  * @param h  Hue in degrees, represented as Q20 fixed point.
  * @param s  Saturation in the Q20 range [0, 1].
- * @param v  Value as Q20 fixed point; v >> 12 gives the 0-255 component.
+ * @param v  Value as Q20 fixed point; shifted by HSV_COMPONENT_SHIFT it is the 0-255 component.
  * @param pR  Receives the red component (0-255).
  * @param pG  Receives the green component (0-255).
  * @param pB  Receives the blue component (0-255).
@@ -140,24 +142,26 @@ void Create_HSV2RGB(
     Sint32 t;
 
     if (s == 0) {
-        v >>= 12;
+        v >>= HSV_COMPONENT_SHIFT;
         *pB = v;
         *pG = v;
         *pR = v;
         return;
     }
 
-    h /= 60;
-    f = h & FixedMaximum;
-    p = (v >> 10) * ((FixedOne - s) >> 10);
-    q = (v >> 10) * ((FixedOne - ((s >> 10) * (f >> 10))) >> 10);
-    t = (v >> 10) * (
-        (FixedOne - ((s >> 10) * ((FixedOne - f) >> 10))) >> 10);
-    v >>= 12;
-    p >>= 12;
-    q >>= 12;
-    t >>= 12;
-    i = (Uint32)h >> FixedFractionBits;
+    h /= HUE_SLICE;
+    f = h & HSV_LOWMASK;
+    p = (v >> HSV_HALF_FRACBITS) * ((HSV_ONE - s) >> HSV_HALF_FRACBITS);
+    q = (v >> HSV_HALF_FRACBITS) *
+        ((HSV_ONE - ((s >> HSV_HALF_FRACBITS) * (f >> HSV_HALF_FRACBITS))) >> HSV_HALF_FRACBITS);
+    t = (v >> HSV_HALF_FRACBITS) *
+        ((HSV_ONE - ((s >> HSV_HALF_FRACBITS) * ((HSV_ONE - f) >> HSV_HALF_FRACBITS))) >> HSV_HALF_FRACBITS);
+    v >>= HSV_COMPONENT_SHIFT;
+    p >>= HSV_COMPONENT_SHIFT;
+    q >>= HSV_COMPONENT_SHIFT;
+    t >>= HSV_COMPONENT_SHIFT;
+    // Each sixth of the color circle has its own order of the components.
+    i = (Uint32)h >> HSV_FRACBITS;
 
     switch (i) {
     case 0:
@@ -193,7 +197,6 @@ void Create_HSV2RGB(
     }
 }
 
-
 /**
  * Copies a CLUT into HSV entries for later palette transforms.
  *
@@ -201,58 +204,37 @@ void Create_HSV2RGB(
  * @param pDestPalette  Destination HSV entries.
  */
 void Create_RememberPalette(tag_S_Pal *pPal, HSV_VALUE *pDestPalette) {
-    Uint16 colour;
-    // Pointers to the current destination entry's value and flags fields.
-    Sint32 *pValueField;
-    Sint32 i;
-    Uint16 *pEntry16;
-    Sint32 *pFlagsField;
-    Sint32 PalSize;
-    Uint8 r;
-    Uint8 g;
-    Uint8 b;
-    Uint16 TempPalette[256];
-    HSV_VALUE *pEntry32;
-    Sint32 h;
-    Sint32 s;
-    Sint32 v;
+    Uint16 TempPalette[Palette256ColorCount];
+    HSV_VALUE *pEntry32 = pDestPalette;
+    Uint16 *pEntry16 = TempPalette;
+    Sint32 PalSize = Palette256ColorCount;
 
-    pEntry32 = pDestPalette;
-    pEntry16 = TempPalette;
-    Pal_CopyToMemory(pPal, pEntry16);
+    Pal_CopyToMemory(pPal, TempPalette);
     DrawSync(0);
-    PalSize = FullPaletteColourCount;
-    if ((pPal->flags & Palette16ColourFlag) != 0) {
-        PalSize = SmallPaletteColourCount;
+    if ((pPal->flags & PALETTE_16_ENTRY) != 0) {
+        PalSize = Palette16ColorCount;
     }
-    i = 0;
-    if (PalSize != 0) {
-        pFlagsField = &pEntry32->flags;
-        pValueField = &pEntry32->v;
-        do {
-            colour = *pEntry16;
-            r = (colour & 0x1f) << 3;
-            g = (colour >> 2) & 0xf8;
-            b = (colour >> 7) & 0xf8;
-            if (i < FullPaletteColourCount) {
-                h = 0;
-                s = 0;
-                v = 0;
-                Create_RGB2HSV(r, g, b, &h, &s, &v);
-                pEntry32->h = h;
-                pValueField[SaturationWordOffsetFromValue] = s;
-                *pValueField = v;
-                *pFlagsField = colour & 0x8000;
-            }
-            pEntry16++;
-            pValueField += HSVValueWordCount;
-            pFlagsField += HSVValueWordCount;
-            pEntry32++;
-            i++;
-        } while (i < PalSize);
+
+    for (Sint32 i = 0; i < PalSize; i++) {
+        Uint16 color = *pEntry16;
+        Uint8 r = (color & PaletteComponentMask) << PaletteComponentShift;
+        Uint8 g = (color >> 2) & PaletteKeptBits;
+        Uint8 b = (color >> 7) & PaletteKeptBits;
+        // Always so: no palette has more colors.
+        if (i < Palette256ColorCount) {
+            Sint32 h = 0;
+            Sint32 s = 0;
+            Sint32 v = 0;
+            Create_RGB2HSV(r, g, b, &h, &s, &v);
+            pEntry32->h = h;
+            pEntry32->s = s;
+            pEntry32->v = v;
+            pEntry32->flags = color & PaletteSemiTransparent;
+        }
+        pEntry16++;
+        pEntry32++;
     }
 }
-
 
 /**
  * Rebuilds a CLUT from remembered HSV values after applying transforms.
@@ -267,13 +249,13 @@ void Create_UpdatePalette(
     tag_S_Pal *pPal, HSV_VALUE *pSourcePalette,
     Uint16 hXForm, Uint16 sXForm,
     Uint16 vXForm) {
-    Uint16 TempPalette[256];
+    Uint16 TempPalette[Palette256ColorCount];
     HSV_VALUE *pEntry32 = pSourcePalette;
     Uint16 *pEntry16 = TempPalette;
-    Sint32 PalSize = FullPaletteColourCount;
+    Sint32 PalSize = Palette256ColorCount;
 
-    if ((pPal->flags & Palette16ColourFlag) != 0) {
-        PalSize = SmallPaletteColourCount;
+    if ((pPal->flags & PALETTE_16_ENTRY) != 0) {
+        PalSize = Palette16ColorCount;
     }
 
     for (Sint32 i = 0; i < PalSize; i++) {
@@ -283,33 +265,34 @@ void Create_UpdatePalette(
         Sint32 v = bgr.v;
         pEntry32++;
 
-        if (i < FullPaletteColourCount) {
-            h += hXForm << FixedFractionBits;
+        // Always so: no palette has more colors.
+        if (i < Palette256ColorCount) {
+            h += hXForm << HSV_FRACBITS;
 
-            s = (s >> 10) * (
-                ((sXForm << FixedFractionBits) / NeutralSaturationScale) >> 10);
-            v = (v >> 10) * (
-                ((vXForm << FixedFractionBits) / NeutralValueScale) >> 10);
+            s = (s >> HSV_HALF_FRACBITS) *
+                (((sXForm << HSV_FRACBITS) / NeutralSaturationScale) >> HSV_HALF_FRACBITS);
+            v = (v >> HSV_HALF_FRACBITS) *
+                (((vXForm << HSV_FRACBITS) / NeutralValueScale) >> HSV_HALF_FRACBITS);
         }
 
         if (h < 0) {
-            h += HueCycle;
+            h += HSV_HUE_CYCLE;
         }
-        if (h > HueMaximum) {
-            h -= HueCycle;
-            if (h > HueMaximum) {
-                h -= HueCycle;
+        if (h > HSV_HUE_MAX) {
+            h -= HSV_HUE_CYCLE;
+            if (h > HSV_HUE_MAX) {
+                h -= HSV_HUE_CYCLE;
             }
         }
 
-        if (v > FixedMaximum) {
-            v = FixedMaximum;
+        if (v > HSV_LOWMASK) {
+            v = HSV_LOWMASK;
         }
         if (v < 0) {
             v = 0;
         }
-        if (s > FixedMaximum) {
-            s = FixedMaximum;
+        if (s > HSV_LOWMASK) {
+            s = HSV_LOWMASK;
         }
         if (s < 0) {
             s = 0;
@@ -319,21 +302,23 @@ void Create_UpdatePalette(
         Uint8 g;
         Uint8 b;
         Create_HSV2RGB(h, s, v, &r, &g, &b);
-        r >>= 3;
-        g >>= 3;
-        b >>= 3;
+        r >>= PaletteComponentShift;
+        g >>= PaletteComponentShift;
+        b >>= PaletteComponentShift;
 
+        // Every color has a trace of red: black would be see-through.
         if (r == 0) {
             r = 1;
         }
-        if (i >= FullPaletteColourCount) {
+        // Never so: no palette has more colors.
+        if (i >= Palette256ColorCount) {
             r = 0;
             g = 0;
             b = 0;
         }
 
         *pEntry16++ =
-            (bgr.flags & 0x8000) + (b << 10) + (g << 5) + r;
+            (bgr.flags & PaletteSemiTransparent) + (b << 10) + (g << 5) + r;
     }
 
     Pal_StoreFromMemory(pPal, TempPalette);

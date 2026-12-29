@@ -8,7 +8,6 @@
 #include "INIT.h"
 #include "MAIN.h"
 #include "BADDY.h"
-#include "SAVEGAME.h"
 #include "RFRONT.h"
 #include "SUSPENDDISTANCE.h"
 
@@ -18,7 +17,6 @@
 #include "SVIEWPORT.h"
 #include "APOCALYPSEVIEWPORT.h"
 
-// Globals defined elsewhere that start-up and cleanup read or reset.
 #include "FRONTEND2STATE.h"
 #include "LASTGAMESTATE.h"
 #include "FRONTTIMERS.h"
@@ -51,16 +49,10 @@
 #include "CAMPT.h"
 
 #include "MEM.h"
-
-// Used by Init_Cleanup
 #include "CREATE.h"
 #include "TRIG.h"
 #include "SPOOL.h"
-
-// Used by Init_Restart
 #include "PAL.h"
-
-// Used by Init_AtStart
 #include <LIBETC.H>
 #include "CAMERAAPI.h"
 #include "FILEIO.h"
@@ -68,11 +60,8 @@
 /** Default trigger file until a level supplies its own name. */
 char *TrigFileName = "prsn_t";
 
-/** Optional trigger continuation name used by the debug continuation path. */
+/** Name of a trigger file to continue in; nothing reads it. */
 char *ContinueTRG = "********blaablaa";
-
-/** Bodies with this flag survive list cleanup. */
-static const Sint32 KeepOnCleanup = 1 << 5;
 
 /**
  * Delete bodies unless they are marked to survive cleanup. Save the next
@@ -87,7 +76,7 @@ static void DeleteList(CBody *pList) {
 
     CBody *pNext = (CBody *)pList->mNextItem;
     while (true) {
-        if (!(pList->mCBodyFlags & KeepOnCleanup)) {
+        if (!(pList->mCBodyFlags & CBody::CBODY_PROTECTED)) {
             delete pList;
         }
         if (!pNext) {
@@ -99,7 +88,8 @@ static void DeleteList(CBody *pList) {
 }
 
 /**
- * Delete all active gameplay object lists, then clear trick, rail, bit, and message systems.
+ * Delete every object of the level: the skaters, cameras, baddies, scenery,
+ * power-ups and suspended objects, then the trick objects, rails, bits and messages.
  */
 void Init_KillAll(void) {
     DeleteList(MechList);
@@ -125,9 +115,10 @@ void Init_KillAll(void) {
  * the trigger data, defragments the pack memory and clears the last game's
  * restart name.
  *
- * @param type  A full restart unloads the level. A trick retry releases
- *              environment regions unless the level was generated. Generated
- *              levels also keep their zones, trick objects and rails.
+ * @param type  HARD_CLEANUP unloads the level. SOFT_CLEANUP, for another try,
+ *              releases the environment regions. LEVEL_EDITOR_CLEANUP does the
+ *              same for a generated level, but keeps those regions and the
+ *              zones.
  */
 void Init_Cleanup(Sint32 type) {
     pCurrentViewport = &ApocalypseViewport;
@@ -137,7 +128,7 @@ void Init_Cleanup(Sint32 type) {
     SFX_StopAll();
 
     FrontEnd2_MusicLoopVoice = 0;
-    ApocalypseViewport.Zoom = 256;
+    ApocalypseViewport.Zoom = UnitZoom;
 
     GameFMV_StopFMV();
     Redbook_XAStop();
@@ -145,7 +136,7 @@ void Init_Cleanup(Sint32 type) {
     Trig_DeleteCommandPoints();
     CamPt_Cleanup();
 
-    if (type == CleanupFull) {
+    if (type == HARD_CLEANUP) {
         SFX_MIDIStop();
         SFX_SpoolOutMIDI();
         SFX_ReverbOff();
@@ -163,15 +154,15 @@ void Init_Cleanup(Sint32 type) {
         Trig_DeleteTrigFile();
         Pack_DefragmentFully();
         LastGameState.State.RestartName[0] = 0;
-    } else if (type == CleanupRetry) {
+    } else if (type == SOFT_CLEANUP) {
         Spool_ClearEnvironmentRegions();
     }
 
-    Utils_InitialRand(0x12a6cc58);
+    Utils_InitialRand(RANDSEED);
     Trig_ClearTrigMenu();
     Flash_Reset();
 
-    if (type != CleanupGeneratedRetry) {
+    if (type != LEVEL_EDITOR_CLEANUP) {
         M3dZone_Init();
         TrickOb_Init();
         Rail_Init();
@@ -180,29 +171,29 @@ void Init_Cleanup(Sint32 type) {
     TTime = 0;
     Pad_ClearAll();
 
-    SuspendDistance = 13000;
+    SuspendDistance = DEFAULT_SUSPEND_DISTANCE;
     CurrentWaterDamage = 0;
     CurrentWaterLevel = INT_MAX;
     CurrentWaterLevel2 = INT_MAX;
 }
 
+/** End of the console's memory, and the bytes below it that the stack needs. */
+static const Uint32 MEMTOP = 0x80000000 + 2 * 1024 * 1024;
+static const Uint32 STACKSIZE = 8 * 1024;
+
 /**
- * Reset heap boundaries, reinitialize memory, and clear tracked subsystem memory usage.
+ * Set the bounds of both heaps, set up the memory manager and clear the counts
+ * of memory each system uses.
  *
- * Declared to return int but has no return statement. Init_Restart, the
- * only caller, ignores the result.
+ * Nothing is returned; Init_Restart, the only caller, ignores it.
  *
  * @param Heap0Size  Number of bytes reserved for the small heap.
  */
 Sint32 Init_ResetMemory(Sint32 Heap0Size) {
-    // Leave the last 8 KiB of main RAM above the big heap. The demo's
-    // initial stack pointer is 16 bytes below the end of RAM.
-    const unsigned long ramEnd = 0x80000000 + 2 * 1024 * 1024;
-    const unsigned long reservedBytes = 8 * 1024;
-    HeapDefs[SmallHeap][HeapStart] = TopOfCode;
-    HeapDefs[SmallHeap][HeapEnd] = TopOfCode + Heap0Size;
-    HeapDefs[BigHeap][HeapStart] = TopOfCode + Heap0Size;
-    HeapDefs[BigHeap][HeapEnd] = ramEnd - reservedBytes;
+    HeapDefs[SMALLHEAP][HBOT] = TopOfCode;
+    HeapDefs[SMALLHEAP][HTOP] = TopOfCode + Heap0Size;
+    HeapDefs[BIGHEAP][HBOT] = TopOfCode + Heap0Size;
+    HeapDefs[BIGHEAP][HTOP] = MEMTOP - STACKSIZE;
 
     Mem_Init();
 
@@ -224,18 +215,18 @@ Sint32 Init_ResetMemory(Sint32 Heap0Size) {
  *
  * @param Mode  VRAM pack layout to initialize: PACK640x480, or the default
  *              512x240 layout for any other value.
- * @param SmallHeapSize  Number of bytes reserved for the primary heap.
+ * @param SmallHeapSize  Number of bytes reserved for the small heap.
  */
 void Init_Restart(EPackInitType Mode, Sint32 SmallHeapSize) {
     pBMR = 0;
     pCompressedBMR = 0;
 
-    Init_Cleanup(CleanupFull);
+    Init_Cleanup(HARD_CLEANUP);
     Init_ResetMemory(SmallHeapSize);
     Db_Reset();
     Spool_Init();
 
-    TitleTimeout = 20;
+    TitleTimeout = TITLETIMEOUT_REGULAR;
 
     Flash_Reset();
 
@@ -266,13 +257,19 @@ void Init_ForGame(void) {
 }
 
 /**
- * Hook for debug-only setup during startup; the body is empty.
+ * Set up debugging aids at the start; the game has none left, so it does
+ * nothing.
  */
 void Init_DebugStuff(void) {
 }
 
+/** The seed that the camera's random numbers start from. */
+enum { CameraRandSeed = 0x9F6AD };
+
 /**
- * Initialize callbacks, graphics, input, boot clearing, RNG, audio, file, FMV, 3D, and XA systems.
+ * Set up the hardware and every system that lasts for the whole run: memory
+ * cards, pads, graphics with a black screen, the camera's random numbers, sound,
+ * disc files, movies, 3D and music.
  */
 void Init_AtStart(void) {
     ResetCallback();
@@ -293,7 +290,7 @@ void Init_AtStart(void) {
     VSyncCallback(MyVSync);
     SetDispMask(1);
     Init_DebugStuff();
-    Camera_InitialRand(0x9F6AD);
+    Camera_InitialRand(CameraRandSeed);
     SFX_InitAtStart();
     FileIO_Init();
     GameFMV_Init();
@@ -301,5 +298,5 @@ void Init_AtStart(void) {
     Redbook_XAInit();
 }
 
-/** Number of trigger continuation requests pending at startup. */
+/** Number of continues; nothing reads it. */
 Sint32 NumContinues = 0;

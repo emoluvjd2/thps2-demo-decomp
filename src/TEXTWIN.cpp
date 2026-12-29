@@ -1,4 +1,4 @@
-// TEXTWIN.cpp -- Linked list of on-screen text windows
+// TEXTWIN.cpp -- On-screen text windows. The game creates none.
 
 #include "TYPES.h"
 #include "globals.h"
@@ -30,8 +30,6 @@ struct CTextWindow : CClass {
 
 /** Head of the list of text windows. */
 static CTextWindow *WinList = 0;
-
-// Functions
 
 /**
  * Unlinks the window from the window list and frees its line data and line

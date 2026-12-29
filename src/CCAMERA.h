@@ -4,6 +4,7 @@
 #include "CVECTOR.h"
 #include "CSVECTOR.h"
 #include "CBODY.h"
+#include "CAMERALIST.h"
 #include "QUAT.h"
 
 #ifndef THPS2_CCAMERA_H
@@ -86,15 +87,14 @@ struct CamPos : CClass {
     CVector mWorldPos;
     MATRIX mTrans;
 
+    /** Create a camera pose with nothing set. */
     CamPos();
+    /** A camera pose has nothing to release. */
     ~CamPos();
-    /** Draw this camera-pose record's tracked values. */
-    void Display(Uint16 x, Uint16 y, Uint8 r,
-                 Uint8 g, Uint8 b);
-    /** Draw the shared headings for camera-pose debug values. */
-    static void DisplayLabels(Uint16 x, Uint16 y,
-                              Uint8 r, Uint8 g,
-                              Uint8 b);
+    /** Show the values of the pose. */
+    void Display(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b);
+    /** Show the headings of the values. */
+    static void DisplayLabels(Uint16 x, Uint16 y, Uint8 r, Uint8 g, Uint8 b);
 };
 
 /**
@@ -204,7 +204,8 @@ struct CCamera : CBody {
     Sint32 turn_delay_timer;
     CVector vFront;
     Uint32 mSpeed;
-    Sint32 mSpeedBuffer[6];
+    enum { SpeedSampleCount = 6 };
+    Sint32 mSpeedBuffer[SpeedSampleCount];
     Sint16 mStoppedExtraYRot;
     VECTOR real_cam_offset;
     CQuat old_orientation;
@@ -216,23 +217,43 @@ struct CCamera : CBody {
     /** Detach from the camera list and release this camera's slot. */
     virtual ~CCamera();
     /** Select a camera mode. */
-    void SetMode(ECameraMode mode);
+    void SetMode(ECameraMode mode)
+    {
+        mCameraMode = mode;
+    }
     /** Track a body as the focus of the camera. */
-    void SetFocus(CBody *focus);
+    void SetFocus(CBody *focus)
+    {
+        mCalcFocus = true;
+        mFocus = focus;
+        new_focus = true;
+    }
+    /** Look at the body that the tripod follows. */
+    void LookAtTripod() { mFocus = mTripod; }
     /** Follow a body with the camera tripod. */
-    void SetTripod(CBody *tripod);
+    void SetTripod(CBody *tripod)
+    {
+        mCalcTripod = true;
+        mTripod = tripod;
+    }
     /** Place the tripod at a fixed point and refresh the focus. */
-    void SetTripodPosition(const CVector &position);
+    void SetTripodPosition(const CVector &position)
+    {
+        mCalcTripod = false;
+        mTripodPos = position;
+        mTripod = 0;
+        new_focus = true;
+    }
     /** Set the side collision-ray setting; zero turns the side probes off. */
-    void SetCollisionRayLR(Sint32 ray);
+    void SetCollisionRayLR(Sint32 r);
     /** Store the rear collision-ray setting. */
-    void SetCollisionRayBack(Sint32 ray);
+    void SetCollisionRayBack(Sint32 r);
     /** Set the left/right collision response angle. */
-    void SetCollisionAngLR(Sint16 angle);
+    void SetCollisionAngLR(Sint16 a);
     /** Set the rear collision response angle. */
-    void SetCollisionAngBack(Sint16 angle);
+    void SetCollisionAngBack(Sint16 a);
     /** Apply a camera-shake envelope from a world-space source. */
-    void Shake(const CVector &position, EShakeType magnitude);
+    void Shake(const CVector &pos, EShakeType ShakeMagnitude);
     /** Select a complex camera mode; not implemented. */
     void SetComplexMode(Uint16 mode);
     /** Copy this camera into the active render-camera record. */
@@ -241,14 +262,14 @@ struct CCamera : CBody {
     void ResetOrientation();
     /** Pull the camera in front of any surface between it and its focus. */
     void ReactToCollision();
-    /** Move toward the desired position, slerping the orientation. */
+    /** Turn toward the desired orientation and place the camera behind the skater. */
     void MoveToDesiredPos(Uint32 normal_slerp);
     /** Set the camera angle over a frame count; not implemented. */
-    void SetCamAngle(Sint16 angle, Uint16 frames);
+    void SetCamAngle(Sint16 y, Uint16 frames);
     /** Set the horizontal camera distance over time; not implemented. */
-    void SetCamXZDistance(Uint16 distance, Uint16 frames);
+    void SetCamXZDistance(Uint16 dist, Uint16 frames);
     /** Set the vertical camera distance over a frame count; not implemented. */
-    void SetCamYDistance(Sint16 distance, Uint16 frames);
+    void SetCamYDistance(Sint16 dist, Uint16 frames);
     /** Set the horizontal camera offset over a frame count; not implemented. */
     void SetCamXOffset(Sint16 offset, Uint16 frames);
     /** Set the vertical camera offset over a frame count; not implemented. */
@@ -257,6 +278,10 @@ struct CCamera : CBody {
     void SetCamZOffset(Sint16 offset, Uint16 frames);
     /** Set the projection zoom over the requested frame count. */
     void SetZoom(Uint16 zoom, Uint16 time);
+    /** Set how far the pitch turns in a frame while the tripod rises; half as far while it falls. */
+    void SetPitchDamper(Sint16 d) { mPitchDamper = d; }
+    /** Set how strongly the tripod's rise in a jump is taken back from its height. */
+    void SetTripodPosYDamper(Sint16 d) { mTripodPosYDamper = d; }
     /** Return the current fixed-point projection zoom. */
     Sint32 GetZoom();
     /** Update the camera tweak menu. */
@@ -275,46 +300,22 @@ struct CCamera : CBody {
     void CM_NoBigAir();
 
 private:
-    // Each ray has a fixed history slot. The two rear probes share one.
-    enum CollisionRay { LeftRay, RightRay, DownRay, BackRay, VelocityRay };
+    // Each ray has a fixed history slot. The two rear probes share one. COLCHECK_VARI
+    // goes the way that the camera moves.
+    enum CollisionRay { COLCHECK_LEFT, COLCHECK_RIGHT, COLCHECK_DOWN, COLCHECK_BACK, COLCHECK_VARI };
 
     /** Save the current sample before casting this ray again. */
-    template<CollisionRay ray>
-    void SaveCollisionAngle() {
+    void SavePrevColCheck(CollisionRay ray) {
         mPrevColAngBuffer[ray] = mColAngBuffer[ray];
     }
 
     /** Smooth a ray's correction over its two most recent samples. */
-    template<CollisionRay ray>
-    Sint16 CollisionAngle() const {
+    Sint16 GetAvgColAng(CollisionRay ray) const {
         return (mPrevColAngBuffer[ray] + mColAngBuffer[ray]) >> 1;
     }
 };
 
-inline void CCamera::SetMode(ECameraMode mode)
-{
-    mCameraMode = mode;
-}
-
-inline void CCamera::SetFocus(CBody *focus)
-{
-    mCalcFocus = true;
-    mFocus = focus;
-    new_focus = true;
-}
-
-inline void CCamera::SetTripod(CBody *tripod)
-{
-    mCalcTripod = true;
-    mTripod = tripod;
-}
-
-inline void CCamera::SetTripodPosition(const CVector &position)
-{
-    mCalcTripod = false;
-    mTripodPos = position;
-    mTripod = 0;
-    new_focus = true;
-}
+/** First camera of the game, or null before it is made. */
+#define CAMERA_FIRST ((CCamera *)CameraList)
 
 #endif // THPS2_CCAMERA_H

@@ -3,73 +3,105 @@
 
 #include "TYPES.h"
 
-/** One digital button's current state and frame-history counters. */
+/** Pads that the game reads. */
+enum { NUMPADS = 2 };
+
+/** A stick within this distance of its center gives no direction. */
+enum { ANALOGTRICKZONE = 40 };
+
+/** One button. The three times count updates of the pads. */
 struct SButton {
     Uint8 Pressed;
+    /** The button was pressed in this update, and nobody has taken notice of it yet. */
     Uint8 Triggered;
+    /** How long the button has been held, or 0. */
     Sint32 PressedTime;
+    /** How long it has not been held, or 0. */
     Sint32 ReleasedTime;
+    /** How long ago it was last pressed. */
     Sint32 TriggeredTime;
 };
 
-/** Decoded gameplay state, motor state, and remap targets for one pad. */
+/** The buttons, sticks and motors of one controller. */
 struct SControl {
-    struct SButton Triangle;
-    struct SButton Square;
-    struct SButton Circle;
-    struct SButton X;
-    struct SButton LeftOne;
-    struct SButton LeftTwo;
-    struct SButton RightOne;
-    struct SButton RightTwo;
-    struct SButton Left;
-    struct SButton Right;
-    struct SButton Up;
-    struct SButton Down;
-    struct SButton AnalogueLeft;
-    struct SButton AnalogueRight;
-    struct SButton Start;
-    struct SButton Select;
-    struct SButton Crouch;
-    struct SButton Jump;
-    struct SButton SmartBomb;
-    struct SButton SelectWeapon;
+    enum { ButtonCount = 20 };
+
+    SButton Triangle;
+    SButton Square;
+    SButton Circle;
+    SButton X;
+    SButton LeftOne;
+    SButton LeftTwo;
+    SButton RightOne;
+    SButton RightTwo;
+    SButton Left;
+    SButton Right;
+    SButton Up;
+    SButton Down;
+    SButton AnalogueLeft;       // The two sticks pressed down.
+    SButton AnalogueRight;
+    SButton Start;
+    SButton Select;
+    /** Nothing uses these four buttons and the eight bytes after them. */
+    SButton Crouch;
+    SButton Jump;
+    SButton SmartBomb;
+    SButton SelectWeapon;
     Uint8 AnaloguePotMapping[4];
     Uint8 RawAnalogueMoveForwardsBackwards;
     Uint8 RawAnalogueMoveLeftRight;
     Uint8 RawAnalogueAimForwardsBackwards;
     Uint8 RawAnalogueAimLeftRight;
-    char AnalogueMoveForwardsBackwards;
-    char AnalogueMoveLeftRight;
-    char AnalogueAimForwardsBackwards;
-    char AnalogueAimLeftRight;
+    /** The sticks, from -127 to 127: the left one moves, the right one aims. */
+    Sint8 AnalogueMoveForwardsBackwards;
+    Sint8 AnalogueMoveLeftRight;
+    Sint8 AnalogueAimForwardsBackwards;
+    Sint8 AnalogueAimLeftRight;
+    /** ID byte of the controller, or 0 without one. */
     Sint32 Type;
+    /** Updates that Start and Select have been held. It only counts for the second pad. */
     Uint32 ResetCounter;
+    /** Strength of the two motors, and below how many updates they still run. */
     Uint8 Motor0;
     Uint8 Motor1;
+    /** Nothing uses this. */
     Uint8 Lock;
+    /** Whether the controller has been told which byte is for which motor. */
     Uint8 AlignCalled;
     Uint16 Motor0Timer;
     Uint16 Motor1Timer;
-    struct SButton *pTriangle;
-    struct SButton *pSquare;
-    struct SButton *pCircle;
-    struct SButton *pX;
+    /** The buttons that the four face buttons are taken from. */
+    SButton *pTriangle;
+    SButton *pSquare;
+    SButton *pCircle;
+    SButton *pX;
 };
 
-/** Shared gameplay input state for the two supported controllers. */
-extern struct SControl Pad[2];
+/** The two controllers. */
+extern SControl Pad[NUMPADS];
 
+/** Set up both pads and start reading the controllers. */
 void Pad_InitAtStart(void);
+/** Switch both controllers to analog mode and keep them in it. */
 void Pad_LockAnalog(void);
+/** Release every button of one pad, and center its sticks and those of the first pad. */
 void Pad_ClearAllOne(Sint32 pad);
+/** Release every button and center the sticks of both pads. */
 void Pad_ClearAll(void);
+/** Forget which buttons of a pad were pressed this frame. */
 void Pad_ClearTriggers(SControl *p_pad);
+/** Run a motor at a strength for a number of updates of the pads. */
 void Pad_ActuatorOn(Uint8 index, Uint16 time,
                     Uint8 motor, Uint8 motor_value);
+/** Motors of a DualShock: the small one only runs or stops, the large one has a strength. */
+enum { SmallMotor = 0, LargeMotor = 1 };
+/** Stop a motor. */
 void Pad_ActuatorOff(Uint8 index, Uint8 motor);
+/** Read both controllers. Returns 1 when Start and Select were held long enough on the second pad; nothing looks at it. */
 Sint32 Pad_Update(void);
+/** Undo the player's configuration of the face buttons. */
 void Pad_Restore(void);
+/** Apply the player's configuration of the face buttons. */
 void Pad_Remap(void);
 
 #endif // PAD_INC_H

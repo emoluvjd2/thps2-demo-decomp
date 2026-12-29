@@ -5,17 +5,17 @@
 #include "SCENE.h"
 
 /** One articulated-model link containing its part, parent part, pivot and parent link. */
-typedef struct SLink {
+struct SLink {
     Uint16 Part;
     Uint16 ParentPart;
     SVector Pivot;
     Uint16 ParentLink;
-} SLink;
+};
 
 /** One joint's angles and displacement. */
-typedef struct SJoint {
+struct SJoint {
     SVector Angles;
     SVector Displacement;
-} SJoint;
+};
 
 #endif // THPS2_MODELJOINTS_H

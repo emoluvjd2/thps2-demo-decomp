@@ -4,6 +4,7 @@
 #include "TYPES.h"
 #include "CBODY.h"
 #include "CGLOW.h"
+#include "POWERUP.h"
 
 struct CBruce;
 
@@ -32,11 +33,11 @@ struct CPowerUp : CBody {
              Uint32 Flags, Sint32 Lifetime);
     /** Remove this pickup from PowerUpList and release its display resources. */
     virtual ~CPowerUp();
-    /** Update visibility, physics and glow animation. */
+    /** Age the pickup, and move it and its glow while a skater is in range. */
     virtual void AI();
-    /** Age the pickup and destroy it once its lifetime runs out. */
+    /** Age the pickup, let it blink near its end, and destroy it at the end. */
     void CheckAge();
-    /** Request deferred creation of pickup particle effects. */
+    /** Create the effects of a pickup without a model. There are none; new effects may use the cache. */
     void CreateBit();
     /** Release the shadow and glow owned by this pickup. */
     virtual void DeleteStuff();

@@ -6,19 +6,11 @@
 
 #include <INLINE_C.H>
 #include "CFRICTION.h"
-
 #include "CSVECTOR.h"
-
 #include "CVECTOR.h"
-
-// Prototypes
 #include "CVECTOROPS.h"
-
-// Externals
 #include "M3DMATHS.h"
-#include "SQUAREDLENGTH.h"
-
-// Functions
+#include "ANGLE.h"
 
 /**
  * Computes the vector magnitude using the GTE SQR command.
@@ -28,38 +20,38 @@
  */
 Sint32 CVector::Length() const {
     CVector u;
-    u.vx = vx >> 12;
-    u.vy = vy >> 12;
-    u.vz = vz >> 12;
+    u.vx = vx >> FRACBITS;
+    u.vy = vy >> FRACBITS;
+    u.vz = vz >> FRACBITS;
     gte_ldlvl(&u);
     gte_sqr0();
     gte_stlvnl(&u);
-    return M3dMaths_SquareRoot0(SumSquaredComponents(u.vx, u.vy, u.vz));
+    return M3dMaths_SquareRoot0(u.vx + u.vy + u.vz);
 }
 
 
 /**
  * Divides X and Y by the vector's length.  Z is set to the divided Y divided by
- * the length again, not to Z divided by the length.
+ * the length again, not to Z divided by the length: a mistake of the original.
  */
 void CVector::Normalize() {
     Sint32 length = Length();
-    Sint32 normalizedY = vy / length;
-    Sint32 normalizedX = vx / length;
-    Sint32 normalizedZ = normalizedY / length;
-    vx = normalizedX;
-    vy = normalizedY;
-    vz = normalizedZ;
+    vx /= length;
+    vy /= length;
+    vz = vy / length;
 }
 
 
+/** Half a unit in fixed point. */
+enum { HalfUnit = ONE / 2 };
+
 /**
- * Clears components whose magnitude is at most one half-unit in 12-bit fixed point.
+ * Clears components that are no further from zero than half a unit.
  */
 void CVector::KillSmall() {
-    if (vx >= -0x800 && vx <= 0x800) vx = 0;
-    if (vy >= -0x800 && vy <= 0x800) vy = 0;
-    if (vz >= -0x800 && vz <= 0x800) vz = 0;
+    if (vx >= -HalfUnit && vx <= HalfUnit) vx = 0;
+    if (vy >= -HalfUnit && vy <= HalfUnit) vy = 0;
+    if (vz >= -HalfUnit && vz <= HalfUnit) vz = 0;
 }
 
 
@@ -258,12 +250,9 @@ CVector CVector::operator-() const {
  * Restricts each angle component to its low 12 bits.
  */
 void CSVector::Mask() {
-    Uint16 x = vx;
-    Uint16 y = vy;
-    Uint16 z = vz;
-    vx = x & 0xFFF;
-    vy = y & 0xFFF;
-    vz = z & 0xFFF;
+    vx &= AngleMask;
+    vy &= AngleMask;
+    vz &= AngleMask;
 }
 
 

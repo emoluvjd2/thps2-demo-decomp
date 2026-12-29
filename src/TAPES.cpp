@@ -5,7 +5,6 @@
 #include "TYPES.h"
 #include "TAPES.h"
 #include "MAIN.h"
-#include "OB.h"
 #include "M3D.h"
 #include "POWERUP.h"
 #include "PICKUPS.h"
@@ -17,12 +16,10 @@
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 #include "globals.h"
-#include "CITEM.h"
 #include "CBODY.h"
 #include "UTILS.h"
 #include "SCAMERA.h"
 #include "CBIT.h"
-#include "CGLOW.h"
 #include "CTAPE.h"
 #include "CURRENTCAMERA.h"
 #include "ZEROVECTOR.h"
@@ -31,21 +28,20 @@
 #include "GTAPE.h"
 #include "BIT.h"
 #include "RCOSSIN.h"
+#include "FONTTOOLS.h"
 
-/** Read one packed 32-bit word for a scalar GTE transfer macro. */
-#define TAPES_PACKED_WORD(value, index) \
-    ((const Sint32 *)&(value))[index]
+/** Frames a tape takes to move into place, and frames between two messages. */
+static const Sint32 TapeMoveFrames = 20;
 
-enum TapeConstant
-{
-    TapeFixedFractionBits = 12
-};
+/** Frames a tape stays where it appears, with the title, and when the first one is in place. */
+enum { TapeMoveStart = 60, TapeMoveEnd = TapeMoveStart + TapeMoveFrames };
 
-// Globals
-bool CTape::mOkayToDisplayContinueButton;
-bool CTape::mOkayToDisplayTitle;
+/** Whether the button that ends the display is shown yet. */
+Sint32 CTape::mOkayToDisplayContinueButton;
+/** Whether the title is still shown. */
+Sint32 CTape::mOkayToDisplayTitle;
 
-/** Career-progression messages displayed after collecting level tapes. */
+/** What to tell a player who has collected as many tapes as the index says. */
 STapeMessage TapeMessage[30] = {
     {0, "Great run! Earn more tapes", "by completing the five",
      "challenges in each level."},
@@ -83,8 +79,6 @@ STapeMessage TapeMessage[30] = {
     {1, "You're busted!", "OFFICER DICK has arrived!", 0},
 };
 
-// Functions
-
 /**
  * Reports whether the tape title may be drawn this frame.
  *
@@ -92,7 +86,7 @@ STapeMessage TapeMessage[30] = {
  */
 bool CTape::DisplayTitle()
 {
-    return CTape::mOkayToDisplayTitle != 0;
+    return mOkayToDisplayTitle;
 }
 
 /**
@@ -102,11 +96,13 @@ bool CTape::DisplayTitle()
  */
 bool CTape::DisplayContinueButton()
 {
-    return CTape::mOkayToDisplayContinueButton != 0;
+    return mOkayToDisplayContinueButton;
 }
 
 /**
- * Constructs a tape pickup and attaches it to the power-up list.
+ * Constructs a medal, letter or tape pickup and attaches it to the power-up
+ * list. Outside the career, and once the skater has its goal, a letter or tape
+ * of a level lives for one frame only. A pickup without a model is hidden.
  *
  * @param PowerupType Pickup type to initialize.
  * @param Pos Initial hover position.
@@ -136,59 +132,59 @@ CTape::CTape(
     mOrgPos = Pos;
     mPos = Pos;
     mVel = Vel;
-    mFric.Set(5, 5, 5);
-    mAngVel.vy = 100;
-    mAcc.vy = 8 << TapeFixedFractionBits;
-    mWobbleSpeed = Rnd(20) + 90;
-    mMaxWobbleAmplitude = 50;
-    mWobbleAmplitude = 50;
-    mRMinor = 300;
+    mFric.Set(PickupFriction, PickupFriction, PickupFriction);
+    mAngVel.vy = DEFAULT_ROTSPEED;
+    mAcc.vy = 8 * ONE;
+    mWobbleSpeed = Rnd(PickupWobbleSpeedRange) + PickupLeastWobbleSpeed;
+    mMaxWobbleAmplitude = PickupWobbleAmplitude;
+    mWobbleAmplitude = PickupWobbleAmplitude;
+    mRMinor = PickupRadius;
 
     InitItem("items");
 
     switch (mType)
     {
-    case PowerUpMedalGold:
+    case GOLDMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(GoldMedalModelChecksum, CurrentMedalsFileRegion);
+            Spool_GetModel(GOLDMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
 
-    case PowerUpMedalSilver:
+    case SILVERMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(SilverMedalModelChecksum, CurrentMedalsFileRegion);
+            Spool_GetModel(SILVERMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
 
-    case PowerUpMedalBronze:
+    case BRONZEMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
         mModel =
-            Spool_GetModel(BronzeMedalModelChecksum, CurrentMedalsFileRegion);
+            Spool_GetModel(BRONZEMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
 
-    case PowerUpSecretTape:
-    case PowerUpSpecial18:
+    case TAPEPICKUP:
+    case GOTATAPETAPE:
         mMessageTable = TapeMessage;
-        mAngVel.vy = 150;
+        mAngVel.vy = TapeSpinSpeed;
         mIs3d = 1;
         mModel =
-            Spool_GetModel(0x7c1b2c4a, CurrentItemsFileRegion);
+            Spool_GetModel(TAPECHECKSUM, CurrentItemsFileRegion);
         break;
     }
 
-    if (GGame != 1)
+    if (GGame != GAME_CAREER)
     {
         switch (mType)
         {
-        case PowerUpLetterK:
-        case PowerUpLetterS:
-        case PowerUpLetterA:
-        case PowerUpLetterE:
-        case PowerUpLetterT:
-        case PowerUpSecretTape:
+        case KPICKUP:
+        case SPICKUP:
+        case APICKUP:
+        case EPICKUP:
+        case TPICKUP:
+        case TAPEPICKUP:
             mLifetime = 1;
             break;
         }
@@ -197,17 +193,17 @@ CTape::CTape(
     {
         switch (mType)
         {
-        case PowerUpLetterK:
-        case PowerUpLetterS:
-        case PowerUpLetterA:
-        case PowerUpLetterE:
-        case PowerUpLetterT:
-            if (Career_Got(2) != 0)
+        case KPICKUP:
+        case SPICKUP:
+        case APICKUP:
+        case EPICKUP:
+        case TPICKUP:
+            if (Career_Got(GOAL_LETTERS) != 0)
                 mLifetime = 1;
             break;
 
-        case PowerUpSecretTape:
-            if (Career_Got(3) != 0)
+        case TAPEPICKUP:
+            if (Career_Got(GOAL_TAPE) != 0)
                 mLifetime = 1;
             break;
         }
@@ -228,13 +224,11 @@ CTape::~CTape()
 /** Hides a tape from both players and deletes its glow. */
 void CTape::DontDisplay()
 {
-    Uint16 flags = mFlags;
-    flags |= M3dItem_HiddenInBothViews;
-    mFlags = flags;
+    mFlags |= ITEMFLAGS_INACTIVEINBOTH;
     DeleteStuff();
 }
 
-/** Requests the shared particle cache used for the tape's 2D effect. */
+/** Meant to draw a tape without a model; it only turns on the cache for particles. */
 void CTape::CreateBit()
 {
     UseCacheForBits = 1;
@@ -243,57 +237,57 @@ void CTape::CreateBit()
 /** Destroys the tape's glow effect. */
 void CTape::DeleteStuff()
 {
-    if (mpGlow != 0)
-    {
-        delete mpGlow;
-    }
+    delete mpGlow;
     mpGlow = 0;
 }
 
-/** Restores the hover origin, advances rotation, and applies sine wobble. */
+/** Turns the tape and lets it bob up and down around its place. */
 void CTape::DoPhysics()
 {
     mAngles += mAngVel;
     mAngles.Mask();
     mPos = mOrgPos;
     // Truncate the wobble to whole units before adding it in fixed point.
-    mPos.vy += (mWobbleAmplitude * SinCosTable[mT & SinCosAngleMask].Sin / ONE) * ONE;
+    mPos.vy += (mWobbleAmplitude * Sine(mT) / ONE) * ONE;
     mT += mWobbleSpeed;
 }
 
 /**
- * Advances tape animation and displays queued career-progression messages.
+ * Advances the display of a tape that was won in the session. After
+ * TapeMoveStart frames the tape moves from its first place and size to its second
+ * and stops bobbing.
+ * Then its message is shown, if it has one: that of the last tape always, that
+ * of an earlier one only when it is essential. The messages of all tapes share
+ * the screen and appear one after another.
  *
  * @param tape_no Tape index; unused.
  */
 void CTape::AI(Sint32 tape_no)
 {
-
     mTimer++;
-    if (mTimer < 60)
-        CTape::mOkayToDisplayTitle = 1;
+    if (mTimer < TapeMoveStart)
+        mOkayToDisplayTitle = 1;
     else
-        CTape::mOkayToDisplayTitle = 0;
+        mOkayToDisplayTitle = 0;
 
-    if (mSessionTapeNum * 20 + 80 < mTimer)
-        CTape::mOkayToDisplayContinueButton = 1;
+    if (mSessionTapeNum * TapeMoveFrames + TapeMoveEnd < mTimer)
+        mOkayToDisplayContinueButton = 1;
     else
-        CTape::mOkayToDisplayContinueButton = 0;
+        mOkayToDisplayContinueButton = 0;
 
-    if (mTimer > 60)
+    if (mTimer > TapeMoveStart)
     {
-        Sint32 temptime = mTimer - 60;
-        CVector pos_offset =
-            ((mVec2 - mVec1) * temptime) / 20;
+        Sint32 temptime = mTimer - TapeMoveStart;
+        CVector pos_offset = (mVec2 - mVec1) * temptime / TapeMoveFrames;
+        Sint32 size_offset = (mSize2 - mSize1) * temptime / TapeMoveFrames;
 
-        Sint32 size_offset = (mSize2 - mSize1) * temptime / 20;
-        if (temptime < 20)
+        if (temptime < TapeMoveFrames)
         {
             mOrgPos = pos_offset + mVec1;
             mSize = size_offset + mSize1;
             mWobbleAmplitude =
                 mMaxWobbleAmplitude -
-                (mMaxWobbleAmplitude * temptime / 20);
+                mMaxWobbleAmplitude * temptime / TapeMoveFrames;
         }
         else
         {
@@ -317,6 +311,8 @@ void CTape::AI(Sint32 tape_no)
     {
         if (GTape[i] != 0)
         {
+            // The message of the last tape is shown always, that of an
+            // earlier one only if it is essential.
             if (i == CareerOrdinaryGoalCount - 1)
             {
                 messages[i] = &mMessageTable[GTape[i]->mTapeNum];
@@ -346,9 +342,10 @@ void CTape::AI(Sint32 tape_no)
             message_no++;
     }
 
-    if (message_no * 20 + 80 < mTimer &&
+    if (message_no * TapeMoveFrames + TapeMoveEnd < mTimer &&
         messages[mSessionTapeNum] != 0)
     {
+        // Spread the messages over the height of the screen.
         switch (message_count)
         {
         case 1:
@@ -437,9 +434,9 @@ void CTape::AI(Sint32 tape_no)
             break;
         }
 
-        Mess_SetTextJustify(1);
+        Mess_SetTextJustify(LEFTJUSTIFY);
         Mess_SetScale(224);
-        Mess_SetRGB(122, 122, 122, 0);
+        Mess_SetRGB(GrayLevel, GrayLevel, GrayLevel, 0);
 
         if (messages[mSessionTapeNum]->Line2 == 0)
         {
@@ -496,31 +493,32 @@ void CTape::AI(Sint32 tape_no)
  */
 CTape *Tape_Create(Sint32 x, Sint32 y, Sint32 z, Sint32 Size, Sint32 x2, Sint32 y2, Sint32 z2, Sint32 Size2)
 {
+    CTape *Tape;
     SVECTOR vec;
     VECTOR vec2;
     CVector TapePos;
     CVector TapePos2;
 
-    vec.vz = z;
     vec.vx = x;
     vec.vy = y;
+    vec.vz = z;
 
-    gte_ldrot0(TAPES_PACKED_WORD(pCurrentCamera->Transform, 0));
-    gte_ldrot1(TAPES_PACKED_WORD(pCurrentCamera->Transform, 1));
-    gte_ldrot2(TAPES_PACKED_WORD(pCurrentCamera->Transform, 2));
-    gte_ldrot3(TAPES_PACKED_WORD(pCurrentCamera->Transform, 3));
-    gte_ldrot4(TAPES_PACKED_WORD(pCurrentCamera->Transform, 4));
-    gte_ldvxy0(TAPES_PACKED_WORD(vec, 0));
-    gte_ldvz0(TAPES_PACKED_WORD(vec, 1));
+    gte_ldrot0(PACKED_WORD(pCurrentCamera->Transform, 0));
+    gte_ldrot1(PACKED_WORD(pCurrentCamera->Transform, 1));
+    gte_ldrot2(PACKED_WORD(pCurrentCamera->Transform, 2));
+    gte_ldrot3(PACKED_WORD(pCurrentCamera->Transform, 3));
+    gte_ldrot4(PACKED_WORD(pCurrentCamera->Transform, 4));
+    gte_ldvxy0(PACKED_WORD(vec, 0));
+    gte_ldvz0(PACKED_WORD(vec, 1));
     gte_mvmva(0, 0, 0, 3, 0);
     gte_stlvnl(&vec2);
 
     TapePos.vx = vec2.vx +
-        (pCurrentCamera->Position.vx << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vx << FRACBITS);
     TapePos.vy = vec2.vy +
-        (pCurrentCamera->Position.vy << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vy << FRACBITS);
     TapePos.vz = vec2.vz +
-        (pCurrentCamera->Position.vz << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vz << FRACBITS);
 
     vec.vx = x2;
     vec.vy = y2;
@@ -529,30 +527,30 @@ CTape *Tape_Create(Sint32 x, Sint32 y, Sint32 z, Sint32 Size, Sint32 x2, Sint32 
     vec2.vy = 0;
     vec2.vz = 0;
 
-    gte_ldrot0(TAPES_PACKED_WORD(pCurrentCamera->Transform, 0));
-    gte_ldrot1(TAPES_PACKED_WORD(pCurrentCamera->Transform, 1));
-    gte_ldrot2(TAPES_PACKED_WORD(pCurrentCamera->Transform, 2));
-    gte_ldrot3(TAPES_PACKED_WORD(pCurrentCamera->Transform, 3));
-    gte_ldrot4(TAPES_PACKED_WORD(pCurrentCamera->Transform, 4));
-    gte_ldvxy0(TAPES_PACKED_WORD(vec, 0));
-    gte_ldvz0(TAPES_PACKED_WORD(vec, 1));
+    gte_ldrot0(PACKED_WORD(pCurrentCamera->Transform, 0));
+    gte_ldrot1(PACKED_WORD(pCurrentCamera->Transform, 1));
+    gte_ldrot2(PACKED_WORD(pCurrentCamera->Transform, 2));
+    gte_ldrot3(PACKED_WORD(pCurrentCamera->Transform, 3));
+    gte_ldrot4(PACKED_WORD(pCurrentCamera->Transform, 4));
+    gte_ldvxy0(PACKED_WORD(vec, 0));
+    gte_ldvz0(PACKED_WORD(vec, 1));
     gte_mvmva(0, 0, 0, 3, 0);
     gte_stlvnl(&vec2);
 
     TapePos2.vx = vec2.vx +
-        (pCurrentCamera->Position.vx << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vx << FRACBITS);
     TapePos2.vy = vec2.vy +
-        (pCurrentCamera->Position.vy << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vy << FRACBITS);
     TapePos2.vz = vec2.vz +
-        (pCurrentCamera->Position.vz << TapeFixedFractionBits);
+        (pCurrentCamera->Position.vz << FRACBITS);
 
-    CTape *Tape = new CTape(
-        PowerUpSpecial18, TapePos, TapePos2, Size, Size2,
+    Tape = new CTape(
+        GOTATAPETAPE, TapePos, TapePos2, Size, Size2,
         ZeroVector, 0, PowerUpInfiniteLifetime);
 
     Tape->mWobbleAmplitude = 10;
     Tape->mMaxWobbleAmplitude = 10;
     Tape->mWobbleSpeed = PickupWobbleSpeed;
-    Tape->mFlags |= M3dItem_Scaled;
+    Tape->mFlags |= ITEMFLAGS_SCALED;
     return Tape;
 }

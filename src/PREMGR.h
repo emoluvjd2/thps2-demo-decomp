@@ -3,11 +3,7 @@
 
 struct PREManager;
 
-/*
- * Archive-manager pointer, defined by PRE.cpp.
- */
-
-/** Singleton archive manager, defined by PRE.cpp. */
+/** The manager of the archives in memory. */
 extern PREManager *PREMgr;
 
 #endif // PREMGR_INC_H

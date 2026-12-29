@@ -5,9 +5,9 @@
 
 struct CBody;
 
-/** Head of the active mechanical-object list, defined by MECH.cpp. */
+/** First skater in the list of skaters, defined by MECH.cpp. */
 extern CBody *MechList;
-/** Number of objects currently linked through MechList. */
+/** Number of skaters in MechList. */
 extern Sint32 NumMechs;
 
 #endif // MECHLIST_INC_H

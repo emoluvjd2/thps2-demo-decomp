@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Prepare the public source check on Linux or WSL.
+# Prepare the build on Linux or WSL.
+#
+#   bash setup_toolchain.sh                # headers, EGCS 1.1.1, and a check of the other tools
+#   bash setup_toolchain.sh --egcs-1.1.2   # headers and the fallback compiler, for test_all_tu.sh only
+#
+# It downloads only the fallback compiler. docs/toolchain_setup.md lists the files to supply.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
@@ -38,7 +43,10 @@ if [[ ! -e "$compiler" ]]; then
     elif [[ -f toolchain/gcc-2.91.60-psx.zip ]]; then
         # The artifact as a browser saves it: a ZIP that holds the archive.
         python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' \
-            toolchain/gcc-2.91.60-psx.zip "$archive" "$stage"
+            toolchain/gcc-2.91.60-psx.zip "$archive" "$stage" 2>/dev/null || {
+            echo "toolchain/gcc-2.91.60-psx.zip is not the artifact with $archive. Download it again; see the README." >&2
+            exit 1
+        }
     else
         cat >&2 <<'MESSAGE'
 The EGCS 1.1.1 compiler is missing. No old-gcc release includes it yet, so
@@ -61,4 +69,14 @@ MESSAGE
 fi
 
 python3 "$verify" --check ${mode:+"$mode"}
-echo "Ready to run bash test_all_tu.sh${mode:+ $mode}"
+echo "Ready to compile the source: bash test_all_tu.sh${mode:+ $mode}"
+[[ -z "$mode" ]] || exit 0
+
+# The whole build also needs the programs and libraries of Sony and SN.
+if python3 toolchain/verify_toolchain.py --check >/dev/null; then
+    echo "Ready to build the executable: bash build.sh"
+    [[ -f original/SLUS_900.86 ]] ||
+        echo "original/SLUS_900.86 is missing, so there is nothing to compare the result with."
+else
+    echo "The line above names the first file that build.sh still needs. See docs/toolchain_setup.md." >&2
+fi

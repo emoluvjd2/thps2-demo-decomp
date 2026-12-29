@@ -8,20 +8,20 @@ struct Item;
 /** Hand-written M3D assembly routines with C linkage. */
 extern "C" {
 /**
- * Test each item in a list against the view frustum, setting item flag 0x8000
- * on items outside it (and on items with flag 0x1000 or a cameraMask bit set)
- * and clearing it on the rest.
+ * Test each item in a list against the view frustum. ITEMFLAGS_CULL is set on the items
+ * outside it, and on those with ITEMFLAGS_INVISIBLE or a flag of WhichInactiveFlag; it is
+ * cleared on the rest.
  */
-void M3dAsm_BoundingSpherePreprocessing(Item *items, Sint32 cameraMask);
+void M3dAsm_BoundingSpherePreprocessing(Item *pItem, Sint32 WhichInactiveFlag);
 
 /**
  * Update the water bits in the outcodes of the vertices just transformed;
- * clipValue selects which side of the water plane sets them.
+ * ClipWhat selects which side of the water plane sets them.
  */
-void M3dAsm_OutcodeVerticesInWater(Sint32 count, Sint32 clipValue);
+void M3dAsm_OutcodeVerticesInWater(Sint32 NumVerts, Sint32 ClipWhat);
 
-/** Compact an ordering table; callers ignore the integer result. */
-Sint32 CompactOTagR(Uint32 *orderingTable, Sint32 size);
+/** Take the empty entries out of an ordering table. */
+void CompactOTagR(Uint32 *pOT, Sint32 iNumEntries);
 }
 
 #endif // THPS2_M3DASM_FLAT_H

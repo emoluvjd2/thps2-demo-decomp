@@ -4,7 +4,10 @@
 
 #include "TYPES.h"
 
-/** Mutable gameplay state embedded in a save-game record. */
+/**
+ * State of a game in progress. Starting a level uses the two names. The health is
+ * recorded and WeaponsGot cleared, but nothing reads them; the rest is never used.
+ */
 struct SGameState
 {
     char TrigFileName[9];

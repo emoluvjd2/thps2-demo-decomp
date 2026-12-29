@@ -12,9 +12,6 @@ struct SpriteAnimationHeader {
 };
 
 /** Recover the packet header from the first frame returned by Spool_FindAnim. */
-static inline const SpriteAnimationHeader &Spool_AnimHeader(const SAnimFrame *frames)
-{
-    return ((const SpriteAnimationHeader *)frames)[-1];
-}
+#define Spool_AnimHeader(frames) (((SpriteAnimationHeader *)(frames))[-1])
 
 #endif // SPOOLANIM_INC_H

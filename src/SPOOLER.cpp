@@ -7,22 +7,22 @@
 #include "SPOOLER.h"
 #include "SPOOLSTATE.h"
 
-// PSX region spooling, memory, and C library interfaces.
 #include "SPOOL.h"
 #include "MEM.h"
+#include "PSXREGION.h"
 #include <STDIO.H>
 #include <STRINGS.H>
 
-/** Values of Spooler::mStatus and SpoolItem::type. */
-static const Sint32 SpoolerIdle = 0;
-static const Sint32 SpoolerActive = 1;
-static const Sint32 SpoolFile = 0;
-static const Sint32 SpoolPSX = 1;
+/** Values of Spooler::mStatus. */
+static const Sint32 STOPPED = 0;
+static const Sint32 AM_SPOOLING = 1;
+
+/** Values of SpoolItem::type: a file of any kind, or the models and textures of a region. */
+static const Sint32 TYPE_NORMAL = 0;
+static const Sint32 TYPE_PSX = 1;
 
 /** Globally active spooler instance. */
 Spooler *Spooler::SpoolMgr = 0;
-
-// Functions
 
 /**
  * Allocate and construct the globally active spooler.
@@ -80,14 +80,14 @@ Spooler::Spooler()
 {
     mNumItems = 0;
     mCurrentItem = 0;
-    mStatus = SpoolerIdle;
+    mStatus = STOPPED;
     SpoolerBlocksFileIO = false;
 
-    for (Sint32 i = 0; i < SpoolItemCount; i++)
+    for (Sint32 i = 0; i < MAX_SPOOL_ITEMS; i++)
     {
         mItem[i].isAvailable = false;
         mItem[i].pData = 0;
-        mItem[i].region = -1;
+        mItem[i].region = NoRegion;
     }
 }
 
@@ -104,10 +104,10 @@ Spooler::~Spooler()
  */
 void Spooler::Reset()
 {
-    if (mStatus == SpoolerActive)
+    if (mStatus == AM_SPOOLING)
     {
         SpoolerBlocksFileIO = false;
-        if (mItem[mCurrentItem].type == SpoolPSX)
+        if (mItem[mCurrentItem].type == TYPE_PSX)
         {
             Spool_Sync();
         }
@@ -119,12 +119,12 @@ void Spooler::Reset()
         mItem[mCurrentItem].isAvailable = true;
     }
 
-    for (Sint32 i = 0; i < SpoolItemCount; i++)
+    for (Sint32 i = 0; i < MAX_SPOOL_ITEMS; i++)
         KillFile(i);
 
     mNumItems = 0;
     mCurrentItem = 0;
-    mStatus = SpoolerIdle;
+    mStatus = STOPPED;
     SpoolerBlocksFileIO = false;
 }
 
@@ -149,12 +149,12 @@ Sint32 Spooler::AddFile(char *filename, Sint32 ignoreExt)
     if (!ignoreExt && (strcmp(filename + n + 1, "psx") == 0 ||
                        strcmp(filename + n + 1, "PSX") == 0))
     {
-        mItem[mNumItems].type = SpoolPSX;
+        mItem[mNumItems].type = TYPE_PSX;
         mItem[mNumItems].name[n] = 0;
     }
     else
     {
-        mItem[mNumItems].type = SpoolFile;
+        mItem[mNumItems].type = TYPE_NORMAL;
     }
 
     return mNumItems++;
@@ -165,7 +165,7 @@ Sint32 Spooler::AddFile(char *filename, Sint32 ignoreExt)
  */
 void Spooler::Spooool()
 {
-    mStatus = SpoolerActive;
+    mStatus = AM_SPOOLING;
     SpoolerBlocksFileIO = true;
     BeginSpoolingCurrentFile();
 }
@@ -185,10 +185,10 @@ bool Spooler::IsSetDone()
  */
 void Spooler::Update()
 {
-    if (mStatus == SpoolerActive)
+    if (mStatus == AM_SPOOLING)
     {
         SpoolerBlocksFileIO = false;
-        if (mItem[mCurrentItem].type == SpoolPSX)
+        if (mItem[mCurrentItem].type == TYPE_PSX)
         {
             FileIO_Continue();
             Spool_Continue();
@@ -204,7 +204,7 @@ void Spooler::Update()
             mCurrentItem++;
             if (mCurrentItem == mNumItems)
             {
-                mStatus = SpoolerIdle;
+                mStatus = STOPPED;
                 SpoolerBlocksFileIO = false;
             }
             else
@@ -225,16 +225,16 @@ void Spooler::BeginSpoolingCurrentFile()
 
     switch (mItem[mCurrentItem].type)
     {
-    case SpoolPSX:
+    case TYPE_PSX:
         mItem[mCurrentItem].region = Spool_PSX(
-            mItem[mCurrentItem].name, LoadRawRegion, 1, BigHeap);
+            mItem[mCurrentItem].name, FILE_PSX_NOPROCESS, 1, BIGHEAP);
         break;
 
     default:
     {
         Sint32 size = FileIO_Open(mItem[mCurrentItem].name);
         mItem[mCurrentItem].pData =
-            (Uint8 *)Mem_New(size, BigHeap, 1);
+            (Uint8 *)Mem_New(size, BIGHEAP, 1);
         FileIO_Load(mItem[mCurrentItem].pData);
         break;
     }
@@ -251,7 +251,9 @@ void Spooler::BeginSpoolingCurrentFile()
  */
 bool Spooler::IsFileLoaded(Sint32 id)
 {
-    return mItem[id].isAvailable != 0;
+    if (mItem[id].isAvailable)
+        return true;
+    return false;
 }
 
 /**
@@ -270,7 +272,8 @@ void *Spooler::GetFile(Sint32 id)
 
 /**
  * Release a loaded spool entry. PSX entries are processed and cleared through
- * the spool system; normal FileIO entries free their data buffer.
+ * the spool system, but stay marked as available; normal FileIO entries free
+ * their data buffer.
  *
  * @param slot Queue entry index returned by AddFile.
  */
@@ -278,12 +281,12 @@ void Spooler::KillFile(Sint32 slot)
 {
     if (mItem[slot].isAvailable)
     {
-        if (mItem[slot].type == SpoolPSX)
+        if (mItem[slot].type == TYPE_PSX)
         {
             ProcessNewPSX(mItem[slot].region);
             Spool_ClearPSX(mItem[slot].name);
             Spool_Sync();
-            mItem[slot].region = -1;
+            mItem[slot].region = NoRegion;
         }
         else
         {

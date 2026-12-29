@@ -12,7 +12,7 @@
 // pCurrentObjFile, the start of the object file being interpreted.
 #include "CURRENTOBJFILE.h"
 
-/** Background body plus the monotonically assigned background-list index. */
+/** Scenery that scripts can hide and show, with the index they know it by. */
 struct CBackground : public CBody {
     Uint16 mIndex;
 
@@ -20,14 +20,14 @@ struct CBackground : public CBody {
     CBackground(Uint32 checksum, const CSVector &ang_vel);
     /** Unlink the object from the background list and give back its index. */
     virtual ~CBackground();
-    /** Advance the object's angles by its angular velocity. */
+    /** Turn the object by its angular velocity, which is always zero. */
     virtual void AI();
 };
 
-/** Enables the background object with the requested index. */
+/** Show the background object with the requested index. */
 void Backgrnd_On(Uint16 index);
 
-/** Disables the background object with the requested index. */
+/** Hide the background object with the requested index. */
 void Backgrnd_Off(Uint16 index);
 
 #endif // BACKGRND_INC_H

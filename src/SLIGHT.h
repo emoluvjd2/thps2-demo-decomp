@@ -1,12 +1,10 @@
-// Fixed-function lighting descriptor shared by the model renderers.
+// The lights on a model.
 #ifndef SLIGHT_INC_H
 #define SLIGHT_INC_H
 
 #include "TYPES.h"
 
-/**
- * Direction, colour, and ambient terms consumed by the PSX GTE lighting path.
- */
+/** Directions and colors of three lights and the color of the shadow, for the GTE. */
 struct SLight {
     Sint16 LightMatrix[3][3];
     Uint16 Pad1;

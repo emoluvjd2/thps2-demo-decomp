@@ -5,9 +5,9 @@
 #include "TYPES.h"
 #include "globals.h"
 
-/** One point in a rendered ribbon, including its three screen histories. */
+/** One point in a rendered ribbon, with its places on the screen in the last frames. */
 struct SRibbonPoint {
-    struct CVector Pos;
+    CVector Pos;
     Uint8 r;
     Uint8 g;
     Uint8 b;
@@ -18,6 +18,7 @@ struct SRibbonPoint {
     Uint8 bB;
     Sint32 Last1Scr;
     Sint32 Last2Scr;
+    /** Nothing uses this one. */
     Sint32 Last3Scr;
 };
 

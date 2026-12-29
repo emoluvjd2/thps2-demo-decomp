@@ -8,7 +8,9 @@
 
 /** One animated segment owned by a ribbon effect. */
 struct CRibbonBit : CLinked2EndedBit {
+    /** Make one segment. */
     CRibbonBit();
+    /** Take the segment out of the list of drawn ones. */
     ~CRibbonBit();
     /** Advance the ribbon segment's animation frame. */
     void Move();
@@ -16,8 +18,10 @@ struct CRibbonBit : CLinked2EndedBit {
 
 /** History-backed chain of animated ribbon segments. */
 struct CRibbon : CNonRenderedBit {
+    /** Segments, and the positions between the ends of one segment. */
     Sint32 mNumBits;
     Sint32 mPointsPerBit;
+    /** Positions kept, and the place of the newest. */
     Sint32 mNumPoints;
     Sint32 mCurrent;
     CVector *mPoints;

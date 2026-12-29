@@ -3,11 +3,7 @@
 
 #include "TYPES.h"
 
-/*
- * High-resolution shell flag, defined by SHELLUTILS.cpp.
- */
-
-/** Nonzero while the shell renders through its high-resolution path. */
+/** Meant for a high-resolution mode of the shell. It is only ever cleared, and nothing reads it. */
 extern Sint32 HiresMode;
 
 #endif // HIRESMODE_INC_H

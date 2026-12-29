@@ -4,10 +4,9 @@
 #include "TYPES.h"
 
 /**
- * Shared parameters of the game's random number generators.
- * Each owner keeps a separate RandSeed, multiplier (RandA) and increment
- * (RandB). Both terms evolve on every draw. The PS1 keeps the low 32 bits
- * of each product and sum and uses arithmetic right shifts.
+ * Numbers shared by the game's random number generators. Each generator keeps
+ * a seed (RandSeed), a multiplier (RandA) and an increment (RandB) of its own,
+ * and all three change with every number drawn.
  */
 static const Sint32 RandInitialMultiplier = 314159265;
 static const Sint32 RandInitialIncrement = 178453311;

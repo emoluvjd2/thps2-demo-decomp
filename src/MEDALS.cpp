@@ -23,9 +23,7 @@
 #include "CURRENTCAMERA.h"
 #include "ZEROVECTOR.h"
 
-/**
- * Default light stored with the medal pickup data.
- */
+/** Lights for a medal. Nothing uses them. */
 SLight Medal_DefaultLight = {
     {
         {0, ONE, 0},
@@ -42,8 +40,12 @@ SLight Medal_DefaultLight = {
     {64, 64, 64},
 };
 
-/** Stores the trigger, drop, hover and wobble state of a medal. */
+/**
+ * A medal that hovers and turns at a place in the level.  The game creates
+ * none; its medals are the pickups that Medal_Create makes.
+ */
 struct CMedal : CBody {
+    /** The members up to the ground's height are as in CPowerUp. Nothing reads them. */
     Uint8 mHasNode;
     Uint8 mIs3d;
     Uint8 mDropping;
@@ -51,27 +53,33 @@ struct CMedal : CBody {
     Uint8 mHoverHeight;
     Uint16 mNodeIndex;
     Sint32 mGroundY;
+    /** Center of the bobbing. */
     CVector mOrgPos;
+    /** Phase of the bobbing. */
     Uint16 mT;
     Uint16 mMaxWobbleAmplitude;
     Uint16 mWobbleAmplitude;
     Uint16 mWobbleSpeed;
     Uint16 mLifetime;
 
+    /** Make a medal at a place. */
     CMedal(EMedalType t, const CVector &Pos, const CVector &Vel);
+    /** Destroy the medal. */
     virtual ~CMedal();
+    /** Release what the medal owns, which is nothing. */
     virtual void DeleteStuff();
+    /** Turn the medal and let it bob up and down. */
     void DoPhysics();
+    /** Move the medal for this frame. */
     virtual void AI();
 };
 
-/** Read one packed word for the scalar GTE transfer macros. */
-#define MEDAL_PACKED_WORD(value, index) \
-    ((const Sint32 *)&(value))[index]
+/** Turning speed of a medal. */
+enum { MEDAL_SPIN_SPEED = 30 };
 
 /**
- * Initializes a hovering medal. The signature and body are inferred from
- * the demo symbols and the surviving Dreamcast implementation.
+ * Makes a medal that hovers and turns at a place in the level.  A best guess:
+ * the game never uses it.
  *
  * @param t Career award that selects the medal model.
  * @param Pos Starting position and center of the hover motion.
@@ -83,24 +91,24 @@ CMedal::CMedal(EMedalType t, const CVector &Pos, const CVector &Vel)
     mOrgPos = Pos;
     mPos = Pos;
     mVel = Vel;
-    mFric.Set(5, 5, 5);
-    mWobbleSpeed = Rnd(20) + 90;
-    mMaxWobbleAmplitude = 50;
-    mWobbleAmplitude = 50;
-    mRMinor = 300;
-    mAngVel.vy = 30;
+    mFric.Set(PickupFriction, PickupFriction, PickupFriction);
+    mWobbleSpeed = Rnd(PickupWobbleSpeedRange) + PickupLeastWobbleSpeed;
+    mMaxWobbleAmplitude = PickupWobbleAmplitude;
+    mWobbleAmplitude = PickupWobbleAmplitude;
+    mRMinor = PickupRadius;
+    mAngVel.vy = MEDAL_SPIN_SPEED;
 
     InitItem("skmedals");
     switch (t)
     {
     case MEDAL_GOLD:
-        mModel = Spool_GetModel(GoldMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(GOLDMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
     case MEDAL_SILVER:
-        mModel = Spool_GetModel(SilverMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(SILVERMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
     case MEDAL_BRONZE:
-        mModel = Spool_GetModel(BronzeMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(BRONZEMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
     }
 }
@@ -128,7 +136,7 @@ void CMedal::DoPhysics()
     mAngles.Mask();
     mPos = mOrgPos;
     // Truncate the wobble to whole units before adding it in fixed point.
-    mPos.vy += (mWobbleAmplitude * SinCosTable[mT & SinCosAngleMask].Sin / ONE) * ONE;
+    mPos.vy += (mWobbleAmplitude * Sine(mT) / ONE) * ONE;
     mT += mWobbleSpeed;
 }
 
@@ -158,43 +166,43 @@ CPowerUp *Medal_Create(EMedalType t, Sint32 x, Sint32 y, Sint32 z, Sint32 Size, 
     VECTOR vec2;
     CVector MedalPos;
 
-    vec.vy = y;
     vec.vx = x;
+    vec.vy = y;
     vec.vz = z;
 
-    gte_ldrot0(MEDAL_PACKED_WORD(pCurrentCamera->Transform, 0));
-    gte_ldrot1(MEDAL_PACKED_WORD(pCurrentCamera->Transform, 1));
-    gte_ldrot2(MEDAL_PACKED_WORD(pCurrentCamera->Transform, 2));
-    gte_ldrot3(MEDAL_PACKED_WORD(pCurrentCamera->Transform, 3));
-    gte_ldrot4(MEDAL_PACKED_WORD(pCurrentCamera->Transform, 4));
-    gte_ldvxy0(MEDAL_PACKED_WORD(vec, 0));
-    gte_ldvz0(MEDAL_PACKED_WORD(vec, 1));
+    gte_ldrot0(PACKED_WORD(pCurrentCamera->Transform, 0));
+    gte_ldrot1(PACKED_WORD(pCurrentCamera->Transform, 1));
+    gte_ldrot2(PACKED_WORD(pCurrentCamera->Transform, 2));
+    gte_ldrot3(PACKED_WORD(pCurrentCamera->Transform, 3));
+    gte_ldrot4(PACKED_WORD(pCurrentCamera->Transform, 4));
+    gte_ldvxy0(PACKED_WORD(vec, 0));
+    gte_ldvz0(PACKED_WORD(vec, 1));
     gte_mvmva(0, 0, 0, 3, 0);
     gte_stlvnl(&vec2);
 
-    MedalPos.vx = vec2.vx + (pCurrentCamera->Position.vx << 12);
-    MedalPos.vy = vec2.vy + (pCurrentCamera->Position.vy << 12);
-    MedalPos.vz = vec2.vz + (pCurrentCamera->Position.vz << 12);
+    MedalPos.vx = vec2.vx + (pCurrentCamera->Position.vx << FRACBITS);
+    MedalPos.vy = vec2.vy + (pCurrentCamera->Position.vy << FRACBITS);
+    MedalPos.vz = vec2.vz + (pCurrentCamera->Position.vz << FRACBITS);
 
     // Only awarded medals have pickups. The caller must exclude MEDAL_NONE.
     switch (t)
     {
     case MEDAL_GOLD:
-        Medal = new CPowerUp(PowerUpMedalGold, MedalPos, ZeroVector, 0,
+        Medal = new CPowerUp(GOLDMEDALPICKUP, MedalPos, ZeroVector, 0,
                              PowerUpInfiniteLifetime);
         break;
     case MEDAL_SILVER:
-        Medal = new CPowerUp(PowerUpMedalSilver, MedalPos, ZeroVector, 0,
+        Medal = new CPowerUp(SILVERMEDALPICKUP, MedalPos, ZeroVector, 0,
                              PowerUpInfiniteLifetime);
         break;
     case MEDAL_BRONZE:
-        Medal = new CPowerUp(PowerUpMedalBronze, MedalPos, ZeroVector, 0,
+        Medal = new CPowerUp(BRONZEMEDALPICKUP, MedalPos, ZeroVector, 0,
                              PowerUpInfiniteLifetime);
         break;
     }
 
     Medal->mWobbleSpeed = PickupWobbleSpeed;
-    Medal->mFlags |= M3dItem_Scaled;
+    Medal->mFlags |= ITEMFLAGS_SCALED;
     Medal->mScale.Set(Size, Size, Size);
     Medal->mWobbleAmplitude = yvel;
     Medal->mMaxWobbleAmplitude = yvel;

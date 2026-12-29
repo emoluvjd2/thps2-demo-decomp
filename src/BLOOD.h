@@ -10,7 +10,8 @@ struct CBruce;
 
 /** Blood particle stack and lifetime state. */
 struct Blood : CClass {
-    enum { Capacity = 20, InitialAge = 128 };
+    /** Particles at a time, and the age that a new manager starts from. */
+    enum { MAX_BLOOD_SPURTS = 20, MAX_AGE = 128 };
 
     /** Initialize an empty blood-particle manager. */
     Blood();
@@ -19,9 +20,11 @@ struct Blood : CClass {
     /** Delete all live blood particles and clear the count and age. */
     void Reset();
     /** Per-frame blood update for a skater; does nothing. */
-    void Update(CBruce *bruce);
-    struct CBit *mBloodStack[Capacity];
+    void Update(CBruce *pBruce);
+    /** The live particles. There never are any. */
+    CBit *mBloodStack[MAX_BLOOD_SPURTS];
     Sint32 mBloodCount;
+    /** Nothing reads it. */
     Sint32 mAge;
 };
 

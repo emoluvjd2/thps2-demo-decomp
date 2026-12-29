@@ -17,20 +17,21 @@ void GameFMV_PlayMovie(Sint32 track);
 /** Selects a movie track and copies its decoder metadata into active state. */
 void GameFMV_SetStartTrack(Sint32 track);
 
-/** Starts asynchronous movie playback, optionally enabling VLC decoding. */
+/** Starts asynchronous movie playback, with 1 also getting the memory to decode it. */
 void GameFMV_StartFMV(Sint32 Decoding);
 
 /** Stops asynchronous movie playback and releases its decoder buffers. */
 void GameFMV_StopFMV(void);
 
-/** Advances asynchronous movie playback and synchronizes pause state. */
+/** Advances asynchronous movie playback, and stops the disc while the game is paused. */
 void GameFMV_SyncFMV(Sint32 DecodeData);
 
-/** Active playback and frame-buffer copy flags. */
+/** Whether a movie is playing. */
 extern Sint32 GameFMV_Active;
+/** Cleared when a movie stops; nothing sets or reads it. */
 extern Sint32 GameFMV_FrameBufferCopyActive;
 
-/** Set when the movie decoder requests a restart. */
+/** Set when the movie has reached its end: one in a level starts again, a full-screen one is over. */
 extern Sint32 GameFMV_RewindSwitch;
 
 /** Read position, decode buffers and destination of the active movie. */

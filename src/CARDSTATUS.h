@@ -3,21 +3,22 @@
 
 #include "TYPES.h"
 
-/** Results returned by Card_CheckStatus and observed by the save and load menus.
- * A newly inserted card reports CARD_STATUS_NEW during the initial check.
- * The same event during the load step indicates an unformatted card.
+/**
+ * Results of Card_CheckStatus. The first step of a check finds a card that was put in
+ * since the last one, CARDSTS_NEW; the same answer of the card in the second step means
+ * that it is not formatted.
  */
 enum ECardStatusResult
 {
-    CARD_STATUS_ERROR = -3,
-    CARD_STATUS_UNFORMATTED = -2,
-    CARD_STATUS_NO_CARD = -1,
-    CARD_STATUS_PENDING = 0,
-    CARD_STATUS_READY = 1,
-    CARD_STATUS_NEW = 2,
+    CARDSTS_ERR = -3,
+    CARDSTS_UNFMT = -2,
+    CARDSTS_NONE = -1,
+    CARDSTS_BUSY = 0,
+    CARDSTS_OK = 1,
+    CARDSTS_NEW = 2,
 };
 
-/** Current memory-card operation and error status. */
+/** Result of the last check of the memory card, or CARDSTS_BUSY while one runs. */
 extern Sint32 CardStatus;
 
 #endif // CARDSTATUS_INC_H

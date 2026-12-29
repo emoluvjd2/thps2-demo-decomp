@@ -3,15 +3,17 @@
 
 #include "TYPES.h"
 
-/** The effects mixer uses a 14-bit gain, while XA uses a byte. */
-static const Sint32 SfxUnityGain = 1 << 14;
-static const Sint32 XaMaxLevel = 255;
-static const Sint32 MenuSoundVolume = SfxUnityGain / 2;
+/** Bits of the volume of an effect. */
+enum { SfxGainBits = 14 };
+/** Volume at which an effect is not scaled, and the loudest of the streamed music. */
+static const Sint32 SfxUnityGain = 1 << SfxGainBits;
+static const Sint32 XA_MAX_VOL = 255;
+static const Sint32 MaxSoundVolume = SfxUnityGain - 1;
+/** Nearly every sound is played at half the gain. */
+static const Sint32 NormalSoundVolume = SfxUnityGain / 2;
 static const Sint32 MaxSavedVolume = 12;
 static const Sint32 CareerSfxLevelPerVolume = SfxUnityGain / MaxSavedVolume;
-static const Sint32 CareerMusicLevelPerVolume = XaMaxLevel / MaxSavedVolume;
-
-/* Audio-level words, defined by FRONT.cpp. */
+static const Sint32 CareerMusicLevelPerVolume = XA_MAX_VOL / MaxSavedVolume;
 
 /** Global sound-effect volume. */
 extern Sint32 SFXLEVEL;

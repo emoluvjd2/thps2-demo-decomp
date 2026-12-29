@@ -8,20 +8,21 @@
 #include <SYS/TYPES.H>
 #include <LIBGTE.H>
 
-/** Four-corner textured chunk in model-local and world space. */
+/** Piece of something that broke: four corners, in the space of the piece and in the world. */
 struct CChunkBit : CBit {
     SVECTOR mPosA;
     SVECTOR mPosB;
     SVECTOR mPosC;
     SVECTOR mPosD;
-    struct CVector mWorldPosA;
-    struct CVector mWorldPosB;
-    struct CVector mWorldPosC;
-    struct CVector mWorldPosD;
-    struct CSVector mAngles;
+    CVector mWorldPosA;
+    CVector mWorldPosB;
+    CVector mWorldPosC;
+    CVector mWorldPosD;
+    CSVector mAngles;
     Uint32 mClutV0U0;
     Uint32 mTPageV1U1;
     Uint16 mV2U2;
+    /** Nothing uses this: a face has three corners. */
     Uint16 mV3U3;
     Uint32 mB0G0R0;
     Uint32 mB1G1R1;
@@ -30,17 +31,19 @@ struct CChunkBit : CBit {
     Uint32 mTexWin;
 
     /** Build a textured chunk from three triangle corners. */
-    CChunkBit(const struct CSVector &a, const struct CSVector &b,
-              const struct CSVector &c);
+    CChunkBit(const CSVector &a, const CSVector &b,
+              const CSVector &c);
     /** Detach and destroy a textured chunk. */
     ~CChunkBit();
-    /** Set the packed colours for all four chunk vertices. */
+    /** Set the colors of the four faces: one as given, the others darker by chance. */
     void SetRGB(Uint8 r, Uint8 g, Uint8 b);
-    /** Set the chunk texture page, CLUT, and UV coordinates. */
-    void SetUVs(Uint16 clut, Uint16 tpage,
+    /** Set the texture that every face shows. */
+    void SetUVs(Uint16 Clut, Uint16 TPage,
                 Uint8 u0, Uint8 v0,
                 Uint8 u1, Uint8 v1,
                 Uint8 u2, Uint8 v2);
+    /** Set the texture window. */
+    void SetTexWin(Uint32 TexWin) { mTexWin = TexWin; }
     /** Transform the four model-local corners into world space. */
     void CalculateWorldCoords();
 };

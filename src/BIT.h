@@ -23,6 +23,24 @@ struct CPolyLine;
 struct CQuadBit;
 struct CSpecialDisplay;
 
+/** Values of CBit::mType; most kinds of bit leave it 0. */
+enum BitType {
+    BITTYPE_LIGHT = 2,
+    BITTYPE_QUADFRAGMENT = 6
+};
+
+/** Flag of a CQuadBit that subtracts its color from the picture. */
+enum { SUBTRACTIVETRANS = 4 };
+
+/** Shift by which sparks slow down: every frame takes an eighth of the speed. */
+enum { SparkFriction = 3 };
+
+/**
+ * Sparks and other extras are left out while this many bits are alive, or when the
+ * big heap has fewer free bytes than this.
+ */
+enum { MaxBitsForEffects = 200, MinMemoryForEffects = 10000 };
+
 /** Empty every effect list and look up the shared effect animations. */
 void Bit_Init(void);
 
@@ -50,11 +68,11 @@ void Bit_CalculateSparkVelocity(CVector &velocity, Sint32 magnitude);
 /** Set the size assigned to subsequently constructed sparks. */
 void Bit_SetSparkSize(Uint32 size);
 
-/** Set the initial colour assigned to subsequently constructed sparks. */
+/** Set the initial color assigned to subsequently constructed sparks. */
 void Bit_SetSparkRGB(
     Uint8 r, Uint8 g, Uint8 b);
 
-/** Set the per-frame colour fade assigned to new sparks. */
+/** Set the per-frame color fade assigned to new sparks. */
 void Bit_SetSparkFadeRGB(
     Uint8 r, Uint8 g, Uint8 b);
 

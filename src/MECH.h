@@ -6,7 +6,7 @@
 
 struct CBruce;
 
-/** Default packed RGB before applying lighting to the skater. */
+/** Color of a skater before the light is applied. */
 static const Uint32 DefaultSkaterRGB = 0x404040;
 
 /** One entry in a skater's trick history: the trick's checksum and count. */
@@ -15,7 +15,7 @@ struct SHistory {
     Uint8 Count;
 };
 
-/** Five one-byte bonuses selected by the active skater board. */
+/** What a board adds to the skater's abilities. */
 struct BoardStats {
     char ollie;
     char speed;
@@ -24,10 +24,10 @@ struct BoardStats {
     char turning;
 };
 
-/** Active skater used by script and collision systems. */
+/** Skater for whom trigger scripts and collision checks run. */
 extern CBruce *pCurrentPlayer;
 
-/** Play the context-sensitive grunt selected from a skater's current state. */
+/** Play the sounds of a skater bumping into something. */
 void SFX_Grunt(CBruce *pSkater);
 
 #endif // MECH_INC_H

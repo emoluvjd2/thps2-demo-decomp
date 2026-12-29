@@ -18,16 +18,18 @@ enum EFileType
 /** The directory has one slot per data block. Save names have room for a terminator. */
 enum ECardDirectory
 {
-    CARD_DIRECTORY_ENTRIES = 15,
+    MAX_BLOCK = 15,
     CARD_NAME_LENGTH = 10,
     CARD_NAME_SIZE = CARD_NAME_LENGTH + 1,
 };
 
-/** Fixed 512-byte header at the start of every THPS memory-card file. */
+/** Fixed 512-byte header at the start of every memory card file of the game. */
 struct SCardHead
 {
-    // The three 16x16 frames share a 16-colour palette. Each byte packs two pixels.
+    // The three 16x16 frames share a 16-color palette. Each byte packs two pixels.
     enum {
+        TitleBytes = 64,
+        ReservedBytes = 28,
         IconPaletteBytes = 16 * sizeof(Uint16),
         IconFrameBytes = 16 * 16 / 2,
     };
@@ -35,8 +37,8 @@ struct SCardHead
     char Magic[2];
     char Type;
     char BlockEntry;
-    char Title[64];
-    char reserve[28];
+    char Title[TitleBytes];
+    char reserve[ReservedBytes];
     char Clut[IconPaletteBytes];
     char Icon[3][IconFrameBytes];
 };
@@ -58,7 +60,7 @@ enum ECardFileLayout
     CARD_HEADER_SIZE = sizeof(SCardHead) + CARD_TRANSFER_SIZE,
     // Both the write and the checksum include the entire last transfer.
     // The 2420-byte career ends 12 bytes before that boundary, so the
-    // demo also saves the first 12 bytes of TempPad.
+    // game also saves the first 12 bytes of TempPad.
     CARD_CAREER_TRANSFERS =
         (sizeof(SCareer) + CARD_TRANSFER_SIZE - 1) / CARD_TRANSFER_SIZE,
     CARD_CAREER_DATA_SIZE = CARD_CAREER_TRANSFERS * CARD_TRANSFER_SIZE,
@@ -68,39 +70,17 @@ enum ECardFileLayout
 struct SVideoHead;
 
 /**
- * Locate a field in a card image using a byte offset in PSX address space.
- * The writers compute both payload addresses before checking whether a
- * second stream exists. The demo also allocates only 128 bytes per replay
- * stream in Video_InitOnce. Computing an address does not extend that buffer.
+ * Return the video header of a file in memory. It follows the card header, in
+ * saved games as well.
  */
-template <class T>
-static inline T *Card_StreamAt(unsigned long *stream, unsigned long offset)
-{
-    const unsigned long base = (unsigned long)stream;
-    return (T *)(base + offset);
-}
+#define Card_VideoHeader(file) ((SVideoHead *)((Uint8 *)(file) + sizeof(SCardHead)))
 
-/** The card file begins with the title, block count and icon. */
-static inline SCardHead *Card_FileHeader(unsigned long *stream)
-{
-    return Card_StreamAt<SCardHead>(stream, 0);
-}
-
-/** Saved games and replays both store metadata after the card header. */
-static inline SVideoHead *Card_VideoHeader(unsigned long *stream)
-{
-    return Card_StreamAt<SVideoHead>(stream, sizeof(SCardHead));
-}
-
-/** The payload follows the complete header, including the reserved bytes. */
-static inline unsigned long *Card_Payload(unsigned long *stream)
-{
-    return Card_StreamAt<unsigned long>(stream, CARD_HEADER_SIZE);
-}
+/** Return the career or the replay of a file in memory, which follows both headers. */
+#define Card_Payload(file) ((unsigned long *)((Uint8 *)(file) + CARD_HEADER_SIZE))
 
 /** File classification and directory record for each card directory entry. */
-extern EFileType FileType[CARD_DIRECTORY_ENTRIES];
-extern DIRENTRY SLOT_DIR[CARD_DIRECTORY_ENTRIES];
+extern EFileType FileType[MAX_BLOCK];
+extern DIRENTRY SLOT_DIR[MAX_BLOCK];
 
 void Card_SetSelectedFile(char *pPName);
 Sint32 Card_FileExists(EFileType FileType);

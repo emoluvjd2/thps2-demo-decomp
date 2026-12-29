@@ -8,6 +8,12 @@ struct CBruce;
 struct CVector;
 struct SCommandPoint;
 
+/**
+ * The whole words from a place in the TRG file or in a script on, as values of
+ * a type: after a list of varying length they start at the next word boundary.
+ */
+#define WHOLE_WORDS(type, place) ((type *)(((Uint32)(place) + 3) & ~3))
+
 /** Command-point records, including one allocator word per record. */
 extern Sint32 TotalCommandPointMemory;
 
@@ -29,31 +35,47 @@ extern Uint8 CurrentItemsFileRegion;
 /** Region containing the shared medal-pickup models. */
 extern Uint8 CurrentMedalsFileRegion;
 
-/** Score and display metadata for one trigger-defined gap trick. */
+/** Ends of the lists of flags and of boxes in a node. */
+enum { TrigFlagsEnd = 0xFF, TrigBoxesEnd = 0xFF };
+
+/** Pulse count of a command point that every pulse sets off. */
+enum { INFINITE = 0xFFFF };
+
+/** One gap: a named trick from one place of a level to another. */
 struct SGapTrick {
+    /** Type of the entry that ends the list. */
+    enum { EndOfGaps = -1 };
+
+    enum {
+        /** Getting on a rail loses the gaps that wait for their other end, except those from this type on. */
+        FirstKeptOnRail = 10000,
+        /** Gaps from this type on do not count before the skater is on a rail. */
+        FirstGivenOnRail = 20000
+    };
+
+    /** Number of the gap, which the trigger commands refer to. */
     Sint16 Type;
     Sint16 Score;
     char *Name;
 };
 
-/** Clear the trigger-file menu entries. */
+/** Empty the list of the level's restarts. */
 void Trig_ClearTrigMenu(void);
 
 /** Delete every active command point. */
 void Trig_DeleteCommandPoints(void);
 
 /** Clear command-point collision state for one player. */
-void Trig_ResetCPCollisionFlags(Sint32 player);
+void Trig_ResetCPCollisionFlags(Sint32 Player);
 
 /** Clear one player's executed bit after leaving each command point. */
-void Trig_ResetCPExecutedFlags(Sint32 player);
+void Trig_ResetCPExecutedFlags(Sint32 Player);
 
 /** Find and trigger a command point by checksum. */
-SCommandPoint *Trig_TriggerCommandPoint(
-    Uint32 checksum, bool shouldAssert);
+SCommandPoint *Trig_TriggerCommandPoint(Uint32 checksum, bool assert);
 
 /** Select the named restart node. */
-void Trig_SetRestart(char *name);
+void Trig_SetRestart(char *pName);
 
 /** Move the skaters to the selected restart and execute its commands. */
 void Trig_ExecuteRestart(void);
@@ -62,36 +84,36 @@ void Trig_ExecuteRestart(void);
 void Trig_DeleteTrigFile(void);
 
 /** Load one compiled trigger stream from disc. */
-void Trig_LoadTRG(char *filename);
+void Trig_LoadTRG(char *Name);
 
 /**
  * Read a trigger node's position and return the unsigned word payload that
  * immediately follows it.
  */
-Uint16 *Trig_GetPosition(CVector &position, Sint32 node);
+Uint16 *Trig_GetPosition(CVector &pos, Sint32 node);
 
-/** Delivers a pulse directly to one trigger node. */
-void Trig_SendPulseToNode(Sint32 node);
+/** Deliver a pulse to one trigger node. */
+void Trig_SendPulseToNode(Sint32 NodeIndex);
 
-/** Delivers a pulse to each trigger node referenced by a link list. */
+/** Deliver a pulse to each trigger node of a link list. */
 void Trig_SendPulse(Uint16 *pLinkInfo);
 
 /** Deliver one signal to matching bodies in a list. */
-void SendSignalToNode(CBody *body, Sint32 node);
+void SendSignalToNode(CBody *pBody, Sint32 NodeIndex);
 
 /** Deliver one signal through every node in a trigger link list. */
 void SendSignalToLinks(Uint16 *pLinkInfo);
 
-/** Returns the trigger-link list associated with a node. */
+/** Get the links of a trigger node: their number, then the nodes they lead to. */
 Uint16 *Trig_GetLinksPointer(Sint32 node);
 
-/** Free the dual buffer allocated for trigger command 0x97. */
+/** Free the dual buffer, which nothing ever allocates. */
 void Trig_RemoveDualBuffer(void);
 
-/** Perform the initial parse pass for the loaded trigger stream. */
+/** List the level's restarts and run its start-up commands. */
 void Trig_InitialParseTRGFile(void);
 
-/** Parse the active trigger stream into runtime commands. */
+/** Create the objects, command points and lights of the loaded trigger file. */
 void Trig_ParseTRGFile(void);
 
 #endif // TRIG_INC_H

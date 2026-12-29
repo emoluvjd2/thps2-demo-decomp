@@ -5,11 +5,9 @@
 #include "CVECTOR.h"
 #include "CSVECTOR.h"
 #include "SLIGHT.h"
+#include "M3D.h"
 
-/**
- * Base class of every renderable gameplay item; the methods are implemented
- * in OB.cpp.
- */
+/** Anything that is drawn in the game and has a place in the world. */
 class CItem
 {
 public:
@@ -37,20 +35,30 @@ public:
     Sint16 mFlash_dG;
     Sint16 mFlash_dB;
 
-    /** Initialize an empty gameplay item. */
+    /** Make an item with the default scale and light. */
     CItem();
-    /** Destroy an item through its dynamic type. */
+    /** Destroy the item. */
     virtual ~CItem();
-    /** Start an RGB flash for the requested duration. */
+    /** Flash the item's color; a negative length fades toward the color. */
     void Flash(Sint32 frames, Uint8 r, Uint8 g,
                Uint8 b);
     /** Advance or finish the active RGB flash. */
     void FlashUpdate();
     /** Resolve and store the model region for an item asset. */
-    void InitItem(char *name);
-    /** Allocate and zero-fill gameplay-item storage; null when exhausted. */
+    void InitItem(char *pName);
+    /** Show the item in the first player's view. */
+    void Show()
+    {
+        mFlags &= ~ITEMFLAGS_INACTIVE;
+    }
+    /** Hide the item in both players' views. */
+    void Hide()
+    {
+        mFlags |= ITEMFLAGS_INACTIVEINBOTH;
+    }
+    /** Allocate the storage and fill it with zeros. */
     static void *operator new(Uint32 size) throw();
-    /** Release gameplay-item storage. */
+    /** Release the storage. */
     static void operator delete(void *storage);
 };
 

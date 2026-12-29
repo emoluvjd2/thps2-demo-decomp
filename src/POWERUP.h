@@ -8,17 +8,17 @@ struct CPowerUp;
 struct CBody;
 struct CVector;
 
-/** Head of the intrusive list containing every active power-up body. */
+/** All the power-ups in the level. */
 extern CBody *PowerUpList;
 
-/** Flags accepted by the CPowerUp constructor. */
+/** How a power-up starts: it falls to the ground, is thrown up, or falls for good. */
 enum PowerUpCreationFlag {
-    PowerUpDropToGround = 4,
-    PowerUpUseDropVelocity = 8,
-    PowerUpDropForever = 0x10
+    PFLAG_DROPONCREATION = 4,
+    PFLAG_HOPUP = 8,
+    PFLAG_DROPFOREVER = 0x10
 };
 
-/** Allocate and construct one world power-up. */
+/** Make a power-up of the level. */
 CPowerUp *PowerUp_Create(
     Uint16 Type, const CVector &Pos, Uint32 Flags,
     Sint32 LifeTime, CVector &Vel);

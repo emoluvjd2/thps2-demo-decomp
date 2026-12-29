@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The project's C++ compiler: EGCS 1.1.1 with data emitted before functions.
+"""Canonical THPS2 C++ compiler: EGCS 1.1.1 with data emitted before functions.
 
-Runs the pinned ``toolchain/gcc-2.91.60-psx/cc1plus``, the unmodified decompals
-build of ``egcs-2.91.60 19981201 (egcs-1.1.1 release)``, and orders its
-assembly the way Sony's compiler does.
+Runs the pinned ``toolchain/gcc-2.91.60-psx/cc1plus``, the decompals build of
+``egcs-2.91.60 19981201 (egcs-1.1.1 release)``, used as downloaded, and orders
+its assembly the way Sony's compiler does.
 
 GCC's MIPS port can hold function bodies back until the unit's data has been
 written (``TARGET_FILE_SWITCHING``). Sony's compiler works that way; the
@@ -12,6 +12,12 @@ ASPSX reads its input once, so it addresses a small object through ``$gp`` only
 when the definition comes first. ``data_first`` moves each complete
 ``.ent``/``.end`` block to the end. It changes no instruction or directive.
 
+Sony's own ``CC1PLPSX.EXE`` of Psy-Q 4.5 (EGCS 1.1.2) writes this order itself.
+In every C++ unit of the demo, its listing and this one have the same
+functions in the same order and the same lines outside them, apart from
+``.file`` and ``.text`` lines. The decompals build of EGCS 1.1.2 with the same
+step gives Sony's listing in all of them.
+
 ``-mmips-as`` selects the compiler's own version of this order, but it also
 disables split address loads, which the demo uses.
 
@@ -19,7 +25,7 @@ Usage: ``cc1plus [options] [input] [-o output]``. The compiler reads standard
 input without an input file, and the result goes to standard output without
 ``-o`` (or with ``-o -``).
 
-``toolchain/verify_compiler.py --check`` checks the compiler's SHA-256.
+``toolchain/verify_toolchain.py`` pins this file and the compiler by SHA-256.
 """
 
 import subprocess

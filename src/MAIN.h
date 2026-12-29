@@ -14,16 +14,16 @@ void CheckSum_Encode(Uint32 Score, Uint8 Random, Sint32 gs);
 /** Recomputes the end of the shared polygon buffer after display-list changes. */
 void CalcPolyBufferEnd(void);
 
-/** Service pending development-host communication. */
+/** Service the development host. It does nothing. */
 void PollHost(void);
 
-/** Upload one decoded bitmap and its palette into video memory. */
-void DownloadBMP(char *data, Sint32 x, Sint32 y, Sint32 clutX, Sint32 clutY);
+/** Upload an 8-bit bitmap file and its palette into video memory. */
+void DownloadBMP(char *pData, Sint32 x, Sint32 y, Sint32 ClutX, Sint32 ClutY);
 
 /** Replace one loaded texture with an image read from disc. */
-void ReplaceTexture(Uint32 checksum, char *filename);
+void ReplaceTexture(Uint32 Checksum, char *pFile);
 
-/** Reset the main-loop demo timer. */
+/** Restart the wait before the attract demo. It does nothing. */
 void ResetMainDemoTimer(void);
 
 /** Finish the active game and update its result state. */
@@ -32,14 +32,14 @@ void Game_Over(void);
 /** Construct the active skaters and their cameras. */
 void CreateSkatersAndCameras(void);
 
-/** Launch gameplay from the high-resolution front end. */
+/** Load the level chosen in the front end and play it until it ends. */
 Sint32 LaunchGame(void);
 
 struct CPowerUp;
 struct SCareer;
 struct Sprite;
 
-/** Persistent career progress and preferences, defined by MAIN.cpp. */
+/** The progress, options and high scores that are saved on the memory card. */
 extern SCareer GCareer;
 
 /** Reasons the gameplay loop can return to the front end. */
@@ -61,14 +61,14 @@ enum EEndCode
 enum SinglePlayerMode
 {
     GAME_CAREER = 1,
-    GAME_FREE_SKATE = 2,
-    GAME_SINGLE_SESSION = 3
+    GAME_PRACTICE = 2,
+    GAME_SINGLE = 3
 };
 
 /** Multiplayer mode IDs stored by the front end and replay headers. */
 enum MultiplayerMode
 {
-    GAME_TRICK_ATTACK = 5,
+    GAME_TRICK = 5,
     GAME_HORSE = 7,
     GAME_GRAFFITI = 8,
     GAME_TAG = 9,
@@ -78,7 +78,7 @@ enum MultiplayerMode
 /** Reason the gameplay loop should return to the front end. */
 extern EEndCode EndCode;
 
-/** General-purpose frame timer shared by gameplay and front-end systems. */
+/** Frames of the level, or of the high-resolution menus, so far. */
 extern Sint32 TTime;
 
 /** Current water-surface heights shared by rendering and physics. */
@@ -91,52 +91,52 @@ extern Sint32 GNumberOfPlayers;
 /** Active game mode selected by the front end. */
 extern Sint32 GGame;
 
-/** Enables the main loop's automated gameplay sequence. */
+/** End every run after 100 sixtieths of a second, to go through the levels. Nothing sets it. */
 extern Sint32 GAutoTest;
 
-/** Word chosen for the current HORSE round. */
+/** The word that HORSE is played for has been chosen. */
 extern Sint32 GHorseWordChosen;
 
-/** Loaded trick image. */
+/** Loaded trick file. */
 extern Sint16 *GTricks;
 
-/** Mirrors horizontal input and presentation around the screen center. */
+/** Mirror the picture, and left and right on the pads. */
 extern Sint32 Cheat_FlipScreen;
 
 /** Second skater selected for multiplayer gameplay. */
 extern Sint32 SelectedSkater2;
 
-/** Freeze flag shared by the main loop, camera, panels, and replay playback. */
+/** The level stands still while something is shown over it. */
 extern Sint32 GameFrozen;
 
-/** Whether the in-game score panel is enabled. */
+/** Whether the in-game score panel is enabled. Nothing turns it off. */
 extern Sint32 Cheat_PanelOn;
 
-/** Cheat flag consumed by rail and manual balance logic. */
+/** Skaters never lose their balance on a rail or in a manual. Nothing sets it. */
 extern Sint32 Cheat_L2KillsBaddies;
 
-/** Allow the player to select a restart point from the pause menu. */
+/** Allow the player to select a restart point from the pause menu. Nothing sets it. */
 extern Sint32 Cheat_RestartSkip;
 
-/** Show the in-game diagnostics panel. */
+/** Show the in-game diagnostics panel. Nothing sets it. */
 extern Sint32 Cheat_GameInfo;
 
-/** Enables the frame-rate diagnostic and related stat display. */
+/** Enables the frame-rate diagnostic and related stat display. Nothing sets it. */
 extern Sint32 Cheat_FPS;
 
-/** Enables impact blood effects. */
+/** Enables impact blood effects. Nothing turns it off. */
 extern Sint32 Cheat_Blood;
 
-/** Enables oversized heads while loading front-end skater models. */
+/** Gives the skaters big heads when their models are loaded. Nothing sets it. */
 extern Sint32 Cheat_BigHead;
 
-/** Enables screenshot input handling in gameplay and camera paths. */
+/** Enables screenshot input handling in gameplay and camera paths. Nothing sets it. */
 extern Sint32 Cheat_ScreenShots;
 
-/** Cheat flag consumed by skater-stat and special-meter logic. */
+/** The special meter is always full. Nothing sets it. */
 extern Sint32 Cheat_Fire;
 
-/** Whether replay or movie playback has paused the music stream. */
+/** The music and the movies are stopped while a replay stands still. */
 extern Sint32 MusicStopped;
 
 /** Allocation charges for CClass objects. Deletion uses the actual heap delta. */
@@ -145,48 +145,74 @@ extern Sint32 TotalCClassUsage;
 /** Selects the active viewport layout. */
 extern Sint32 ViewportMode;
 
-/*
- * The globals MAIN.cpp defines without initializers, declared in their
- * small-data order.  MAIN.cpp includes this header first.
- */
+
+/** Arrangements of the viewports: one, or two beside each other, above each other or in corners. */
+enum EViewportMode {
+    VIEWPORT_FULL = 0,
+    VIEWPORT_LEFT_RIGHT = 1,
+    VIEWPORT_TOP_BOTTOM = 2,
+    VIEWPORT_CORNERS = 3,
+    /** The player can not choose this one. */
+    VIEWPORT_BIG_CORNERS = 4
+};
 
 /** Stack pointer saved while a call runs on the scratchpad stack. */
 extern void *OldSP;
 
 #include "CURRENTGAMELEVEL.h" // CurrentGameLevel
 
-/** Damage value associated with the current water volume. */
+/** Damage that the water does. Nothing reads it. */
 extern Sint32 CurrentWaterDamage;
 
-/** Difficulty level of the current game. */
+/** Nothing uses it. */
 extern Sint32 CurrentDifficultyLevel;
 
-/** Main-loop frame counter shared by gameplay and presentation systems. */
+/** Clock of the level: sixtieths of a second of game time since it started. */
 extern Sint32 XFrames;
 
 /** Fixed-point simulation time scale shared by animation and physics. */
 extern Sint32 TimeScale;
 
+/** TimeScale while a frame has the normal length. */
+enum { TimeScaleShift = 8, NormalTimeScale = 1 << TimeScaleShift };
+
+/** Vertical blanks of the game in a second, and those that a frame of normal speed takes. */
+enum { FramesPerSecond = 60, NormalFrameBlanks = 2 };
+
 /** Squared fixed-point time scale used by physics integration. */
 extern Sint32 TimeScaleSquared;
 
-/** Last byte available to the active polygon command buffer. */
+/** Where building primitives must stop. */
 extern Uint8 *PolyBufferEnd;
 
-/** Current main-loop gameplay state. */
+/** 1 while the run is over and the skaters are coming to a halt, otherwise 0. */
 extern Sint32 GState;
 
-/** Countdown used while transitioning out of gameplay, and its speed. */
+/** Frames left of the wait at the end of a run, and how fast the camera turns in it. */
 extern Sint32 GSpin;
 extern Sint32 GSpinSpeed;
 
 /** Vblank timestamp shared by the main loop and front-end selection screens. */
 extern Sint32 GStartTime;
 
-/** Loaded model regions for the two active skaters. */
+/** Loaded model regions for the two active skaters. Nothing reads them. */
 extern Sint32 GSkaterRegion[2];
 
-/** Current HORSE round state shared by gameplay and presentation. */
+/**
+ * Values of GHorseMode, a score is to be set or matched, and of NextHorseMode,
+ * where the game can also be over.
+ */
+enum { HORSE_SET = 0, HORSE_MATCH = 1, HORSE_OVER = 2 };
+
+/** Most skaters in a level at once, one for each player. */
+enum { MaxSkatersInLevel = 2 };
+
+/**
+ * State of a game of HORSE: whose turn it is, whether a score is being set or
+ * beaten, the score to beat, whether the turn's menu was shown, the restart
+ * point, the letters of each player, the cursor and the wait of the name
+ * entry, and whether the second pad is ignored.
+ */
 extern Sint32 GHorsePlayer;
 extern Sint32 GHorseMode;
 extern Sint32 GHorseScore;
@@ -197,10 +223,13 @@ extern Sint32 GHorseCursorPos;
 extern Sint32 GHorseWaitTime;
 extern Sint32 GHorseClearInput2;
 
-/** Video-mode flags of the current game. */
+/** Items of a level that are already gone, one bit for each kind in GVideoFlags. */
+enum { VideoTapeTaken = 1, VideoLettersTaken = 2 };
+
+/** What is already collected in the level. */
 extern char GVideoFlags;
 
-/** Byte-offset table views into the loaded trick image. */
+/** Tables in the loaded trick file: the skaters' own tricks, the grinds and the bails. */
 extern Sint16 *GTricksKeys;
 extern Sint16 *GGrindTricksList;
 extern Sint16 *GBailsList;
@@ -215,18 +244,18 @@ extern CPowerUp *GPowT;
 extern CPowerUp *GPowE;
 extern CPowerUp *GPowTape;
 
-/** Per-player clear requests exchanged with the front end. */
+/** Ignore the first or second pad. */
 extern Sint32 GClear1;
 extern Sint32 GClear2;
 
-/** Per-frame counts of the items rendered by each path. */
+/** Counts of the models drawn in each way. Nothing uses them. */
 extern Sint32 GRenderedInvisible;
 extern Sint32 GRenderedCulled;
 extern Sint32 GRenderedFast;
 extern Sint32 GRenderedNonRotated;
 extern Sint32 GRenderedRotated;
 
-/** Per-frame counts of the primitives drawn, by type. */
+/** Counts of the primitives drawn, by type. Nothing uses them. */
 extern Sint32 NumPolyF3;
 extern Sint32 NumPolyFT3;
 extern Sint32 NumPolyG3;
@@ -242,30 +271,33 @@ extern Sint32 NumOther;
 /** Toggles the close camera view. */
 extern Sint32 CloseCam;
 
-/** Primitives drawn in the current frame. */
+/** Nothing uses it. */
 extern Sint32 PrimitiveCount;
 
-/** Frame counter scaled by the current time scale. */
+/** XFrames in 24.8 fixed point. */
 extern Sint32 XFramesShifted;
 
-/** Frame times of the last three frames, and the vblank count they end at. */
-extern Sint32 FPS[3];
+/** Frames over which the speed of the game is averaged. */
+enum { FPSFRAMES = 3 };
+
+/** Vertical blanks that each of the last frames took, and when the last one ended. */
+extern Sint32 FPS[FPSFRAMES];
 extern Sint32 LastXblanks;
 
-/** Profiling flag. */
+/** Nothing uses it. */
 extern Sint32 Profile_Bop;
 
-/** HUD sprites loaded by the front end and drawn by the panel. */
+/** Pictures of the panel. Nothing shows the one for special tricks. */
 extern Sprite *pScoreSprite;
 extern Sprite *pSpecialSprite;
 extern Sprite *pBarSprite;
 
 #include "PAUSEDSPRITE.h" // pPausedSprite
 
-/** Memory-report loop counter. */
+/** Set to zero when a level starts. Nothing reads it. */
 extern Sint32 MemDumpLoop;
 
-/** Size of the recorded demo. */
+/** Nothing uses it. */
 extern Sint32 DemoSize;
 
 #endif // MAIN_INC_H

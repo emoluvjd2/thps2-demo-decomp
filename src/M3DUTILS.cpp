@@ -1,4 +1,4 @@
-// Model-animation interpolation and attachment-point helpers.
+// M3DUTILS.cpp -- Model-animation interpolation and attachment-point helpers.
 
 #include "TYPES.h"
 #include "M3DUTILS.h"
@@ -11,27 +11,25 @@
 #include "globals.h"
 #include "PSXREGION.h"
 #include "TWEENBUFFER.h"
-#include "SLIGHT.h"
-#include "MODELJOINTS.h"
 #include "M3DSUPER.h"
 #include "M3DASM.h"
 #include "M3DMATHS.h"
-#include "SQUAREDLENGTH.h"
 #include "CVECTOROPS.h"
 
 /** Animation flags and fixed-point constants used by the model utilities. */
 enum M3dUtilsConstants {
     // A part is three rotation rows and a translation row.
     M3DUTILS_ROWS_PER_PART = sizeof(SMatrix) / sizeof(CSVector),
-    M3DUTILS_FIXED_SHIFT = 12,
+    /** Model units are 16 to a world unit. */
+    M3DUTILS_MODEL_SHIFT = 4,
     // Largest magnitude for which three squared components fit a signed word.
-    M3DUTILS_GTE_SAFE_COMPONENT = 26754,
-    // A word has 20 integer bits before the 12-bit fixed-point shift.
-    M3DUTILS_DIRECT_DIVIDE_LIMIT = (1 << (32 - M3DUTILS_FIXED_SHIFT)) - 1
+    TOOBIG = 26754,
+    // The largest number that can be shifted by FRACBITS without losing bits.
+    M3DUTILS_DIRECT_DIVIDE_LIMIT = (1 << (32 - FRACBITS)) - 1
 };
 
 /** Shared output for full poses and individual animated hooks. */
-SMatrix TweenBuffer[M3DUTILS_MAX_TWEEN_PARTS] = {};
+SMatrix TweenBuffer[MAX_PARTS] = {};
 
 /**
  * Attach the hook array from a model packet to the item's active region.
@@ -43,61 +41,6 @@ void M3dUtils_ReadHooksPacket(CSuper *pSuper, void *pPacket) {
     // The hook array follows the packet's four-byte header.
     Uint16 *pData = (Uint16 *)pPacket + 2;
     PSXRegion[pSuper->mRegion].pHooks = (SHook *)pData;
-}
-
-/** Convert to 20.12, keeping the signed low word even when the shift wraps. */
-static inline Sint32 ToFixed(Uint32 value)
-{
-    return value << M3DUTILS_FIXED_SHIFT;
-}
-
-/** Scale a hook offset by 1/16 using the PSX's signed shift and 32-bit wraparound. */
-static inline Sint32 HookCoordinate(Uint32 coordinate, Uint32 origin)
-{
-    const Sint32 offset = coordinate - origin;
-    return origin + (offset >> 4);
-}
-
-/**
- * Apply the part and model transforms. Read the MAC results before another
- * GTE operation and convert the displacement to world coordinates.
- */
-static inline void TransformHookPosition(VECTOR *pResult, CSuper *pSuper,
-                                         SHook *pHook, SMatrix *pAnimTransform)
-{
-    M3dAsm_TransformTwice(
-        &pHook->Offset, pAnimTransform, &pSuper->mTransform);
-
-    // Both hook callers pass a CVector through the original VECTOR * interface.
-    // Recover it before access. There is no fourth word for SDK padding.
-    CVector *position = (CVector *)pResult;
-    gte_stlvnl(position);
-
-    position->vx = ToFixed(position->vx);
-    position->vy = ToFixed(position->vy);
-    position->vz = ToFixed(position->vz);
-
-    position->vx = HookCoordinate(position->vx, pSuper->mPos.vx);
-    position->vy = HookCoordinate(position->vy, pSuper->mPos.vy);
-    position->vz = HookCoordinate(position->vz, pSuper->mPos.vz);
-}
-
-/** Resolve one hook's transform from a stored pose, a tween or a full frame. */
-static inline SMatrix *ResolveHookTransform(CSuper *pSuper,
-    Uint32 *pAnimFile, Sint32 Anim, Sint32 Part)
-{
-    if (pSuper->mFlags & M3dItem_UsePoseBuffer)
-        return &pSuper->mpPoseBuffer[Part];
-
-    const Sint32 gap = AnimFile_KeyGap(pAnimFile, Anim);
-    if (gap) {
-        M3dUtils_InterpolateVectors(
-            M3DUTILS_ROWS_PER_PART, gap + 1, pAnimFile,
-            M3d_GetItem(pSuper), Part,
-            PSXRegion[pSuper->mRegion].NumParts);
-        return &TweenBuffer[Part];
-    }
-    return &Decomp_GetAnimTransform(pSuper)[Part];
 }
 
 /**
@@ -124,15 +67,42 @@ void M3dUtils_GetHookPosition(VECTOR *pResult, CSuper *pSuper, Sint32 Hook) {
     pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
     Anim = pSuper->mAnim;
 
-    if (pSuper->mExtraFlags & CSuper::Mirrored)
-        M3d_MirrorTransform(pSuper);
+    if (pSuper->mExtraFlags & CSuper::EXTRAFLAGS_FLIPANIM) {
+        pSuper->mTransform.m[0][0] = -pSuper->mTransform.m[0][0];
+        pSuper->mTransform.m[1][0] = -pSuper->mTransform.m[1][0];
+        pSuper->mTransform.m[2][0] = -pSuper->mTransform.m[2][0];
+    }
 
-    pAnimTransform = ResolveHookTransform(pSuper, pAnimFile, Anim, Part);
-    TransformHookPosition(pResult, pSuper, pHook, pAnimTransform);
+    if (pSuper->mFlags & ITEMFLAGS_POSED) {
+        pAnimTransform = &pSuper->mpPoseBuffer[Part];
+    } else if (AnimFile_KeyGap(pAnimFile, Anim)) {
+        // The frame lies between two keys.
+        M3dUtils_InterpolateVectors(
+            M3DUTILS_ROWS_PER_PART, AnimFile_KeyGap(pAnimFile, Anim) + 1, pAnimFile,
+            M3d_GetItem(pSuper), Part, PSXRegion[pSuper->mRegion].NumParts);
+        pAnimTransform = &TweenBuffer[Part];
+    } else {
+        pAnimTransform = &Decomp_GetAnimTransform(pSuper)[Part];
+    }
+
+    // The GTE leaves its result in MAC1 to MAC3 until the next operation.
+    M3dAsm_TransformTwice(&pHook->Offset, pAnimTransform, &pSuper->mTransform);
+    gte_stlvnl(pResult);
+    pResult->vx <<= FRACBITS;
+    pResult->vy <<= FRACBITS;
+    pResult->vz <<= FRACBITS;
+
+    // From model units to world units.
+    pResult->vx = pSuper->mPos.vx + ((pResult->vx - pSuper->mPos.vx) >> M3DUTILS_MODEL_SHIFT);
+    pResult->vy = pSuper->mPos.vy + ((pResult->vy - pSuper->mPos.vy) >> M3DUTILS_MODEL_SHIFT);
+    pResult->vz = pSuper->mPos.vz + ((pResult->vz - pSuper->mPos.vz) >> M3DUTILS_MODEL_SHIFT);
 
     // Restore the model matrix after the temporary mirror operation.
-    if (pSuper->mExtraFlags & CSuper::Mirrored)
-        M3d_MirrorTransform(pSuper);
+    if (pSuper->mExtraFlags & CSuper::EXTRAFLAGS_FLIPANIM) {
+        pSuper->mTransform.m[0][0] = -pSuper->mTransform.m[0][0];
+        pSuper->mTransform.m[1][0] = -pSuper->mTransform.m[1][0];
+        pSuper->mTransform.m[2][0] = -pSuper->mTransform.m[2][0];
+    }
 }
 
 /**
@@ -154,8 +124,30 @@ void M3dUtils_GetDynamicHookPosition(VECTOR *pResult, CSuper *pSuper, SHook *pHo
     Part = pHook->Part;
     pAnimFile = PSXRegion[pSuper->mRegion].pAnimFile;
     Anim = pSuper->mAnim;
-    pAnimTransform = ResolveHookTransform(pSuper, pAnimFile, Anim, Part);
-    TransformHookPosition(pResult, pSuper, pHook, pAnimTransform);
+
+    if (pSuper->mFlags & ITEMFLAGS_POSED) {
+        pAnimTransform = &pSuper->mpPoseBuffer[Part];
+    } else if (AnimFile_KeyGap(pAnimFile, Anim)) {
+        // The frame lies between two keys.
+        M3dUtils_InterpolateVectors(
+            M3DUTILS_ROWS_PER_PART, AnimFile_KeyGap(pAnimFile, Anim) + 1, pAnimFile,
+            M3d_GetItem(pSuper), Part, PSXRegion[pSuper->mRegion].NumParts);
+        pAnimTransform = &TweenBuffer[Part];
+    } else {
+        pAnimTransform = &Decomp_GetAnimTransform(pSuper)[Part];
+    }
+
+    // The GTE leaves its result in MAC1 to MAC3 until the next operation.
+    M3dAsm_TransformTwice(&pHook->Offset, pAnimTransform, &pSuper->mTransform);
+    gte_stlvnl(pResult);
+    pResult->vx <<= FRACBITS;
+    pResult->vy <<= FRACBITS;
+    pResult->vz <<= FRACBITS;
+
+    // From model units to world units.
+    pResult->vx = pSuper->mPos.vx + ((pResult->vx - pSuper->mPos.vx) >> M3DUTILS_MODEL_SHIFT);
+    pResult->vy = pSuper->mPos.vy + ((pResult->vy - pSuper->mPos.vy) >> M3DUTILS_MODEL_SHIFT);
+    pResult->vz = pSuper->mPos.vz + ((pResult->vz - pSuper->mPos.vz) >> M3DUTILS_MODEL_SHIFT);
 }
 
 /**
@@ -185,13 +177,6 @@ void M3dUtils_InBetween(CSuper *pSuper)
     }
 }
 
-/** Locate one part's transform in a keyframe, viewed as packed vectors. */
-static inline const CSVector *KeyframePart(const SMatrix *pAnims, Sint32 Frame,
-    Sint32 Interval, Sint32 Part, Sint32 NumParts)
-{
-    return (const CSVector *)(pAnims + NumParts * Frame / Interval + Part);
-}
-
 /**
  * Interpolate animation vectors between the keyframes around the current frame.
  *
@@ -211,9 +196,7 @@ static inline const CSVector *KeyframePart(const SMatrix *pAnims, Sint32 Frame,
  */
 void M3dUtils_InterpolateVectors(Sint32 NumVectors, Sint32 Interval,
     Uint32 *pAnimFile, Item *pItem, Sint32 Part, Sint32 NumParts) {
-    // Earlier builds subtracted two CSVector rows into dAnim. In this demo
-    // the local survives in MAIN.SYM, but the deltas go straight to the GTE.
-    CSVector dAnim;
+    CSVector dAnim;    // not used: the differences go straight to the GTE
     const SMatrix *pAnims;
     Sint32 Alpha;
     Sint32 Frame0;
@@ -232,7 +215,7 @@ void M3dUtils_InterpolateVectors(Sint32 NumVectors, Sint32 Interval,
 
     // Alpha is elapsed time divided by the span, with 12 fractional bits.
     if (Frame1 >= NumFrames) {
-        if (pSuper->mAnimMode == CSuper::AnimCycle) {
+        if (pSuper->mAnimMode == CSuper::CYCLE) {
             // Interpolate from the last key back to the first.
             Frame1 = 0;
             Alpha = (Frame - Frame0) * ONE / (NumFrames - Frame0);
@@ -252,16 +235,16 @@ void M3dUtils_InterpolateVectors(Sint32 NumVectors, Sint32 Interval,
         Alpha = (Frame - Frame0) * ONE / (Frame1 - Frame0);
     }
 
-    const CSVector *pAnim0 =
-        KeyframePart(pAnims, Frame0, Interval, Part, NumParts);
     CSVector *pTween = (CSVector *)&TweenBuffer[Part];
+    const CSVector *pAnim0 =
+        (const CSVector *)(pAnims + NumParts * Frame0 / Interval + Part);
 
     if (Alpha == 0) {
         for (i = 0; i < NumVectors; i++)
             *pTween++ = *pAnim0++;
     } else {
         const CSVector *pAnim1 =
-            KeyframePart(pAnims, Frame1, Interval, Part, NumParts);
+            (const CSVector *)(pAnims + NumParts * Frame1 / Interval + Part);
 
         // The final non-looping interval can have a weight above 1.0.
         gte_lddp(Alpha);
@@ -308,35 +291,22 @@ void M3dUtils_AnglesFromMatrix(SVECTOR *pAngles, MATRIX *pMatrix) {
     Sint32 r22 = pMatrix->m[2][2];
 
     pAngles->vx = ratan2(
-        -r12, M3dMaths_SquareRoot0(SquaredLength(r02, r22)));
+        -r12, M3dMaths_SquareRoot0(r02 * r02 + r22 * r22));
     pAngles->vy = ratan2(r02, r22);
     pAngles->vz = ratan2(r10, r11);
-}
-
-/**
- * Convert an interior segment parameter to 20.12. For large denominators the
- * demo shifts the divisor instead. The direct path can return a negative
- * value when bit 19 of the numerator becomes the sign bit.
- */
-static inline void SetSegmentParameter(Sint32 *t, Sint32 numerator, Sint32 denominator)
-{
-    if (denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT)
-        *t = numerator / (denominator >> M3DUTILS_FIXED_SHIFT);
-    else
-        *t = ToFixed(numerator) / denominator;
 }
 
 /**
  * Finds the nearest points on two line segments and returns their separation.
  *
  * The endpoint tests precede the fixed-point division. The direct division
- * can wrap even for an interior point, so a parameter can be negative.
- * The GTE performs the cross products, projections,
- * interpolation, and final squared-distance calculation.
+ * can wrap even for an interior point, so a parameter can be negative. The
+ * GTE performs the cross products, projections, interpolation and the final
+ * squared-distance calculation.
  *
- * The PS1 uses the low five bits of each denominator shift count. Long,
- * nearly parallel segments can make ExtraShift reach 16 or 17. Shifting
- * a 32-bit value by 32 or 34 in C++ is undefined.
+ * Long, nearly parallel segments can make ExtraShift reach 16 or 17. The
+ * PlayStation then shifts by 0 or 2 bits instead of 32 or 34, and the
+ * result is wrong: a mistake of the original.
  *
  * @param L1Start Start of the first segment.
  * @param L1End End of the first segment.
@@ -346,7 +316,7 @@ static inline void SetSegmentParameter(Sint32 *t, Sint32 numerator, Sint32 denom
  * @param t1 Receives the first segment's fixed-point parameter.
  * @param PointL2 Receives the closest point on the second segment.
  * @param t2 Receives the second segment's fixed-point parameter.
- * @return Distance between the two selected points.
+ * @return Distance between the two selected points, in whole units.
  */
 Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     CVector *L2Start, CVector *L2End, CVector *PointL1, Sint32 *t1,
@@ -366,51 +336,45 @@ Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
     Sint32 Shift;
     Sint32 ExtraShift;
 
-    DL1 = (*L1End - *L1Start) >> M3DUTILS_FIXED_SHIFT;
-    DL2 = (*L2End - *L2Start) >> M3DUTILS_FIXED_SHIFT;
-    DStart = (*L1Start - *L2Start) >> M3DUTILS_FIXED_SHIFT;
-    L1StartInt = *L1Start >> M3DUTILS_FIXED_SHIFT;
-    L2StartInt = *L2Start >> M3DUTILS_FIXED_SHIFT;
+    DL1 = (*L1End - *L1Start) >> FRACBITS;
+    DL2 = (*L2End - *L2Start) >> FRACBITS;
+    DStart = (*L1Start - *L2Start) >> FRACBITS;
+    L1StartInt = *L1Start >> FRACBITS;
+    L2StartInt = *L2Start >> FRACBITS;
 
-    {
-        gte_ldopv1(&DL1);
-        gte_ldopv2(&DL2);
-        gte_op0();
-        gte_stlvnl(&V);
-    }
+    gte_ldopv1(&DL1);
+    gte_ldopv2(&DL2);
+    gte_op0();
+    gte_stlvnl(&V);
 
     Shift = 0;
-    while (V.vx > M3DUTILS_GTE_SAFE_COMPONENT ||
-           V.vx < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           V.vy > M3DUTILS_GTE_SAFE_COMPONENT ||
-           V.vy < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           V.vz > M3DUTILS_GTE_SAFE_COMPONENT ||
-           V.vz < -M3DUTILS_GTE_SAFE_COMPONENT) {
+    while (V.vx > TOOBIG ||
+           V.vx < -TOOBIG ||
+           V.vy > TOOBIG ||
+           V.vy < -TOOBIG ||
+           V.vz > TOOBIG ||
+           V.vz < -TOOBIG) {
         V >>= 1;
         Shift++;
     }
 
-    {
-        gte_ldlvl(&V);
-        gte_sqr0();
-        gte_stlvnl(&SquaredVec);
-    }
+    gte_ldlvl(&V);
+    gte_sqr0();
+    gte_stlvnl(&SquaredVec);
 
-    {
-        gte_ldopv1(&DL2);
-        gte_ldopv2(&DStart);
-        gte_op0();
-        gte_stlvnl(&CrossProd);
-    }
+    gte_ldopv1(&DL2);
+    gte_ldopv2(&DStart);
+    gte_op0();
+    gte_stlvnl(&CrossProd);
 
     CrossProd >>= Shift;
     ExtraShift = 0;
-    while (CrossProd.vx > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vx < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vy > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vy < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vz > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vz < -M3DUTILS_GTE_SAFE_COMPONENT) {
+    while (CrossProd.vx > TOOBIG ||
+           CrossProd.vx < -TOOBIG ||
+           CrossProd.vy > TOOBIG ||
+           CrossProd.vy < -TOOBIG ||
+           CrossProd.vz > TOOBIG ||
+           CrossProd.vz < -TOOBIG) {
         CrossProd >>= 1;
         ExtraShift++;
     }
@@ -431,31 +395,35 @@ Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
         *t1 = ONE;
         *PointL1 = *L1End;
     } else {
-        SetSegmentParameter(t1, Numerator, Denominator);
+        // A large denominator is shifted instead of the numerator. The other
+        // division can give a negative result: bit 19 of the numerator
+        // becomes the sign bit.
+        if (Denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT)
+            *t1 = Numerator / (Denominator >> FRACBITS);
+        else
+            *t1 = (Numerator << FRACBITS) / Denominator;
 
         gte_ldlvnl(&L1StartInt);
         gte_ldlvl(&DL1);
         gte_lddp(*t1);
         gte_gpl12();
         gte_stlvnl(PointL1);
-        *PointL1 <<= M3DUTILS_FIXED_SHIFT;
+        *PointL1 <<= FRACBITS;
     }
 
-    {
-        gte_ldopv1(&DL1);
-        gte_ldopv2(&DStart);
-        gte_op0();
-        gte_stlvnl(&CrossProd);
-    }
+    gte_ldopv1(&DL1);
+    gte_ldopv2(&DStart);
+    gte_op0();
+    gte_stlvnl(&CrossProd);
 
     CrossProd >>= Shift;
     ExtraShift = 0;
-    while (CrossProd.vx > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vx < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vy > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vy < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vz > M3DUTILS_GTE_SAFE_COMPONENT ||
-           CrossProd.vz < -M3DUTILS_GTE_SAFE_COMPONENT) {
+    while (CrossProd.vx > TOOBIG ||
+           CrossProd.vx < -TOOBIG ||
+           CrossProd.vy > TOOBIG ||
+           CrossProd.vy < -TOOBIG ||
+           CrossProd.vz > TOOBIG ||
+           CrossProd.vz < -TOOBIG) {
         CrossProd >>= 1;
         ExtraShift++;
     }
@@ -476,42 +444,44 @@ Sint32 M3dUtils_LineLineClosestPoints(CVector *L1Start, CVector *L1End,
         *t2 = ONE;
         *PointL2 = *L2End;
     } else {
-        SetSegmentParameter(t2, Numerator, Denominator);
+        if (Denominator > M3DUTILS_DIRECT_DIVIDE_LIMIT)
+            *t2 = Numerator / (Denominator >> FRACBITS);
+        else
+            *t2 = (Numerator << FRACBITS) / Denominator;
 
         gte_ldlvnl(&L2StartInt);
         gte_ldlvl(&DL2);
         gte_lddp(*t2);
         gte_gpl12();
         gte_stlvnl(PointL2);
-        *PointL2 <<= M3DUTILS_FIXED_SHIFT;
+        *PointL2 <<= FRACBITS;
     }
 
-    ApproachVec = (*PointL1 - *PointL2) >> M3DUTILS_FIXED_SHIFT;
-    {
-        gte_ldlvl(&ApproachVec);
-        gte_sqr0();
-        gte_stlvnl(&SquaredVec);
-    }
+    ApproachVec = (*PointL1 - *PointL2) >> FRACBITS;
+    gte_ldlvl(&ApproachVec);
+    gte_sqr0();
+    gte_stlvnl(&SquaredVec);
 
     return M3dMaths_SquareRoot0(
-        SumSquaredComponents(SquaredVec.vx, SquaredVec.vy, SquaredVec.vz));
+        SquaredVec.vx + SquaredVec.vy + SquaredVec.vz);
 }
 
 /**
- * Normalizes a fixed-point vector after reducing it to the GTE input range.
+ * Normalizes a fixed-point vector after reducing it to the GTE input range. A
+ * vector of no length becomes the X axis.
  *
  * @param pV Vector to normalize in place.
  */
-void M3dUtils_NormaliseVector(CVector * pV) {
+void M3dUtils_NormaliseVector(CVector *pV) {
     CVector VSqd;
     Sint32 Magnitude;
 
-    while (pV->vx > M3DUTILS_GTE_SAFE_COMPONENT ||
-           pV->vx < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           pV->vy > M3DUTILS_GTE_SAFE_COMPONENT ||
-           pV->vy < -M3DUTILS_GTE_SAFE_COMPONENT ||
-           pV->vz > M3DUTILS_GTE_SAFE_COMPONENT ||
-           pV->vz < -M3DUTILS_GTE_SAFE_COMPONENT) {
+    while (pV->vx > TOOBIG ||
+           pV->vx < -TOOBIG ||
+           pV->vy > TOOBIG ||
+           pV->vy < -TOOBIG ||
+           pV->vz > TOOBIG ||
+           pV->vz < -TOOBIG) {
         *pV >>= 1;
     }
 
@@ -519,13 +489,12 @@ void M3dUtils_NormaliseVector(CVector * pV) {
     gte_sqr0();
     gte_stlvnl(&VSqd);
 
-    Magnitude = M3dMaths_SquareRoot0(
-        SumSquaredComponents(VSqd.vx, VSqd.vy, VSqd.vz));
+    Magnitude = M3dMaths_SquareRoot0(VSqd.vx + VSqd.vy + VSqd.vz);
 
     if (Magnitude != 0) {
-        pV->vx = ToFixed(pV->vx) / Magnitude;
-        pV->vy = ToFixed(pV->vy) / Magnitude;
-        pV->vz = ToFixed(pV->vz) / Magnitude;
+        pV->vx = (pV->vx << FRACBITS) / Magnitude;
+        pV->vy = (pV->vy << FRACBITS) / Magnitude;
+        pV->vz = (pV->vz << FRACBITS) / Magnitude;
     } else {
         setVector(pV, ONE, 0, 0);
     }

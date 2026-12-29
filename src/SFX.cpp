@@ -6,13 +6,10 @@
 #include "TYPES.h"
 
 #include "CVECTOR.h"
-#include "CSVECTOR.h"
-#include "CFRICTION.h"
 
-/* VabHdr, ProgAtr and VagAtr come from the Psy-Q sound library. */
+// VabHdr, ProgAtr and VagAtr come from the sound library.
 #include <LIBSND.H>
 
-// Psy-Q SPU types and API declarations.
 #include <LIBSPU.H>
 #include "SOUNDLEVELS.h"
 #include "MEM.h"
@@ -24,14 +21,14 @@
 #include "VIDEO.h"
 #include "FILEIO.h"
 
-/** SPU sound RAM is byte-addressed. The last slot is reserved for split remainders. */
-static const Sint32 SFX_RAM_SLOT_COUNT = 4;
+/** Records of the sound RAM blocks. The last one only takes what a split leaves over. */
+static const Sint32 SFX_RAM_SLOTS = 4;
+/** Bytes of sound RAM, and the first one behind the area the SPU keeps for itself. */
 static const Sint32 SFX_RAM_SIZE = 512 * 1024;
 static const Sint32 SFX_RAM_FIRST_ADDRESS = 0x1010;
 
 enum {
     SFX_VOICE_COUNT = 24,
-    SFX_MAX_VOLUME = SfxUnityGain - 1,
     SFX_INITIAL_CD_VOLUME = 0x7F00,
     SFX_TRANSFER_ALIGNMENT = 64,
     SFX_SOUND_INDEX_MASK = 0x3FFF,
@@ -49,12 +46,19 @@ enum {
     SFX_VAB_TONE_TABLE_OFFSET = sizeof(VabHdr) +
                                 sizeof(ProgAtr) * SFX_VAB_PROGRAM_COUNT,
     SFX_VAB_OFFSET_TABLE_SIZE = sizeof(Uint16) *
-                                SFX_VAB_OFFSET_COUNT
+                                SFX_VAB_OFFSET_COUNT,
+    /** Id of a sound bank while none is loaded, and a voice while none is free. */
+    SFX_NO_BANK = -1,
+    SFX_NO_VOICE = -1,
+    /** Pitch that every voice is said to have while the sounds are paused. */
+    SFX_PAUSED_PITCH = 1000,
+    /** One of the two volumes that Utils_CalculateSpatialAttenuation packs into a word. */
+    SFX_SPATIAL_VOLUME_MASK = 0xFFF
 };
 
 /** Flags in the packed playback word, shared by the file loader and playSFX. */
 static const Uint32 SFX_LEVEL_SPECIFIC = 1 << 30;
-static const Uint32 SFX_LOOPING = 1 << 31;
+static const Uint32 LOOPING = 1 << 31;
 
 /** The spatial volume word can reverse the phase of the left channel. */
 static const Uint32 SFX_REVERSE_PHASE = 1 << 31;
@@ -70,7 +74,7 @@ struct soundRAMentry {
     bool occupied;
 };
 
-/** Global and level-local sound definitions populated from VAB files. */
+/** Sounds of the whole game and of the level, and their numbers, read from the .SFX files. */
 Uint32 SFXArray[SFX_ALIAS_COUNT * SFX_WORDS_PER_SOUND];
 Uint16 SFXAliasArray[SFX_ALIAS_COUNT];
 Uint32 SFXLevelSpecificArray[SFX_ALIAS_COUNT * SFX_WORDS_PER_SOUND];
@@ -79,53 +83,77 @@ Uint16 SFXLevelSpecificAliasArray[SFX_ALIAS_COUNT];
 /** Per-voice spatial falloff (low 16 bits) and volume modifier (high 16 bits). */
 Uint32 SFXFalloffArray[SFX_VOICE_COUNT];
 
-/**
- * The SPU allocator starts with an empty 136-byte workspace.
- */
-char SoundRamMemoryManagementTable[136];
+/** Table for the sound library's own allocator, which the game does not use. It has room for 16 blocks. */
+char SoundRamMemoryManagementTable[SPU_MALLOC_RECSIZ * (16 + 1)];
 
-/**
- * Sound RAM used by each SPU reverb mode, from off through pipe.
- * The demo retains this table even though its reverb setup never reads it.
- */
+/** Sound RAM each SPU reverb mode takes, from off through pipe. Nothing reads this table. */
 static Uint32 reverbWorkspace[SPU_REV_MODE_MAX] = {
     128, 9920, 8000, 18496, 28640, 44512, 63168, 98368, 98368, 15360
 };
 
 /**
- * VAB headers stay in main memory after waveform transfer to the SPU.
- * Init_ResetMemory clears their accumulated size.
+ * Bytes of the VAB headers, which stay in main memory after the waveforms
+ * have gone to the SPU. Init_ResetMemory clears it.
  */
 Sint32 TotalVabUsage = 0;
+
+/** Headers and ids of the global sound bank and the level's; the id is SFX_NO_BANK while none is loaded. */
 void *pSFXVABHeader = 0;
 void *pLevelSpecificSFXVABHeader = 0;
-static Sint32 SFXVABId = -1;
-static Sint32 LevelSpecificSFXVABId = -1;
+static Sint32 SFXVABId = SFX_NO_BANK;
+static Sint32 LevelSpecificSFXVABId = SFX_NO_BANK;
+
+/** Whether the sounds are paused. */
 bool SFXPaused = false;
+
+/** Nothing uses this. */
 static Uint32 soundRAMOccupied = 0;
+
+/** Voices started since the last vertical blank, which may still be silent. */
 long nko_flag = 0;
+
+/** Voices to start at the next vertical blank. */
 long keyon_queue = 0;
+
+/** Voices that have reverb. */
 unsigned long reverb_queue = SPU_ALLCH;
+
+/** Voices to stop at the next vertical blank. */
 long keyoff_queue = 0;
+
+/** Voices that play. */
 long voiceon_flag = 0;
+
+/** Voices that were found silent once. Nothing ever takes one out again. */
 long exp_flag = 0;
+
+/** Voices with a sound that loops. */
 long loop_flag = 0;
+
+/** Voices that a new sound can take. */
 long voicefree_flag = SPU_ALLCH;
+
+/** Whether the voices with reverb have changed since the last vertical blank. */
 char reverb_changed = 0;
 
-/** Countdown advanced by Utils_VblankProcessing. */
+/** Vertical blanks until the reverb gets SFX_REVERB_DELAYED_DEPTH; Utils_VblankProcessing counts it down. */
 Uint32 SFX_ReverbDepthSetTimer;
 
-/** The demo reads this volume after playback starts but never sets it directly. */
+/** Volume that a looping sound of a script baddy starts with. Nothing sets it, so it is always 0. */
 Sint32 SFX_v;
 
-/**
- * Per-voice state and sound-RAM allocation records, zero-initialized.
- */
+/** Pitch each voice was started with, and the volume of its sound in the table. */
 static Uint16 voicePitch[SFX_VOICE_COUNT];
 static Uint16 voiceVolume[SFX_VOICE_COUNT];
-static soundRAMentry soundRAMSlots[SFX_RAM_SLOT_COUNT];
+
+/** The blocks of sound RAM. */
+static soundRAMentry soundRAMSlots[SFX_RAM_SLOTS];
+
+/** Pitch of each voice when the sounds were paused. */
 static Uint16 pitchPriorToPause[SFX_VOICE_COUNT];
+
+/** How much farther a sound must move for SFX_ModifyPos to bring its pitch down to zero. */
+enum { PitchDropDistance = 8192 };
 
 static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitch_offset, Uint16 volMod);
 static Sint32 allocateVoice(void);
@@ -134,10 +162,10 @@ static Uint32 translateGlobalAliasToIndex(Uint16 alias);
 static Uint32 sfxMalloc(Uint32 size);
 static void sfxFree(Uint32 start);
 static void sfxMergeFreeSlots(void);
-void SFX_CloseVABFile(Sint32 vabId, void *p_soundbuffer);
-Sint32 SFX_OpenVABFile(char *filename, void **soundBuffer);
-void SFX_ParseSFXFile(char *name, Uint32 *entries,
-                      Uint16 *aliases, Sint32 maxEntries, Sint32 mask);
+void SFX_CloseVABFile(Sint32 vab_id, void *p_soundbuffer);
+Sint32 SFX_OpenVABFile(char *filename, void **p_soundbuffer);
+void SFX_ParseSFXFile(char *p_name, Uint32 *array,
+                      Uint16 *aliasArray, Sint32 maxEntries, Sint32 mask);
 
 /**
  * Starts up the sound system: initializes the SPU library, sets up the sound
@@ -153,7 +181,7 @@ void SFX_InitAtStart(void) {
     soundRAMSlots[0].size = SFX_RAM_SIZE - SFX_RAM_FIRST_ADDRESS;
     soundRAMSlots[0].occupied = false;
 
-    for (Sint32 i = 1; i < SFX_RAM_SLOT_COUNT; ++i) {
+    for (Sint32 i = 1; i < SFX_RAM_SLOTS; ++i) {
         soundRAMSlots[i].size = 0;
         soundRAMSlots[i].start = 0;
         soundRAMSlots[i].occupied = false;
@@ -162,8 +190,8 @@ void SFX_InitAtStart(void) {
     attr.mask = SPU_COMMON_MVOLL | SPU_COMMON_MVOLR |
                 SPU_COMMON_CDVOLL | SPU_COMMON_CDVOLR |
                 SPU_COMMON_CDREV | SPU_COMMON_CDMIX;
-    attr.mvol.left = SFX_MAX_VOLUME;
-    attr.mvol.right = SFX_MAX_VOLUME;
+    attr.mvol.left = MaxSoundVolume;
+    attr.mvol.right = MaxSoundVolume;
     attr.cd.volume.left = SFX_INITIAL_CD_VOLUME;
     attr.cd.volume.right = SFX_INITIAL_CD_VOLUME;
     attr.cd.reverb = SPU_ON;
@@ -180,11 +208,12 @@ void SFX_InitAtStart(void) {
  *                  extension is replaced with SFX to find the sound table.
  */
 void SFX_Init(char * filename) {
-    SFX_SetReverbType(0);
+    SFX_SetReverbType(SPU_REV_MODE_OFF);
     SFXVABId = SFX_OpenVABFile(filename, &pSFXVABHeader);
     SFX_ParseSFXFile(filename, SFXArray, SFXAliasArray, SFX_ALIAS_COUNT, 0);
 
-    // The demo still iterates over the global aliases after loading the table.
+    // Goes through the aliases without doing anything with them: a best guess at what
+    // is left of a loop over the sounds.
     for (Sint32 i = 0; i < SFX_ALIAS_COUNT; ++i) {
     }
 }
@@ -219,13 +248,13 @@ void SFX_SpoolInLevelSFX(const char * p_name) {
 }
 
 /**
- * Release the level's VAB. Nothing in the March demo calls this, so its link
- * removed it. The May demo calls it when a level ends. The name is inferred.
+ * Release the sound bank of the level, if one is loaded. Nothing calls this and
+ * the game does not hold it, so it is a best guess.
  */
 void SFX_SpoolOutLevelSFX(void) {
     if (LevelSpecificSFXVABId >= 0) {
         SFX_CloseVABFile(LevelSpecificSFXVABId, pLevelSpecificSFXVABHeader);
-        LevelSpecificSFXVABId = -1;
+        LevelSpecificSFXVABId = SFX_NO_BANK;
         pLevelSpecificSFXVABHeader = 0;
     }
 }
@@ -245,13 +274,13 @@ void SFX_SpoolOutMIDI(void) {
 }
 
 /**
- * Free a VAB's sound RAM and its header. Only the two removed release
- * functions call this. Recovered from the May demo. The name is inferred.
+ * Free the sound RAM of a sound bank and its header in main memory. The game
+ * does not hold this function, so it is a best guess.
  *
- * @param vabId  Unused id returned by SFX_OpenVABFile.
+ * @param vab_id         Id returned by SFX_OpenVABFile; unused.
  * @param p_soundbuffer  VAB header kept in main memory.
  */
-void SFX_CloseVABFile(Sint32 vabId, void *p_soundbuffer) {
+void SFX_CloseVABFile(Sint32 vab_id, void *p_soundbuffer) {
     if (p_soundbuffer) {
         sfxFree(((VabHdr *)p_soundbuffer)->fsize);
         TotalVabUsage -= Mem_GetBlockSize(p_soundbuffer);
@@ -271,7 +300,7 @@ void SFX_CloseVABFile(Sint32 vabId, void *p_soundbuffer) {
  */
 Sint32 SFX_OpenVABFile(char * filename, void ** p_soundbuffer) {
     Sint32 vab_size = FileIO_Open(filename);
-    Uint8 *p_buffer = (Uint8 *)Mem_New(vab_size + SFX_TRANSFER_ALIGNMENT, 1, 1);
+    Uint8 *p_buffer = (Uint8 *)Mem_New(vab_size + SFX_TRANSFER_ALIGNMENT, BIGHEAP, 1);
     FileIO_Load(p_buffer);
     FileIO_Sync();
 
@@ -313,8 +342,8 @@ Sint32 SFX_OpenVABFile(char * filename, void ** p_soundbuffer) {
  * Video_SFXPlay.
  *
  * @param sound  Global or level-specific sound alias, including option flags.
- * @param vol  Base volume applied to both stereo channels.
- * @param pitch_offset  Signed pitch adjustment added to the table pitch.
+ * @param vol  Volume for both sides, SfxUnityGain being the sound's own.
+ * @param pitch_offset  Semitones added to the sound's own pitch.
  * @return Bit field of allocated SPU voices, or 0 when playback fails.
  */
 Uint32 SFX_PlayX(Uint32 sound, Sint16 vol, Sint32 pitch_offset) {
@@ -349,12 +378,14 @@ Uint32 SFX_PlayX(Uint32 sound, Sint16 vol, Sint32 pitch_offset) {
         p_array = &SFXArray[sound];
     }
 
-    if ((p_array[0] & SFX_LOOPING) == 0) {
+    if ((p_array[0] & LOOPING) == 0) {
+        // This hands over the sound's place in its table, a mistake of the original:
+        // the replay takes it for the sound's number.
         Video_SFXPlay(sound, vol, pitch_offset);
     }
     vol_mod = p_array[1] >> 16;
-    vol = (vol * vol_mod) >> 12;
-    vol = (vol * SFXLEVEL) >> 14;
+    vol = (vol * vol_mod) >> FRACBITS;
+    vol = (vol * SFXLEVEL) >> SfxGainBits;
     pitch = p_array[1] & 0xFFFF;
     return playSFX(no_reverb ? p_array[0] | SFX_NO_REVERB : p_array[0],
                    pitch, vol, vol, pitch_offset, vol_mod);
@@ -364,9 +395,9 @@ Uint32 SFX_PlayX(Uint32 sound, Sint16 vol, Sint32 pitch_offset) {
  * Resolve an alias sound, scale stereo volumes, and dispatch to playSFX.
  *
  * @param sound  Global or level-specific sound alias, including option flags.
- * @param vl  Base left-channel volume.
- * @param vr  Base right-channel volume.
- * @param pitch_offset  Signed pitch adjustment added to the table pitch.
+ * @param vl  Volume for the left side, SfxUnityGain being the sound's own.
+ * @param vr  Volume for the right side.
+ * @param pitch_offset  Semitones added to the sound's own pitch.
  * @return Bit field of allocated SPU voices, or 0 when playback fails.
  */
 Uint32 SFX_PlayLR(Uint32 sound, Sint16 vl, Sint16 vr, Sint32 pitch_offset) {
@@ -403,31 +434,26 @@ Uint32 SFX_PlayLR(Uint32 sound, Sint16 vl, Sint16 vr, Sint32 pitch_offset) {
 
     pitch = p_array[1] & 0xFFFF;
     vol_mod = p_array[1] >> 16;
-    vl = (vl * vol_mod) >> 12;
-    vl = (vl * SFXLEVEL) >> 14;
-    vr = (vr * vol_mod) >> 12;
-    vr = (vr * SFXLEVEL) >> 14;
+    vl = (vl * vol_mod) >> FRACBITS;
+    vl = (vl * SFXLEVEL) >> SfxGainBits;
+    vr = (vr * vol_mod) >> FRACBITS;
+    vr = (vr * SFXLEVEL) >> SfxGainBits;
 
-    sound = p_array[0];
-    if (no_reverb) {
-        sound |= SFX_NO_REVERB;
-    }
-
-    return playSFX(sound, pitch, vl, vr, pitch_offset,
-                   vol_mod);
+    return playSFX(no_reverb ? p_array[0] | SFX_NO_REVERB : p_array[0],
+                   pitch, vl, vr, pitch_offset, vol_mod);
 }
 
 /**
  * Resolve an alias sound from position, apply spatial falloff, and dispatch to playSFX.
  *
- * @param sound  SFX alias; bit 14 requests playback without reverb.
+ * @param sound  Global or level-specific sound alias, including option flags.
  * @param pos  World position of the sound source.
- * @param pitch_offset  Pitch adjustment passed to the voice allocator.
- * @return Voice bitfield, or zero when the alias cannot be resolved.
+ * @param pitch_offset  Semitones added to the sound's own pitch.
+ * @return Bit field of allocated SPU voices, or 0 when playback fails.
  */
 Uint32 SFX_PlayPos(Uint32 sound, const CVector & pos, Sint32 pitch_offset) {
     bool no_reverb;
-    Uint32 soundIdx;
+    Uint16 soundIdx;
     bool level_specific;
     Uint32 *p_array;
     Uint32 falloff;
@@ -466,32 +492,26 @@ Uint32 SFX_PlayPos(Uint32 sound, const CVector & pos, Sint32 pitch_offset) {
     falloff = p_array[2];
     vol = Utils_CalculateSpatialAttenuation(pos, falloff >> 3, falloff);
     vol_mod = p_array[1] >> 16;
-    vl_normalised = (vol & 0xFFF) << 2;
-    vl_normalised = (vl_normalised * vol_mod) >> 12;
-    vr_normalised = (vol >> 14) & 0x3FFC;
-    vr_normalised = (vr_normalised * vol_mod) >> 12;
-    vl = (vl_normalised * SFXLEVEL) >> 14;
-    vr = (vr_normalised * SFXLEVEL) >> 14;
+    // The left volume is in the low half of the word, the right one in the high half.
+    vl_normalised = (vol & SFX_SPATIAL_VOLUME_MASK) << 2;
+    vl_normalised = (vl_normalised * vol_mod) >> FRACBITS;
+    vr_normalised = ((vol >> 16) & SFX_SPATIAL_VOLUME_MASK) << 2;
+    vr_normalised = (vr_normalised * vol_mod) >> FRACBITS;
+    vl = (vl_normalised * SFXLEVEL) >> SfxGainBits;
+    vr = (vr_normalised * SFXLEVEL) >> SfxGainBits;
     if (vol & SFX_REVERSE_PHASE) {
         vl = -vl;
     }
 
     pitch = p_array[1] & 0xFFFF;
-    sound = p_array[0];
-    if (no_reverb) {
-        sound |= SFX_NO_REVERB;
-    }
+    rv = playSFX(no_reverb ? p_array[0] | SFX_NO_REVERB : p_array[0],
+                 pitch, vl, vr, pitch_offset, vol_mod);
 
-    rv = playSFX(sound, pitch, vl, vr,
-                 pitch_offset, vol_mod);
-
-    {
-        Sint32 i;
-        for (i = 0; i < SFX_VOICE_COUNT; i++) {
-            if (rv & (1 << i)) {
-                SFXFalloffArray[i] = falloff | (vol_mod << 16);
-                return rv;
-            }
+    // SFX_ModifyPos needs the falloff and the volume of the voice again.
+    for (Sint32 i = 0; i < SFX_VOICE_COUNT; i++) {
+        if (rv & SPU_VOICECH(i)) {
+            SFXFalloffArray[i] = falloff | (vol_mod << 16);
+            break;
         }
     }
 
@@ -502,17 +522,17 @@ Uint32 SFX_PlayPos(Uint32 sound, const CVector & pos, Sint32 pitch_offset) {
  * Reads the current SPU pitch of the voice selected by a voice bit field.
  *
  * @param voice_bf  Bit field selecting the voice whose attributes are queried.
- * @return Current SPU pitch, or 1000 while sound effects are paused.
+ * @return Current SPU pitch, or SFX_PAUSED_PITCH while sound effects are paused. Without a
+ *         voice nothing is returned.
  */
 Uint16 SFX_GetVoicePitch(Uint32 voice_bf) {
-    if (SFXPaused) return 1000;
+    if (SFXPaused) return SFX_PAUSED_PITCH;
     if (voice_bf) {
         SpuVoiceAttr attr;
         attr.voice = voice_bf;
         SpuGetVoiceAttr(&attr);
         return attr.pitch;
     }
-    // No return statement covers a zero mask.
 }
 
 /**
@@ -538,11 +558,13 @@ void SFX_SetVoicePitch(Uint32 voice_bf, Uint16 pitch) {
 
 /**
  * Recomputes the selected voices' stereo volume and optionally adjusts pitch
- * for the listener's change in distance.
+ * for the listener's change in distance. The same place gives a quarter of the
+ * volume that SFX_PlayPos starts with.
  *
  * @param voice_id Bit field selecting the voices to update.
  * @param pos World-space sound position.
- * @param delta_dist Change in listener distance used for the pitch adjustment.
+ * @param delta_dist Change in listener distance; PitchDropDistance farther
+ *                   makes the pitch zero. Every caller gives 0.
  */
 void SFX_ModifyPos(Uint32 voice_id, const CVector & pos, Sint32 delta_dist) {
     if (voice_id == 0) return;
@@ -550,25 +572,25 @@ void SFX_ModifyPos(Uint32 voice_id, const CVector & pos, Sint32 delta_dist) {
     for (Sint32 v = 0; v < SFX_VOICE_COUNT; ++v) {
         if (voice_id & SPU_VOICECH(v)) {
             SpuVoiceAttr attr;
-            Uint16 rawSpatial = SFXFalloffArray[v];
+            Uint16 falloff = SFXFalloffArray[v];
             Uint32 vol = Utils_CalculateSpatialAttenuation(
-                pos, rawSpatial >> 3, rawSpatial);
+                pos, falloff >> 3, falloff);
 
             Uint32 vol_mod = SFXFalloffArray[v] >> 16;
-            Sint32 vl_normalised = vol & 0xFFF;
-            vol_mod &= 0x3FFF;
-            vl_normalised = (vl_normalised * vol_mod) >> 12;
-            if (vl_normalised < -SFX_MAX_VOLUME) vl_normalised = -SFX_MAX_VOLUME;
-            if (vl_normalised > SFX_MAX_VOLUME) vl_normalised = SFX_MAX_VOLUME;
+            Sint32 vl_normalised = vol & SFX_SPATIAL_VOLUME_MASK;
+            vol_mod &= MaxSoundVolume;
+            vl_normalised = (vl_normalised * vol_mod) >> FRACBITS;
+            if (vl_normalised < -MaxSoundVolume) vl_normalised = -MaxSoundVolume;
+            if (vl_normalised > MaxSoundVolume) vl_normalised = MaxSoundVolume;
 
-            Sint32 vr_normalised = (vol >> 16) & 0xFFF;
-            vr_normalised = (vr_normalised * vol_mod) >> 12;
+            Sint32 vr_normalised = (vol >> 16) & SFX_SPATIAL_VOLUME_MASK;
+            vr_normalised = (vr_normalised * vol_mod) >> FRACBITS;
 
-            attr.volume.left = (vl_normalised * SFXLEVEL) >> 14;
-            if (vr_normalised < -SFX_MAX_VOLUME) vr_normalised = -SFX_MAX_VOLUME;
-            if (vr_normalised > SFX_MAX_VOLUME) vr_normalised = SFX_MAX_VOLUME;
+            attr.volume.left = (vl_normalised * SFXLEVEL) >> SfxGainBits;
+            if (vr_normalised < -MaxSoundVolume) vr_normalised = -MaxSoundVolume;
+            if (vr_normalised > MaxSoundVolume) vr_normalised = MaxSoundVolume;
 
-            attr.volume.right = (vr_normalised * SFXLEVEL) >> 14;
+            attr.volume.right = (vr_normalised * SFXLEVEL) >> SfxGainBits;
             if (vol & SFX_REVERSE_PHASE) {
                 attr.volume.left = -attr.volume.left;
             }
@@ -579,7 +601,9 @@ void SFX_ModifyPos(Uint32 voice_id, const CVector & pos, Sint32 delta_dist) {
             if (delta_dist != 0) {
                 attr.mask = SPU_VOICE_VOLL | SPU_VOICE_VOLR |
                             SPU_VOICE_PITCH;
-                Sint32 new_pitch = voicePitch[v] - voicePitch[v] * delta_dist / 8192;
+                Sint32 new_pitch = voicePitch[v] - voicePitch[v] * delta_dist / PitchDropDistance;
+                // The pitch is meant to rise by a half at most, but a mistake of the original
+                // tests for a rise of more than one and a half times the pitch.
                 if (voicePitch[v] < new_pitch &&
                     new_pitch - voicePitch[v] > voicePitch[v] + (voicePitch[v] >> 1)) {
                     new_pitch = voicePitch[v] + (voicePitch[v] >> 1);
@@ -596,8 +620,8 @@ void SFX_ModifyPos(Uint32 voice_id, const CVector & pos, Sint32 delta_dist) {
  * Sets the stereo volume of the selected voices.  The requested levels are
  * capped, scaled by SFXLEVEL, then scaled by each selected voice's volume
  * modifier and clamped before being written.  The per-voice scaling is applied
- * to the running values, so each later voice in the mask also carries the
- * modifiers of the voices before it.
+ * to the running values, a mistake of the original: each later voice in the
+ * mask also carries the modifiers of the voices before it.
  *
  * @param voice_id  Bit field selecting the voices to update.
  * @param vl  Requested left-channel volume.
@@ -606,24 +630,23 @@ void SFX_ModifyPos(Uint32 voice_id, const CVector & pos, Sint32 delta_dist) {
 void SFX_ModifyVol(Uint32 voice_id, Sint32 vl, Sint32 vr) {
     if (voice_id == 0) return;
 
-    if (vl > SFX_MAX_VOLUME) vl = SFX_MAX_VOLUME;
-    if (vr > SFX_MAX_VOLUME) vr = SFX_MAX_VOLUME;
+    if (vl > MaxSoundVolume) vl = MaxSoundVolume;
+    if (vr > MaxSoundVolume) vr = MaxSoundVolume;
 
-    vl = (vl * SFXLEVEL) >> 14;
-    vr = (vr * SFXLEVEL) >> 14;
-
+    vl = (vl * SFXLEVEL) >> SfxGainBits;
+    vr = (vr * SFXLEVEL) >> SfxGainBits;
 
     for (Sint32 v = 0; v < SFX_VOICE_COUNT; ++v) {
         if (voice_id & SPU_VOICECH(v)) {
             SpuVoiceAttr attr;
-            vl = (vl * voiceVolume[v]) >> 12;
-            vr = (vr * voiceVolume[v]) >> 12;
+            vl = (vl * voiceVolume[v]) >> FRACBITS;
+            vr = (vr * voiceVolume[v]) >> FRACBITS;
             attr.voice = v;
             attr.mask = SPU_VOICE_VOLL | SPU_VOICE_VOLR;
-            if (vl < -SFX_MAX_VOLUME) vl = -SFX_MAX_VOLUME;
-            if (vl > SFX_MAX_VOLUME) vl = SFX_MAX_VOLUME;
-            if (vr < -SFX_MAX_VOLUME) vr = -SFX_MAX_VOLUME;
-            if (vr > SFX_MAX_VOLUME) vr = SFX_MAX_VOLUME;
+            if (vl < -MaxSoundVolume) vl = -MaxSoundVolume;
+            if (vl > MaxSoundVolume) vl = MaxSoundVolume;
+            if (vr < -MaxSoundVolume) vr = -MaxSoundVolume;
+            if (vr > MaxSoundVolume) vr = MaxSoundVolume;
             attr.volume.left = vl;
             attr.volume.right = vr;
             SpuNSetVoiceAttr(v, &attr);
@@ -646,13 +669,13 @@ void SFX_LevelStart(void) {
 }
 
 /**
- * Pause active SFX voices by saving their pitch and forcing pitch to zero.
+ * Pause the sounds by saving the pitch of every voice and setting it to zero,
+ * and pause the XA stream.
  */
 void SFX_Pause(void) {
     SpuVoiceAttr attr;
 
     if (SFXPaused) return;
-
 
     SFXPaused = true;
     attr.mask = SPU_VOICE_PITCH;
@@ -673,7 +696,6 @@ void SFX_Unpause(void) {
     SpuVoiceAttr attr;
 
     if (!SFXPaused) return;
-
 
     SFXPaused = false;
     attr.mask = SPU_VOICE_PITCH;
@@ -710,13 +732,11 @@ void SFX_Stop(Uint32 voice_id) {
 }
 
 /**
- * Silence every voice, release the global VAB and close the SPU library.
- * Nothing in the March demo calls this, so its link removed it, but its use
- * of SpuQuit still sets the order of the SPU library in the executable.
- * Recovered from the May demo, which calls it. The name is inferred.
+ * Silence every voice, release the global sound bank and close the SPU
+ * library. Nothing calls this and the game does not hold it, so it is a best guess.
  */
 void SFX_ShutDown(void) {
-    SpuSetKey(SPU_OFF, -1);
+    SpuSetKey(SPU_OFF, AllVoices);
     if (pSFXVABHeader) {
         SFX_CloseVABFile(SFXVABId, pSFXVABHeader);
         pSFXVABHeader = 0;
@@ -727,10 +747,10 @@ void SFX_ShutDown(void) {
 /**
  * Selects an SPU reverb mode.  Mode 0 switches reverb off for every voice and
  * cancels any pending depth change.  Any other mode turns SPU reverb on and, if
- * that succeeds, enables it for every voice and starts SFX_ReverbDepthSetTimer
- * for 240 enabled vertical blank updates, including those during pauses.
- * If enabling reverb fails, reverb is disabled on all voices and the timer
- * keeps its previous value. Nothing changes if the SPU rejects the mode.
+ * that succeeds, enables it for every voice and has its depth set after
+ * SFX_REVERB_DELAY_TICKS vertical blanks. If enabling reverb fails, reverb is
+ * disabled on all voices and the timer keeps its previous value. Nothing changes
+ * if the SPU rejects the mode.
  *
  * @param reverb_type  SPU reverb mode index; 0 turns reverb off.
  */
@@ -738,10 +758,9 @@ void SFX_SetReverbType(Uint8 reverb_type) {
     SpuReverbAttr attr;
     attr.mask = SPU_REV_MODE;
     attr.mode = reverb_type;
-    Sint32 ret = SpuSetReverbModeParam(&attr);
-    if (ret == -1) return;
+    if (SpuSetReverbModeParam(&attr) == SPU_ERROR) return;
 
-    if (reverb_type == 0) {
+    if (reverb_type == SPU_REV_MODE_OFF) {
         SFX_ReverbDepthSetTimer = 0;
         SpuSetReverbVoice(SPU_OFF, SPU_ALLCH);
     } else {
@@ -754,11 +773,9 @@ void SFX_SetReverbType(Uint8 reverb_type) {
     }
 }
 
-/**
- * Selects reverb type zero.
- */
+/** Turns the reverb off by choosing reverb type zero. */
 void SFX_ReverbOff(void) {
-    SFX_SetReverbType(0);
+    SFX_SetReverbType(SPU_REV_MODE_OFF);
 }
 
 /**
@@ -807,14 +824,16 @@ void SFX_MIDIChannelMute(Uint16 mute) {
 
 /**
  * Allocates SPU voices for the selected VAB tones and queues them to start.
+ * Every sound of the game has one tone. One of several would get a single
+ * voice, because allocateVoice does not take the voice it finds.
  *
  * @param sfx  Packed VAB/program/tone selection and playback flags.
- * @param pitch  Base MIDI-style pitch value.
+ * @param pitch  Pitch as a MIDI note.
  * @param vl  Left-channel volume.
  * @param vr  Right-channel volume.
- * @param pitch_offset  Signed adjustment applied to the base pitch.
+ * @param pitch_offset  Semitones added to the pitch.
  * @param volMod  Per-sound volume modifier.
- * @return Bit field of the voices used, or 0 when not enough voices were free.
+ * @return Bit field of the voices used, or 0 when no voice was free.
  */
 static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitch_offset, Uint16 volMod) {
     bool looping;
@@ -823,7 +842,7 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
     Uint16 voices;
     Sint32 voice_bf;
 
-    looping = (sfx & SFX_LOOPING) != 0;
+    looping = (sfx & LOOPING) != 0;
     prog = (sfx >> 16) & (SFX_VAB_PROGRAM_COUNT - 1);
     tones = sfx;
 
@@ -845,7 +864,7 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
     voice_bf = 0;
     for (Sint32 i = 0; i < voices; i++) {
         Sint32 free = allocateVoice();
-        if (free == -1) {
+        if (free == SFX_NO_VOICE) {
             voice_bf = 0;
             break;
         }
@@ -854,7 +873,7 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
 
     if (voice_bf > 0) {
         Uint32 lzc;
-        const char *p_vab_hdr;
+        char *p_vab_hdr;
         Sint32 tone_start;
         SpuVoiceAttr attr;
 
@@ -863,6 +882,7 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
             ? pLevelSpecificSFXVABHeader : pSFXVABHeader);
         gte_stlzc(&lzc);
 
+        // The number of the highest voice, plus one.
         lzc = 32 - lzc;
         tone_start = 0;
         attr.mask = SPU_VOICE_VOLL | SPU_VOICE_VOLR | SPU_VOICE_PITCH |
@@ -870,67 +890,64 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
                     SPU_VOICE_ADSR_ADSR2;
 
         for (Sint32 v = 0; v < lzc && tones; v++) {
-            // Even if the caller sets SFX_NO_REVERB, the demo queues reverb
-            // for this voice. Global reverb settings still apply.
+            // Always false: SFX_NO_REVERB in sfx has no effect on the voice.
             bool no_reverb = false;
-            if (((voice_bf >> v) & 1) == 0) {
-                continue;
-            }
-            for (Sint32 t = tone_start; t < SFX_VAB_TONES_PER_PROGRAM; t++) {
-                if (((tones >> t) & 1) == 0) {
-                    continue;
-                }
-                const VagAtr *p_vagatr = (const VagAtr *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET) +
-                    prog * SFX_VAB_TONES_PER_PROGRAM + t;
-                tone_start = t + 1;
+            if ((voice_bf >> v) & 1) {
+                for (Sint32 t = tone_start; t < SFX_VAB_TONES_PER_PROGRAM; t++) {
+                    if ((tones >> t) & 1) {
+                        VagAtr *p_vagatr = (VagAtr *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET) +
+                            prog * SFX_VAB_TONES_PER_PROGRAM + t;
+                        tone_start = t + 1;
 
-                if (vl < -SFX_MAX_VOLUME) vl = -SFX_MAX_VOLUME;
-                if (vl > SFX_MAX_VOLUME) vl = SFX_MAX_VOLUME;
-                if (vr < -SFX_MAX_VOLUME) vr = -SFX_MAX_VOLUME;
-                if (vr > SFX_MAX_VOLUME) vr = SFX_MAX_VOLUME;
+                        if (vl < -MaxSoundVolume) vl = -MaxSoundVolume;
+                        if (vl > MaxSoundVolume) vl = MaxSoundVolume;
+                        if (vr < -MaxSoundVolume) vr = -MaxSoundVolume;
+                        if (vr > MaxSoundVolume) vr = MaxSoundVolume;
 
-                voiceVolume[v] = volMod;
-                attr.voice = SPU_VOICECH(v);
-                attr.volume.left = vl;
-                attr.volume.right = vr;
+                        voiceVolume[v] = volMod;
+                        attr.voice = SPU_VOICECH(v);
+                        attr.volume.left = vl;
+                        attr.volume.right = vr;
 
-                attr.pitch = SsPitchFromNote(
-                    pitch, 0, p_vagatr->center,
-                    p_vagatr->shift);
-                voicePitch[v] = attr.pitch;
+                        attr.pitch = SsPitchFromNote(
+                            pitch, 0, p_vagatr->center,
+                            p_vagatr->shift);
+                        voicePitch[v] = attr.pitch;
 
-                const Uint16 *p_offset =
-                    (const Uint16 *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET +
-                        ((const VabHdr *)p_vab_hdr)->ps *
-                            SFX_VAB_TONE_BYTES_PER_PROGRAM);
-                attr.addr = p_offset[p_vagatr->vag] * SFX_VAB_ADDRESS_UNIT;
-                attr.adsr1 = p_vagatr->adsr1;
-                attr.adsr2 = p_vagatr->adsr2;
+                        Uint16 *p_offset =
+                            (Uint16 *)(p_vab_hdr + SFX_VAB_TONE_TABLE_OFFSET +
+                                ((VabHdr *)p_vab_hdr)->ps *
+                                    SFX_VAB_TONE_BYTES_PER_PROGRAM);
+                        attr.addr = p_offset[p_vagatr->vag] * SFX_VAB_ADDRESS_UNIT;
+                        attr.adsr1 = p_vagatr->adsr1;
+                        attr.adsr2 = p_vagatr->adsr2;
 
-                SpuNSetVoiceAttr(v, &attr);
+                        SpuNSetVoiceAttr(v, &attr);
 
-                if (no_reverb) {
-                    if (reverb_queue & SPU_VOICECH(v)) {
-                        reverb_changed = 1;
-                        reverb_queue &= ~SPU_VOICECH(v);
+                        if (no_reverb) {
+                            if (reverb_queue & SPU_VOICECH(v)) {
+                                reverb_changed = 1;
+                                reverb_queue &= ~SPU_VOICECH(v);
+                            }
+                        } else {
+                            if ((reverb_queue & SPU_VOICECH(v)) == 0) {
+                                reverb_changed = 1;
+                                reverb_queue |= SPU_VOICECH(v);
+                            }
+                        }
+                        if (looping) {
+                            loop_flag |= SPU_VOICECH(v);
+                        }
+
+                        voicefree_flag &= ~SPU_VOICECH(v);
+                        nko_flag |= SPU_VOICECH(v);
+                        voiceon_flag |= SPU_VOICECH(v);
+                        keyon_queue |= SPU_VOICECH(v);
+                        keyoff_queue &= ~SPU_VOICECH(v);
+                        tones &= ~(1 << t);
+                        break;
                     }
-                } else {
-                    if ((reverb_queue & SPU_VOICECH(v)) == 0) {
-                        reverb_changed = 1;
-                        reverb_queue |= SPU_VOICECH(v);
-                    }
                 }
-                if (looping) {
-                    loop_flag |= SPU_VOICECH(v);
-                }
-
-                voicefree_flag &= ~SPU_VOICECH(v);
-                nko_flag |= SPU_VOICECH(v);
-                voiceon_flag |= SPU_VOICECH(v);
-                keyon_queue |= SPU_VOICECH(v);
-                keyoff_queue &= ~SPU_VOICECH(v);
-                tones &= ~(1 << t);
-                break;
             }
         }
     }
@@ -942,7 +959,7 @@ static Uint32 playSFX(Uint32 sfx, Uint8 pitch, Sint16 vl, Sint16 vr, Sint32 pitc
  * Finds the lowest-numbered voice flagged in voicefree_flag.  The voice is not
  * claimed; its free bit stays set until the caller starts a tone on it.
  *
- * @return Index of a free voice, or -1 when every voice is occupied.
+ * @return Index of a free voice, or SFX_NO_VOICE when every voice is occupied.
  */
 static Sint32 allocateVoice(void) {
     for (Sint32 i = 0; i < SFX_VOICE_COUNT; ++i) {
@@ -951,15 +968,15 @@ static Sint32 allocateVoice(void) {
         }
     }
 
-    return -1;
+    return SFX_NO_VOICE;
 }
 
 /**
  * Apply queued key and reverb changes and update the free voice mask.
  * Skip looping voices and those started since the previous vertical blank.
  * A silent active voice sets its exp_flag bit on one scan and loses its
- * voiceon_flag bit on the next. A later scan can then free it. A reused
- * voice with exp_flag already set skips the first step.
+ * voiceon_flag bit on the next. A later scan can then free it. As exp_flag is
+ * never cleared, a voice that is used again skips the first step.
  */
 void SFX_ProcessingPerFrame(void) {
     voicefree_flag = 0;
@@ -984,22 +1001,20 @@ void SFX_ProcessingPerFrame(void) {
 
     for (Sint32 i = 0; i < SFX_VOICE_COUNT; i++) {
         Sint16 env;
-        const long mask = SPU_VOICECH(i);
-
-        if ((nko_flag & mask) || (loop_flag & mask))
+        if ((nko_flag & (1 << i)) || (loop_flag & (1 << i)))
             continue;
 
         SpuGetVoiceEnvelope(i, &env);
-        if (voiceon_flag & mask) {
+        if (voiceon_flag & (1 << i)) {
             if (env != 0)
                 continue;
 
-            if (exp_flag & mask)
-                voiceon_flag &= ~mask;
+            if (exp_flag & (1 << i))
+                voiceon_flag &= ~(1 << i);
             else
-                exp_flag |= mask;
+                exp_flag |= (1 << i);
         } else if (env == 0) {
-            voicefree_flag |= mask;
+            voicefree_flag |= (1 << i);
         }
     }
 
@@ -1017,8 +1032,6 @@ void SFX_ProcessingPerFrame(void) {
  */
 void SFX_ParseSFXFile(char * p_name, Uint32 * array, Uint16 * aliasArray, Sint32 maxEntries, Sint32 mask) {
     char filename[20];
-    Uint8 *p_block;
-    Sint32 alias_index;
 
     for (Sint32 i = 0; ; i++) {
         if (*p_name) {
@@ -1034,31 +1047,41 @@ void SFX_ParseSFXFile(char * p_name, Uint32 * array, Uint16 * aliasArray, Sint32
     }
 
     // Load the .SFX table into a temporary 2 KB block.
-    p_block = (Uint8 *)Mem_New(SFX_FILE_BUFFER_SIZE, 0, 1);
+    Uint8 *p_block = (Uint8 *)Mem_New(SFX_FILE_BUFFER_SIZE, SMALLHEAP, 1);
     FileIO_Open(filename);
     FileIO_Load(p_block);
     FileIO_Sync();
 
-    alias_index = 0;
-    const Uint32 *p_parse = (const Uint32 *)p_block;
+    Sint32 alias_index = 0;
     Sint32 i = 0;
-    for (;;) {
+    for (Uint32 *p_parse = (Uint32 *)p_block;;) {
         Uint32 val = *p_parse++;
-        if (val == SFX_FILE_END) break;
+        if (val == SFX_FILE_END)
+            break;
+
+        // The low byte tells whether the sound loops, the next is its program in the VAB.
         if ((val & 0xFF) == SFX_LOOP_MARKER) {
-            array[i] = mask | SFX_LOOPING;
+            array[i] = mask | LOOPING;
         } else {
             array[i] = mask;
         }
         array[i] |= ((val >> 8) & 0xFF) << 16;
-        // Byte two selects a tone (0-15) in the VAB program. Byte three holds pitch.
+        // Then come the tone in the program, from 0 to 15, and the pitch.
         Uint32 tone = 1 << ((val >> 16) & 0xFF);
-        array[i++] |= tone;
+        array[i] |= tone;
+        i++;
         array[i] = val >> 24;
+
+        // The volume goes above the pitch, and the falloff is the third word.
         Uint32 vol_and_falloff = *p_parse++;
-        array[i++] |= vol_and_falloff & 0xFFFF0000;
-        array[i++] = vol_and_falloff & 0xFFFF;
-        aliasArray[alias_index++] = *p_parse;
+        array[i] |= vol_and_falloff & 0xFFFF0000;
+        i++;
+        array[i] = vol_and_falloff & 0xFFFF;
+        i++;
+
+        // The number of the sound comes last, before a word without a use.
+        aliasArray[alias_index] = *p_parse;
+        alias_index++;
         p_parse += 2;
     }
 
@@ -1069,11 +1092,11 @@ void SFX_ParseSFXFile(char * p_name, Uint32 * array, Uint16 * aliasArray, Sint32
 }
 
 /**
- * Looks up a sound alias in SFXLevelSpecificAliasArray, stopping at the first
- * 0xFFFF terminator.
+ * Look up a sound of the level's own in SFXLevelSpecificAliasArray, up to the
+ * end marker.
  *
- * @param alias  Level-specific alias to resolve.
- * @return Matching table index, or `UINT_MAX` when not found.
+ * @param alias  Number the game uses for the sound.
+ * @return Matching table index, or SFX_INVALID_SOUND when not found.
  */
 static Uint32 translateLevelSpecificAliasToIndex(Uint16 alias) {
     for (Sint32 i = 0; i < SFX_ALIAS_COUNT; ++i) {
@@ -1085,11 +1108,10 @@ static Uint32 translateLevelSpecificAliasToIndex(Uint16 alias) {
 }
 
 /**
- * Looks up a sound alias in SFXAliasArray, stopping at the first 0xFFFF
- * terminator.
+ * Look up a sound of the global bank in SFXAliasArray, up to the end marker.
  *
- * @param alias  Global alias to resolve.
- * @return Matching table index, or `UINT_MAX` when not found.
+ * @param alias  Number the game uses for the sound.
+ * @return Matching table index, or SFX_INVALID_SOUND when not found.
  */
 static Uint32 translateGlobalAliasToIndex(Uint16 alias) {
     for (Sint32 i = 0; i < SFX_ALIAS_COUNT; ++i) {
@@ -1108,7 +1130,7 @@ static Uint32 translateGlobalAliasToIndex(Uint16 alias) {
  * @return Start address of the allocated SPU RAM block, or zero when full.
  */
 static Uint32 sfxMalloc(Uint32 size) {
-    for (Sint32 i = 0; i < SFX_RAM_SLOT_COUNT - 1; ++i) {
+    for (Sint32 i = 0; i < SFX_RAM_SLOTS - 1; ++i) {
         if (soundRAMSlots[i].occupied || !soundRAMSlots[i].start ||
             soundRAMSlots[i].size < size) {
             continue;
@@ -1125,13 +1147,13 @@ static Uint32 sfxMalloc(Uint32 size) {
 }
 
 /**
- * Mark an allocated range of sound RAM as free and tidy the table.
- * Only SFX_CloseVABFile calls this. Recovered from the May demo.
+ * Mark an allocated block of sound RAM as free and tidy the table. The game
+ * does not hold this function, so it is a best guess.
  *
  * @param start  Address returned by sfxMalloc.
  */
 static void sfxFree(Uint32 start) {
-    for (Sint32 i = 0; i < SFX_RAM_SLOT_COUNT; ++i) {
+    for (Sint32 i = 0; i < SFX_RAM_SLOTS; ++i) {
         if (soundRAMSlots[i].start == start) {
             soundRAMSlots[i].occupied = false;
             sfxMergeFreeSlots();
@@ -1141,13 +1163,14 @@ static void sfxFree(Uint32 start) {
 }
 
 /**
- * Move occupied sound RAM records to the front of the table, then join free
- * ranges that touch. Recovered from the May demo. The name is inferred.
+ * Move the records of occupied sound RAM to the front of the table, then join
+ * free blocks that touch. The game does not hold this function, so it is a best
+ * guess.
  */
 static void sfxMergeFreeSlots(void) {
-    for (Sint32 i = 0; i < SFX_RAM_SLOT_COUNT - 1; ++i) {
+    for (Sint32 i = 0; i < SFX_RAM_SLOTS - 1; ++i) {
         if (!soundRAMSlots[i].occupied) {
-            for (Sint32 j = i + 1; j < SFX_RAM_SLOT_COUNT; ++j) {
+            for (Sint32 j = i + 1; j < SFX_RAM_SLOTS; ++j) {
                 if (soundRAMSlots[j].occupied == true) {
                     soundRAMentry swap = soundRAMSlots[i];
                     soundRAMSlots[i] = soundRAMSlots[j];
@@ -1157,15 +1180,16 @@ static void sfxMergeFreeSlots(void) {
             }
         }
     }
-    for (Sint32 i = 0; i < SFX_RAM_SLOT_COUNT - 1; ++i) {
+    for (Sint32 i = 0; i < SFX_RAM_SLOTS - 1; ++i) {
         if (!soundRAMSlots[i].occupied && soundRAMSlots[i].size) {
-            for (Sint32 j = i; j < SFX_RAM_SLOT_COUNT - 1; ++j) {
-                for (Sint32 k = j + 1; k < SFX_RAM_SLOT_COUNT; ++k) {
+            for (Sint32 j = i; j < SFX_RAM_SLOTS - 1; ++j) {
+                for (Sint32 k = j + 1; k < SFX_RAM_SLOTS; ++k) {
                     if (soundRAMSlots[k].start &&
                         (soundRAMSlots[j].start + soundRAMSlots[j].size ==
                              soundRAMSlots[k].start ||
                          soundRAMSlots[k].start + soundRAMSlots[k].size ==
                              soundRAMSlots[j].start)) {
+                        // The start of a block in front is not taken over.
                         soundRAMSlots[j].size += soundRAMSlots[k].size;
                         soundRAMSlots[k].size = 0;
                         soundRAMSlots[k].start = 0;

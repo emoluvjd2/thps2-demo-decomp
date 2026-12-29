@@ -5,6 +5,23 @@
 #include "TYPES.h"
 #include "SPRITE.h"
 
+/** Circular buffer of controller states used by shell input. */
+struct PadBuffer : CClass {
+    /** Class-wide flag for ignoring the second controller's input. */
+    static Sint32 mIgnoreTwo;
+
+    Sint32 entries;
+    Sint32 down;
+    Sint32 buffer[64];
+    Sint32 first;
+    Sint32 last;
+    Sint32 current;
+    Sint32 mWhich_pad;
+
+    /** Start with an empty buffer for one controller, or for both. */
+    PadBuffer(Sint32 which);
+};
+
 /** Text metrics, position, and erase backing for one vertical-menu entry. */
 struct VerticalMenuItem {
     Sprite *erase_sprite;
@@ -63,7 +80,7 @@ struct VerticalMenu : CClass {
     void down();
 };
 
-/** Draw a flat quad of colour (r, g, b) at (x, y), w wide and h high. */
+/** Draw a flat quad of color (r, g, b) at (x, y), w wide and h high. */
 void DrawColoredBox(Sint32 x, Sint32 y, Sint32 w, Sint32 h, Uint8 r,
                     Uint8 g, Uint8 b);
 

@@ -8,21 +8,22 @@
 #include "SPOOL.h"
 #include "SPOOLENV.h"
 #include "PROJECTEDVERTICES.h"
-#include "SMODEL.h"
 #include "PSXREGION.h"
 #include "M3D.h"
 #include "M3DFACE.h"
-#include "SLIGHT.h"
 #include "CBODY.h"
 #include "CVECTOROPS.h"
 #include "M3DASM.h"
 #include "TRIG.h"
 #include "M3DMATHS.h"
-#include "SQUAREDLENGTH.h"
+#include "M3DSUPER.h"
 #include "MIPS.h"
+#include "UTILS.h"
 #include "SCRATCHPAD.h"
 #include <LIMITS.H>
-#include <MEMORY.H>
+#include <STDDEF.H>
+#include <LIBGTE.H>
+#include <LIBGPU.H>
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 
@@ -45,13 +46,10 @@ struct SFaceCache {
     Sint32 ZMax;
 };
 
-/** Pass an item's packed angles to the GTE maths routines as an SVECTOR. */
-static inline SVECTOR *M3dColij_GteAngles(SVector *angles)
-{
-    return (SVECTOR *)angles;
-}
-
-/** Nearest collision found by a line or sphere query. */
+/**
+ * Nearest collision found by a line or sphere query. Nothing uses PolyCentre.
+ * A line hit keeps the address of the face's normal in the first word of Normal.
+ */
 struct SHit {
     Item *pItem;
     Uint32 *pFace;
@@ -63,56 +61,56 @@ struct SHit {
 /** Nearest hit recorded by the most recent line or sphere collision query. */
 SHit NearestHit;
 
-/** A line hit stores the model normal address in the first word of SHit::Normal. */
-static inline const SVECTOR *LoadLineNormal(const CVector &slot)
-{
-    const SVECTOR *normal;
-    memcpy(&normal, &slot.vx, sizeof(normal));
-    return normal;
-}
-
-/** Keep the face's normal by address until the closest line hit is known. */
-static inline void SaveLineNormal(CVector &slot, const SVECTOR *normal)
-{
-    memcpy(&slot.vx, &normal, sizeof(normal));
-}
-
-/** Collision-query state shared by the line and face cache paths. */
+/** Stamp of the last query; an item with the same stamp has been tested. */
 Uint16 Inquiry = USHRT_MAX;
+
+/** Which faces the next query tests. */
 Sint32 CameraCollisionCheck = 0;
 Sint32 BaddyCollisionCheck = 0;
 Sint32 BulletCollisionCheck = 0;
 Sint32 TriggerCollisionCheck = 0;
 Sint32 LineOfSightCheck = 0;
+
+/** Start of a cache without entries, and number of a model when the line has hit none. */
+enum { EmptyCache = -1, NoCollidedModel = -1 };
+
+/**
+ * Next free entry and oldest used entry of the two caches; a start of EmptyCache is an empty
+ * one.
+ */
 Sint32 ItemCacheIndex = 0;
-Sint32 ItemCacheStart = -1;
+Sint32 ItemCacheStart = EmptyCache;
 Sint32 FaceCacheIndex = 0;
-Sint32 FaceCacheStart = -1;
+Sint32 FaceCacheStart = EmptyCache;
+
+/** Hit counts of the bounding-box tests and a debugging switch. Nothing uses them. */
 Sint32 BB_Hit = 0;
 Sint32 BB_Miss = 0;
 Sint32 BB_PolyHit = 0;
 Sint32 BB_PolyMiss = 0;
 Sint32 DebugCol = 0;
 
-/** Face masks and hit state produced by a collision query. */
+/** Face bits the query requires, as zeros, and forbids, as ones. Nothing uses the third mask. */
 Uint32 M3dColij_ZeroMask;
 Uint32 M3dColij_OneMask;
 Uint32 M3dColij_ZeroOneMask;
+
+/** Body hit by the last sphere query. */
 CBody *pBodyHit;
+
+/** Model of the trigger face a line went through, or NoCollidedModel. */
 Sint32 CollidedTriggerModel;
 
-/** Global line-collision query record. */
+/** A line query for the whole game. Nothing uses it. */
 SLineInfo GColInfo;
 
 void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo);
 
 /** Collision transform and the two fixed-size caches. */
 MATRIX Tfm;
-enum { ItemCacheCapacity = 20, FaceCacheCapacity = 500 };
-SColCache ItemCache[ItemCacheCapacity];
-SFaceCache FaceCache[FaceCacheCapacity];
-
-// Functions
+enum { ITEMCACHESIZE = 20, FACECACHESIZE = 500 };
+SColCache ItemCache[ITEMCACHESIZE];
+SFaceCache FaceCache[FACECACHESIZE];
 
 /**
  * Advance the 16-bit collision inquiry counter.  When it wraps to zero it
@@ -121,7 +119,7 @@ SFaceCache FaceCache[FaceCacheCapacity];
  */
 void NextInquiry(void)
 {
-    Inquiry = Inquiry + 1;
+    Inquiry++;
     if (Inquiry == 0)
     {
         Item *pItem = EnviroList;
@@ -131,8 +129,8 @@ void NextInquiry(void)
             pItem->Inquiry = 0;
             pItem = pItem->NextItem;
         }
-        // The scene and gameplay lists share the inquiry and next-link offsets.
-        pItem = (Item *)EnvironmentalObjectList;
+        // A body starts with an item, so both lists are walked the same way.
+        pItem = M3d_GetItem(EnvironmentalObjectList);
         while (pItem)
         {
             pItem->Inquiry = 0;
@@ -141,64 +139,17 @@ void NextInquiry(void)
     }
 }
 
-// World coordinates and Mips_FixMul use 12 fractional bits. The hit
-// fraction has 14, with zero at the start and one at the end.
+/**
+ * World coordinates and Mips_FixMul use 12 fractional bits. The hit
+ * fraction has 14, with zero at the start and one at the end.
+ */
 enum {
-    LineFixedBits = 12,
     // The squared length needs an even shift in the range 0 to 30.
     EvenShiftMask = 0x1e,
     LineFractionBits = 14,
     LineFractionOne = 1 << LineFractionBits,
-    LineBoundsPadding = 4 << LineFixedBits
+    LineBoundsPadding = 4 << FRACBITS
 };
-
-// Line arithmetic keeps the low word, then reads its sign on the PS1.
-// Unsigned operands keep intermediate overflow defined.
-
-/** Add two line quantities with 32-bit wraparound. */
-static inline Sint32 LineSum(Uint32 a, Uint32 b)
-{
-    return a + b;
-}
-
-/** Subtract two coordinates or plane distances with 32-bit wraparound. */
-static inline Sint32 LineDelta(Uint32 end, Uint32 start)
-{
-    return end - start;
-}
-
-/** Subtract the 20.12 coordinates before rounding down to whole units. */
-static inline Sint32 WholeLineDelta(Sint32 end, Sint32 start)
-{
-    return LineDelta(end, start) >> LineFixedBits;
-}
-
-/** Round each endpoint and the item origin separately for the cached face test. */
-static inline Sint32 CachedLineCoordinate(Sint32 point, Sint32 origin)
-{
-    return (point >> LineFixedBits) - (origin >> LineFixedBits);
-}
-
-/** Scale the low word as the PS1 does, including negative components. */
-static inline Sint32 LineShift(Uint32 value, Sint32 bits)
-{
-    return value << bits;
-}
-
-/** Store one axis of the inclusive bounds of a line segment. */
-static inline void LineBounds(const Sint32 &start, const Sint32 &end, Sint32 &minimum, Sint32 &maximum)
-{
-    if (start < end)
-    {
-        minimum = start;
-        maximum = end;
-    }
-    else
-    {
-        minimum = end;
-        maximum = start;
-    }
-}
 
 /**
  * Builds the collision-segment transform, bounds, length, and inquiry stamp.
@@ -209,7 +160,7 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
 {
     Sint16 *pShort;
     SVECTOR L;
-    SVECTOR AbsL;
+    SVECTOR AbsL;    // not used
     Vector *p0;
     Vector *p1;
 
@@ -217,14 +168,14 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
     pInfo->pFace = 0;
     pInfo->Distance = INT_MAX;
     pInfo->tNear = INT_MAX;
-    pInfo->Model = -1;
+    pInfo->Model = NoCollidedModel;
     pInfo->RecordTriggerZoneHits = 0;
     pInfo->DropDown = 0;
 
     // Length uses signed halfword deltas. Bounds below use the full endpoints.
-    L.vx = WholeLineDelta(pInfo->EndCoords.vx, pInfo->StartCoords.vx);
-    L.vy = WholeLineDelta(pInfo->EndCoords.vy, pInfo->StartCoords.vy);
-    L.vz = WholeLineDelta(pInfo->EndCoords.vz, pInfo->StartCoords.vz);
+    L.vx = (pInfo->EndCoords.vx - pInfo->StartCoords.vx) >> FRACBITS;
+    L.vy = (pInfo->EndCoords.vy - pInfo->StartCoords.vy) >> FRACBITS;
+    L.vz = (pInfo->EndCoords.vz - pInfo->StartCoords.vz) >> FRACBITS;
 
     // Normalize squared lengths with an even shift so the root scales exactly.
     Sint32 lzc;
@@ -239,10 +190,7 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
     Sint16 Cos;
     Sint16 Sin;
 
-    // The two signed halfword squares fit separately. Their sum can reach 2^31.
-    const Uint32 xSquared = L.vx * L.vx;
-    const Uint32 zSquared = L.vz * L.vz;
-    s1 = xSquared + zSquared;
+    s1 = L.vx * L.vx + L.vz * L.vz;
 
     if (s1)
     {
@@ -252,11 +200,11 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
         gte_stlzc(&lzc);
         Shift1 = (lzc - 1) >> 1;
 
-        s1Norm = LineShift(s1, (lzc - 1) & EvenShiftMask);
+        s1Norm = s1 << ((lzc - 1) & EvenShiftMask);
         r1Norm = M3dMaths_SquareRoot0(s1Norm);
 
-        Sin = LineShift(L.vx, LineFixedBits + Shift1) / r1Norm;
-        Cos = LineShift(L.vz, LineFixedBits + Shift1) / r1Norm;
+        Sin = (L.vx << (FRACBITS + Shift1)) / r1Norm;
+        Cos = (L.vz << (FRACBITS + Shift1)) / r1Norm;
 
         pShort = &Tfm.m[0][0];
         *pShort++ = Cos;
@@ -269,8 +217,7 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
         *pShort++ = 0;
         *pShort = Cos;
 
-        const Uint32 ySquared = L.vy * L.vy;
-        s2 = s1 + ySquared;
+        s2 = s1 + L.vy * L.vy;
 
         gte_ldlzc(s2);
         gte_nop();
@@ -278,12 +225,12 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
         gte_stlzc(&lzc);
         Shift2 = (lzc - 1) >> 1;
 
-        s2Norm = LineShift(s2, (lzc - 1) & EvenShiftMask);
+        s2Norm = s2 << ((lzc - 1) & EvenShiftMask);
         r2Norm = M3dMaths_SquareRoot0(s2Norm);
         pInfo->Length = r2Norm >> Shift2;
 
-        Sin = LineShift(L.vy, LineFixedBits + Shift2) / r2Norm;
-        Cos = LineShift(r1Norm, LineFixedBits) / LineShift(r2Norm, Shift1 - Shift2);
+        Sin = (L.vy << (FRACBITS + Shift2)) / r2Norm;
+        Cos = (r1Norm << FRACBITS) / (r2Norm << (Shift1 - Shift2));
 
         pInfo->WorldCst.m[0][0] = ONE;
         pInfo->WorldCst.m[0][1] = 0;
@@ -327,9 +274,39 @@ void M3dColij_InitLineInfo(SLineInfo *pInfo)
     p0 = &pInfo->StartCoords;
     p1 = &pInfo->EndCoords;
 
-    LineBounds(p0->vx, p1->vx, pInfo->MinCoords.vx, pInfo->MaxCoords.vx);
-    LineBounds(p0->vy, p1->vy, pInfo->MinCoords.vy, pInfo->MaxCoords.vy);
-    LineBounds(p0->vz, p1->vz, pInfo->MinCoords.vz, pInfo->MaxCoords.vz);
+    // Store the inclusive bounds of the segment.
+    if (p0->vx < p1->vx)
+    {
+        pInfo->MinCoords.vx = p0->vx;
+        pInfo->MaxCoords.vx = p1->vx;
+    }
+    else
+    {
+        pInfo->MinCoords.vx = p1->vx;
+        pInfo->MaxCoords.vx = p0->vx;
+    }
+
+    if (p0->vy < p1->vy)
+    {
+        pInfo->MinCoords.vy = p0->vy;
+        pInfo->MaxCoords.vy = p1->vy;
+    }
+    else
+    {
+        pInfo->MinCoords.vy = p1->vy;
+        pInfo->MaxCoords.vy = p0->vy;
+    }
+
+    if (p0->vz < p1->vz)
+    {
+        pInfo->MinCoords.vz = p0->vz;
+        pInfo->MaxCoords.vz = p1->vz;
+    }
+    else
+    {
+        pInfo->MinCoords.vz = p1->vz;
+        pInfo->MaxCoords.vz = p0->vz;
+    }
 
     NextInquiry();
     pInfo->Inquiry = Inquiry;
@@ -353,15 +330,14 @@ void M3dColij_LineToItem(Item *pItem, SLineInfo *pInfo)
         M3dAsm_LineColijPreprocessItems(
             pItem, 0, pInfo, pInfo->Inquiry);
 
-        do
+        for (; pItem; pItem = pItem->NextItem)
         {
             if (pItem->Inquiry != pInfo->Inquiry)
             {
                 pItem->Inquiry = pInfo->Inquiry;
                 M3dColij_LineToThisItem(pItem, pInfo);
             }
-            pItem = pItem->NextItem;
-        } while (pItem);
+        }
     }
 }
 
@@ -370,62 +346,13 @@ void M3dColij_LineToItem(Item *pItem, SLineInfo *pInfo)
  */
 void M3dColij_FlushCache(void)
 {
-    Sint32 i;
-
     ItemCacheIndex = 0;
-    ItemCacheStart = -1;
+    ItemCacheStart = EmptyCache;
     FaceCacheIndex = 0;
-    FaceCacheStart = -1;
+    FaceCacheStart = EmptyCache;
 
-    for (i = 0; i < ItemCacheCapacity; ++i)
+    for (Sint32 i = 0; i < ITEMCACHESIZE; ++i)
         ItemCache[i].pItem = 0;
-}
-
-/** Return the magnitude of one fixed-point line displacement. */
-static inline Sint32 LineMagnitude(Sint32 value)
-{
-    const Uint32 mask = value >> 31;
-    return (value ^ mask) - mask;
-}
-
-/** Round a 20.12 bound down to a whole unit and add the query margin. */
-static inline Sint32 PaddedBound(Sint32 coordinate, Sint32 margin)
-{
-    const Uint32 wholeUnits = coordinate >> LineFixedBits;
-    return (wholeUnits << LineFixedBits) + margin;
-}
-
-/** Compute the signed plane test with the PSX's 32-bit products and sum. */
-static inline Sint32 PlaneDistance(Uint32 nx, Uint32 ny, Uint32 nz,
-                                   Uint32 x, Uint32 y, Uint32 z)
-{
-    return nx * x + ny * y + nz * z;
-}
-
-/** Return the unsigned displacement before applying its original sign. */
-static inline Uint32 ScaledMagnitude(Sint32 magnitude, Sint32 t)
-{
-    return M3dMaths_MulDiv64(magnitude, t, LineFractionOne);
-}
-
-/** Wrap the cross product to a signed word before the 64-bit dot product. */
-static inline Sint32 CrossComponent(Uint32 ax, Uint32 ay, Uint32 bx, Uint32 by)
-{
-    return ax * by - ay * bx;
-}
-
-/** A point on an edge counts as inside the triangle. */
-static inline bool InsideTriangle(long long side0, long long side1, long long side2)
-{
-    if (side0 < 0 || side1 < 0)
-        return false;
-    return side2 >= 0;
-}
-
-/** A non-solid face still participates in line queries if it is a trigger. */
-static inline bool SkipLineFace(Uint32 flags)
-{
-    return (flags & M3dFace_NonSolid) && !(flags & M3dFace_Trigger);
 }
 
 /**
@@ -442,8 +369,7 @@ static inline bool SkipLineFace(Uint32 flags)
  */
 void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pColCache)
 {
-    // The cached test retains the original local used by LineToThisItem.
-    VECTOR PosnRelStart;
+    VECTOR PosnRelStart;    // not used
     SModel *pModel;
 
     Sint32 XMin = pInfo->MinCoords.vx;
@@ -462,12 +388,12 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
     Sint32 tNear;
     Sint32 CollidedTriggerModel;
 
-    XMin = PaddedBound(XMin, -LineBoundsPadding);
-    YMin = PaddedBound(YMin, -LineBoundsPadding);
-    ZMin = PaddedBound(ZMin, -LineBoundsPadding);
-    XMax = PaddedBound(XMax, LineBoundsPadding);
-    YMax = PaddedBound(YMax, LineBoundsPadding);
-    ZMax = PaddedBound(ZMax, LineBoundsPadding);
+    XMin = ((XMin >> FRACBITS) << FRACBITS) - LineBoundsPadding;
+    YMin = ((YMin >> FRACBITS) << FRACBITS) - LineBoundsPadding;
+    ZMin = ((ZMin >> FRACBITS) << FRACBITS) - LineBoundsPadding;
+    XMax = ((XMax >> FRACBITS) << FRACBITS) + LineBoundsPadding;
+    YMax = ((YMax >> FRACBITS) << FRACBITS) + LineBoundsPadding;
+    ZMax = ((ZMax >> FRACBITS) << FRACBITS) + LineBoundsPadding;
 
     pFaceCache = &FaceCache[pColCache->FirstFace];
     Faces = pColCache->Faces;
@@ -480,12 +406,12 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
     Normals = pModel->Vertices + pModel->NumVertices;
     pFace = M3dFace_First(Normals, NumNormals);
     tNear = pInfo->tNear;
-    CollidedTriggerModel = -1;
+    CollidedTriggerModel = NoCollidedModel;
 
     for (Sint32 i = 0; i < Faces;
          ++i,
          ++pFaceCache,
-         pFace += M3dFace_Words(*pFace))
+         pFace += FACELEN(*pFace))
     {
         // Contact at either end of a padded interval counts as overlap.
         if (pFaceCache->YMin <= YMax && pFaceCache->YMax >= YMin &&
@@ -493,36 +419,37 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
             pFaceCache->ZMin <= ZMax && pFaceCache->ZMax >= ZMin)
         {
             // Reject any forbidden bit or any missing required bit.
-            const Uint32 &normalAndFlags = pFace[M3dFace_NormalAndFlagsWord];
-            if ((normalAndFlags & M3dColij_OneMask) ||
-                ~(normalAndFlags | M3dColij_ZeroMask) != 0)
+            if ((pFace[CFACE_NORMAL] & M3dColij_OneMask) ||
+                ~(pFace[CFACE_NORMAL] | M3dColij_ZeroMask))
                 continue;
-            if (SkipLineFace(M3dFace_SurfaceFlags(pFace)))
+            // Nothing is left of the two bits when the face is non-solid and is
+            // not a trigger. Such a face does not stop the line.
+            if (((M3dFace_SurfaceFlags(pFace) & (FU_NONCOLLIDABLE | FU_TRIGGERZONE)) ^
+                 FU_NONCOLLIDABLE) == 0)
                 continue;
 
-            const M3dFaceHeader &header = M3dFace_Header(pFace);
-            const Uint16 FaceFlags = header.flags;
+            const SFace &header = M3dFace_Header(pFace);
+            const Uint16 FaceFlags = header.Flags;
             const Uint8 *pVertexIndex = header.vertexIndices;
-            const Sint32 normalIndex = M3dFace_NormalIndex(header);
-            Sint32 Nx = Normals[normalIndex].vx;
-            Sint32 Ny = Normals[normalIndex].vy;
-            Sint32 Nz = Normals[normalIndex].vz;
+            Sint32 Nx = Normals[M3dFace_NormalIndex(header)].vx;
+            Sint32 Ny = Normals[M3dFace_NormalIndex(header)].vy;
+            Sint32 Nz = Normals[M3dFace_NormalIndex(header)].vz;
 
             Sint32 x0 = pVerts[pVertexIndex[0]].vx;
             Sint32 y0 = pVerts[pVertexIndex[0]].vy;
             Sint32 z0 = pVerts[pVertexIndex[0]].vz;
 
             // Subtract the whole-unit item position from both endpoints.
-            Sint32 L0x = CachedLineCoordinate(pInfo->StartCoords.vx, pItem->Position.vx);
-            Sint32 L0y = CachedLineCoordinate(pInfo->StartCoords.vy, pItem->Position.vy);
-            Sint32 L0z = CachedLineCoordinate(pInfo->StartCoords.vz, pItem->Position.vz);
-            Sint32 L1x = CachedLineCoordinate(pInfo->EndCoords.vx, pItem->Position.vx);
-            Sint32 L1y = CachedLineCoordinate(pInfo->EndCoords.vy, pItem->Position.vy);
-            Sint32 L1z = CachedLineCoordinate(pInfo->EndCoords.vz, pItem->Position.vz);
+            Sint32 L0x = (pInfo->StartCoords.vx >> FRACBITS) - (pItem->Position.vx >> FRACBITS);
+            Sint32 L0y = (pInfo->StartCoords.vy >> FRACBITS) - (pItem->Position.vy >> FRACBITS);
+            Sint32 L0z = (pInfo->StartCoords.vz >> FRACBITS) - (pItem->Position.vz >> FRACBITS);
+            Sint32 L1x = (pInfo->EndCoords.vx >> FRACBITS) - (pItem->Position.vx >> FRACBITS);
+            Sint32 L1y = (pInfo->EndCoords.vy >> FRACBITS) - (pItem->Position.vy >> FRACBITS);
+            Sint32 L1z = (pInfo->EndCoords.vz >> FRACBITS) - (pItem->Position.vz >> FRACBITS);
 
             Sint32 LineLen = pInfo->Length;
-            Sint32 s0 = PlaneDistance(Nx, Ny, Nz, L0x - x0, L0y - y0, L0z - z0);
-            Sint32 s1 = PlaneDistance(Nx, Ny, Nz, L1x - x0, L1y - y0, L1z - z0);
+            Sint32 s0 = Nx * (L0x - x0) + Ny * (L0y - y0) + Nz * (L0z - z0);
+            Sint32 s1 = Nx * (L1x - x0) + Ny * (L1y - y0) + Nz * (L1z - z0);
 
             // Accept a front-to-back crossing, including either endpoint. A line
             // that lies in the plane has no single crossing point.
@@ -548,14 +475,13 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
 
             // Only quads have a fourth point to read. Triangles still translate
             // x3, y3 and z3 below but never use the result.
-            if (!(FaceFlags & M3dFace_Triangle))
+            if (!(FaceFlags & FACEFLAGS_TRIANGLE))
             {
                 x3 = pVerts[pVertexIndex[3]].vx;
                 y3 = pVerts[pVertexIndex[3]].vy;
                 z3 = pVerts[pVertexIndex[3]].vz;
             }
 
-            contained = 0;
             Dx = L1x - L0x;
             Dy = L1y - L0y;
             Dz = L1z - L0z;
@@ -575,44 +501,46 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
             V3x = x3 - L0x;
             V3y = y3 - L0y;
             V3z = z3 - L0z;
+            contained = 0;
 
             // Each signed edge test is D dot (Va cross Vb). Zero includes the edge.
             // Wind triangles 2 -> 0 -> 1 -> 2 and quads 2 -> 0 -> 1 -> 3 -> 2.
-            if (FaceFlags & M3dFace_Triangle)
+            if (FaceFlags & FACEFLAGS_TRIANGLE)
             {
                 S0 =
-                    Dx * CrossComponent(V2y, V2z, V0y, V0z) +
-                    Dy * CrossComponent(V2z, V2x, V0z, V0x) +
-                    Dz * CrossComponent(V2x, V2y, V0x, V0y);
+                    Dx * (V2y * V0z - V2z * V0y) +
+                    Dy * (V2z * V0x - V2x * V0z) +
+                    Dz * (V2x * V0y - V2y * V0x);
                 S1 =
-                    Dx * CrossComponent(V0y, V0z, V1y, V1z) +
-                    Dy * CrossComponent(V0z, V0x, V1z, V1x) +
-                    Dz * CrossComponent(V0x, V0y, V1x, V1y);
+                    Dx * (V0y * V1z - V0z * V1y) +
+                    Dy * (V0z * V1x - V0x * V1z) +
+                    Dz * (V0x * V1y - V0y * V1x);
                 S2 =
-                    Dx * CrossComponent(V1y, V1z, V2y, V2z) +
-                    Dy * CrossComponent(V1z, V1x, V2z, V2x) +
-                    Dz * CrossComponent(V1x, V1y, V2x, V2y);
+                    Dx * (V1y * V2z - V1z * V2y) +
+                    Dy * (V1z * V2x - V1x * V2z) +
+                    Dz * (V1x * V2y - V1y * V2x);
 
-                contained = InsideTriangle(S0, S1, S2);
+                if (S0 >= 0 && S1 >= 0 && S2 >= 0)
+                    contained = 1;
             }
             else
             {
                 S0 =
-                    Dx * CrossComponent(V2y, V2z, V0y, V0z) +
-                    Dy * CrossComponent(V2z, V2x, V0z, V0x) +
-                    Dz * CrossComponent(V2x, V2y, V0x, V0y);
+                    Dx * (V2y * V0z - V2z * V0y) +
+                    Dy * (V2z * V0x - V2x * V0z) +
+                    Dz * (V2x * V0y - V2y * V0x);
                 S1 =
-                    Dx * CrossComponent(V0y, V0z, V1y, V1z) +
-                    Dy * CrossComponent(V0z, V0x, V1z, V1x) +
-                    Dz * CrossComponent(V0x, V0y, V1x, V1y);
+                    Dx * (V0y * V1z - V0z * V1y) +
+                    Dy * (V0z * V1x - V0x * V1z) +
+                    Dz * (V0x * V1y - V0y * V1x);
                 S2 =
-                    Dx * CrossComponent(V1y, V1z, V3y, V3z) +
-                    Dy * CrossComponent(V1z, V1x, V3z, V3x) +
-                    Dz * CrossComponent(V1x, V1y, V3x, V3y);
+                    Dx * (V1y * V3z - V1z * V3y) +
+                    Dy * (V1z * V3x - V1x * V3z) +
+                    Dz * (V1x * V3y - V1y * V3x);
                 S3 =
-                    Dx * CrossComponent(V3y, V3z, V2y, V2z) +
-                    Dy * CrossComponent(V3z, V3x, V2z, V2x) +
-                    Dz * CrossComponent(V3x, V3y, V2x, V2y);
+                    Dx * (V3y * V2z - V3z * V2y) +
+                    Dy * (V3z * V2x - V3x * V2z) +
+                    Dz * (V3x * V2y - V3y * V2x);
 
                 if (S0 >= 0 && S1 >= 0 && S2 >= 0 && S3 >= 0)
                     contained = 1;
@@ -625,7 +553,7 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
                 pInfo->Model = pItem->Model;
 
                 // Triggers leave the nearest solid hit unchanged.
-                if (header.surfaceFlags & M3dFace_Trigger)
+                if (header.surfaceFlags & FU_TRIGGERZONE)
                 {
                     if (pInfo->RecordTriggerZoneHits)
                         CollidedTriggerModel = pItem->Model;
@@ -633,41 +561,34 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
                 }
 
                 Sint32 Qx, Qy, Qz;
-                // The distance across the plane can exceed INT_MAX. The PSX
-                // divider can lose a carry and return zero even when s0 is positive.
-                Sint32 t = M3dMaths_MulDiv64(s0, LineFractionOne, LineDelta(s0, s1));
+                // How far along the line the plane is crossed.
+                Sint32 t = M3dMaths_MulDiv64(s0, LineFractionOne, s0 - s1);
 
                 if (t >= tNear)
                     continue;
 
-                // Keep endpoint differences and hit coordinates in 32-bit words.
-                Sint32 xd = LineDelta(pInfo->EndCoords.vx, pInfo->StartCoords.vx);
-                Sint32 yd = LineDelta(pInfo->EndCoords.vy, pInfo->StartCoords.vy);
-                Sint32 zd = LineDelta(pInfo->EndCoords.vz, pInfo->StartCoords.vz);
+                // Take the same fraction of the line along each axis. Only
+                // positive numbers can be scaled, so put the signs aside.
+                Sint32 xd = pInfo->EndCoords.vx - pInfo->StartCoords.vx;
+                Sint32 yd = pInfo->EndCoords.vy - pInfo->StartCoords.vy;
+                Sint32 zd = pInfo->EndCoords.vz - pInfo->StartCoords.vz;
 
                 Sint32 sxd = xd < 0 ? -1 : 1;
-                xd = LineMagnitude(xd);
+                xd = Abs(xd);
 
                 Sint32 syd = yd < 0 ? -1 : 1;
-                yd = LineMagnitude(yd);
+                yd = Abs(yd);
 
                 Sint32 szd = zd < 0 ? -1 : 1;
-                zd = LineMagnitude(zd);
+                zd = Abs(zd);
 
-                // Restore each sign after scaling. Unsigned multiplication retains
-                // the low word even when the signed magnitude cannot be negated.
-                Sint32 xd1 = sxd * ScaledMagnitude(xd, t);
-                Sint32 yd1 = syd * ScaledMagnitude(yd, t);
-                Sint32 zd1 = szd * ScaledMagnitude(zd, t);
+                Sint32 xd1 = sxd * M3dMaths_MulDiv64(xd, t, LineFractionOne);
+                Sint32 yd1 = syd * M3dMaths_MulDiv64(yd, t, LineFractionOne);
+                Sint32 zd1 = szd * M3dMaths_MulDiv64(zd, t, LineFractionOne);
 
-                // Advance the starting point by the three signed displacements.
-                Qx = pInfo->StartCoords.vx;
-                Qy = pInfo->StartCoords.vy;
-                Qz = pInfo->StartCoords.vz;
-
-                Qx = LineSum(Qx, xd1);
-                Qy = LineSum(Qy, yd1);
-                Qz = LineSum(Qz, zd1);
+                Qx = pInfo->StartCoords.vx + xd1;
+                Qy = pInfo->StartCoords.vy + yd1;
+                Qz = pInfo->StartCoords.vz + zd1;
 
                 tNear = t;
                 pInfo->tNear = t;
@@ -679,16 +600,17 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
                 pInfo->Model = pItem->Model;
                 // Mips_FixMul removes 12 of the fraction bits.
                 pInfo->Distance =
-                    Mips_FixMul(LineLen, t) >> (LineFractionBits - LineFixedBits);
+                    Mips_FixMul(LineLen, t) >> (LineFractionBits - FRACBITS);
 
-                SaveLineNormal(NearestHit.Normal,
-                               &Normals[M3dFace_NormalIndex(header)]);
+                // Only the address of the normal is kept until the query is done.
+                // The loader has shifted its index left by three.
+                *(SVECTOR **)&NearestHit.Normal = &Normals[M3dFace_NormalIndex(header)];
                 NearestHit.pFace = pFace;
             }
         }
     }
 
-    if (CollidedTriggerModel != -1)
+    if (CollidedTriggerModel != NoCollidedModel)
     {
         Sint32 i = Spool_GetEnvIndex(pItem->Region);
         OtherEnvIndex = i ^ 1;
@@ -706,19 +628,17 @@ void M3dColij_LineToThisItemCached(Item *pItem, SLineInfo *pInfo, SColCache *pCo
  */
 bool FitFacesAtCacheEnd(Sint32 faces)
 {
-    if (ItemCacheIndex >= ItemCacheCapacity)
+    if (ItemCacheIndex >= ITEMCACHESIZE)
         ItemCacheIndex = 0;
 
     if (ItemCacheIndex == ItemCacheStart)
         return false;
 
-    if (FaceCacheStart < FaceCacheIndex && FaceCacheIndex + faces > FaceCacheCapacity)
+    if (FaceCacheStart < FaceCacheIndex && FaceCacheIndex + faces > FACECACHESIZE)
         FaceCacheIndex = 0;
 
-    const Sint32 nextFace = FaceCacheIndex;
-
     // The next span may end at the oldest live face but cannot overlap it.
-    if (FaceCacheStart >= nextFace && FaceCacheStart < nextFace + faces)
+    if (FaceCacheIndex <= FaceCacheStart && FaceCacheIndex + faces > FaceCacheStart)
         return false;
 
     return true;
@@ -731,14 +651,14 @@ void RemoveFacesFromCache(void)
 {
     ItemCache[ItemCacheStart].pItem = 0;
     ItemCacheStart++;
-    if (ItemCacheStart >= ItemCacheCapacity)
+    if (ItemCacheStart >= ITEMCACHESIZE)
         ItemCacheStart = 0;
 
     if (ItemCacheStart == ItemCacheIndex)
     {
-        ItemCacheStart = -1;
+        ItemCacheStart = EmptyCache;
         ItemCacheIndex = 0;
-        FaceCacheStart = -1;
+        FaceCacheStart = EmptyCache;
         FaceCacheIndex = 0;
         return;
     }
@@ -773,13 +693,13 @@ void M3dColij_LineToItemZoned(Item **ppItem, SLineInfo *pInfo)
 
             (*ppItem)->Inquiry = pInfo->Inquiry;
             pItem = *ppItem;
-            for (i = 0; i < ItemCacheCapacity; ++i)
+            for (i = 0; i < ITEMCACHESIZE; ++i)
             {
                 if (ItemCache[i].pItem == pItem)
                     break;
             }
 
-            if (i != ItemCacheCapacity)
+            if (i != ITEMCACHESIZE)
             {
                 M3dColij_LineToThisItemCached(
                     pItem, pInfo, &ItemCache[i]);
@@ -809,110 +729,106 @@ void M3dColij_LineToItemZoned(Item **ppItem, SLineInfo *pInfo)
                 ItemCache[ItemCacheIndex].Faces = Faces;
                 ItemCache[ItemCacheIndex].FirstFace = FaceCacheIndex;
 
-                if (ItemCacheStart == -1)
+                if (ItemCacheStart == EmptyCache)
                     ItemCacheStart = ItemCacheIndex;
-                if (FaceCacheStart == -1)
+                if (FaceCacheStart == EmptyCache)
                     FaceCacheStart = FaceCacheIndex;
 
+                pFaceCache = &FaceCache[FaceCacheIndex];
+                FaceCacheIndex += Faces;
+
+                ItemX = pItem->Position.vx;
+                ItemY = pItem->Position.vy;
+                ItemZ = pItem->Position.vz;
+
+                NumFaces = pModel->NumFaces;
+                pVertices = pModel->Vertices;
+                Normals = pModel->Vertices + pModel->NumVertices;
+                NumNormals = pModel->NumNormals;
+                pFaceX = M3dFace_First(Normals, NumNormals);
+
+                for (Sint32 i = 0; i < NumFaces; i++)
                 {
-                    Sint32 i;
+                    const SFace &header = M3dFace_Header(pFaceX);
+                    const Uint8 *pVertexIndex = header.vertexIndices;
+                    pFaceCache->Flags = header.Flags;
 
-                    pFaceCache = &FaceCache[FaceCacheIndex];
-                    FaceCacheIndex += Faces;
+                    Sint32 z0 = pVertices[pVertexIndex[0]].vz;
+                    Sint32 xmin = pVertices[pVertexIndex[0]].vx;
+                    Sint32 ymin = pVertices[pVertexIndex[0]].vy;
+                    Sint32 zmin = z0;
+                    Sint32 xmax = xmin;
+                    Sint32 ymax = ymin;
+                    Sint32 zmax = zmin;
 
-                    ItemX = pItem->Position.vx;
-                    ItemY = pItem->Position.vy;
-                    ItemZ = pItem->Position.vz;
+                    Sint32 x1 = pVertices[pVertexIndex[1]].vx;
+                    Sint32 y1 = pVertices[pVertexIndex[1]].vy;
+                    Sint32 z1 = pVertices[pVertexIndex[1]].vz;
 
-                    NumFaces = pModel->NumFaces;
-                    pVertices = pModel->Vertices;
-                    Normals = pModel->Vertices + pModel->NumVertices;
-                    NumNormals = pModel->NumNormals;
-                    pFaceX = M3dFace_First(Normals, NumNormals);
+                    Sint32 x2 = pVertices[pVertexIndex[2]].vx;
+                    Sint32 y2 = pVertices[pVertexIndex[2]].vy;
+                    Sint32 z2 = pVertices[pVertexIndex[2]].vz;
 
-                    for (i = 0; i < NumFaces; ++i)
+                    if (x1 > xmax) xmax = x1;
+                    if (x2 > xmax) xmax = x2;
+                    if (y1 > ymax) ymax = y1;
+                    if (y2 > ymax) ymax = y2;
+                    if (z1 > zmax) zmax = z1;
+                    if (z2 > zmax) zmax = z2;
+
+                    if (x1 < xmin) xmin = x1;
+                    if (x2 < xmin) xmin = x2;
+                    if (y1 < ymin) ymin = y1;
+                    if (y2 < ymin) ymin = y2;
+                    if (z1 < zmin) zmin = z1;
+                    if (z2 < zmin) zmin = z2;
+
+                    // The loader repeats index 2 in slot 3 on triangles.
+                    // Only a quad can extend the bounds with this vertex.
+                    Sint32 x3 = pVertices[pVertexIndex[3]].vx;
+                    Sint32 y3 = pVertices[pVertexIndex[3]].vy;
+                    Sint32 z3 = pVertices[pVertexIndex[3]].vz;
+
+                    if (!(header.Flags & FACEFLAGS_TRIANGLE))
                     {
-                        const M3dFaceHeader &header = M3dFace_Header(pFaceX);
-                        const Uint8 *pVertexIndex = header.vertexIndices;
-                        pFaceCache->Flags = header.flags;
-
-                        Sint32 z0 = pVertices[pVertexIndex[0]].vz;
-                        Sint32 xmin = pVertices[pVertexIndex[0]].vx;
-                        Sint32 ymin = pVertices[pVertexIndex[0]].vy;
-                        Sint32 zmin = z0;
-                        Sint32 xmax = xmin;
-                        Sint32 ymax = ymin;
-                        Sint32 zmax = zmin;
-
-                        Sint32 x1 = pVertices[pVertexIndex[1]].vx;
-                        Sint32 y1 = pVertices[pVertexIndex[1]].vy;
-                        Sint32 z1 = pVertices[pVertexIndex[1]].vz;
-
-                        Sint32 x2 = pVertices[pVertexIndex[2]].vx;
-                        Sint32 y2 = pVertices[pVertexIndex[2]].vy;
-                        Sint32 z2 = pVertices[pVertexIndex[2]].vz;
-
-                        if (x1 > xmax) xmax = x1;
-                        if (x2 > xmax) xmax = x2;
-                        if (y1 > ymax) ymax = y1;
-                        if (y2 > ymax) ymax = y2;
-                        if (z1 > zmax) zmax = z1;
-                        if (z2 > zmax) zmax = z2;
-
-                        if (x1 < xmin) xmin = x1;
-                        if (x2 < xmin) xmin = x2;
-                        if (y1 < ymin) ymin = y1;
-                        if (y2 < ymin) ymin = y2;
-                        if (z1 < zmin) zmin = z1;
-                        if (z2 < zmin) zmin = z2;
-
-                        // The loader repeats index 2 in slot 3 on triangles.
-                        // Only a quad can extend the bounds with this vertex.
-                        Sint32 x3 = pVertices[pVertexIndex[3]].vx;
-                        Sint32 y3 = pVertices[pVertexIndex[3]].vy;
-                        Sint32 z3 = pVertices[pVertexIndex[3]].vz;
-
-                        if (!(header.flags & M3dFace_Triangle))
-                        {
-                            if (x3 > xmax) xmax = x3;
-                            if (y3 > ymax) ymax = y3;
-                            if (z3 > zmax) zmax = z3;
-                            if (x3 < xmin) xmin = x3;
-                            if (y3 < ymin) ymin = y3;
-                            if (z3 < zmin) zmin = z3;
-                        }
-
-                        xmin *= ONE;
-                        ymin *= ONE;
-                        zmin *= ONE;
-                        xmax *= ONE;
-                        ymax *= ONE;
-                        zmax *= ONE;
-
-                        xmin = LineSum(xmin, ItemX);
-                        ymin = LineSum(ymin, ItemY);
-                        zmin = LineSum(zmin, ItemZ);
-                        xmax = LineSum(xmax, ItemX);
-                        ymax = LineSum(ymax, ItemY);
-                        zmax = LineSum(zmax, ItemZ);
-
-                        pFaceCache->XMin = xmin;
-                        pFaceCache->YMin = ymin;
-                        pFaceCache->ZMin = zmin;
-                        pFaceCache->XMax = xmax;
-                        pFaceCache->YMax = ymax;
-                        pFaceCache->ZMax = zmax;
-
-                        ++pFaceCache;
-                        pFaceX += M3dFace_Words(*pFaceX);
+                        if (x3 > xmax) xmax = x3;
+                        if (y3 > ymax) ymax = y3;
+                        if (z3 > zmax) zmax = z3;
+                        if (x3 < xmin) xmin = x3;
+                        if (y3 < ymin) ymin = y3;
+                        if (z3 < zmin) zmin = z3;
                     }
+
+                    xmin *= ONE;
+                    ymin *= ONE;
+                    zmin *= ONE;
+                    xmax *= ONE;
+                    ymax *= ONE;
+                    zmax *= ONE;
+
+                    xmin += ItemX;
+                    ymin += ItemY;
+                    zmin += ItemZ;
+                    xmax += ItemX;
+                    ymax += ItemY;
+                    zmax += ItemZ;
+
+                    pFaceCache->XMin = xmin;
+                    pFaceCache->YMin = ymin;
+                    pFaceCache->ZMin = zmin;
+                    pFaceCache->XMax = xmax;
+                    pFaceCache->YMax = ymax;
+                    pFaceCache->ZMax = zmax;
+
+                    ++pFaceCache;
+                    pFaceX += FACELEN(*pFaceX);
                 }
 
                 M3dColij_LineToThisItemCached(
                     pItem, pInfo, &ItemCache[ItemCacheIndex]);
 
                 ++ItemCacheIndex;
-                if (ItemCacheIndex == ItemCacheCapacity)
+                if (ItemCacheIndex == ITEMCACHESIZE)
                     ItemCacheIndex = 0;
             }
         }
@@ -932,9 +848,9 @@ Sint32 M3dColij_GetLineInfo(SLineInfo *pInfo)
     if (pInfo->pItem)
     {
         M3dMaths_RotMatrixYXZ(
-            M3dColij_GteAngles(&pInfo->pItem->Angles), &Tfm);
+            M3dMaths_GteAngles(pInfo->pItem->Angles), &Tfm);
         gte_SetRotMatrix(&Tfm);
-        gte_ldv0(LoadLineNormal(NearestHit.Normal));
+        gte_ldv0(*(SVECTOR **)&NearestHit.Normal);
         gte_rtv0();
         gte_stsv(&pInfo->Normal);
         return 1;
@@ -951,6 +867,9 @@ Sint32 M3dColij_GetLineInfo(SLineInfo *pInfo)
  */
 void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo)
 {
+    // The bits for all sides of the line: before its start, past its end, and
+    // either way beside it in two directions. The line misses a model whose
+    // vertices all have one of them.
     enum { LineClipMask = 0x060f };
     VECTOR PosnRelStart;
     Uint16 And;
@@ -970,36 +889,36 @@ void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo)
     if (pItem->Angles.vx == 0 &&
         pItem->Angles.vy == 0 &&
         pItem->Angles.vz == 0 &&
-        !(pItem->Flags & M3dItem_Scaled))
+        !(pItem->Flags & ITEMFLAGS_SCALED))
     {
         PosnRelStart.vx =
-            WholeLineDelta(pItem->Position.vx, pInfo->StartCoords.vx);
+            (pItem->Position.vx - pInfo->StartCoords.vx) >> FRACBITS;
         PosnRelStart.vy =
-            WholeLineDelta(pItem->Position.vy, pInfo->StartCoords.vy);
+            (pItem->Position.vy - pInfo->StartCoords.vy) >> FRACBITS;
         PosnRelStart.vz =
-            WholeLineDelta(pItem->Position.vz, pInfo->StartCoords.vz);
+            (pItem->Position.vz - pInfo->StartCoords.vz) >> FRACBITS;
 
-        gte_ZeroTransVector();
+        m3d_ZeroTransVector();
     }
     else
     {
         if (pInfo->DropDown)
         {
             Tfm.t[0] =
-                WholeLineDelta(pItem->Position.vx, pInfo->StartCoords.vx);
+                (pItem->Position.vx - pInfo->StartCoords.vx) >> FRACBITS;
             Tfm.t[1] =
-                WholeLineDelta(pInfo->StartCoords.vz, pItem->Position.vz);
+                (pInfo->StartCoords.vz - pItem->Position.vz) >> FRACBITS;
             Tfm.t[2] =
-                WholeLineDelta(pItem->Position.vy, pInfo->StartCoords.vy);
+                (pItem->Position.vy - pInfo->StartCoords.vy) >> FRACBITS;
         }
         else
         {
             Tfm.t[0] =
-                WholeLineDelta(pItem->Position.vx, pInfo->StartCoords.vx);
+                (pItem->Position.vx - pInfo->StartCoords.vx) >> FRACBITS;
             Tfm.t[1] =
-                WholeLineDelta(pItem->Position.vy, pInfo->StartCoords.vy);
+                (pItem->Position.vy - pInfo->StartCoords.vy) >> FRACBITS;
             Tfm.t[2] =
-                WholeLineDelta(pItem->Position.vz, pInfo->StartCoords.vz);
+                (pItem->Position.vz - pInfo->StartCoords.vz) >> FRACBITS;
 
             gte_ldlv0(&Tfm.t[0]);
             gte_lcv0();
@@ -1015,8 +934,8 @@ void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo)
         if (pItem->Angles.vx || pItem->Angles.vy || pItem->Angles.vz)
         {
             M3dMaths_RotMatrixYXZ(
-                M3dColij_GteAngles(&pItem->Angles), &Tfm);
-            if (pItem->Flags & M3dItem_Scaled)
+                M3dMaths_GteAngles(pItem->Angles), &Tfm);
+            if (pItem->Flags & ITEMFLAGS_SCALED)
                 M3dMaths_ScaleMatrix(pItem, &Tfm);
             M3dMaths_MulLcmMatrix(&Tfm, &Tfm);
             gte_SetColorMatrix(&Tfm);
@@ -1036,11 +955,11 @@ void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo)
     if (And & LineClipMask)
         return;
 
-    CollidedTriggerModel = -1;
+    CollidedTriggerModel = NoCollidedModel;
     M3dAsm_LineColijProcessFaces(
         pModel, pVertices, pInfo, pItem);
 
-    if (CollidedTriggerModel != -1)
+    if (CollidedTriggerModel != NoCollidedModel)
     {
         Sint32 i = Spool_GetEnvIndex(pItem->Region);
         OtherEnvIndex = i ^ 1;
@@ -1055,7 +974,8 @@ void M3dColij_LineToThisItem(Item *pItem, SLineInfo *pInfo)
  *
  * @param OldPos Segment start in 20.12 world coordinates.
  * @param NewPos Segment end in 20.12 world coordinates.
- * @param ColijPos Receives the closest collision point.
+ * @param ColijPos Receives the point of the line nearest to the center of the body
+ *                 that is hit; left as it is when none is.
  * @param pBody First body in the linked collision list.
  * @param pIgnore Body excluded from the query, if any.
  * @param ScaleFactor Fixed-point scale applied to each body's minor radius.
@@ -1078,25 +998,20 @@ CBody *M3dColij_LineToSphere(const CVector &OldPos, const CVector &NewPos, CVect
     NearestHit.Dist = INT_MAX;
     pBodyHit = 0;
 
-    DirectionVec = (NewPos - OldPos) >> LineFixedBits;
+    DirectionVec = (NewPos - OldPos) >> FRACBITS;
     gte_ldlvl(&DirectionVec);
     gte_sqr0();
     gte_stlvnl(&SquareVec);
     Length = M3dMaths_SquareRoot0(
-        SumSquaredComponents(SquareVec.vx, SquareVec.vy, SquareVec.vz));
+        SquareVec.vx + SquareVec.vy + SquareVec.vz);
 
     if (Length == 0)
         return 0;
 
-    DirectionVec = (DirectionVec << LineFixedBits) / Length;
+    DirectionVec = (DirectionVec << FRACBITS) / Length;
     gte_ldopv1(&DirectionVec);
 
-    Sint32 _x = DirectionVec.vx;
-    Sint32 _y = DirectionVec.vy;
-    Sint32 _z = DirectionVec.vz;
-    DirVecShort.vx = _x;
-    DirVecShort.vy = _y;
-    DirVecShort.vz = _z;
+    COPYVEC(DirVecShort, DirectionVec);
     gte_ldsvllrow0(&DirVecShort);
 
     if (OldPos.vx < NewPos.vx)
@@ -1134,7 +1049,7 @@ CBody *M3dColij_LineToSphere(const CVector &OldPos, const CVector &NewPos, CVect
 
     for (; pBody; pBody = (CBody *)pBody->mNextItem)
     {
-        if (!(pBody->mCBodyFlags & CBody::MarkedDead) && pBody != pIgnore)
+        if (!(pBody->mCBodyFlags & CBody::CBODY_ZOMBIE) && pBody != pIgnore)
         {
             Radius = pBody->mRMinor * ScaleFactor;
 
@@ -1146,18 +1061,18 @@ CBody *M3dColij_LineToSphere(const CVector &OldPos, const CVector &NewPos, CVect
                 pBody->mPos.vz - Radius <= MaxCoords.vz)
             {
                 OldToCentre.vx =
-                    (pBody->mPos.vx - OldPos.vx) >> LineFixedBits;
+                    (pBody->mPos.vx - OldPos.vx) >> FRACBITS;
                 OldToCentre.vy =
-                    (pBody->mPos.vy - OldPos.vy) >> LineFixedBits;
+                    (pBody->mPos.vy - OldPos.vy) >> FRACBITS;
                 OldToCentre.vz =
-                    (pBody->mPos.vz - OldPos.vz) >> LineFixedBits;
+                    (pBody->mPos.vz - OldPos.vz) >> FRACBITS;
 
                 gte_ldopv2(&OldToCentre);
                 gte_op12();
                 gte_sqr0();
                 gte_stlvnl(&SquareVec);
 
-                RadiusSquared = (Radius >> LineFixedBits) * (Radius >> LineFixedBits);
+                RadiusSquared = (Radius >> FRACBITS) * (Radius >> FRACBITS);
                 if (SquareVec.vx + SquareVec.vy + SquareVec.vz <
                     RadiusSquared)
                 {
@@ -1180,11 +1095,11 @@ CBody *M3dColij_LineToSphere(const CVector &OldPos, const CVector &NewPos, CVect
                         else if (Length < DotProd)
                         {
                             NewToCentre.vx =
-                                (pBody->mPos.vx - NewPos.vx) >> LineFixedBits;
+                                (pBody->mPos.vx - NewPos.vx) >> FRACBITS;
                             NewToCentre.vy =
-                                (pBody->mPos.vy - NewPos.vy) >> LineFixedBits;
+                                (pBody->mPos.vy - NewPos.vy) >> FRACBITS;
                             NewToCentre.vz =
-                                (pBody->mPos.vz - NewPos.vz) >> LineFixedBits;
+                                (pBody->mPos.vz - NewPos.vz) >> FRACBITS;
 
                             gte_ldlvl(&NewToCentre);
                             gte_sqr0();
@@ -1209,7 +1124,7 @@ CBody *M3dColij_LineToSphere(const CVector &OldPos, const CVector &NewPos, CVect
         gte_lddp(NearestHit.Dist);
         gte_gpf12();
         gte_stlvnl(&ColijPos);
-        ColijPos <<= LineFixedBits;
+        ColijPos <<= FRACBITS;
         ColijPos += OldPos;
     }
 

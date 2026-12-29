@@ -5,7 +5,7 @@
 #include "CCLASS.h"
 
 /** Number of file slots managed by a Spooler. */
-static const Sint32 SpoolItemCount = 64;
+static const Sint32 MAX_SPOOL_ITEMS = 64;
 
 /** One entry in the asynchronous file spooler's fixed request table. */
 struct SpoolItem {
@@ -18,7 +18,7 @@ struct SpoolItem {
 
 /** Manages the fixed 64-entry asynchronous file queue. */
 struct Spooler : CClass {
-    struct SpoolItem mItem[SpoolItemCount];
+    SpoolItem mItem[MAX_SPOOL_ITEMS];
     Sint32 mNumItems;
     Sint32 mCurrentItem;
     Sint32 mStatus;
@@ -31,7 +31,7 @@ struct Spooler : CClass {
     /** Release every resource owned by this spooler. */
     ~Spooler();
     /** Add one file request to the queue. */
-    Sint32 AddFile(char *, Sint32);
+    Sint32 AddFile(char *filename, Sint32 ignoreExt);
     /** Start the request selected by the current queue index. */
     void BeginSpoolingCurrentFile();
     /** Destroy the globally active spooler. */

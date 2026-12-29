@@ -3,29 +3,26 @@
 
 #include "TYPES.h"
 
-/** Three component-specific binary friction shifts. */
+/** How far the speed on each axis is shifted right to get what it loses in a frame. */
 struct CFriction {
     Uint8 vx;
     Uint8 vy;
     Uint8 vz;
 
-#ifdef __cplusplus
     /** Leave all three shifts uninitialized. */
     CFriction() {}
 
-    /** Construct three component-specific friction shifts. */
+    /** Set the friction on each axis. */
     CFriction(Uint8 x, Uint8 y, Uint8 z)
         : vx(x), vy(y), vz(z) {}
 
-    /** Assign all three component-specific friction shifts. */
-    void Set(Uint8 x, Uint8 y, Uint8 z)
+    /** Set the friction on each axis. */
+    void Set(Uint8 a, Uint8 b, Uint8 c)
     {
-        vx = x;
-        vy = y;
-        vz = z;
+        vx = a;
+        vy = b;
+        vz = c;
     }
-
-#endif
 };
 
 #endif // CFRICTION_INC_H

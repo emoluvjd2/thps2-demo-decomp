@@ -4,24 +4,27 @@
 
 #include "TYPES.h"
 
-/** Clears all active screen-flash and fade state. */
+/** Frames in which the screen fades: when a movie or the menus follow, and when a menu closes. */
+enum { SlowFadeFrames = 32, QuickFadeFrames = 16 };
+
+/** End any flash or fade. */
 void Flash_Reset(void);
 
-/** Reports whether the active fade has finished. */
+/** Test whether the fade has finished. */
 Sint32 Flash_FadeFinished(void);
 
-/** Starts a colored screen flash when its importance is high enough. */
+/** Start a colored flash, unless a more important one is on the screen. */
 void Flash_Screen(
     Uint8 StartR, Uint8 StartG, Uint8 StartB,
     Sint32 Frames, Uint8 Importance, Sint32 Sort);
 
-/** Starts a full-screen fade over the requested number of frames. */
+/** Fade the screen to black over a number of frames. */
 void Flash_Fade(Sint32 Frames, Sint32 Sort);
 
-/** Advances the active flash or fade by one frame. */
+/** Advance the flash or fade by one frame. */
 void Flash_Update(void);
 
-/** Draws the active flash or fade into the panel ordering table. */
+/** Draw the flash or fade over the whole screen. */
 void Flash_Display(void);
 
 #endif // FLASH_INC_H

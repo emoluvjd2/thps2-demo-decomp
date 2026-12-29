@@ -1,10 +1,10 @@
 #ifndef PREAPI_H
 #define PREAPI_H
 
-/** Allocate and publish the shared PRE archive manager. */
+/** Make the manager of the PRE archives. */
 void PRE_Init(void);
 
-/** Destroy the shared PRE archive manager and clear its handle. */
+/** Delete the manager and every archive it holds. */
 void PRE_Cleanup(void);
 
 #endif // PREAPI_H

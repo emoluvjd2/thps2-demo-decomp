@@ -3,11 +3,7 @@
 
 #include "TYPES.h"
 
-/*
- * Polygon-buffer byte count, defined by DB.cpp.
- */
-
-/** Number of bytes reserved for each display polygon buffer. */
+/** Number of bytes reserved for each display polygon buffer, defined by DB.cpp. */
 extern Sint32 POLYBUFFERSIZE;
 
 #endif // POLYBUFFERSIZE_INC_H

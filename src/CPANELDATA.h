@@ -17,48 +17,61 @@ struct CPanelData {
     static Sprite2 *mpSwitchSprite;
 
     /** Construct the panel state owned by one skater. */
-    CPanelData(CBruce *player);
+    CPanelData(CBruce *pBruce);
 
     /** Rebuild the three-line message for the current trick chain. */
     void TrickMessageRefresh();
-    /** Return the spin multiplier displayed at the start of one trick run. */
-    Sint32 TQ_SpinDisplay(Sint32 index);
-    /** Accumulate the spin multiplier for the run containing one trick. */
-    Sint32 TQ_SpinMultiplier(Sint32 index);
-    /** Calculate the depreciated score for the active trick queue. */
+    /** Return the half turns to show for a trick: those of its run if it begins one, else 0. */
+    Sint32 TQ_SpinDisplay(Sint32 i);
+    /** Add up the half turns of the run of tricks that one trick belongs to. */
+    Sint32 TQ_SpinMultiplier(Sint32 i);
+    /** Add up the points of the combo, less for repeated tricks. */
     Sint32 TotalTrickScore();
-    /** Calculate the current trick-chain score and combo multiplier. */
+    /** Multiply the points of the combo by its number of tricks; those after the 14th count half. */
     Sint32 TotalScore();
     /** Draw and advance the active trick-message effect. */
-    void DisplayTrick(CBruce *player, Uint16 x, Uint16 y);
+    void DisplayTrick(CBruce *pBruce, Uint16 xpos, Uint16 ypos);
     /** Start the active trick-message effect. */
     void TrickMessage();
-    /** Queue a trick and update its spin, stance, and lock state. */
-    void Trick(char *name, Sint32 points, Sint32 lock, Sint32 depreciate);
-    /** Apply the current bail penalty and clear the trick queue. */
+    /** Add a trick to the combo and show the new message. */
+    void Trick(char *pName, Sint32 Points, Sint32 Lock, Sint32 Dep);
+    /** Count a bail and drop the tricks of the combo. */
     void Bail();
-    /** Apply the current landed combo to the panel totals. */
+    /** Add the landed combo to the points that wait to be counted. */
     void Land();
     /** Start the out-of-bounds message effect. */
     void OutOfBounds();
+    /** Choose the place of the panel: 0 for the first skater, 1 for the second. */
+    void SetPlayerNum(Uint16 PlayerNum) { mPlayerNum = PlayerNum; }
 
+    /** The skater whose panel this is. */
     CBruce *mpBruce;
+    /** Characters in a line of a trick message. */
+    enum { MAX_TRICK_NAME = 100 };
+    /** The longest combo, and the letters of the word SKATE. */
+    enum { TrickQueueSize = 20, LetterCount = 5 };
     Uint32 mTotalScore;
     Uint16 mPlayerNum;
     Uint16 mNumTricksLanded;
     Uint16 mNumBails;
     Uint16 mNumTricksInCombo;
+    /** The combo that scored most, and its message. */
     Uint32 mBestComboScore;
-    char mBestComboName[100];
-    char mBestComboName2[100];
-    char mBestComboName3[100];
+    char mBestComboName[MAX_TRICK_NAME];
+    char mBestComboName2[MAX_TRICK_NAME];
+    char mBestComboName3[MAX_TRICK_NAME];
+    /** Points of the landed combos that still wait to be counted, and those of the last one. */
     Uint32 mLandedTotal;
     Uint32 mLandedScore;
+    /** Set to 0 and never read. */
     Uint32 mLandedMultiplier;
+    /** Whether a bail drops the trick message. */
     Sint32 mFallingEnabled;
+    /** Never used. */
     Sint32 mWantToFall;
     Sint32 mLastHoldingScore;
     Sint32 mLastMult;
+    /** Whether the trick message shows a bail. */
     Sint32 mBailFlag;
     Sint32 mOutOfBounds;
     Font mTimerFont;
@@ -68,16 +81,21 @@ struct CPanelData {
     TrickTextEffect mTrickTextEffect;
     TextEffect *mpTextEffect;
     FallingTextEffect mOutOfBoundsText;
-    CTrick mTQ[20];
+    /** The tricks of the combo, and how many there are. */
+    CTrick mTQ[TrickQueueSize];
     Sint32 mTQStack;
-    char mTrickName[100];
-    char mTrickName2[100];
-    char mTrickName3[100];
+    /** The three lines of the trick message. */
+    char mTrickName[MAX_TRICK_NAME];
+    char mTrickName2[MAX_TRICK_NAME];
+    char mTrickName3[MAX_TRICK_NAME];
     Sint32 old_180spins;
     Uint32 prev_xblanks;
+    /** Never used. */
     Message *mTrickMessage;
-    bool SKATE[5];
+    /** Letters of the word SKATE the skater has collected. */
+    bool SKATE[LetterCount];
     Sint32 Goals;
+    /** Never used, except for the last one. */
     Sint32 mHoldingTankMultiplier;
     Sint32 mHoldingTankMultiplierTimer;
     Sint32 mHoldingTankScore;

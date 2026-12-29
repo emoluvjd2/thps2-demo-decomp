@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Write the PlayStation executable file from the linked image.
+"""Write the PlayStation executable file from the linked image, and read ranges of one.
 
-Sony's CPE2X did this for the original build. A PS-X EXE is a 2048-byte
-header, then the image, padded with zeros to a whole 2048-byte sector. The
-header holds the entry point, the address and padded size of the image, the
-initial stack pointer and the license line of the sales region.
+This is packaging and makes no code. Sony's CPE2X.EXE did it for the original
+build; it is a DOS program, and neither wibo nor Wine runs those. SN meant SLINK
+to write this format too, but Beta 3.0 refuses its own /pse option.
+
+A PS-X EXE is a 2048-byte header, then the image, padded with zeros to a whole
+2048-byte sector. The header holds the entry point, the address and padded size
+of the image, the initial stack pointer and the license line of the sales
+region.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import sys
 from pathlib import Path
 
 SECTOR = 2048
+MAGIC = b"PS-X EXE"
 ENTRY_POINT = "__SN_ENTRY_POINT"
 # CPE2X's defaults for a North American title.
 STACK_POINTER = 0x801FFFF0
@@ -36,11 +41,37 @@ def executable(image: bytes, origin: int, entry: int) -> bytes:
 
     padded = image + bytes(-len(image) % SECTOR)
     header = bytearray(SECTOR)
-    header[0:8] = b"PS-X EXE"
+    header[0:8] = MAGIC
     struct.pack_into("<IIII", header, 0x10, entry, 0, origin, len(padded))
     struct.pack_into("<I", header, 0x30, STACK_POINTER)
     header[0x4C:0x4C + len(LICENSE_LINE)] = LICENSE_LINE
     return bytes(header) + padded
+
+
+def executable_slice(image: bytes, address: int, size: int) -> bytes:
+    """Return a runtime-addressed range from a complete PS-X EXE image."""
+    if len(image) < SECTOR or image[:8] != MAGIC:
+        raise ValueError("input is not a complete PS-X EXE")
+    if size < 0:
+        raise ValueError("requested range has a negative size")
+
+    load_address = int.from_bytes(image[0x18:0x1C], byteorder="little")
+    payload_size = int.from_bytes(image[0x1C:0x20], byteorder="little")
+    payload_end = SECTOR + payload_size
+    if payload_end > len(image):
+        raise ValueError(
+            f"PS-X EXE declares {payload_size} payload bytes but only "
+            f"{max(0, len(image) - SECTOR)} are present"
+        )
+
+    relative = address - load_address
+    if relative < 0 or relative + size > payload_size:
+        raise ValueError(
+            f"runtime range 0x{address:08X}-0x{address + size:08X} is outside "
+            f"the loaded payload"
+        )
+    start = SECTOR + relative
+    return image[start:start + size]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
                        entry_point(args.map.read_text()))
     args.output.write_bytes(built)
     print(f"{args.output}: {len(built):,} bytes")
+    if args.reference and not args.reference.is_file():
+        print(f"ERROR: {args.reference} is missing: {args.output} was written but not compared", file=sys.stderr)
+        return 1
     if args.reference:
         original = args.reference.read_bytes()
         if built != original:

@@ -3,8 +3,6 @@
 
 #include "TYPES.h"
 
-/* Trigger-file image, node-offset table and node count, defined by TRIG.cpp. */
-
 /** Number of nodes in the active trigger file. */
 extern Sint32 NumNodes;
 

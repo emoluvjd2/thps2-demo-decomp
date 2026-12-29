@@ -7,15 +7,16 @@
 struct CLinked2EndedBit : CFT4Bit {
     /** Ribbon texture orientation and endpoint reuse in mBitFlags. */
     enum {
-        FlipAcrossRibbon = 1, SwapRibbonAxes = 2,
-        StartRibbonLoop = 16, CloseRibbonLoop = 32
+        FLIP = 1, FLIP90 = 2,
+        STARTSEG = 16, LOOPSEG = 32
     };
 
-    struct CVector mEndPosA;
-    struct CVector mEndPosB;
+    CVector mEndPosA;
+    CVector mEndPosB;
 
-    /** Construct and attach a linked two-ended transient bit. */
+    /** Start as a member of the list of these bits. */
     CLinked2EndedBit();
+    /** Leave the list. */
     ~CLinked2EndedBit();
 };
 

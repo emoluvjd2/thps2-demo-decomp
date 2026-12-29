@@ -8,18 +8,19 @@
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-// Payloads are word-aligned and filled with the same byte in each lane.
+/** Sizes are rounded up to whole words, and new memory is filled with this pattern. */
 static const Uint32 WordMask = sizeof(Uint32) - 1;
 static const Uint32 AllocationFill = 0x33333333;
 
+/** Counts of blocks allocated and deleted. Nothing uses them. */
 Sint32 Mem_NumNew = 0;
 Sint32 Mem_NumDelete = 0;
 
-// Functions
-
 /**
- * Clears the screen to a solid color, then stops after a fatal allocator
- * error.
+ * Paints an upright stripe, 50 pixels wide, in one color, then stops for good.
+ * Called when a heap is full: red for the big heap, blue for the small one.
+ * The blue never shows, since what is asked of the small heap comes from the
+ * big one too.
  *
  * @param r  Red component (0-255).
  * @param g  Green component (0-255).
@@ -34,13 +35,46 @@ static void Bang(Uint8 r, Uint8 g, Uint8 b)
         ;
 }
 
-// Bottom and top address of each heap.
-Uint32 HeapDefs[HeapCount][2] = {};
+/** Bottom and top address of each heap. */
+Uint32 HeapDefs[MAXHEAPS][2] = {};
+
+/** Whether the big heap is nearly full, so that effects have to be left out. */
 Sint32 LowMemory = 0;
 
-// Big-heap usage (98% of its size) at which LowMemory is set.
+/** Big-heap usage (98% of its size) at which LowMemory is set. */
 static Uint32 CriticalBigHeapUsage = 0;
+
+/** Number of the last allocation. It is counted, but nothing reads it. */
 static Uint32 UniqueIndentifier = 0;
+
+/** The block that starts a number of bytes past an address in a heap. */
+#define BLOCK_AT(pAddress, bytes) ((SBlockHeader *)((Uint8 *)(pAddress) + (bytes)))
+
+/** The block that an address from Mem_NewX belongs to. */
+#define GETBLOCKHEADER(p) ((SBlockHeader *)(p) - 1)
+
+/** Where a block ends and the next one starts. */
+#define FREEAFTER(pBlock) BLOCK_AT((pBlock) + 1, (pBlock)->Size)
+
+/** Note whether the big heap is nearly full now, after its use has changed. */
+#define CHECK_LOW_MEMORY(heap)                                    \
+    {                                                             \
+        if ((heap) == BIGHEAP)                                    \
+        {                                                         \
+            if (Used[heap] >= CriticalBigHeapUsage)               \
+                LowMemory = 1;                                    \
+            else                                                  \
+                LowMemory = 0;                                    \
+        }                                                         \
+    }
+
+/** Fill a new block with a pattern that shows memory nobody has written to yet. */
+#define ClearMem(pBlock, size)                                            \
+    {                                                                     \
+        Uint32 *pMem = (Uint32 *)((pBlock) + 1);                          \
+        for (Sint32 ii = 0; ii < (size) / sizeof(Uint32); ii++)           \
+            *pMem++ = AllocationFill;                                     \
+    }
 
 /**
  * Inserts a block into a heap's address-ordered free list and coalesces
@@ -61,10 +95,8 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, Sint32 Heap)
 
     // Merge into the preceding block, including the following block if contiguous.
     if (pBefore != 0) {
-        if ((Uint8 *)(pBefore + 1) + pBefore->Size ==
-            (Uint8 *)pNewFreeBlock) {
-            if ((Uint8 *)(pNewFreeBlock + 1) +
-                    pNewFreeBlock->Size == (Uint8 *)pAfter) {
+        if (FREEAFTER(pBefore) == pNewFreeBlock) {
+            if (FREEAFTER(pNewFreeBlock) == pAfter) {
                 pBefore->Next = pAfter->Next;
                 pBefore->Size += pNewFreeBlock->Size + pAfter->Size +
                                  2 * sizeof(SBlockHeader);
@@ -80,8 +112,7 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, Sint32 Heap)
     }
 
     // The new block remains the head of this free span.
-    if ((Uint8 *)(pNewFreeBlock + 1) + pNewFreeBlock->Size ==
-        (Uint8 *)pAfter) {
+    if (FREEAFTER(pNewFreeBlock) == pAfter) {
         pNewFreeBlock->Next = pAfter->Next;
         pNewFreeBlock->Size += pAfter->Size + sizeof(SBlockHeader);
     } else {
@@ -94,38 +125,41 @@ void AddToFreeList(SBlockHeader *pNewFreeBlock, Sint32 Heap)
  */
 void Mem_Init(void)
 {
-    Sint32 i;
-
     printf("Heap sizes: ");
 
-    for (i = 0; i < HeapCount; i++) {
+    for (Sint32 i = 0; i < MAXHEAPS; i++) {
         FirstFreeBlock[i] = 0;
         Used[i] = 0;
 
         SBlockHeader *pAllFreeMem =
-            (SBlockHeader *)HeapDefs[i][HeapStart];
+            (SBlockHeader *)HeapDefs[i][HBOT];
         pAllFreeMem->Size =
-            HeapDefs[i][HeapEnd] - HeapDefs[i][HeapStart] - sizeof(SBlockHeader);
+            HeapDefs[i][HTOP] - HeapDefs[i][HBOT] - sizeof(SBlockHeader);
         AddToFreeList(pAllFreeMem, i);
 
         printf("Heap %d: %ld bytes, ",
-               i, HeapDefs[i][HeapEnd] - HeapDefs[i][HeapStart]);
+               i, HeapDefs[i][HTOP] - HeapDefs[i][HBOT]);
     }
 
     printf("\n");
     CriticalBigHeapUsage =
-        (98 * (HeapDefs[BigHeap][HeapEnd] - HeapDefs[BigHeap][HeapStart])) / 100;
+        (98 * (HeapDefs[BIGHEAP][HTOP] - HeapDefs[BIGHEAP][HBOT])) / 100;
 }
 
+/** Nothing uses this one. */
 Sint32 ReturnAddress = 12345;
-Sint32 Used[HeapCount] = {0};
-SBlockHeader *FirstFreeBlock[HeapCount] = {0};
+
+/** Bytes taken from each heap, block headers included. */
+Sint32 Used[MAXHEAPS] = {0};
+
+/** Free blocks of each heap, in order of address. */
+SBlockHeader *FirstFreeBlock[MAXHEAPS] = {0};
 
 /**
  * Allocates a block from the first suitable hole in the selected heap.
  * Requests for the small heap go to Mem_NewTop, which uses the highest
- * suitable block of the big heap. Round each payload up to a whole word
- * and initialize it with the allocator's debug fill pattern.
+ * suitable block of the big heap. The payload is rounded up to whole words
+ * and filled with the allocator's pattern.
  *
  * @param size  Buffer size in bytes.
  * @param Heap  Heap from which to allocate.
@@ -134,7 +168,7 @@ SBlockHeader *FirstFreeBlock[HeapCount] = {0};
  */
 void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
 {
-    if (Heap == SmallHeap)
+    if (Heap == SMALLHEAP)
     {
         return Mem_NewTop(size);
     }
@@ -154,11 +188,11 @@ void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
     {
         if (AssertOnFailure)
         {
-            if (Heap == BigHeap)
+            if (Heap == BIGHEAP)
             {
                 Bang(128, 0, 0);
             }
-            else if (Heap == SmallHeap)
+            else if (Heap == SMALLHEAP)
             {
                 Bang(0, 0, 128);
             }
@@ -168,7 +202,7 @@ void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
 
     if (pBlock->Size > size + sizeof(SBlockHeader))
     {
-        SBlockHeader *pLeftOver = (SBlockHeader *)((Uint8 *)(pBlock + 1) + size);
+        SBlockHeader *pLeftOver = BLOCK_AT(pBlock, size + sizeof(SBlockHeader));
         pLeftOver->Size = pBlock->Size - size - sizeof(SBlockHeader);
 
         if (pLast)
@@ -185,22 +219,8 @@ void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
         Used[Heap] += sizeof(SBlockHeader) + pBlock->Size;
         AddToFreeList(pLeftOver, Heap);
 
-        {
-            Uint32 *pMem =
-                (Uint32 *)(pBlock + 1);
-            for (Sint32 ii = 0; ii < size / sizeof(Uint32); ++ii)
-            {
-                *pMem++ = AllocationFill;
-            }
-        }
-
-        if (Heap == BigHeap)
-        {
-            if (Used[Heap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        ClearMem(pBlock, size);
+        CHECK_LOW_MEMORY(Heap);
 
         return pBlock + 1;
     }
@@ -218,22 +238,8 @@ void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
         pBlock->ParentHeap = Heap;
         Used[Heap] += sizeof(SBlockHeader) + pBlock->Size;
 
-        {
-            Uint32 *pMem =
-                (Uint32 *)(pBlock + 1);
-            for (Sint32 ii = 0; ii < size / sizeof(Uint32); ++ii)
-            {
-                *pMem++ = AllocationFill;
-            }
-        }
-
-        if (Heap == BigHeap)
-        {
-            if (Used[Heap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        ClearMem(pBlock, size);
+        CHECK_LOW_MEMORY(Heap);
 
         return pBlock + 1;
     }
@@ -243,13 +249,15 @@ void *Mem_NewX(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
  * Allocates from the highest suitable free block in the big heap.
  * The last fitting block is selected to keep this allocation near the top;
  * when it is split, the allocated block is carved from that block's end.
+ * Without a block that is large enough the game stops in Bang.
  *
  * @param size  Buffer size in bytes.
- * @return Pointer to the allocated payload, or null on failure.
+ * @return Pointer to the allocated payload.
  */
 void *Mem_NewTop(Uint32 size)
 {
-    Sint32 Heap = BigHeap;
+    // Mem_NewX gets these two as arguments.
+    Sint32 Heap = BIGHEAP;
     Sint32 AssertOnFailure = 1;
     UniqueIndentifier = (UniqueIndentifier + 1) & INT_MAX;
     size = (size + WordMask) & ~WordMask;
@@ -277,11 +285,11 @@ void *Mem_NewTop(Uint32 size)
     {
         if (AssertOnFailure)
         {
-            if (Heap == BigHeap)
+            if (Heap == BIGHEAP)
             {
                 Bang(128, 0, 0);
             }
-            else if (Heap == SmallHeap)
+            else if (Heap == SMALLHEAP)
             {
                 Bang(0, 0, 128);
             }
@@ -296,28 +304,15 @@ void *Mem_NewTop(Uint32 size)
         pLeftOver->Size = old_size - size - sizeof(SBlockHeader);
 
         // Put the allocated header immediately before the high-end payload.
-        pBlock = (SBlockHeader *)((Uint8 *)(pLeftOver + 1) + old_size - size) - 1;
+        pBlock = GETBLOCKHEADER((Uint8 *)(pLeftOver + 1) + old_size - size);
         pBlock->Size = size;
         pBlock->ParentHeap = Heap;
 
         Used[Heap] += sizeof(SBlockHeader) + pBlock->Size;
 
-        if (Heap == BigHeap)
-        {
-            if (Used[Heap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        CHECK_LOW_MEMORY(Heap);
 
-        {
-            Uint32 *pMem =
-                (Uint32 *)(pBlock + 1);
-            for (Sint32 ii = 0; ii < size / sizeof(Uint32); ++ii)
-            {
-                *pMem++ = AllocationFill;
-            }
-        }
+        ClearMem(pBlock, size);
 
         return pBlock + 1;
     }
@@ -335,22 +330,9 @@ void *Mem_NewTop(Uint32 size)
         pBlock->ParentHeap = Heap;
         Used[Heap] += sizeof(SBlockHeader) + pBlock->Size;
 
-        if (Heap == BigHeap)
-        {
-            if (Used[Heap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        CHECK_LOW_MEMORY(Heap);
 
-        {
-            Uint32 *pMem =
-                (Uint32 *)(pBlock + 1);
-            for (Sint32 ii = 0; ii < size / sizeof(Uint32); ++ii)
-            {
-                *pMem++ = AllocationFill;
-            }
-        }
+        ClearMem(pBlock, size);
 
         return pBlock + 1;
     }
@@ -364,22 +346,16 @@ void *Mem_NewTop(Uint32 size)
  */
 void Mem_DeleteX(void *p)
 {
-    SBlockHeader *pBlock = (SBlockHeader *)p - 1;
+    SBlockHeader *pBlock = GETBLOCKHEADER(p);
     Sint32 Heap = pBlock->ParentHeap;
 
-    if (Heap >= 0 && Heap < HeapCount)
+    if (Heap >= 0 && Heap < MAXHEAPS)
     {
         Used[Heap] -= sizeof(SBlockHeader) + pBlock->Size;
 
         AddToFreeList(pBlock, Heap);
 
-        if (Heap == BigHeap)
-        {
-            if (Used[BigHeap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        CHECK_LOW_MEMORY(Heap);
     }
 }
 
@@ -391,14 +367,14 @@ void Mem_DeleteX(void *p)
  */
 void Mem_ShrinkX(void *p, Uint32 newsize)
 {
-    SBlockHeader *pBlock = (SBlockHeader *)p - 1;
+    SBlockHeader *pBlock = GETBLOCKHEADER(p);
     Sint32 Heap = pBlock->ParentHeap;
 
-    // Subtraction wraps for a minimum allocation with four payload bytes.
-    // Even a same-size shrink can then link the free block to itself.
+    // A mistake of the original: for a payload of four bytes the subtraction wraps
+    // around, and shrinking it to the size it has links a free block to itself.
     if (newsize < pBlock->Size - sizeof(SBlockHeader))
     {
-        SBlockHeader *pNewFreeBlock = (SBlockHeader *)((Uint8 *)p + newsize);
+        SBlockHeader *pNewFreeBlock = BLOCK_AT(p, newsize);
         pNewFreeBlock->Size = pBlock->Size - sizeof(SBlockHeader) - newsize;
 
         Used[Heap] -= pBlock->Size - newsize;
@@ -406,13 +382,7 @@ void Mem_ShrinkX(void *p, Uint32 newsize)
 
         AddToFreeList(pNewFreeBlock, Heap);
 
-        if (Heap == BigHeap)
-        {
-            if (Used[BigHeap] >= CriticalBigHeapUsage)
-                LowMemory = 1;
-            else
-                LowMemory = 0;
-        }
+        CHECK_LOW_MEMORY(Heap);
     }
 }
 
@@ -424,7 +394,7 @@ void Mem_ShrinkX(void *p, Uint32 newsize)
  */
 Sint32 Mem_GetBlockSizeX(void *p)
 {
-    return ((SBlockHeader *)p - 1)->Size;
+    return GETBLOCKHEADER(p)->Size;
 }
 
 /**
@@ -435,7 +405,7 @@ Sint32 Mem_GetBlockSizeX(void *p)
  */
 Sint32 Mem_GetFree(char heap)
 {
-    return HeapDefs[heap][HeapEnd] - HeapDefs[heap][HeapStart] - Used[heap];
+    return HeapDefs[heap][HTOP] - HeapDefs[heap][HBOT] - Used[heap];
 }
 
 /**
@@ -468,6 +438,9 @@ void Mem_Copy(void *dest, void *source, Sint32 bytes)
     }
 }
 
+/** The address that Mem_NewX and its companions use for a public allocation. */
+#define INTERNAL_ADDRESS(p) ((Uint32 *)(p) + 1)
+
 /**
  * Allocates at least two words. The first public word overlaps the free
  * list link, so the internal allocator needs one word less.
@@ -494,7 +467,7 @@ void *Mem_New(Uint32 size, Sint32 Heap, Sint32 AssertOnFailure)
  */
 void Mem_Delete(void *p)
 {
-    Mem_DeleteX((Uint32 *)p + 1);
+    Mem_DeleteX(INTERNAL_ADDRESS(p));
 }
 
 /**
@@ -510,8 +483,7 @@ void Mem_Shrink(void *p, Uint32 newsize)
     {
         newsize = 2 * MemAllocationOverhead;
     }
-    Mem_ShrinkX((Uint32 *)p + 1,
-                newsize - MemAllocationOverhead);
+    Mem_ShrinkX(INTERNAL_ADDRESS(p), newsize - MemAllocationOverhead);
 }
 
 /**
@@ -522,6 +494,5 @@ void Mem_Shrink(void *p, Uint32 newsize)
  */
 Sint32 Mem_GetBlockSize(void *p)
 {
-    return Mem_GetBlockSizeX((Uint32 *)p + 1) +
-           MemAllocationOverhead;
+    return Mem_GetBlockSizeX(INTERNAL_ADDRESS(p)) + MemAllocationOverhead;
 }

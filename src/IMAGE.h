@@ -16,8 +16,8 @@ struct Slice {
     Uint16 *data;
 };
 
-/** Add a draw-area primitive clipping to the given box to the panel ordering table. */
-void SetClippingBox2(Sint32 x, Sint32 y, Sint32 width, Sint32 height);
+/** Clip what the panel draws after it to a box. */
+void SetClippingBox2(Sint32 x, Sint32 y, Sint32 w, Sint32 h);
 
 /** Image split into independently allocated pixel and VRAM slices. */
 struct SlicedImage2 : Image {
@@ -35,14 +35,17 @@ struct SlicedImage2 : Image {
     Sint32 BppShift;
     Uint16 Clut;
 
+    /** Make an empty image. */
     SlicedImage2();
-    SlicedImage2(void *data, Sint32 tileW, Sint32 tileH, Sint32 maxW, Sint32 maxH,
+    /** Make an image from pixels in memory, cut into slices of a size. */
+    SlicedImage2(void *pData, Sint32 width, Sint32 height, Sint32 slice_width, Sint32 slice_height,
                  Uint8 bpp, Uint16 clut);
+    /** Release the slices and their place in video memory. */
     ~SlicedImage2();
 
-    /** Initialize slice dimensions, packing mode, and source data. */
-    void newSlicedImage2(void *data, Sint32 width, Sint32 height,
-                         Sint32 sliceWidth, Sint32 sliceHeight,
+    /** Set the sizes, the color depth and the palette, and copy the pixels into slices. */
+    void newSlicedImage2(void *pData, Sint32 width, Sint32 height,
+                         Sint32 slice_width, Sint32 slice_height,
                          Uint8 bpp, Uint16 clut);
     /** Replace the copied pixel data for every image slice. */
     virtual void setData(void *data);
@@ -65,9 +68,10 @@ struct SlicedImage2 : Image {
 /** Sliced image loaded from an 8-bit BMP file or buffer. */
 struct Sprite2 : SlicedImage2 {
     /** Build a sprite from a bitmap file. */
-    Sprite2(char *filename, Sint32 pack, Sint32 sliceWidth, Sint32 sliceHeight);
+    Sprite2(char *filename, Sint32 pack, Sint32 slice_w, Sint32 slice_h);
     /** Build a sprite from an in-memory bitmap. */
-    Sprite2(Uint8 *buffer, Sint32 pack, Sint32 sliceWidth, Sint32 sliceHeight);
+    Sprite2(Uint8 *buffer, Sint32 pack, Sint32 slice_w, Sint32 slice_h);
+    /** Release the palette of the sprite. */
     ~Sprite2();
     /** Replace the sprite bitmap and refresh its palette slot. */
     void setData(void *data);

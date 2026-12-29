@@ -1,4 +1,4 @@
-// String helpers used by game-script parsing.
+// STRLIB.cpp -- Finding a text in another, small letters, and blanks.
 
 #include "TYPES.h"
 #include "STRLIB.h"
@@ -11,30 +11,39 @@
  * @return A pointer to the first match, or null when no match exists.
  */
 char *strstr(char *pHay, char *pNeedle) {
-    char First = *pNeedle;
-    pNeedle++;
-    if (First != '\0') goto scan;
-    return 0;
-scan:
-    {
-        char hayCharacter = *pHay;
-        pHay++;
-        if (hayCharacter == First) goto found;
-        if (hayCharacter != '\0') goto scan;
+    char First = *pNeedle++;
+    if (First == '\0') {
+        return 0;
     }
-    return 0;
-found:
-    {
-        char *pH = pHay;
-        char *pN = pNeedle;
-        char needleCharacter;
-        char hayCharacter;
-        do {
-            needleCharacter = *pN++;
-            if (needleCharacter == '\0') return pHay - 1;
-            hayCharacter = *pH++;
-        } while (needleCharacter == hayCharacter);
-        goto scan;
+
+    while (true) {
+        char *pH;
+        char *pN;
+
+        // Look for the first character.
+        while (true) {
+            char hayCharacter = *pHay++;
+            if (hayCharacter == First) {
+                break;
+            }
+            if (hayCharacter == '\0') {
+                return 0;
+            }
+        }
+
+        // Compare the rest.
+        pH = pHay;
+        pN = pNeedle;
+        while (true) {
+            char needleCharacter = *pN++;
+            if (needleCharacter == '\0') {
+                return pHay - 1;
+            }
+            char nextCharacter = *pH++;
+            if (needleCharacter != nextCharacter) {
+                break;
+            }
+        }
     }
 }
 
@@ -44,15 +53,13 @@ found:
  * @param p Null-terminated string to modify.
  */
 void LowerCase(char *p) {
-    if (*p == '\0') return;
-    do {
+    while (*p != '\0') {
         char letter = *p;
         if (letter >= 'A' && letter <= 'Z') {
             letter += 'a' - 'A';
         }
-        *p = letter;
-        p++;
-    } while (*p != '\0');
+        *p++ = letter;
+    }
 }
 
 /**

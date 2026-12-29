@@ -8,36 +8,47 @@
 struct CVector;
 
 /**
- * Item with physical motion, friction, shadow and AI-cadence state; the
+ * Item with physical motion, friction and shadow, whose AI need not run every frame; the
  * methods are implemented in OB.cpp.
  */
 struct CBody : CItem {
     /** Flags in mCBodyFlags shared by AI, collision tests and object creation. */
     enum BodyFlag {
-        Suspended = 1 << 0,
-        SuspendByDistance = 1 << 1,
-        SeedableBody = 1 << 2,
-        ShadowEnabled = 1 << 3,
-        MarkedDead = 1 << 6,
-        PendingDeletion = 1 << 7
+        CBODY_SUSPENDED = 1 << 0,
+        CBODY_RADIALSUSPENSION = 1 << 1,
+        CBODY_CANBESEEDED = 1 << 2,
+        CBODY_HASSHADOW = 1 << 3,
+        /** Cleared for a body that only runs a script. Nothing reads it. */
+        CBODY_TARGETTABLE = 1 << 4,
+        /** Survives the clearing of the body lists. Nothing sets it. */
+        CBODY_PROTECTED = 1 << 5,
+        CBODY_ZOMBIE = 1 << 6,
+        CBODY_TIMETODIE = 1 << 7
     };
 
-    struct CBody **mppOriginalList;
+    /** Flags in mInputFlags: what reached the body since its last frame. */
+    enum InputFlag {
+        INPUT_SIGNAL = 1 << 0,
+        /** The camera shook. Nothing reads it. */
+        INPUT_CAMERASHAKE = 1 << 1
+    };
+
+    CBody **mppOriginalList;
     Uint16 mInputFlags;
     Uint16 mCBodyFlags;
-    struct CVector mVel;
-    struct CVector mAcc;
-    struct CFriction mFric;
-    struct CSVector mAngVel;
-    struct CSVector mAngAcc;
-    struct CFriction mAngFric;
-    struct CSVector mNormal;
+    CVector mVel;
+    CVector mAcc;
+    CFriction mFric;
+    CSVector mAngVel;
+    CSVector mAngAcc;
+    CFriction mAngFric;
+    CSVector mNormal;
     Uint8 mEventFlags;
     Uint32 mEllipsoidRGB;
     Uint16 mEllipsoidScale;
     Sint16 mEllipsoidOTPushback;
-    struct CVector mShadowPos;
-    struct CSVector mShadowNormal;
+    CVector mShadowPos;
+    CSVector mShadowNormal;
     struct CQuadBit *mpShadow;
     Uint16 mShadowScale;
     Sint16 mShadowDist;
@@ -50,13 +61,13 @@ struct CBody : CItem {
     Uint32 mPlayerDist;
     Uint8 mAIFrequency;
     Uint8 mAICount;
-    struct CVector mOldPos;
-    struct CVector mTweenPos;
-    struct CVector mNewPos;
-    struct CVector mDPos;
-    struct CSVector mOldAngles;
-    struct CSVector mNewAngles;
-    struct CSVector mDAngles;
+    CVector mOldPos;
+    CVector mTweenPos;
+    CVector mNewPos;
+    CVector mDPos;
+    CSVector mOldAngles;
+    CSVector mNewAngles;
+    CSVector mDAngles;
     /** Initialize a body with the default item and physics state. */
     CBody();
     /** Destroy this body's shadow before the item base is torn down. */
@@ -67,24 +78,24 @@ struct CBody : CItem {
     virtual void AI() {}
     /** Run this body's per-frame behavior; the base does nothing. */
     virtual void EveryFrame() {}
-    /** Interleave expensive AI samples across frames. */
+    /** Run the per-frame behavior, and the AI once every mAIFrequency frames. */
     void InterleaveAI();
     /** Configure this body's lighting state; the base does nothing. */
     virtual void DoLightingSetup() {}
     /** Apply a hit and report whether it was accepted. */
-    virtual Sint32 Hit(Sint32 damage, const CVector &knock, Sint32 whatHit);
-    /** Release body-owned resources; the base owns none. */
+    virtual Sint32 Hit(Sint32 Damage, const CVector &knock, Sint32 whathit);
+    /** Release what the item owns; the base owns nothing. */
     virtual void DeleteStuff() {}
     /** Insert this body at the head of a linked body list. */
-    void AttachTo(CBody **list);
+    void AttachTo(CBody **ppList);
     /** Remove this body from a linked body list. */
-    void DeleteFrom(CBody **list);
+    void DeleteFrom(CBody **ppList);
     /** Decode and store one packed position triple. */
-    Sint16 *SquirtPos(Sint16 *info);
+    Sint16 *SquirtPos(Sint16 *p_info);
     /** Decode and store one packed angle triple. */
-    Sint16 *SquirtAngles(Sint16 *info);
+    Sint16 *SquirtAngles(Sint16 *p_info);
     /** Move this body from its live list to the suspended list. */
-    void Suspend(CBody **originalList);
+    void Suspend(CBody **ppOriginalList);
     /** Restore this body to its saved live list. */
     void UnSuspend();
     /** Enable shadow rendering for this body. */
@@ -93,6 +104,8 @@ struct CBody : CItem {
     void KillShadow();
     /** Rebuild or retire this body's shadow and refresh its opacity. */
     void UpdateShadow();
+    /** Mark this body as one that only runs a script. */
+    void SetScriptOnly() { mCBodyFlags &= ~CBODY_TARGETTABLE; }
     /** Return whether this body has been marked dead. */
     Sint32 IsDead() const;
 };

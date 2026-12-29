@@ -7,23 +7,21 @@
 
 #include "RCOSSIN.h"
 #include "M3DMATHS.h"
-#include "SQUAREDLENGTH.h"
 
-/** Return the signed 4.12 sine of a rotation angle. */
-static inline Sint16 Sine(Sint32 angle) {
-    return SinCosTable[angle & SinCosAngleMask].Sin;
-}
+/** Half of pi with 11 fractional bits. */
+static const Uint32 HALFPI = 3217;
 
-// Cyclic successor of each axis index (x->y->z->x), used by MToQ.
+/** Closer than this to equal or opposite, the angle between two rotations is too small to divide by its sine. */
+enum { EPSILON = 128 };
+
+/** The axis that follows each axis (x, y, z, then x again), used by MToQ. */
 static Sint32 next[3] = { 1, 2, 0 };
 
-// Functions
-
 /**
- * Compose two fixed-point rotations. The game computes the Hamilton product b * a.
+ * Compose two fixed-point rotations. The result is the Hamilton product b * a.
  *
- * @param a Left operand of the operator.
- * @param b Right operand of the operator.
+ * @param a Second factor of the product.
+ * @param b First factor of the product.
  * @return The composed quaternion.
  */
 CQuat operator*(const CQuat &a, const CQuat &b) {
@@ -40,8 +38,7 @@ CQuat operator*(const CQuat &a, const CQuat &b) {
  * @return Quaternion representing the requested axis rotation.
  */
 CQuat QFromV(const CVector &v) {
-    // Camera corrections can overflow a signed word even when squaring a single axis.
-    const Uint32 mag = M3dMaths_SquareRoot0(SquaredLength(v.vx, v.vy, v.vz));
+    Uint32 mag = M3dMaths_SquareRoot0(v.vx * v.vx + v.vy * v.vy + v.vz * v.vz);
 
     if (mag == 0) {
         return CQuat();
@@ -51,10 +48,10 @@ CQuat QFromV(const CVector &v) {
     CVector tempv;
     VectorNormal((VECTOR *)&v, (VECTOR *)&tempv);
 
-    Sint32 cos2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Cos;
-    Sint32 sin2 = SinCosTable[(mag >> 1) & SinCosAngleMask].Sin;
-    return CQuat(sin2 * tempv.vx >> 12, sin2 * tempv.vy >> 12,
-                 sin2 * tempv.vz >> 12, cos2);
+    Sint32 cos2 = Cosine(mag >> 1);
+    Sint32 sin2 = Sine(mag >> 1);
+    return CQuat(sin2 * tempv.vx >> FRACBITS, sin2 * tempv.vy >> FRACBITS,
+                 sin2 * tempv.vz >> FRACBITS, cos2);
 }
 
 /**
@@ -64,8 +61,8 @@ CQuat QFromV(const CVector &v) {
  * @return Quaternion representing the X-axis rotation.
  */
 CQuat QFromXRot(Sint16 angle) {
-    Sint32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    Sint32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+    Sint32 cos2 = Cosine(angle >> 1);
+    Sint32 sin2 = Sine(angle >> 1);
     return CQuat(sin2, 0, 0, cos2);
 }
 
@@ -76,8 +73,8 @@ CQuat QFromXRot(Sint16 angle) {
  * @return Quaternion representing the Y-axis rotation.
  */
 CQuat QFromYRot(Sint16 angle) {
-    Sint32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    Sint32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+    Sint32 cos2 = Cosine(angle >> 1);
+    Sint32 sin2 = Sine(angle >> 1);
     return CQuat(0, sin2, 0, cos2);
 }
 
@@ -88,41 +85,41 @@ CQuat QFromYRot(Sint16 angle) {
  * @return Quaternion representing the Z-axis rotation.
  */
 CQuat QFromZRot(Sint16 angle) {
-    Sint32 cos2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Cos;
-    Sint32 sin2 = SinCosTable[(angle >> 1) & SinCosAngleMask].Sin;
+    Sint32 cos2 = Cosine(angle >> 1);
+    Sint32 sin2 = Sine(angle >> 1);
     return CQuat(0, 0, sin2, cos2);
 }
 
 /**
- * Convert a quaternion into a fixed-point rotation matrix.
+ * Convert a quaternion into a fixed-point rotation matrix without a move.
+ * Every product is needed twice, so one bit less is shifted out.
  *
  * @param q  Source fixed-point unit quaternion.
  * @param m  Destination rotation matrix.
  */
-void QToM(const CQuat & q, MATRIX & m) {
+void QToM(const CQuat &q, MATRIX &m) {
     Sint32 wx, wy, wz, xx, xy, xz, yy, yz, zz;
-    wx = (q.w * q.x) >> 11;
-    wy = (q.w * q.y) >> 11;
-    wz = (q.w * q.z) >> 11;
-    xx = (q.x * q.x) >> 11;
-    xy = (q.x * q.y) >> 11;
-    xz = (q.x * q.z) >> 11;
-    yy = (q.y * q.y) >> 11;
-    yz = (q.y * q.z) >> 11;
-    zz = (q.z * q.z) >> 11;
+    wx = (q.w * q.x) >> (FRACBITS - 1);
+    wy = (q.w * q.y) >> (FRACBITS - 1);
+    wz = (q.w * q.z) >> (FRACBITS - 1);
+    xx = (q.x * q.x) >> (FRACBITS - 1);
+    xy = (q.x * q.y) >> (FRACBITS - 1);
+    xz = (q.x * q.z) >> (FRACBITS - 1);
+    yy = (q.y * q.y) >> (FRACBITS - 1);
+    yz = (q.y * q.z) >> (FRACBITS - 1);
+    zz = (q.z * q.z) >> (FRACBITS - 1);
     m.t[0] = 0;
     m.t[1] = 0;
     m.t[2] = 0;
-    m.m[0][0] = 0x1000 - (yy + zz);
+    m.m[0][0] = ONE - (yy + zz);
     m.m[0][1] = xy + wz;
     m.m[0][2] = xz - wy;
     m.m[1][0] = xy - wz;
-    m.m[1][1] = 0x1000 - (xx + zz);
+    m.m[1][1] = ONE - (xx + zz);
     m.m[1][2] = yz + wx;
     m.m[2][0] = xz + wy;
     m.m[2][1] = yz - wx;
-    m.m[2][2] = 0x1000 - (xx + yy);
-    return;
+    m.m[2][2] = ONE - (xx + yy);
 }
 
 /**
@@ -131,30 +128,35 @@ void QToM(const CQuat & q, MATRIX & m) {
  * @param m  Source rotation matrix.
  * @param q  Quaternion to write.
  */
-void MToQ(const MATRIX & m, CQuat & q) {
-    Sint32 tr = m.m[0][0] + m.m[1][1] + m.m[2][2];
+void MToQ(const MATRIX &m, CQuat &q) {
+    Sint32 tr;
     Sint32 s;
+    Sint32 i;
+    Sint32 j;
+    Sint32 k;
+
+    tr = m.m[0][0] + m.m[1][1] + m.m[2][2];
 
     if (tr > 0) {
-        s = SquareRoot0((tr + 0x1000) << 12);
+        s = SquareRoot0((tr + ONE) << FRACBITS);
         q.w = s >> 1;
 
         if (s != 0) {
-            s = 0x800000 / s;
+            s = ONE * ONE / 2 / s;
         }
 
-        q.x = ((m.m[1][2] - m.m[2][1]) * s) >> 12;
-        q.y = ((m.m[2][0] - m.m[0][2]) * s) >> 12;
-        q.z = ((m.m[0][1] - m.m[1][0]) * s) >> 12;
+        q.x = ((m.m[1][2] - m.m[2][1]) * s) >> FRACBITS;
+        q.y = ((m.m[2][0] - m.m[0][2]) * s) >> FRACBITS;
+        q.z = ((m.m[0][1] - m.m[1][0]) * s) >> FRACBITS;
     } else {
-        Sint32 i = (m.m[0][0] < m.m[1][1]);
+        i = (m.m[0][0] < m.m[1][1]);
         if (m.m[i][i] < m.m[2][2]) {
             i = 2;
         }
 
-        Sint32 j = next[i];
-        Sint32 k = next[j];
-        s = SquareRoot0((m.m[i][i] - (m.m[j][j] + m.m[k][k]) + 0x1000) << 12);
+        j = next[i];
+        k = next[j];
+        s = SquareRoot0((m.m[i][i] - (m.m[j][j] + m.m[k][k]) + ONE) << FRACBITS);
 
         switch (i) {
             case 0:
@@ -169,52 +171,53 @@ void MToQ(const MATRIX & m, CQuat & q) {
         }
 
         if (s != 0) {
-            s = 0x800000 / s;
+            s = ONE * ONE / 2 / s;
         }
 
-        q.w = ((m.m[j][k] - m.m[k][j]) * s) >> 12;
+        q.w = ((m.m[j][k] - m.m[k][j]) * s) >> FRACBITS;
 
         switch (j) {
             case 0:
-                q.x = ((m.m[i][j] + m.m[j][i]) * s) >> 12;
+                q.x = ((m.m[i][j] + m.m[j][i]) * s) >> FRACBITS;
                 break;
             case 1:
-                q.y = ((m.m[i][j] + m.m[j][i]) * s) >> 12;
+                q.y = ((m.m[i][j] + m.m[j][i]) * s) >> FRACBITS;
                 break;
             case 2:
-                q.z = ((m.m[i][j] + m.m[j][i]) * s) >> 12;
+                q.z = ((m.m[i][j] + m.m[j][i]) * s) >> FRACBITS;
                 break;
         }
 
         switch (k) {
             case 0:
-                q.x = ((m.m[i][k] + m.m[k][i]) * s) >> 12;
+                q.x = ((m.m[i][k] + m.m[k][i]) * s) >> FRACBITS;
                 break;
             case 1:
-                q.y = ((m.m[i][k] + m.m[k][i]) * s) >> 12;
+                q.y = ((m.m[i][k] + m.m[k][i]) * s) >> FRACBITS;
                 break;
             case 2:
-                q.z = ((m.m[i][k] + m.m[k][i]) * s) >> 12;
+                q.z = ((m.m[i][k] + m.m[k][i]) * s) >> FRACBITS;
                 break;
         }
     }
 }
 
 /**
- * Interpolates between two quaternions and writes a normalized result.
+ * Interpolates between two quaternions the short way around, and scales the
+ * result to length one.
  *
  * @param p  Starting quaternion.
  * @param q  Ending quaternion.
  * @param t  Fixed-point interpolation amount.
  * @param qt Interpolated quaternion.
  */
-void Quat_Slerp(CQuat p, CQuat q, Sint32 t, CQuat & qt) {
+void Quat_Slerp(CQuat p, CQuat q, Sint32 t, CQuat &qt) {
     Sint32 omega, cosom, sinom, sclp, sclq;
 
     p.Unit();
     q.Unit();
 
-    cosom = (p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w) >> 12;
+    cosom = (p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w) >> FRACBITS;
     if (cosom < 0) {
         cosom = -cosom;
         p.x = -p.x;
@@ -223,36 +226,40 @@ void Quat_Slerp(CQuat p, CQuat q, Sint32 t, CQuat & qt) {
         p.w = -p.w;
     }
 
-    if (cosom > 0x1000) {
-        cosom = 0x1000;
+    if (cosom > ONE) {
+        cosom = ONE;
     }
 
-    if (cosom + 0x1000 >= 129) {
-        if (0x1000 - cosom >= 129) {
+    if (cosom + ONE > EPSILON) {
+        if (ONE - cosom > EPSILON) {
             omega = Utils_ArcCos(cosom);
             sinom = Sine(omega);
-            sclp = (Sine(((0x1000 - t) * omega) >> 12) << 12) / sinom;
-            sclq = (Sine((t * omega) >> 12) << 12) / sinom;
+            sclp = (Sine(((ONE - t) * omega) >> FRACBITS) << FRACBITS) / sinom;
+            sclq = (Sine((t * omega) >> FRACBITS) << FRACBITS) / sinom;
         } else {
-            sclp = 0x1000 - t;
+            sclp = ONE - t;
             sclq = t;
         }
 
-        qt.x = (sclp * p.x + sclq * q.x) >> 12;
-        qt.y = (sclp * p.y + sclq * q.y) >> 12;
-        qt.z = (sclp * p.z + sclq * q.z) >> 12;
-        qt.w = (sclp * p.w + sclq * q.w) >> 12;
+        qt.x = (sclp * p.x + sclq * q.x) >> FRACBITS;
+        qt.y = (sclp * p.y + sclq * q.y) >> FRACBITS;
+        qt.z = (sclp * p.z + sclq * q.z) >> FRACBITS;
+        qt.w = (sclp * p.w + sclq * q.w) >> FRACBITS;
     } else {
+        // This is for two that are nearly opposite, but never runs: the cosine is not
+        // negative here. It has two mistakes. The other rotation is meant to be at
+        // right angles to p, which takes p.x and not -p.x; and the angle is in radians,
+        // although the sine table wants 4096 to a turn.
         qt.x = -p.y;
         qt.y = -p.x;
         qt.z = -p.w;
         qt.w = p.z;
-        sclp = Sine(((Uint32)((0x1000 - t) * 3217)) >> 11);
-        sclq = Sine(((Uint32)(t * 3217)) >> 11);
-        qt.x = (sclp * p.x + sclq * qt.x) >> 12;
-        qt.y = (sclp * p.y + sclq * qt.y) >> 12;
-        qt.z = (sclp * p.z + sclq * qt.z) >> 12;
-        qt.w = (sclp * p.w + sclq * qt.w) >> 12;
+        sclp = Sine(((ONE - t) * HALFPI) >> 11);
+        sclq = Sine((t * HALFPI) >> 11);
+        qt.x = (sclp * p.x + sclq * qt.x) >> FRACBITS;
+        qt.y = (sclp * p.y + sclq * qt.y) >> FRACBITS;
+        qt.z = (sclp * p.z + sclq * qt.z) >> FRACBITS;
+        qt.w = (sclp * p.w + sclq * qt.w) >> FRACBITS;
     }
 
     qt.Unit();

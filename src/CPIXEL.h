@@ -5,7 +5,7 @@
 #include "TYPES.h"
 #include "CBIT.h"
 
-/** Single-colour pixel particle linked into PixelList. */
+/** Single-color pixel particle linked into PixelList. */
 struct CPixel : CBit {
     Uint32 tag;
     Uint8 r0;
@@ -14,7 +14,9 @@ struct CPixel : CBit {
     Uint8 code;
     Uint32 mWidthHeight;
 
+    /** Make a pixel and link it into PixelList. */
     CPixel();
+    /** Unlink the pixel. */
     ~CPixel();
 };
 

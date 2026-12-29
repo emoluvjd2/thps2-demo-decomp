@@ -6,6 +6,22 @@
 #include "SMODEL.h"
 
 /**
+ * Side an upright face looks to, in the cells of the park. Its lowest bit is set for a face
+ * that looks along Z, and the other bit for one that looks to the larger numbers.
+ */
+enum FaceSide
+{
+    NoSide = -1,
+    SideLowX = 0,
+    SideLowZ = 1,
+    SideHighX = 2,
+    SideHighZ = 3,
+    SideAlongZ = 1,
+    SideHigh = 2,
+    SideMask = 3
+};
+
+/**
  * One source face with its original indices, corner positions and plane
  * orientation. The output size counts bytes in the generated model.
  */
@@ -13,6 +29,7 @@ struct ModelFace
 {
     char vertexNumber[4];
     SVector verts[5];
+    /** A FaceSide. */
     Sint8 orientation;
     char numVerts;
     Uint8 outputSize;
@@ -40,7 +57,7 @@ struct EditorInModel : CClass {
     RailInfo *railInfo;
     Uint8 flags;
 
-    /** Most recently issued entry in the preallocated source-face pool. */
+    /** Entry of the preallocated source-face pool that was given out last. */
     static ModelFace *pPolyBufEntry;
     /** End of the preallocated source-face pool. */
     static ModelFace *pMaxBufEntry;
@@ -50,15 +67,15 @@ struct EditorInModel : CClass {
     static void InitPolyBuf(bool game_build);
     /** Returns one source face from the pool or the heap. */
     static ModelFace *NewModelFace(void);
-    /** Constructs an empty source model. */
+    /** Make an empty source model. */
     EditorInModel();
-    /** Releases this source model's faces and rail metadata. */
+    /** Throw its faces and rails away. */
     ~EditorInModel();
-    /** Releases this source model's faces and generated rail metadata. */
+    /** Throw its faces and rails away. */
     void KillModelInfo(void);
-    /** Derives the source model's dimensions, faces and rail metadata. */
+    /** Take in the model of a piece: its size, its faces and an empty set of rails. */
     void SetData(SModel *pModel, Sint32 model_index);
-    /** Toggles transparency bits on every face in this source model. */
+    /** Make the faces that can be see-through so, or solid. */
     void SetTransparency(bool on);
 };
 

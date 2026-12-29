@@ -1,4 +1,4 @@
-// PAD.cpp -- Controller polling, button history, analogue sticks, vibration
+// PAD.cpp -- Controller polling, button history, analog sticks, vibration
 // and button remapping.
 
 #include "TYPES.h"
@@ -7,10 +7,33 @@
 #include <LIBETC.H>
 #include <LIBPAD.H>
 
-/** ID bytes returned for a digital pad, an analogue pad, an analogue stick and a multitap. */
-enum { DigitalPad = 0x41, AnaloguePad = 0x73, AnalogueStick = 0x53, Multitap = 0x80 };
+/** ID bytes returned for a digital pad, an analog pad, an analog stick and a multitap. */
+enum {
+    CTRL_STANDARD = 0x41,
+    CTRL_ANALOGUEVIBRATOR = 0x73,
+    CTRL_ANALOGUE2STICK = 0x53,
+    CTRL_MULTITAP = 0x80
+};
 
-/** Eight-byte controller packet decoded from a physical port or multitap. */
+/** Port numbers of the pad library. */
+enum { FirstPort = 0, SecondPort = 0x10 };
+
+/** For PadSetMainMode: the analog mode, and that the player cannot leave it. */
+enum { AnalogMode = 1, LockMode = 3 };
+
+/** Status of a packet when no controller answered. */
+enum { NoController = 0xFF };
+
+/** Middle and end of a stick axis from the controller. Its two low bits are noise. */
+enum { AxisCenter = 128, AxisMaximum = 255, AxisNoise = 3 };
+
+/** Range of a stick axis in the game, and how far from the center it stays at zero. */
+enum { ANALOGUE_RANGE = 127, ANALOGUE_DEADZONE = 32 };
+
+/** Updates that Start and Select have to be held for Pad_Update to return 1. */
+enum { RESET_DELAY = 120 };
+
+/** What one controller sends: eight bytes. */
 struct ControllerData {
     Uint8 status;
     Uint8 type;
@@ -27,7 +50,7 @@ static const Sint32 ControllersPerPort = 4;
 static const Sint32 MultitapHeaderSize = 2;
 static const Sint32 PacketSize = sizeof(ControllerData);
 
-/** Raw receive buffer filled by the PSY-Q pad library. */
+/** Where the pad library puts what a port sends. */
 struct ControllerBuffer {
     Uint8 pad[MultitapHeaderSize + ControllersPerPort * PacketSize];
 };
@@ -35,48 +58,48 @@ struct ControllerBuffer {
 static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf);
 void Pad_Clear(SControl *p_pad);
 
-/** Persistent gameplay input state for the two supported controllers. */
-SControl Pad[2] = {};
+/** The two controllers. */
+SControl Pad[NUMPADS] = {};
 
-/** Raw library receive buffers for the two physical controller ports. */
-ControllerBuffer controllers[2] = {};
+/** What the two ports sent. */
+ControllerBuffer controllers[NUMPADS] = {};
 
-/** Decoded state for the four possible multitap controllers on each port. */
-ControllerData theControllers[2 * ControllersPerPort] = {};
+/** The same for each controller, four to a port. */
+ControllerData theControllers[NUMPADS * ControllersPerPort] = {};
 
-/** Calibrated analogue-stick bounds and centers. */
+/** Ends and middle of each stick axis. Nothing ever changes them. */
 Sint32 XMinL = 0;
-Sint32 XMaxL = 255;
+Sint32 XMaxL = AxisMaximum;
 Sint32 YMinL = 0;
-Sint32 YMaxL = 255;
+Sint32 YMaxL = AxisMaximum;
 Sint32 XMinR = 0;
-Sint32 XMaxR = 255;
+Sint32 XMaxR = AxisMaximum;
 Sint32 YMinR = 0;
-Sint32 YMaxR = 255;
-Sint32 XCenterL = 128;
-Sint32 YCenterL = 128;
-Sint32 XCenterR = 128;
-Sint32 YCenterR = 128;
+Sint32 YMaxR = AxisMaximum;
+Sint32 XCenterL = AxisCenter;
+Sint32 YCenterL = AxisCenter;
+Sint32 XCenterR = AxisCenter;
+Sint32 YCenterR = AxisCenter;
 
-/** Timer used by the unplugged-controller warning. */
+/** Nothing uses it. */
 Sint32 WarningTimer = 0;
 
-/** Frames elapsed since the last controller activity. */
+/** Updates since anyone touched a pad. Nothing reads it. */
 Sint32 Pad_IdleTime = 0;
 
-/** DualShock actuator alignment packet sent when vibration is set up. */
+/** Tells a DualShock which of the two bytes sent to it is for which motor. */
 static Uint8 align[6] = {0, 1, 255, 255, 255, 255};
 
-/** Whether the controller subsystem has completed initialization. */
+/** Whether Pad_InitAtStart has run. Nothing reads it. */
 static Sint32 ControlSystemInitialised = 0;
 
 /**
- * Point each pad's face-button remap links at its own buttons, clear both pads
+ * Give the four face buttons of each pad their own meaning, clear both pads
  * and start controller communication.
  */
 void Pad_InitAtStart(void)
 {
-    for (Sint32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < NUMPADS; ++i)
     {
         Pad[i].pTriangle = &Pad[i].Triangle;
         Pad[i].pCircle = &Pad[i].Circle;
@@ -92,17 +115,17 @@ void Pad_InitAtStart(void)
 }
 
 /**
- * Request locked analogue mode on both physical controller ports.
+ * Request locked analog mode on both physical controller ports.
  * The second request is made even if the first port is busy.
  */
 void Pad_LockAnalog(void)
 {
-    PadSetMainMode(0, 1, 3);
-    PadSetMainMode(16, 1, 3);
+    PadSetMainMode(FirstPort, AnalogMode, LockMode);
+    PadSetMainMode(SecondPort, AnalogMode, LockMode);
 }
 
 /**
- * Clear button, analogue, and reset state for one gameplay pad.
+ * Clear button, analog, and reset state for one gameplay pad.
  *
  * @param pad Index of the gameplay pad to clear.
  */
@@ -121,21 +144,22 @@ void Pad_ClearAllOne(Sint32 pad)
  */
 void Pad_ClearAll(void)
 {
-    for (Sint32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < NUMPADS; ++i)
     {
         Pad_ClearAllOne(i);
     }
 }
 
 /**
- * Clear every button-history record and reset the first pad's analogue values.
+ * Clear every button of a pad. A mistake: the sticks of the first pad are
+ * centered, whichever pad is cleared.
  *
  * @param p_pad Controller state whose twenty button records are cleared.
  */
 void Pad_Clear(SControl *p_pad)
 {
     SButton *pBut = &p_pad->Triangle;
-    for (Sint32 i = 0; i < 20; ++i)
+    for (Sint32 i = 0; i < SControl::ButtonCount; ++i)
     {
         pBut->Pressed = 0;
         pBut->Triggered = 0;
@@ -152,14 +176,14 @@ void Pad_Clear(SControl *p_pad)
 }
 
 /**
- * Clear the one-frame trigger flag from every button on a pad.
+ * Forget which buttons of a pad were just pressed.
  *
  * @param p_pad Controller state whose twenty button triggers are cleared.
  */
 void Pad_ClearTriggers(SControl *p_pad)
 {
     SButton *pBut = &p_pad->Triangle;
-    for (Sint32 i = 0; i < 20; ++i)
+    for (Sint32 i = 0; i < SControl::ButtonCount; ++i)
     {
         pBut->Triggered = 0;
         pBut++;
@@ -167,62 +191,57 @@ void Pad_ClearTriggers(SControl *p_pad)
 }
 
 /**
- * Start or update one DualShock actuator and its shutoff timer.
+ * Run one motor of a DualShock for a while.
  *
  * @param index Gameplay-pad index.
- * @param time Number of updates before the actuator is stopped.
- * @param motor Actuator index, zero or one.
+ * @param time Updates of the pads after which the motor stops.
+ * @param motor SmallMotor or LargeMotor.
  * @param motor_value Value sent to the selected actuator.
  */
 void Pad_ActuatorOn(Uint8 index, Uint16 time, Uint8 motor, Uint8 motor_value)
 {
+    // In a HORSE game the first pad's record tells whether the motors are aligned.
     Sint32 checkIndex = 0;
-    Sint32 state;
-    Uint8 *p_motor_value;
-    Uint16 *p_motor_timer;
-
     if (GGame != GAME_HORSE)
-    {
         checkIndex = index;
-    }
 
-    state = PadGetState((index > 0) ? 16 : 0);
+    Sint32 state = PadGetState((index > 0) ? SecondPort : FirstPort);
 
-    if (state != PadStateDiscon)
+    if (state == PadStateDiscon)
+        return;
+
+    if (state == PadStateFindPad)
     {
-        if (state == PadStateFindPad)
-        {
-            Pad[checkIndex].AlignCalled = 0;
-        }
-
-        if (Pad[checkIndex].AlignCalled == 0)
-        {
-            PadSetAct((index > 0) ? 16 : 0, &Pad[index].Motor0, 2);
-
-            if (state == PadStateFindCTP1)
-            {
-                Pad[checkIndex].AlignCalled = 1;
-            }
-            else if (state == PadStateStable &&
-                     PadSetActAlign((index > 0) ? 16 : 0, align) != 0)
-            {
-                Pad[checkIndex].AlignCalled = 1;
-            }
-        }
-
-        p_motor_value = &Pad[index].Motor0 + motor;
-        p_motor_timer = &Pad[index].Motor0Timer;
-
-        *p_motor_value = motor_value;
-        p_motor_timer[motor] = time;
+        Pad[checkIndex].AlignCalled = 0;
     }
+
+    if (Pad[checkIndex].AlignCalled == 0)
+    {
+        PadSetAct((index > 0) ? SecondPort : FirstPort, &Pad[index].Motor0, 2);
+
+        if (state == PadStateFindCTP1)
+        {
+            Pad[checkIndex].AlignCalled = 1;
+        }
+        else if (state == PadStateStable &&
+                 PadSetActAlign((index > 0) ? SecondPort : FirstPort, align) != 0)
+        {
+            Pad[checkIndex].AlignCalled = 1;
+        }
+    }
+
+    Uint8 *p_motor_value = &Pad[index].Motor0;
+    Uint16 *p_motor_timer = &Pad[index].Motor0Timer;
+
+    p_motor_value[motor] = motor_value;
+    p_motor_timer[motor] = time;
 }
 
 /**
  * Stop one DualShock actuator and clear its timer.
  *
  * @param index Gameplay-pad index.
- * @param motor Actuator index, zero or one.
+ * @param motor SmallMotor or LargeMotor.
  */
 void Pad_ActuatorOff(Uint8 index, Uint8 motor)
 {
@@ -282,10 +301,10 @@ void Pad_Button(SButton *p_but, Sint32 state)
  */
 static void ReadControllers(void)
 {
-    for (Sint32 controller_port = 0; controller_port < 2; controller_port++)
+    for (Sint32 controller_port = 0; controller_port < NUMPADS; controller_port++)
     {
         const Sint32 first = controller_port * ControllersPerPort;
-        if (controllers[controller_port].pad[1] == Multitap)
+        if (controllers[controller_port].pad[1] == CTRL_MULTITAP)
         {
             ReadController(&theControllers[first],
                            &controllers[controller_port].pad[MultitapHeaderSize]);
@@ -308,10 +327,9 @@ static void ReadControllers(void)
 }
 
 /**
- * Decode one eight-byte controller packet and restart communication on a type change.
- *
- * A packet with status 0xFF marks the controller as absent. Restarting
- * communication also makes both pads realign their actuators.
+ * Take over what one controller sent. When another type of controller is there
+ * than before, the communication starts again and both pads align their motors
+ * again.
  *
  * @param p_controller_data Decoded controller state to update.
  * @param p_buf Raw controller packet returned by the pad library.
@@ -327,7 +345,7 @@ static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf)
     p_controller_data->analog1 = p_buf[5];
     p_controller_data->analog2 = p_buf[6];
     p_controller_data->analog3 = p_buf[7];
-    if (p_buf[0] == 0xFF)
+    if (p_buf[0] == NoController)
     {
         p_controller_data->type = 0;
     }
@@ -341,47 +359,42 @@ static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf)
 }
 
 /**
- * Normalize one calibrated analogue axis to the signed gameplay range.
+ * Turn a position on a stick axis into the range that the game uses.
  *
  * @param x Raw axis value.
- * @param min Calibrated minimum.
- * @param max Calibrated maximum.
- * @param c Calibrated center.
- * @return A value from -127 to 127, with a 32-unit center dead zone.
+ * @param min Where the axis begins.
+ * @param max Where the axis ends.
+ * @param c Middle of the axis.
+ * @return A value from -127 to 127; 0 for up to 32 to each side of the middle.
  */
 Sint32 Pad_Analog(Sint32 x, Sint32 min, Sint32 max, Sint32 c)
 {
     if (x < min)
-        return -127;
+        return -ANALOGUE_RANGE;
     if (max < x)
-        return 127;
-    if (x < c - 32)
+        return ANALOGUE_RANGE;
+    if (x < c - ANALOGUE_DEADZONE)
     {
         Pad_IdleTime = 0;
-        const Sint32 sample = x + 32;
-        const Sint32 scaled = -127 * (c - sample);
-        const Sint32 low = min + 32;
-        return scaled / (c - low);
+        return -ANALOGUE_RANGE * (c - ANALOGUE_DEADZONE - x) / (c - ANALOGUE_DEADZONE - min);
     }
-    if (c + 32 < x)
+    if (c + ANALOGUE_DEADZONE < x)
     {
         Pad_IdleTime = 0;
-        const Sint32 sample = x - 32;
-        const Sint32 scaled = 127 * (sample - c);
-        const Sint32 high = max - 32;
-        return scaled / (high - c);
+        return ANALOGUE_RANGE * (x - (c + ANALOGUE_DEADZONE)) / (max - (c + ANALOGUE_DEADZONE));
     }
     return 0;
 }
 
 /**
- * Poll both controller ports and update their digital, analogue, and motor state.
+ * Read both ports, and update the buttons, sticks and motors of both pads. Of
+ * an analog stick only the sticks are read, not the buttons.
  *
- * Only the second pad's reset counter is advanced here, while its Start and
- * Select are both held. Reaching the reset count returns before the analogue
- * and button state is updated.
+ * By mistake only the second pad counts how long its Start and Select are both held; the
+ * counter of the first pad stays 0. In the one update in which 120 is reached
+ * the sticks and buttons stay as they were.
  *
- * @return 1 when either pad's reset counter has reached 120; otherwise 0.
+ * @return 1 in that update, otherwise 0. No caller looks at it.
  */
 Sint32 Pad_Update(void)
 {
@@ -406,14 +419,14 @@ Sint32 Pad_Update(void)
     Sint32 c1;
     Sint32 d1;
 
-    for (Sint32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < NUMPADS; ++i)
     {
         if (Pad[i].Motor0Timer != 0)
         {
             Pad[i].Motor0Timer--;
             if (Pad[i].Motor0Timer == 0)
             {
-                Pad_ActuatorOff(i, 0);
+                Pad_ActuatorOff(i, SmallMotor);
             }
         }
 
@@ -422,34 +435,34 @@ Sint32 Pad_Update(void)
             Pad[i].Motor1Timer--;
             if (Pad[i].Motor1Timer == 0)
             {
-                Pad_ActuatorOff(i, 1);
+                Pad_ActuatorOff(i, LargeMotor);
             }
         }
     }
 
     ReadControllers();
 
-    if (theControllers[0].type == DigitalPad || theControllers[0].type == AnaloguePad)
+    if (theControllers[0].type == CTRL_STANDARD || theControllers[0].type == CTRL_ANALOGUEVIBRATOR)
     {
         pad0 = ~((theControllers[0].button1 << 8) | theControllers[0].button2);
     }
     else
     {
-        Pad_ActuatorOff(0, 0);
-        Pad_ActuatorOff(0, 1);
+        Pad_ActuatorOff(0, SmallMotor);
+        Pad_ActuatorOff(0, LargeMotor);
         pad0 = 0;
     }
 
-    if (theControllers[ControllersPerPort].type == DigitalPad ||
-        theControllers[ControllersPerPort].type == AnaloguePad)
+    if (theControllers[ControllersPerPort].type == CTRL_STANDARD ||
+        theControllers[ControllersPerPort].type == CTRL_ANALOGUEVIBRATOR)
     {
         pad1 = ~((theControllers[ControllersPerPort].button1 << 8) |
                  theControllers[ControllersPerPort].button2);
     }
     else
     {
-        Pad_ActuatorOff(1, 0);
-        Pad_ActuatorOff(1, 1);
+        Pad_ActuatorOff(1, SmallMotor);
+        Pad_ActuatorOff(1, LargeMotor);
         pad1 = 0;
     }
 
@@ -457,14 +470,14 @@ Sint32 Pad_Update(void)
     Pad[0].Type = theControllers[0].type;
     Pad[1].Type = theControllers[ControllersPerPort].type;
 
-    a0 = theControllers[0].analog0 & ~3;
-    b0 = theControllers[0].analog1 & ~3;
-    c0 = theControllers[0].analog2 & ~3;
-    d0 = theControllers[0].analog3 & ~3;
-    a1 = theControllers[ControllersPerPort].analog0 & ~3;
-    b1 = theControllers[ControllersPerPort].analog1 & ~3;
-    c1 = theControllers[ControllersPerPort].analog2 & ~3;
-    d1 = theControllers[ControllersPerPort].analog3 & ~3;
+    a0 = theControllers[0].analog0 & ~AxisNoise;
+    b0 = theControllers[0].analog1 & ~AxisNoise;
+    c0 = theControllers[0].analog2 & ~AxisNoise;
+    d0 = theControllers[0].analog3 & ~AxisNoise;
+    a1 = theControllers[ControllersPerPort].analog0 & ~AxisNoise;
+    b1 = theControllers[ControllersPerPort].analog1 & ~AxisNoise;
+    c1 = theControllers[ControllersPerPort].analog2 & ~AxisNoise;
+    d1 = theControllers[ControllersPerPort].analog3 & ~AxisNoise;
 
     if (pad_data != 0 ||
         a0 != olda0 || b0 != oldb0 || c0 != oldc0 || d0 != oldd0 ||
@@ -493,14 +506,14 @@ Sint32 Pad_Update(void)
         Pad[1].ResetCounter++;
     }
 
-    if (Pad[0].ResetCounter == 120 || Pad[1].ResetCounter == 120)
+    if (Pad[0].ResetCounter == RESET_DELAY || Pad[1].ResetCounter == RESET_DELAY)
     {
         return 1;
     }
 
-    for (Sint32 p = 0; p < 2; ++p)
+    for (Sint32 p = 0; p < NUMPADS; ++p)
     {
-        if (Pad[p].Type == AnaloguePad || Pad[p].Type == AnalogueStick)
+        if (Pad[p].Type == CTRL_ANALOGUEVIBRATOR || Pad[p].Type == CTRL_ANALOGUE2STICK)
         {
             Pad[p].AnalogueAimLeftRight =
                 Pad_Analog(theControllers[p * ControllersPerPort].analog0, XMinR, XMaxR, XCenterR);
@@ -520,7 +533,7 @@ Sint32 Pad_Update(void)
         }
     }
 
-    for (Sint32 p = 0; p < 2; ++p)
+    for (Sint32 p = 0; p < NUMPADS; ++p)
     {
         pBut = &Pad[p].Triangle;
 
@@ -533,10 +546,10 @@ Sint32 Pad_Update(void)
         Pad_Button(pBut++, pad_data & PADR1);
         Pad_Button(pBut++, pad_data & PADR2);
 
-        Pad_Button(pBut++, (pad_data & PADLleft) | ((Sint8)Pad[p].AnalogueMoveLeftRight < -40));
-        Pad_Button(pBut++, (pad_data & PADLright) | ((Sint8)Pad[p].AnalogueMoveLeftRight > 40));
-        Pad_Button(pBut++, (pad_data & PADLup) | ((Sint8)Pad[p].AnalogueMoveForwardsBackwards < -40));
-        Pad_Button(pBut++, (pad_data & PADLdown) | ((Sint8)Pad[p].AnalogueMoveForwardsBackwards > 40));
+        Pad_Button(pBut++, (pad_data & PADLleft) | (Pad[p].AnalogueMoveLeftRight < -ANALOGTRICKZONE));
+        Pad_Button(pBut++, (pad_data & PADLright) | (Pad[p].AnalogueMoveLeftRight > ANALOGTRICKZONE));
+        Pad_Button(pBut++, (pad_data & PADLup) | (Pad[p].AnalogueMoveForwardsBackwards < -ANALOGTRICKZONE));
+        Pad_Button(pBut++, (pad_data & PADLdown) | (Pad[p].AnalogueMoveForwardsBackwards > ANALOGTRICKZONE));
         Pad_Button(pBut++, pad_data & PADi);
         Pad_Button(pBut++, pad_data & PADj);
         Pad_Button(pBut++, pad_data & PADstart);
@@ -548,7 +561,7 @@ Sint32 Pad_Update(void)
 }
 
 /**
- * Undo Pad_Remap: copy each pad's Triangle, Square, Circle and X states back to
+ * Undo Pad_Remap: put the states of each pad's four face buttons back to
  * the buttons they were taken from.
  *
  * Left and Right are swapped back when the flip-screen cheat is on.
@@ -560,7 +573,7 @@ void Pad_Restore(void)
     SButton TempButtonCircle;
     SButton TempButtonSquare;
 
-    for (Sint32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < NUMPADS; ++i)
     {
         TempButtonTriangle = Pad[i].Triangle;
         TempButtonCircle = Pad[i].Circle;
@@ -582,8 +595,8 @@ void Pad_Restore(void)
 }
 
 /**
- * Load each pad's Triangle, Square, Circle and X states from the buttons the
- * controller configuration assigns to them.
+ * Take the states of each pad's four face buttons from the ones that the
+ * player's configuration assigns to them.
  *
  * Left and Right are also swapped when the flip-screen cheat is on.
  */
@@ -594,7 +607,7 @@ void Pad_Remap(void)
     SButton TempButtonCircle;
     SButton TempButtonSquare;
 
-    for (Sint32 i = 0; i < 2; ++i)
+    for (Sint32 i = 0; i < NUMPADS; ++i)
     {
         TempButtonTriangle = *Pad[i].pTriangle;
         TempButtonCircle = *Pad[i].pCircle;

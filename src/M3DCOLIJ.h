@@ -58,6 +58,7 @@ struct SLineInfo {
     Vector EndCoords;
     Vector MinCoords;
     Vector MaxCoords;
+    /** Nothing uses the next four values. */
     Sint32 iLo;
     Sint32 iHi;
     Sint32 jLo;
@@ -74,6 +75,7 @@ struct SLineInfo {
     Uint8 DropDown;
     Uint16 Inquiry;
     Sint32 tNear;
+    /** Nothing uses the values from here on. */
     Uint32 tNumtrLo;
     Sint32 tNumtrHi;
     Uint32 tDenomLo;

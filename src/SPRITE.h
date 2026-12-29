@@ -1,4 +1,4 @@
-// Shared declaration for captured screen sprites.
+// Pictures from a file or from the screen, stored as sliced images.
 #ifndef SPRITE_INC_H
 #define SPRITE_INC_H
 
@@ -7,6 +7,9 @@
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
+
+/** Red, green and blue of an image that is drawn in its own colors. */
+enum { NoTint = -1 };
 
 /** Pixel buffer split into independently packable VRAM rectangles. */
 struct SlicedImage : CClass {
@@ -25,7 +28,7 @@ struct SlicedImage : CClass {
 
     /** Build a sliced image by copying the source pixels, which it then frees. */
     SlicedImage(char *pImg, Sint32 w, Sint32 h, Sint32 slicew, Sint32 sliceh,
-                Sint32 bpp, Uint16 clut);
+                Sint32 arg_bpp, Uint16 arg_clut);
     /** Release the image's VRAM slices, palette slot, and backing pixels. */
     ~SlicedImage();
 
@@ -42,17 +45,17 @@ struct SlicedImage : CClass {
     void rotateDraw(Sint32 x, Sint32 y);
 
     /** Draw every packed slice as a textured quad. */
-    void draw(Sint32 x, Sint32 y, Sint32 usePanelOT, Sint32 r, Sint32 g, Sint32 b,
-              Sint32 transparent, Sint32 drawStraight);
+    void draw(Sint32 x, Sint32 y, Sint32 UsePanelOT, Sint32 r, Sint32 g, Sint32 b,
+              Sint32 Trans, Sint32 DrawStraight);
 };
 
-/** Screen rectangle stored as a sliced image. */
+/** A picture from a file or from the screen, stored as a sliced image. */
 struct Sprite : CClass {
     Sint32 m_w;
     Sint32 m_h;
     Sint32 m_packed;
     Sint32 m_bpp;
-    struct SlicedImage *m_image;
+    SlicedImage *m_image;
 
     /** Load an image-backed sprite. */
     Sprite(char *file, Sint32 pack, Sint32 slicew, Sint32 sliceh);

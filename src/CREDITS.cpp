@@ -1,7 +1,5 @@
-// The demo has no credits, so nothing calls the video and skater callbacks and
-// the linker removed them. Their static storage and data remain. Their names,
-// signatures and statements are inferred from the first game and the demo's
-// symbol layout. The projection initializer is the only code left.
+// CREDITS.cpp -- Screens of the credits, which the demo never shows. The functions
+// are a best guess: only the variables of these screens are left.
 
 #include "TYPES.h"
 #include <STDDEF.H>
@@ -41,19 +39,21 @@ static char CreditsTextFilename[] = "credits.txt";
 static char CreditsFontFilename[] = "credits.fnt";
 
 /**
- * Movie requests in credits order. GameFMV_SetStartTrack decodes a negative
- * request by complementing it. The name is inferred from the THPS1 credits
- * loop, which reads this same sequence. Only the data survives in the demo.
+ * Movies in the order of the credits, as the negative numbers by which
+ * GameFMV_SetStartTrack finds the movies of the bands.
  */
 static Sint32 CreditsMovieOrder[] = {
-    -MovieNWA, -MovieZebra, -MovieSabbath, -MovieMCSerch, -MovieSocialD,
-    -MovieNaughty, -MoviePistols, -MovieAnthrax, -MovieSurfers, -MoviePenny
+    -MOVIE_NWA, -MOVIE_ZEBRA, -MOVIE_SABBATH, -MOVIE_MCSERCH, -MOVIE_SOCIALD,
+    -MOVIE_NAUGHTY, -MOVIE_PISTOLS, -MOVIE_ANTHRAX, -MOVIE_SURFERS, -MOVIE_PENNY
 };
 
-/** Stages passed to each callback by the first game's screen dispatcher. */
-enum { CreditsSetup, CreditsUpdate, CreditsTeardown };
+/** What a screen of the credits is told to do. A best guess. */
+enum { STATE_START, STATE_PLAY, STATE_STOP };
 
-/** Allocate, update or release the movie inset used on the music screen. */
+/**
+ * Start, update or end the small movie of the music screen: it fades in at a
+ * random place, plays for a while, fades out, and the next one follows. A best guess.
+ */
 void CreditsVideo(Sint32 stage)
 {
     static Sint32 VideoX;
@@ -71,13 +71,14 @@ void CreditsVideo(Sint32 stage)
     const Sint32 directColor16 = 2;
     const Sint32 fullBrightness = 128;
     const Sint32 holdFrames = 500;
+    const Sint32 fadeStep = 2;
 
     switch (stage) {
-    case CreditsSetup:
+    case STATE_START:
         VideoState = FadeIn;
         VideoCount = 0;
         WhichVideo = 0;
-        apoly = (POLY_FT4 *)Mem_New(sizeof(POLY_FT4), BigHeap, 1);
+        apoly = (POLY_FT4 *)Mem_New(sizeof(POLY_FT4), BIGHEAP, 1);
         setPolyFT4(apoly);
         setRGB0(apoly, fullBrightness, fullBrightness, fullBrightness);
         setUVWH(apoly, 0, 0, width, height);
@@ -86,7 +87,7 @@ void CreditsVideo(Sint32 stage)
         setTPage(apoly, directColor16, 0, pageX, 0);
         break;
 
-    case CreditsUpdate:
+    case STATE_PLAY:
         if (VideoState == FadeIn) {
             if (!VideoCount) {
                 GameFMV_SetStartTrack(CreditsMovieOrder[WhichVideo]);
@@ -94,11 +95,11 @@ void CreditsVideo(Sint32 stage)
                 GameFMV_EndX = pageX + width;
                 GameFMV_StartY = 0;
                 GameFMV_StartFMV(1);
-                VideoX = (VSync(1) + VSync(-1)) % (DbScreenWidth - width * 2);
-                VideoY = (VSync(1) + VSync(-1)) % (DbScreenHeight - height * 2);
+                VideoX = (VSync(1) + VSync(-1)) % (SCREENWIDTH - width * 2);
+                VideoY = (VSync(1) + VSync(-1)) % (SCREENHEIGHT - height * 2);
             }
             setRGB0(apoly, VideoCount, VideoCount, VideoCount);
-            VideoCount += 2;
+            VideoCount += fadeStep;
             if (VideoCount >= fullBrightness) {
                 VideoState = Playing;
                 VideoCount = holdFrames;
@@ -110,7 +111,7 @@ void CreditsVideo(Sint32 stage)
             }
         } else if (VideoState == FadeOut) {
             setRGB0(apoly, VideoCount, VideoCount, VideoCount);
-            VideoCount -= 2;
+            VideoCount -= fadeStep;
             if (VideoCount <= 0) {
                 VideoState = FadeIn;
                 VideoCount = 0;
@@ -129,7 +130,7 @@ void CreditsVideo(Sint32 stage)
         addPrim(&pDoubleBuffer->OrderingTable[OT_entry], apoly);
         break;
 
-    case CreditsTeardown:
+    case STATE_STOP:
         GameFMV_StopFMV();
         Mem_Delete(apoly);
         break;
@@ -166,8 +167,8 @@ static Sint32 SKATER_MID_POS = 0;
 static Sint32 SKATER_Y_POS = Z_OVER_SY * 330;
 
 /**
- * Prepare the next credits skater. The first game's regular stance became
- * zero in the stance slot in March. The preview is 48 world units deep.
+ * Create a skater for the credits, 48 units in front of the camera. A skater
+ * whose stance statistic is zero is mirrored. A best guess.
  */
 static CBruce *CreateCreditsSkater(Sint32 index)
 {
@@ -179,13 +180,13 @@ static CBruce *CreateCreditsSkater(Sint32 index)
     skater->mRGB = DefaultSkaterRGB;
     skater->mPos.Set(SKATER_MID_POS, SKATER_Y_POS, 48 * ONE);
     M3dMaths_SetIdentityRotation(&skater->mRotationMatrix);
-    if (!Stats[index].Ability[SkaterStanceSlot])
-        skater->mExtraFlags |= CSuper::Mirrored;
+    if (Stats[index].Ability[SkaterStanceSlot] == StanceRegular)
+        skater->mExtraFlags |= CSuper::EXTRAFLAGS_FLIPANIM;
     skater->mpLight = &Skater_CreditLight;
     return skater;
 }
 
-/** Undo the active skater's model fixups before releasing its region. */
+/** Delete a skater and give the memory of his model back. A best guess. */
 static void ReleaseCreditsSkater(CBruce *skater, Sint32 index, Sint32 region)
 {
     delete skater;
@@ -196,9 +197,9 @@ static void ReleaseCreditsSkater(CBruce *skater, Sint32 index, Sint32 region)
 }
 
 /**
- * Rotate one skater while loading the next. The first game cycles through
- * ten skaters. March retains space for its roster, but no loop bound.
- * The first load is synchronous so the first update can create the actor.
+ * Show the skaters one after the other, each turning while the next one loads.
+ * The first one is loaded at once, so that he is there for the first frame. A best
+ * guess, also that all skaters take part.
  */
 void CreditsSkater(Sint32 stage, bool highResolution)
 {
@@ -212,20 +213,20 @@ void CreditsSkater(Sint32 stage, bool highResolution)
     const Sint32 displayFrames = 500;
 
     switch (stage) {
-    case CreditsSetup:
+    case STATE_START:
         Skater = -1;
         NextSkater = 0;
         SkaterCount = displayFrames;
-        Skater_region[0] = Spool_PSX(Stats[0].FrontName, LoadRawRegion, 1, BigHeap);
+        Skater_region[0] = Spool_PSX(Stats[0].FrontName, FILE_PSX_NOPROCESS, 1, BIGHEAP);
         Spool_Sync();
         RotAngle.vx = RotAngle.vy = RotAngle.vz = 0;
         pViewport = HiRes_SetupPreview();
-        pViewport->xR = DbScreenWidth;
-        pViewport->yB = DbScreenHeight;
+        pViewport->xR = SCREENWIDTH;
+        pViewport->yB = SCREENHEIGHT;
         pBruce = 0;
         break;
 
-    case CreditsUpdate:
+    case STATE_PLAY:
         FileIO_Continue();
         Spool_Continue();
         if (SkaterCount == displayFrames && !Spool_Busy()) {
@@ -240,7 +241,7 @@ void CreditsSkater(Sint32 stage, bool highResolution)
             if (++NextSkater >= SkaterStatsCount)
                 NextSkater = 0;
             Skater_region[NextSkater] = Spool_PSX(
-                Stats[NextSkater].FrontName, LoadRawRegion, 1, BigHeap);
+                Stats[NextSkater].FrontName, FILE_PSX_NOPROCESS, 1, BIGHEAP);
         }
         if (--SkaterCount <= 0)
             SkaterCount = displayFrames;
@@ -259,7 +260,7 @@ void CreditsSkater(Sint32 stage, bool highResolution)
         RotAngle.vy += 10;
         break;
 
-    case CreditsTeardown:
+    case STATE_STOP:
         ReleaseCreditsSkater(pBruce, Skater, Skater_region[Skater]);
         Spool_Sync();
         ProcessNewPSX(Skater_region[NextSkater]);

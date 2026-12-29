@@ -21,6 +21,7 @@ struct CTexturedRibbon : CSpecialDisplay {
 
     /** Construct a textured ribbon with the requested point count. */
     CTexturedRibbon(Sint32 NumPoints, Sint32 LeaveTrail);
+    /** Release the ribbon's points. */
     ~CTexturedRibbon();
     /** Bind the texture identified by the asset checksum. */
     void SetTexture(Uint32 Checksum);

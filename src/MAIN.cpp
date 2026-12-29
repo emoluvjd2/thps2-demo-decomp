@@ -4,9 +4,6 @@
 #include "TYPES.h"
 #include "MAIN.h"
 #include "BMP8.h"
-
-// Camera list, demo timer, environment list, level, replay descriptors,
-// polygon-buffer size, palette area and display buffer.
 #include "CAMERALIST.h"
 #include "DEMOTIMER.h"
 #include "ENVIROLIST.h"
@@ -22,7 +19,6 @@
 #include "VIDEO.h"
 #include "PHYSICS.h"
 #include "RFRONT.h"
-#include "CITEM.h"
 #include "SHELL.h"
 #include "SHELLUTILS.h"
 #include "CARD.h"
@@ -61,9 +57,6 @@
 #include "FADEPAGE.h"
 #include "PAL.h"
 #include "TEXTURE.h"
-
-// FILEIO declares C++ functions, so it is included outside the C-linkage
-// block below.
 #include "FILEIO.h"
 #include "MEM.h"
 #include "SPOOL.h"
@@ -82,8 +75,6 @@
 #include "SCRATCHPAD.h"
 #include "CAMERATUNING.h"
 #include "FRONTSTATUS.h"
-
-// Camera-selection and body-list declarations used by Display_Viewport.
 #include "CAMERASELECTION.h"
 #include "BODYLISTS.h"
 #include "MECHLIST.h"
@@ -93,14 +84,19 @@
 #include "LOCALTXT.h"
 #include "DEMONAME.h"
 #include "SFX.h"
+#include "GPUCODES.h"
+#include "CAMPT.h"
+#include <STDIO.H>
+#include <STRINGS.H>
+#include <LIBAPI.H>
 
-/** Persistent career/save state, zeroed at startup. */
+/** The progress, options and high scores that are saved on the memory card. */
 SCareer GCareer;
 
-/** Temporary controller state used while remapping or restoring input. */
+/** Holds a pad while the two are exchanged for the second HORSE player. */
 SControl TempPad;
 
-/** Mirror the rendered image horizontally. */
+/** Mirror the picture, and left and right on the pads. */
 Sint32 Cheat_FlipScreen = 0;
 
 /** Loaded trick data shared with the skater logic. */
@@ -116,7 +112,7 @@ struct SDemo {
     Uint8 State;
 };
 
-/** Four recorded controller steps from the demo. */
+/** Four recorded steps of pressing buttons. Nothing plays them. */
 SDemo pLittleDemo[4] =
 {
     {5, 5, 10, 1},
@@ -125,46 +121,50 @@ SDemo pLittleDemo[4] =
     {10, 0xffff, 0, 0},
 };
 
-/** Full-screen viewport used by the single-screen mode (ViewportMode 0). */
+/** Full-screen viewport used by the single-screen mode (VIEWPORT_FULL). */
 SViewport ApocalypseViewport =
-    {DbScreenWidth, DbScreenHeight, 0, 0, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, SCREENHEIGHT, 0, 0, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Left half of the two-player horizontal layout. */
 SViewport LeftViewport =
-    {254, DbScreenHeight, 0, 0, 10, 30000, 0, 0, 0, 0};
+    {254, SCREENHEIGHT, 0, 0, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Right half of the two-player horizontal layout. */
 SViewport RightViewport =
-    {DbScreenWidth, DbScreenHeight, 258, 0, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, SCREENHEIGHT, 258, 0, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Top half of the two-player vertical layout. */
 SViewport TopViewport =
-    {DbScreenWidth, 118, 0, 0, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, 118, 0, 0, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Bottom half of the two-player vertical layout. */
 SViewport BottomViewport =
-    {DbScreenWidth, DbScreenHeight, 0, 122, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, SCREENHEIGHT, 0, 122, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Top-left quadrant of the four-way layout. */
 SViewport TopLeftViewport =
-    {256, 120, 0, 0, 10, 30000, 0, 0, 0, 0};
+    {256, 120, 0, 0, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Bottom-right quadrant of the four-way layout. */
 SViewport BottomRightViewport =
-    {DbScreenWidth, DbScreenHeight, 256, 120, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, SCREENHEIGHT, 256, 120, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
 /** Enlarged top-left viewport used by asymmetric layouts. */
 SViewport TopLeftBigViewport =
-    {304, 152, 0, 0, 10, 30000, 3413, 0, 0, 0};
+    {304, 152, 0, 0, DefaultHither, DefaultYon, FullViewTanHalf, 0, 0, 0};
 
 /** Small bottom-right viewport paired with TopLeftBigViewport. */
 SViewport BottomRightBigViewport =
-    {DbScreenWidth, DbScreenHeight, 208, 88, 10, 30000, 0, 0, 0, 0};
+    {SCREENWIDTH, SCREENHEIGHT, 208, 88, DefaultHither, DefaultYon, 0, 0, 0, 0};
 
-/** Game mode, auto-test settings, cheat flags, water levels and frame state. */
-Sint32 GGame = 1;
+/** Game mode and number of players of the current game. */
+Sint32 GGame = GAME_CAREER;
 Sint32 GNumberOfPlayers = 1;
+
+/** End every run after 100 sixtieths of a second, to go through the levels. Nothing sets it. */
 Sint32 GAutoTest = 0;
+
+/** Skaters, level and mode of the automatic test, and what they were when last shown. */
 Sint32 GAutoPlayer1 = 0;
 Sint32 GAutoPlayer2 = 0;
 Sint32 GAutoLevel = 0;
@@ -173,22 +173,43 @@ Sint32 GAutoPlayer1a = 0;
 Sint32 GAutoPlayer2a = 0;
 Sint32 GAutoLevela = 0;
 Sint32 GAutoGamea = 0;
+
+/** The word that HORSE is played for has been chosen. */
 Sint32 GHorseWordChosen = 0;
+
+/** Draw the level as a map. Nothing sets the mode or reads the switch made from it. */
 Sint32 Mick_MapMode = 0;
 Sint32 Mick_MapDoit = 0;
+
+/** Skater of the second player. */
 Sint32 SelectedSkater2 = 0;
 
-/** Optional auto-test restart label displayed over the current frame. */
+/** Name of the restart point the automatic test is at, shown over the game. Nothing sets it. */
 static char *pAutoTestRestartName = 0;
 
+/** Why the level is to end, or ENDCODE_NONE while it goes on. */
 EEndCode EndCode = ENDCODE_NONE;
+
+/** Frames of the level, or of the high-resolution menus, so far. */
 Sint32 TTime = 0;
+
+/** Set to zero when a level starts. Nothing reads it. */
 Sint32 EveryOther = 0;
+
+/** Nothing uses it. */
 Sint32 Restart = 0;
+
+/** Height of the water, in fixed point; INT_MAX where there is none. */
 Sint32 CurrentWaterLevel = INT_MAX;
 Sint32 CurrentWaterLevel2 = INT_MAX;
+
+/** Nothing uses it. */
 Sint32 CurrentDualShockLevel = 2;
+
+/** The level stands still while something is shown over it. */
 Sint32 GameFrozen = 0;
+
+/** Cheats and debugging switches. Nothing changes them, or reads the level select and automatic test ones. */
 Sint32 Cheat_PanelOn = 1;
 Sint32 Cheat_L2KillsBaddies = 0;
 Sint32 Cheat_LevelSelect = 0;
@@ -201,56 +222,107 @@ Sint32 Cheat_SlowMo = 0;
 Sint32 Cheat_BigHead = 0;
 Sint32 Cheat_ScreenShots = 0;
 Sint32 Cheat_Fire = 0;
+
+/** Bytes of primitives in the last frame. Nothing reads it. */
 Sint32 PolyBufferBytesUsed = 0;
+
+/** The music and the movies are stopped while a replay stands still. */
 Sint32 MusicStopped = 0;
+
+/** A vector of zeros. */
 VECTOR Zero = {0, 0, 0, 0};
+
+/** Bytes of the big heap that objects take. */
 Sint32 TotalCClassUsage = 0;
+
+/** How dark the screen gets while the game is paused. */
+enum { PauseDarkness = 40 };
+
+/** How much the screen is darkened while the game is paused, up to PauseDarkness. */
 Sint32 Mick_Darkness = 0;
-Sint32 ViewportMode = 0;
+
+/** Active arrangement of the viewports. */
+Sint32 ViewportMode = VIEWPORT_FULL;
+
+/** Position of a patch on the screen. Nothing uses it. */
 Sint32 PatchX = 16;
 Sint32 PatchY = 150;
 
-/**
- * Globals without initializers, in the order MAIN.h declares them: the words
- * at the end of the unit's small data, after its functions' literals.
- */
+/** Stack pointer to go back to after a call that runs on the scratchpad stack. */
 void *OldSP;
+
+/** Level number that the level's script sets. */
 Sint32 CurrentGameLevel;
+
+/** Damage that the water does. Nothing reads it. */
 Sint32 CurrentWaterDamage;
+
+/** Nothing uses it. */
 Sint32 CurrentDifficultyLevel;
+
+/** Clock of the level: sixtieths of a second of game time since it started. */
 Sint32 XFrames;
+
+/** Length of this frame, 256 for one of the original speed, and its square. */
 Sint32 TimeScale;
 Sint32 TimeScaleSquared;
+
+/** Where building primitives must stop. */
 Uint8 *PolyBufferEnd;
+
+/** 1 while the run is over and the skaters are coming to a halt, otherwise 0. */
 Sint32 GState;
+
+/** Frames left of the wait at the end of a run, and how fast the camera turns in it. */
 Sint32 GSpin;
 Sint32 GSpinSpeed;
+
+/** Vertical blank at which the frame started. */
 Sint32 GStartTime;
+
+/** Region of each skater's model. Nothing reads them. */
 Sint32 GSkaterRegion[2];
+
+/**
+ * State of a game of HORSE: whose turn it is, whether a score is being set or
+ * beaten, the score to beat, whether the turn's menu was shown, the restart
+ * point, the letters of each player, the cursor and the wait of the name
+ * entry, and whether the second pad is ignored.
+ */
 Sint32 GHorsePlayer;
 Sint32 GHorseMode;
 Sint32 GHorseScore;
 Sint32 GHorseDoneStart;
 Sint32 GHorseRestart;
-/** Per-player counts of letters accumulated in the current HORSE round. */
 Sint32 GHorseLetters[2];
 Sint32 GHorseCursorPos;
 Sint32 GHorseWaitTime;
 Sint32 GHorseClearInput2;
+
+/** What is already collected in the level: 1 for the tape, 2 for the letters. */
 char GVideoFlags;
+
+/** Tables in the trick file. */
 Sint16 *GTricksKeys;
 Sint16 *GGrindTricksList;
 Sint16 *GBailsList;
-CBruce *GSkater[2];
 
+/** The skater of each player. */
+CBruce *GSkater[MaxSkatersInLevel];
+
+/** The letters and the tape of the level. */
 CPowerUp *GPowS;
 CPowerUp *GPowK;
 CPowerUp *GPowA;
 CPowerUp *GPowT;
 CPowerUp *GPowE;
 CPowerUp *GPowTape;
+
+/** Ignore the first or second pad. */
 Sint32 GClear1;
 Sint32 GClear2;
+
+/** Counts of the models and the primitives drawn. Nothing uses them. */
 Sint32 GRenderedInvisible;
 Sint32 GRenderedCulled;
 Sint32 GRenderedFast;
@@ -267,26 +339,34 @@ Sint32 NumPolyGT4;
 Sint32 NumSetTile;
 Sint32 NumTile1;
 Sint32 NumOther;
+
+/** The camera is close to the skater. */
 Sint32 CloseCam;
+
+/** Nothing uses it. */
 Sint32 PrimitiveCount;
+
+/** XFrames in 24.8 fixed point. */
 Sint32 XFramesShifted;
-Sint32 FPS[3];
+
+/** Vertical blanks that each of the last frames took, and when the last one ended. */
+Sint32 FPS[FPSFRAMES];
 Sint32 LastXblanks;
+
+/** Nothing uses it. */
 Sint32 Profile_Bop;
+
+/** Pictures of the panel and the heading of the pause screens. Nothing shows the one for special tricks. */
 Sprite *pScoreSprite;
 Sprite *pSpecialSprite;
 Sprite *pBarSprite;
 Sprite *pPausedSprite;
-Sint32 MemDumpLoop;
-Sint32 DemoSize;
 
-// Externals
-extern "C"
-{
-    #include <STDIO.H>
-    #include <STRINGS.H>
-    #include <LIBAPI.H>
-}
+/** Set to zero when a level starts. Nothing reads it. */
+Sint32 MemDumpLoop;
+
+/** Nothing uses it. */
+Sint32 DemoSize;
 
 /** The display stack starts 16 words below the end of scratchpad RAM. */
 static const unsigned long DisplayStackAddress =
@@ -294,8 +374,8 @@ static const unsigned long DisplayStackAddress =
 
 /**
  * Test how easily a score code can be guessed, by trying random codes until
- * one is valid for the score. Nothing calls this, so the linker kept only
- * its two messages. The rest is inferred from them and from COMPCHECK.h.
+ * one is valid for the score. Nothing calls this and the game holds only its
+ * two messages, so the rest is a best guess.
  */
 void CheckSum_TestGuesses(Uint32 Score, Sint32 MaxTries)
 {
@@ -303,7 +383,7 @@ void CheckSum_TestGuesses(Uint32 Score, Sint32 MaxTries)
     for (Tries = 1; Tries <= MaxTries; ++Tries)
     {
         Uint32 Guess = (Rnd(0x10000) << 16) | Rnd(0x10000);
-        Uint8 Random = Guess ^ CHECKSUM_FINAL_XOR;
+        Uint8 Random = Guess ^ LASTMASK;
         if (CheckSum_Calculate(Score, Random, 0) == Guess)
         {
             printf("FOUND Valid checksum %lx , score %d, on the %dth try\n",
@@ -330,7 +410,7 @@ void DumpAutoTest(void)
     FntLoad(0, 0);
     n = FntOpen(200, 175, 160, 16, 1, 1024);
     DrawSync(0);
-    SetDefDrawEnv(&DrawEnv, 0, 0, DbScreenWidth, DbScreenHeight);
+    SetDefDrawEnv(&DrawEnv, 0, 0, SCREENWIDTH, SCREENHEIGHT);
     PutDrawEnv(&DrawEnv);
     sprintf(Temp, "L-%d, P1-%d, P2-%d, G-%d", GAutoLevela, GAutoPlayer1a,
             GAutoPlayer2a, GAutoGamea);
@@ -345,9 +425,9 @@ void DumpAutoTest(void)
 }
 
 /**
- * Hook for restarting the main-loop demo timer; the body is empty.  It is
- * called when the pads are initialized or a button is pressed, and when the
- * title screen or a game starts.
+ * Restarts the wait before the attract demo.  It does nothing, but is called
+ * when the pads are initialized or a button is pressed, and when the title
+ * screen or a game starts.
  */
 void ResetMainDemoTimer(void)
 {
@@ -362,11 +442,10 @@ void ResetMainDemoTimer(void)
  */
 void *CClass::operator new(Uint32 size) throw()
 {
-    void *pnew = Mem_New(size, 0, 1);
+    void *pnew = Mem_New(size, SMALLHEAP, 1);
     size = (size + 3) & ~3;
     Uint32 *p = (Uint32 *)pnew;
-    Sint32 i;
-    for (i = 0; i < size / sizeof(*p); i++)
+    for (Sint32 i = 0; i < size / sizeof(*p); i++)
     {
         *p++ = 0;
     }
@@ -375,16 +454,16 @@ void *CClass::operator new(Uint32 size) throw()
 }
 
 /**
- * Frees the allocation and subtracts the drop in Used[BigHeap] from
+ * Frees the allocation and subtracts the drop in Used[BIGHEAP] from
  * TotalCClassUsage.
  *
  * @param p  CClass allocation to release.
  */
 void CClass::operator delete(void *p)
 {
-    Sint32 Before = Used[BigHeap];
+    Sint32 Before = Used[BIGHEAP];
     Mem_Delete(p);
-    Before -= Used[BigHeap];
+    Before -= Used[BIGHEAP];
     TotalCClassUsage -= Before;
 }
 
@@ -402,17 +481,19 @@ void CalcPolyBufferEnd(void)
 }
 
 /**
- * Hook for servicing the development host connection at the end of each
- * frame; the body is empty.
+ * Services the development host at the end of each frame.  It does nothing.
  */
 void PollHost(void)
 {
 }
 
+/** The wait at the end of a run: its frames, how many are left when the camera starts to turn, and how fast it turns. */
+enum { RUN_END_TIME = 80, SPIN_TIME = 40, SPIN_SPEED = 64 };
+
 /**
  * Ends the current game.  Fades out the XA music; in a graffiti game
- * (GGame 8) with unequal tag counts, updates each player's wins, losses and
- * streak and their best tag counts; then, if the game is still running,
+ * (GAME_GRAFFITI) with unequal tag counts, updates each player's wins, losses
+ * and streak and their best tag counts; then, if the game is still running,
  * starts the game-over spin (GState 1) and clears the second skater's lean.
  */
 void Game_Over(void)
@@ -456,8 +537,8 @@ void Game_Over(void)
     if (GState == 0)
     {
         GState = 1;
-        GSpin = 80;
-        GSpinSpeed = 64;
+        GSpin = RUN_END_TIME;
+        GSpinSpeed = SPIN_SPEED;
 
         if (GSkater[1] != 0)
         {
@@ -470,23 +551,20 @@ void Game_Over(void)
  * Darkens the whole screen while the game is paused.
  * Builds a semi-transparent POLY_F4 (flat shaded quad) covering the entire
  * screen (0,0)-(512,240) with RGB = Mick_Darkness (increasing each call by 4,
- * max 40), and a DR_TPAGE selecting subtractive blending.  Both are linked
+ * max PauseDarkness), and a DR_TPAGE selecting subtractive blending.  Both are linked
  * into the second panel ordering-table entry, the DR_TPAGE ahead of the quad.
  * Nothing is drawn when the polygon buffer is full.
  */
 void Mick_Darken(void)
 {
-    POLY_F4 *aPoly;
-    DR_TPAGE *ptpage;
-    Uint8 *newppoly;
-    Uint32 *OTPos = pDoubleBuffer->PanelOT;
+    Uint32 *OTPos = pDoubleBuffer->PanelOT + 1;
 
-    if (Mick_Darkness < 40)
+    if (Mick_Darkness < PauseDarkness)
         Mick_Darkness += 4;
 
-    aPoly = (POLY_F4 *)pPoly;
-    ptpage = (DR_TPAGE *)(aPoly + 1);
-    newppoly = (Uint8 *)(aPoly + 1) + sizeof(DR_TPAGE);
+    POLY_F4 *aPoly = (POLY_F4 *)pPoly;
+    DR_TPAGE *ptpage = (DR_TPAGE *)(aPoly + 1);
+    Uint8 *newppoly = (Uint8 *)(ptpage + 1);
     if (newppoly <= PolyBufferEnd)
     {
         pPoly = (Uint32 *)newppoly;
@@ -495,15 +573,15 @@ void Mick_Darken(void)
         setSemiTrans(aPoly, 1);
         setRGB0(aPoly, Mick_Darkness, Mick_Darkness, Mick_Darkness);
 
-        aPoly->x0 = 0;   aPoly->x1 = DbScreenWidth;
+        aPoly->x0 = 0;   aPoly->x1 = SCREENWIDTH;
         aPoly->y0 = 0;   aPoly->y1 = 0;
-        aPoly->x2 = 0;   aPoly->x3 = DbScreenWidth;
-        aPoly->y2 = DbScreenHeight; aPoly->y3 = DbScreenHeight;
-        addPrim(OTPos + 1, aPoly);
+        aPoly->x2 = 0;   aPoly->x3 = SCREENWIDTH;
+        aPoly->y2 = SCREENHEIGHT; aPoly->y3 = SCREENHEIGHT;
+        addPrim(OTPos, aPoly);
 
         ptpage->tag = FadePageTag;
         ptpage->code[0] = FadeSubtractiveMode;
-        addPrim(OTPos + 1, ptpage);
+        addPrim(OTPos, ptpage);
     }
 }
 
@@ -512,7 +590,7 @@ void Mick_Darken(void)
  * converted to 15-bit colors and loaded as a 256-entry color table: an entry
  * with red and blue above 247 and no green becomes the transparent color 0,
  * and an entry whose channels are all below 8 (black after the conversion)
- * becomes 0x8000 so it stays opaque.  The bottom-up pixel rows
+ * becomes PaletteOpaqueBlack so it stays opaque.  The bottom-up pixel rows
  * are then copied top-down into a temporary buffer, each row padded to a
  * multiple of four with the transparent index, and loaded as the image.
  *
@@ -524,54 +602,42 @@ void Mick_Darken(void)
  */
 void DownloadBMP(char *pData, Sint32 x, Sint32 y, Sint32 ClutX, Sint32 ClutY)
 {
-    Uint16 colorTab[Bmp8PaletteSize];
-    RECT r;
+    const BmpHeader *header = (const BmpHeader *)pData;
+    Sint32 w = header->Width[0];
+    Sint32 h = header->Height[0];
 
-    const Uint16 *header = (const Uint16 *)pData;
-    Sint32 w, h;
-    w = header[Bmp8WidthWord];
-    h = header[Bmp8HeightWord];
-
-    Sint32 colors = header[Bmp8ColorCountWord];
+    Sint32 colors = header->ColorsUsed[0];
     if (colors == 0)
         colors = Bmp8PaletteSize;
 
-    char *pColor = pData + Bmp8PaletteOffset;
-    Sint32 i = 0;
     Sint32 transparent_color = 0;
-    if (colors != 0)
+    Uint16 colorTab[Bmp8PaletteSize];
+    char *pColor = pData + sizeof(BmpHeader);
+    for (Sint32 i = 0; i < colors; i++)
     {
-        Sint32 solidBlack = 0x8000;
-        Uint16 *cp = colorTab;
-        char *pRed = pColor + 2;
-        do
+        Uint16 r, g, b;
+        b = pColor[0];
+        g = pColor[1];
+        r = pColor[2];
+        if (b >= Bmp8MagentaLevel && g == 0 && r >= Bmp8MagentaLevel)
         {
-            Uint16 r, g, b;
-            b = *pColor;
-            g = *(pRed - 1);
-            r = *pRed;
-            if (b > 247 && g == 0 && r > 247)
-            {
-                transparent_color = i;
-                *cp = 0;
-            }
+            transparent_color = i;
+            colorTab[i] = 0;
+        }
+        else
+        {
+            b >>= 3;
+            g >>= 3;
+            r >>= 3;
+            if (b == 0 && g == 0 && r == 0)
+                colorTab[i] = PaletteOpaqueBlack;
             else
-            {
-                b = b >> 3;
-                g = g >> 3;
-                r = r >> 3;
-                if (b == 0 && g == 0 && r == 0)
-                    *cp = solidBlack;
-                else
-                    *cp = (b << 10) + (g << 5) + r;
-            }
-            pRed += Bmp8PaletteEntryBytes;
-            pColor += Bmp8PaletteEntryBytes;
-            i++;
-            cp++;
-        } while (i < colors);
+                colorTab[i] = (b << 10) + (g << 5) + r;
+        }
+        pColor += Bmp8PaletteEntryBytes;
     }
 
+    RECT r;
     r.x = ClutX;
     r.y = ClutY;
     r.w = Bmp8PaletteSize;
@@ -584,15 +650,15 @@ void DownloadBMP(char *pData, Sint32 x, Sint32 y, Sint32 ClutX, Sint32 ClutY)
         pad = 4 - pad;
     w += pad;
 
-    char *data = (char *)Mem_New((w + 3) * h, 1, 1);
-    char *in = pData + Bmp8PaletteOffset + colors * Bmp8PaletteEntryBytes;
+    char *data = (char *)Mem_New((w + 3) * h, BIGHEAP, 1);
+    char *in = pData + sizeof(BmpHeader) + colors * Bmp8PaletteEntryBytes;
     char *out = data + (h - 1) * w;
-    for (Sint32 row = 0; row < h; row++)
+    for (Sint32 j = 0; j < h; j++)
     {
-        for (Sint32 c = 0; c < w - pad; c++)
+        for (Sint32 i = 0; i < w - pad; i++)
             *out++ = *in++;
 
-        for (Sint32 f = 0; f < pad; f++)
+        for (Sint32 i = 0; i < pad; i++)
         {
             *out++ = transparent_color;
             in++;
@@ -610,40 +676,38 @@ void DownloadBMP(char *pData, Sint32 x, Sint32 y, Sint32 ClutX, Sint32 ClutY)
 }
 
 /**
- * Replace a texture in VRAM with data from a BMP file
- * Looks up a texture by checksum, loads a BMP file from disc into RAM,
- * and downloads it to the texture's VRAM location. Used for dynamic
- * texture replacement (e.g. custom skater graphics).
- * The palette Y coordinate is computed from the 256-color palette base
- * plus the palette entry's slot index.
+ * Replace a texture in VRAM with a picture from an 8-bit BMP file.  The picture
+ * takes the place and the palette of the texture, so it must have the same size
+ * and the texture must have 256 colors.
  *
  * @param Checksum  Checksum of the loaded texture to replace.
  * @param pFile  Name of the BMP file to load.
  */
 void ReplaceTexture(Uint32 Checksum, char *pFile)
 {
-    Texture *pTexture;
-    Sint32 X;
-    Sint32 Y;
-    Sint32 ClutX;
-    Sint32 ClutY;
-    char *buf;
+    Texture *pTexture = Spool_FindTextureEntry(Checksum);
+    if (pTexture == 0)
+        return;
 
-    pTexture = Spool_FindTextureEntry(Checksum);
-    if (pTexture != 0)
-    {
-        ClutY = Pal256Y;
-        X = pTexture->x;
-        Y = pTexture->y;
-        ClutY += pTexture->pPalette->slot;
-        ClutX = Pal256X;
-        buf = (char *)Mem_New(FileIO_Open(pFile), 1, 1);
-        FileIO_Load(buf);
-        FileIO_Sync();
-        DownloadBMP(buf, X, Y, ClutX, ClutY);
-        Mem_Delete(buf);
-    }
+    Sint32 X = pTexture->x;
+    Sint32 Y = pTexture->y;
+    Sint32 ClutX = Pal256X;
+    Sint32 ClutY = Pal256Y + pTexture->pPalette->slot;
+    char *buf = (char *)Mem_New(FileIO_Open(pFile), BIGHEAP, 1);
+    FileIO_Load(buf);
+    FileIO_Sync();
+    DownloadBMP(buf, X, Y, ClutX, ClutY);
+    Mem_Delete(buf);
 }
+
+/** Reflect the corners of a triangle or a quad of a type across the width of the screen. */
+#define FlipTriangle(type, prim)                               \
+    ((type *)(prim))->x0 = SCREENWIDTH - ((type *)(prim))->x0; \
+    ((type *)(prim))->x1 = SCREENWIDTH - ((type *)(prim))->x1; \
+    ((type *)(prim))->x2 = SCREENWIDTH - ((type *)(prim))->x2
+#define FlipQuad(type, prim)                                   \
+    FlipTriangle(type, prim);                                  \
+    ((type *)(prim))->x3 = SCREENWIDTH - ((type *)(prim))->x3
 
 /**
  * Mirror the horizontal coordinates of polygon primitives linked
@@ -655,20 +719,8 @@ void ReplaceTexture(Uint32 Checksum, char *pFile)
  */
 void FlipPrimitives(void)
 {
-    // Command bytes used by LIBGPU's setPoly and setTile1 macros.
-    enum {
-        EndOfChain = 0xffffff,
-        PrimitiveMask = 0x7c,
-        FlatTriangle = 0x20,
-        TexturedTriangle = 0x24,
-        GouraudTriangle = 0x30,
-        TexturedGouraudTriangle = 0x34,
-        FlatQuad = 0x28,
-        TexturedQuad = 0x2c,
-        GouraudQuad = 0x38,
-        TexturedGouraudQuad = 0x3c,
-        SinglePixel = 0x68
-    };
+    // The commands without their lowest bits, which select texture and transparency modes.
+    enum { EndOfChain = 0xffffff, PrimitiveMask = 0x7c };
 
     P_TAG *pPrim = (P_TAG *)pDoubleBuffer->PanelOT[Db_OTSize() - 1];
 
@@ -681,71 +733,34 @@ void FlipPrimitives(void)
         }
         else
         {
-            POLY_F3 *pF3;
-            POLY_FT3 *pFT3;
-            POLY_G3 *pG3;
-            POLY_GT3 *pGT3;
-            POLY_F4 *pF4;
-            POLY_FT4 *pFT4;
-            POLY_G4 *pG4;
-            POLY_GT4 *pGT4;
-
-            // Ignore modulation and semi-transparency when decoding the packet.
-            switch (pPrim->code & PrimitiveMask)
+            Uint8 code = pPrim->code & PrimitiveMask;
+            switch (code)
             {
-                case FlatTriangle:
-                    pF3 = (POLY_F3 *)pPrim;
-                    pF3->x0 = DbScreenWidth - pF3->x0;
-                    pF3->x1 = DbScreenWidth - pF3->x1;
-                    pF3->x2 = DbScreenWidth - pF3->x2;
+                case PolyF3Code:
+                    FlipTriangle(POLY_F3, pPrim);
                     break;
-                case TexturedTriangle:
-                    pFT3 = (POLY_FT3 *)pPrim;
-                    pFT3->x0 = DbScreenWidth - pFT3->x0;
-                    pFT3->x1 = DbScreenWidth - pFT3->x1;
-                    pFT3->x2 = DbScreenWidth - pFT3->x2;
+                case PolyFT3Code:
+                    FlipTriangle(POLY_FT3, pPrim);
                     break;
-                case GouraudTriangle:
-                    pG3 = (POLY_G3 *)pPrim;
-                    pG3->x0 = DbScreenWidth - pG3->x0;
-                    pG3->x1 = DbScreenWidth - pG3->x1;
-                    pG3->x2 = DbScreenWidth - pG3->x2;
+                case PolyG3Code:
+                    FlipTriangle(POLY_G3, pPrim);
                     break;
-                case TexturedGouraudTriangle:
-                    pGT3 = (POLY_GT3 *)pPrim;
-                    pGT3->x0 = DbScreenWidth - pGT3->x0;
-                    pGT3->x1 = DbScreenWidth - pGT3->x1;
-                    pGT3->x2 = DbScreenWidth - pGT3->x2;
+                case PolyGT3Code:
+                    FlipTriangle(POLY_GT3, pPrim);
                     break;
-                case FlatQuad:
-                    pF4 = (POLY_F4 *)pPrim;
-                    pF4->x0 = DbScreenWidth - pF4->x0;
-                    pF4->x1 = DbScreenWidth - pF4->x1;
-                    pF4->x2 = DbScreenWidth - pF4->x2;
-                    pF4->x3 = DbScreenWidth - pF4->x3;
+                case PolyF4Code:
+                    FlipQuad(POLY_F4, pPrim);
                     break;
-                case TexturedQuad:
-                    pFT4 = (POLY_FT4 *)pPrim;
-                    pFT4->x0 = DbScreenWidth - pFT4->x0;
-                    pFT4->x1 = DbScreenWidth - pFT4->x1;
-                    pFT4->x2 = DbScreenWidth - pFT4->x2;
-                    pFT4->x3 = DbScreenWidth - pFT4->x3;
+                case PolyFT4Code:
+                    FlipQuad(POLY_FT4, pPrim);
                     break;
-                case GouraudQuad:
-                    pG4 = (POLY_G4 *)pPrim;
-                    pG4->x0 = DbScreenWidth - pG4->x0;
-                    pG4->x1 = DbScreenWidth - pG4->x1;
-                    pG4->x2 = DbScreenWidth - pG4->x2;
-                    pG4->x3 = DbScreenWidth - pG4->x3;
+                case PolyG4Code:
+                    FlipQuad(POLY_G4, pPrim);
                     break;
-                case TexturedGouraudQuad:
-                    pGT4 = (POLY_GT4 *)pPrim;
-                    pGT4->x0 = DbScreenWidth - pGT4->x0;
-                    pGT4->x1 = DbScreenWidth - pGT4->x1;
-                    pGT4->x2 = DbScreenWidth - pGT4->x2;
-                    pGT4->x3 = DbScreenWidth - pGT4->x3;
+                case PolyGT4Code:
+                    FlipQuad(POLY_GT4, pPrim);
                     break;
-                case SinglePixel:
+                case Tile1Code:
                     // Single-pixel tiles are left in place.
                     break;
             }
@@ -755,26 +770,20 @@ void FlipPrimitives(void)
 }
 
 /**
- * Render one camera viewport and its environment, skaters,
- * gameplay objects, effects, and background in ordering-table
- * order.
- *
- * Declared to return int but has no return statement.
+ * Render one camera viewport: the environment, the skaters, the gameplay
+ * objects, effects, and background.  The background is drawn only when one
+ * viewport fills the screen.
  *
  * @param pViewport  Projection and screen bounds for this render pass.
  * @param ViewportNumber  Camera and ordering-table slice used by the viewport.
+ * @return Nothing, though a number is declared.
  */
 Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
 {
     Camera_CurrentMikeCamera = ViewportNumber;
 
-    SDoubleBuffer *doubleBuffer =
-        pDoubleBuffer;
-    Uint32 *viewportOT =
-        doubleBuffer->OrderingTable + ViewportNumber * DbViewportEntries;
-    doubleBuffer->ViewportOT = viewportOT;
-    M3d_RenderSetup(
-        &MikeCamera[ViewportNumber], pViewport, viewportOT);
+    pDoubleBuffer->ViewportOT = &pDoubleBuffer->OrderingTable[ViewportNumber * OTSIZE];
+    M3d_RenderSetup(&MikeCamera[ViewportNumber], pViewport, pDoubleBuffer->ViewportOT);
 
     Mick_MapDoit = Mick_MapMode;
     M3d_Render(EnviroList);
@@ -784,18 +793,14 @@ Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
     OldSP = (void *)SetSp(DisplayStackAddress);
     GSkater[0]->TempTransform();
     if (GSkater[1] != 0)
-    {
         GSkater[1]->TempTransform();
-    }
     SetSp((unsigned long)OldSP);
 
     Sint32 t1 = M3d_OTPushback;
-    CBruce *skater = GSkater[0];
     Sint32 t2 = M3d_OTPushback2;
     M3d_OTPushback = -64;
-
-    if (skater->mPhysicsState != PHYSICS_ON_GROUND &&
-        skater->mInBail == 0)
+    if (GSkater[0]->mPhysicsState != PHYSICS_ON_GROUND &&
+        GSkater[0]->mInBail == 0)
     {
         M3d_OTPushback2 = 128;
     }
@@ -809,9 +814,7 @@ Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
     OldSP = (void *)SetSp(DisplayStackAddress);
     GSkater[0]->TempRestore();
     if (GSkater[1] != 0)
-    {
         GSkater[1]->TempRestore();
-    }
     SetSp((unsigned long)OldSP);
 
     M3d_OTPushback = t1;
@@ -820,7 +823,7 @@ Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
     Bit_Display();
     M3d_Render(BaddyList);
     M3d_Render(PowerUpList);
-    if (ViewportMode == 0)
+    if (ViewportMode == VIEWPORT_FULL)
     {
         M3d_RenderBackground(BackgroundList);
     }
@@ -843,13 +846,14 @@ Sint32 Display_Viewport(SViewport *pViewport, Sint32 ViewportNumber)
  * @param Y2  Third corner Y coordinate.
  * @param X3  Fourth corner X coordinate.
  * @param Y3  Fourth corner Y coordinate.
- * @param c  Packed primitive command and flat color.
+ * @param c  Color; its high byte does not count, as the command takes its place.
  */
 void Draw_Rect(Sint32 X0, Sint32 Y0, Sint32 X1, Sint32 Y1, Sint32 X2, Sint32 Y2, Sint32 X3, Sint32 Y3, Sint32 c)
 {
     POLY_F4 *pF4 = (POLY_F4 *)pPoly;
     Uint8 *newppoly = (Uint8 *)(pF4 + 1);
-    memcpy(&pF4->r0, &c, sizeof(P_CODE));
+    // The color shares its word with the command, which is set further down.
+    *(Sint32 *)&pF4->r0 = c;
 
     pF4->x0 = X0;
     pF4->y0 = Y0;
@@ -861,14 +865,14 @@ void Draw_Rect(Sint32 X0, Sint32 Y0, Sint32 X1, Sint32 Y1, Sint32 X2, Sint32 Y2,
     pF4->y2 = Y3 + 1;
 
     SetPolyF4(pF4);
-    addPrim(pDoubleBuffer->OrderingTable,
-            pPoly);
+    addPrim(pDoubleBuffer->OrderingTable, pPoly);
     pPoly = (Uint32 *)newppoly;
 }
 
 /**
  * Draws a black filled rectangle by calling Draw_Rect with the four corner
- * coordinates computed from (x, y, w, h) and a flag/color of 0x40000000.
+ * coordinates computed from (x, y, w, h).  The high byte of the color has no
+ * effect.
  *
  * @param x  Left screen coordinate.
  * @param y  Top screen coordinate.
@@ -877,9 +881,7 @@ void Draw_Rect(Sint32 X0, Sint32 Y0, Sint32 X1, Sint32 Y1, Sint32 X2, Sint32 Y2,
  */
 void BlackOut(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
 {
-    Sint32 x2 = x + w;
-    Sint32 y2 = y + h;
-    Draw_Rect(x, y, x2, y, x2, y2, x, y2, 0x40000000);
+    Draw_Rect(x, y, x + w, y, x + w, y + h, x, y + h, 0x40000000);
 }
 
 /**
@@ -888,19 +890,16 @@ void BlackOut(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
  */
 void Display(void)
 {
-    // Select-button edge latch.
-    static Sint32 Released = 1;
-
     if (pAutoTestRestartName)
     {
         Mess_SetRGB(255, 0, 0, 0);
-        Mess_SetScale(256);
-        Mess_SetTextJustify(0);
+        Mess_SetScale(ZOOM_FULLSIZE_SCALE);
+        Mess_SetTextJustify(CENTREJUSTIFY);
         Mess_DrawText(
             256, 60, pAutoTestRestartName, 0, 0, 256, false);
     }
 
-    ApocalypseViewport.Zoom = ((CCamera *)CameraList)->GetZoom();
+    ApocalypseViewport.Zoom = CAMERA_FIRST->GetZoom();
 
     if (!GameFrozen || Cheat_ScreenShots)
     {
@@ -909,6 +908,9 @@ void Display(void)
 
     if (!Cheat_ScreenShots)
     {
+        // The Select button was up since the view last changed.
+        static Sint32 Released = 1;
+
         if (Pad[0].Select.Pressed)
         {
             if (Released)
@@ -917,9 +919,9 @@ void Display(void)
                 if (GNumberOfPlayers == 2 && GGame != GAME_HORSE)
                 {
                     ViewportMode++;
-                    if (ViewportMode > 3)
+                    if (ViewportMode > VIEWPORT_CORNERS)
                     {
-                        ViewportMode = 0;
+                        ViewportMode = VIEWPORT_FULL;
                     }
                 }
                 else
@@ -937,21 +939,21 @@ void Display(void)
         {
             Pad[1].Select.Triggered = 0;
             ViewportMode++;
-            if (ViewportMode > 3)
+            if (ViewportMode > VIEWPORT_CORNERS)
             {
-                ViewportMode = 0;
+                ViewportMode = VIEWPORT_FULL;
             }
         }
     }
 
-    if (GNumberOfPlayers == 2 && ViewportMode == 0 && GGame != GAME_HORSE)
+    if (GNumberOfPlayers == 2 && ViewportMode == VIEWPORT_FULL && GGame != GAME_HORSE)
     {
-        ViewportMode = 1;
+        ViewportMode = VIEWPORT_LEFT_RIGHT;
     }
 
     switch (ViewportMode)
     {
-    case 0:
+    case VIEWPORT_FULL:
         if (!GameFrozen)
         {
             if (CloseCam)
@@ -962,39 +964,39 @@ void Display(void)
             }
             else
             {
-                camDist = 290;
-                camPitch = 150;
-                camYOffset = -108;
+                camDist = DefaultCamDist;
+                camPitch = DefaultCamPitch;
+                camYOffset = DefaultCamYOffset;
             }
         }
         Display_Viewport(&ApocalypseViewport, 0);
         break;
 
-    case 1:
+    case VIEWPORT_LEFT_RIGHT:
         if (!GameFrozen)
         {
             camDist = 286;
             camPitch = 118;
             camYOffset = -140;
         }
-        BlackOut(254, 0, 4, DbScreenHeight);
+        BlackOut(254, 0, 4, SCREENHEIGHT);
         Display_Viewport(&LeftViewport, 0);
         Display_Viewport(&RightViewport, 1);
         break;
 
-    case 2:
+    case VIEWPORT_TOP_BOTTOM:
         if (!GameFrozen)
         {
             camDist = 450;
             camPitch = 60;
             camYOffset = -120;
         }
-        BlackOut(0, 118, DbScreenWidth, 4);
+        BlackOut(0, 118, SCREENWIDTH, 4);
         Display_Viewport(&TopViewport, 0);
         Display_Viewport(&BottomViewport, 1);
         break;
 
-    case 3:
+    case VIEWPORT_CORNERS:
         if (!GameFrozen)
         {
             camDist = 642;
@@ -1007,7 +1009,7 @@ void Display(void)
         Display_Viewport(&BottomRightViewport, 1);
         break;
 
-    case 4:
+    case VIEWPORT_BIG_CORNERS:
         if (!GameFrozen)
         {
             camDist = 610;
@@ -1034,7 +1036,7 @@ void Display(void)
         if (GSkater[0]->mManual)
         {
             Panel_BalanceUD(GSkater[0]->mManualLean,
-                            4000, 30, 200, 120, 255, 0xff00);
+                            BalanceLimit, 30, 200, 120, BalanceLineColor, BalanceMarkerColor);
         }
     }
     else
@@ -1042,12 +1044,12 @@ void Display(void)
         if (GSkater[0]->mManual)
         {
             Panel_BalanceUD(GSkater[0]->mManualLean,
-                            4000, 25, 80, 120, 255, 0xff00);
+                            BalanceLimit, 25, 80, 120, BalanceLineColor, BalanceMarkerColor);
         }
         if (GSkater[1]->mManual)
         {
             Panel_BalanceUD(GSkater[1]->mManualLean,
-                            4000, 25, 336, 120, 255, 0xff00);
+                            BalanceLimit, 25, 336, 120, BalanceLineColor, BalanceMarkerColor);
         }
     }
 
@@ -1072,36 +1074,33 @@ void Display(void)
         ((Uint32)pDoubleBuffer->Polys & DbCachedAddressMask);
 }
 
-/** Unused frame-loop timer. */
+/** Nothing uses it. */
 static Uint32 LoopTimer = 0;
 
+/** Entry of FPS that the next frame fills. */
 Sint32 FPSIndex = 0;
 
+/** Longest frame, in vertical blanks, that larger steps make up for; with longer ones the game slows down. */
+enum { MaxFrameBlanks = 5 };
+
 /**
- * Initializes FPS tracking: sets 3 frame counters to 2 and stores
- * current Xblanks - 2 into LastXblanks.
+ * Starts the measuring of the frame time as if the last frames had been of
+ * normal speed.
  *
- * Declared to return int but has no return statement.
+ * @return Nothing, though a number is declared.
  */
 Sint32 FPS_Init(void)
 {
-    Sint32 i = 0;
-    Sint32 value = 2;
-    Sint32 *pFPS = FPS;
-    do
-    {
-        *pFPS = value;
-        i++;
-        pFPS++;
-    } while (i < 3);
-    LastXblanks = Xblanks - 2;
+    for (Sint32 i = 0; i < FPSFRAMES; i++)
+        FPS[i] = NormalFrameBlanks;
+    LastXblanks = Xblanks - NormalFrameBlanks;
 }
 
 /**
  * Updates the game time scale from a rolling three-frame average and draws
  * the optional frame-rate diagnostic.
  *
- * Declared to return int but has no return statement.
+ * @return Nothing, though a number is declared.
  */
 Sint32 FPS_Display(void)
 {
@@ -1109,7 +1108,7 @@ Sint32 FPS_Display(void)
     {
         FPS[FPSIndex] = Xblanks - LastXblanks;
         FPSIndex++;
-        if (FPSIndex == 3)
+        if (FPSIndex == FPSFRAMES)
         {
             FPSIndex = 0;
         }
@@ -1118,31 +1117,26 @@ Sint32 FPS_Display(void)
     LastXblanks = Xblanks;
 
     Sint32 Total = 0;
-    Sint32 i = 0;
-    Sint32 *fps = FPS;
-    do
-    {
-        Total += *fps++;
-        i++;
-    } while (i < 3);
+    for (Sint32 i = 0; i < FPSFRAMES; i++)
+        Total += FPS[i];
 
-    Sint32 averageFPS = 60 * 3 / Total;
-    if (Total > 5 * 3)
+    Sint32 AverageFPS = FramesPerSecond * FPSFRAMES / Total;
+    if (Total > MaxFrameBlanks * FPSFRAMES)
     {
-        Total = 5 * 3;
+        Total = MaxFrameBlanks * FPSFRAMES;
     }
 
     if (!GamePaused)
     {
-        TimeScale = 256 * Total / (2 * 3);
+        TimeScale = NormalTimeScale * Total / (NormalFrameBlanks * FPSFRAMES);
         if (Cheat_SlowMo)
         {
             TimeScale /= 4;
         }
 
-        TimeScaleSquared = (TimeScale * TimeScale) >> 8;
+        TimeScaleSquared = (TimeScale * TimeScale) >> TimeScaleShift;
         XFramesShifted += TimeScale * 2;
-        XFrames = XFramesShifted >> 8;
+        XFrames = XFramesShifted >> TimeScaleShift;
     }
 
     if (Cheat_FPS)
@@ -1152,14 +1146,14 @@ Sint32 FPS_Display(void)
         FPS_Pulse &= 127;
 
         static char tmp1[100];
-        sprintf(tmp1, " %d FPS", averageFPS);
+        sprintf(tmp1, " %d FPS", AverageFPS);
         if (!GameFrozen)
         {
-            if (averageFPS >= 25)
+            if (AverageFPS >= 25)
             {
                 Font_String(450, 210, tmp1, 50, 100, 50, 1);
             }
-            else if (averageFPS >= 22)
+            else if (AverageFPS >= 22)
             {
                 Font_String(450, 210, tmp1, 100, 100, 50, 1);
             }
@@ -1181,7 +1175,7 @@ Sint32 FPS_Display(void)
  * the random number generator with a fixed value, flushes the collision
  * cache, makes sure the trick table is loaded, and starts a random XA track.
  *
- * @return Nonzero once the XA track has started seeking.
+ * @return Nonzero once the XA track has started seeking. Nothing uses it.
  */
 Sint32 PlayAway_Init(void)
 {
@@ -1190,6 +1184,7 @@ Sint32 PlayAway_Init(void)
     GClear1 = 0;
     GClear2 = 0;
 
+    // The names of the players' boards are made ready, but nothing uses them.
     strcpy(tex[0], Stats[SelectedSkater].Boards[GCareer.LastDeck[0]].BoardTexture);
     strcpy(tex[1], Stats[SelectedSkater2].Boards[GCareer.LastDeck[1]].BoardTexture);
 
@@ -1197,15 +1192,15 @@ Sint32 PlayAway_Init(void)
         tex[i][1] = '_';
 
     GState = 0;
-    ApocalypseViewport.TanHalf = 3413;
-    LeftViewport.TanHalf = 2275;
-    RightViewport.TanHalf = 2275;
-    TopViewport.TanHalf = 3413;
-    BottomViewport.TanHalf = 3413;
-    TopLeftViewport.TanHalf = 2275;
-    BottomRightViewport.TanHalf = 2275;
-    TopLeftBigViewport.TanHalf = 2275;
-    BottomRightBigViewport.TanHalf = 2275;
+    ApocalypseViewport.TanHalf = FullViewTanHalf;
+    LeftViewport.TanHalf = SplitViewTanHalf;
+    RightViewport.TanHalf = SplitViewTanHalf;
+    TopViewport.TanHalf = FullViewTanHalf;
+    BottomViewport.TanHalf = FullViewTanHalf;
+    TopLeftViewport.TanHalf = SplitViewTanHalf;
+    BottomRightViewport.TanHalf = SplitViewTanHalf;
+    TopLeftBigViewport.TanHalf = SplitViewTanHalf;
+    BottomRightBigViewport.TanHalf = SplitViewTanHalf;
     XFramesShifted = 0;
     XFrames = 0;
     Vblanks = 0;
@@ -1218,7 +1213,7 @@ Sint32 PlayAway_Init(void)
     InShell = 0;
     Pad_ClearAll();
     EndCode = ENDCODE_NONE;
-    Utils_InitialRand(0x12a6cc58);
+    Utils_InitialRand(RANDSEED);
     M3dColij_FlushCache();
     EnsureGTricksLoaded();
     return Redbook_XAPlayRandom();
@@ -1237,35 +1232,36 @@ Sint32 PlayAway_Init(void)
  */
 void SetSkater(CBruce *pBruce, char *filename)
 {
-    if (Create_UseSkater(
-            pBruce->mSkaterType) != 0)
+    if (Create_UseSkater(pBruce->mSkaterType) != 0)
     {
         Create_BuildSkater(pBruce);
-        return;
     }
-    pBruce->InitItem(filename);
-    char *PSH_AnimHierarchy[32];
-    Sint32 mAnimPartCount = 0;
-    char *PSH_ModelHierarchy[32];
-    Sint32 mModelPartCount = 0;
-    char *pData1 = Spool_LoadPSH(
-        "sk2anim", PSH_AnimHierarchy, &mAnimPartCount, 32);
-    char *pData2 = Spool_LoadPSH(
-        filename, PSH_ModelHierarchy, &mModelPartCount, 32);
-    pBruce->CalculateAnimOrder(
-        PSH_AnimHierarchy, mAnimPartCount,
-        PSH_ModelHierarchy, mModelPartCount);
-    Mem_Delete(pData1);
-    Mem_Delete(pData2);
+    else
+    {
+        pBruce->InitItem(filename);
+        char *PSH_AnimHierarchy[MaxPartNames];
+        Sint32 mAnimPartCount = 0;
+        char *PSH_ModelHierarchy[MaxPartNames];
+        Sint32 mModelPartCount = 0;
+        char *pData1 = Spool_LoadPSH(
+            "sk2anim", PSH_AnimHierarchy, &mAnimPartCount, MaxPartNames);
+        char *pData2 = Spool_LoadPSH(
+            filename, PSH_ModelHierarchy, &mModelPartCount, MaxPartNames);
+        pBruce->CalculateAnimOrder(
+            PSH_AnimHierarchy, mAnimPartCount,
+            PSH_ModelHierarchy, mModelPartCount);
+        Mem_Delete(pData1);
+        Mem_Delete(pData2);
+    }
 }
 
 /**
  * Resets the trick tips, then creates the on-screen skaters and a
  * normal-mode camera following each.
  * Two skaters are made in two-player games other than HORSE, one otherwise;
- * the second takes SelectedSkater2 and the rest SelectedSkater.  Each loads
- * its model (the two-player model name when two are on screen), starts in
- * the flipped stance when its stance ability is zero, and takes its board
+ * the second takes SelectedSkater2 and the first SelectedSkater.  Each loads
+ * its model (the two-player model name when two are on screen), has its
+ * animations mirrored when it rides regular, and takes its board
  * and skater stats.  The two skaters are linked to each other in two-player
  * games, and a career competition level that is not restarting or replaying
  * a video starts the camera's competition intro.
@@ -1273,65 +1269,54 @@ void SetSkater(CBruce *pBruce, char *filename)
 void CreateSkatersAndCameras(void)
 {
     TrickTips_Init();
+    GSkater[0] = 0;
+    GSkater[1] = 0;
     Sint32 NumberOfOnscreenSkaters = 1;
-    CBruce **skaters = GSkater;
-    skaters[0] = 0;
-    skaters[1] = 0;
     if (GNumberOfPlayers == 2 && GGame != GAME_HORSE)
         NumberOfOnscreenSkaters = 2;
-    Sint32 i = 0;
-    if (NumberOfOnscreenSkaters != 0)
+    for (Sint32 i = 0; i < NumberOfOnscreenSkaters; i++)
     {
-        Sint32 oneP = NumberOfOnscreenSkaters < 2;
-        SStats *stats = Stats;
-        char *multiplayerStats = (char *)&stats[0].PSXName2;
-        BoardStats *bs = GBoardStats;
-        ECameraMode cameraActive = CAMERAMODE_NORMAL;
-        do
-        {
-            CBruce *pBruce = new CBruce;
-            Sint32 selectedSkater = SelectedSkater;
-            GSkater[i] = pBruce;
-            pBruce->mIndex = i;
-            pBruce->mSkaterType = selectedSkater;
-            if (i > 0 && (GGame != GAME_HORSE || GHorsePlayer != 0))
-                pBruce->mSkaterType = SelectedSkater2;
-            CCamera *pCam = new CCamera(pBruce, 0);
-            pCam->SetMode(cameraActive);
-            pBruce->mpCamera = pCam;
-            char *skaterFilename;
-            if (!oneP)
-                skaterFilename = *(char **)(
-                    multiplayerStats + pBruce->mSkaterType * sizeof(SStats));
-            else
-                skaterFilename = stats[pBruce->mSkaterType].PSXName;
-            SetSkater(pBruce, skaterFilename);
-            if (stats[pBruce->mSkaterType].Ability[SkaterStanceSlot] == 0)
-                pBruce->mExtraFlags |= CSuper::Mirrored;
-            pBruce->mpBoardStats = bs;
-            pBruce->GetStats(i);
-            i++;
-            bs++;
-        } while (i < NumberOfOnscreenSkaters);
+        CBruce *pBruce = new CBruce;
+        GSkater[i] = pBruce;
+        pBruce->mIndex = i;
+        pBruce->mSkaterType = SelectedSkater;
+        // HORSE makes only the first skater, so its second player never gets his own: a
+        // mistake of the original.
+        if (i > 0 && (GGame != GAME_HORSE || GHorsePlayer != 0))
+            pBruce->mSkaterType = SelectedSkater2;
+        CCamera *pCam = new CCamera(pBruce, 0);
+        pCam->SetMode(CAMERAMODE_NORMAL);
+        pBruce->mpCamera = pCam;
+        if (NumberOfOnscreenSkaters > 1)
+            SetSkater(pBruce, Stats[pBruce->mSkaterType].PSXName2);
+        else
+            SetSkater(pBruce, Stats[pBruce->mSkaterType].PSXName);
+        if (Stats[pBruce->mSkaterType].Ability[SkaterStanceSlot] == StanceRegular)
+            pBruce->mExtraFlags |= CSuper::EXTRAFLAGS_FLIPANIM;
+        pBruce->mpBoardStats = &GBoardStats[i];
+        pBruce->GetStats(i);
     }
+    // HORSE has no second skater here: this writes through a null pointer, a mistake of the original.
     if (GNumberOfPlayers == 2)
     {
         GSkater[1]->mpOtherPlayer = GSkater[0];
         GSkater[0]->mpOtherPlayer = GSkater[1];
     }
-    if (Levels[GLevel].isCompetition != 0 && GGame == 1 && GVideoRestart.NumSkaters == 0)
+    if (Levels[GLevel].isCompetition != 0 && GGame == GAME_CAREER &&
+        GVideoRestart.NumSkaters == 0 && GVideoReplay == 0)
     {
-        if (GVideoReplay == 0)
-            GSkater[0]->mpCamera->StartCompetitionIntro();
+        GSkater[0]->mpCamera->StartCompetitionIntro();
     }
 }
 
 /**
  * Brings a level up to its first logic frame.  Restarts the attract timer and
- * the crowd, then either reloads a replay (memory card while a demo is queued,
- * otherwise the next CD demo) or arms a fresh recording.  In a career level
- * that is not a competition, the SKATE letters and the secret tape are removed
- * when the career (or the replay being played) has already collected them.
+ * the crowd.  A replay that was asked for is read from the memory card; when
+ * the attract demo is due, the next one is loaded from the disc.  Without a
+ * replay, recording starts, unless the introduction of a competition runs.
+ * In a career level that is not a competition, the SKATE letters and the secret
+ * tape are removed when the career (or the replay being played) has already
+ * collected them.
  * The camera is then settled by running ten AI passes with the skater launched
  * along its facing vector.  A card failure paints the "load failed" prompt,
  * waits for X or Start, and leaves ENDCODE_LOADVIDEOFAILED so the main loop
@@ -1339,10 +1324,8 @@ void CreateSkatersAndCameras(void)
  */
 void Game_Init(void)
 {
-    Sint32 XStart;
-
     PlayAway_Init();
-    XStart = Xblanks;
+    Sint32 XStart = Xblanks;    // The time is taken twice, but nothing uses it.
     Pause(1);
     FPS_Init();
     Crowd_Init();
@@ -1350,107 +1333,76 @@ void Game_Init(void)
     EndCode = ENDCODE_NONE;
     ResetMainDemoTimer();
 
-    if (GVideoRestart.NumSkaters > 0)
+    if (GVideoRestart.NumSkaters > 0 && DemoTimer != 0)
     {
-        if (DemoTimer != 0)
+        Front_SetLoadAction(LOAD_VIDEO);
+        VblankUpdateBar = 1;
+        Sint32 LoadError;
+        if (GVideoRestart.NumSkaters == 1)
         {
-            Sint32 LoadError;
-
-            Front_SetLoadAction(LOAD_VIDEO);
-            VblankUpdateBar = 1;
-            if (GVideoRestart.NumSkaters == 1)
+            LoadError =
+                Card_Load(THPS_VIDEO_FILE, GVInfo1.pBlockStart, 0);
+        }
+        else
+        {
+            LoadError = Card_Load(
+                THPS_VIDEO_FILE, GVInfo1.pBlockStart, GVInfo2.pBlockStart);
+        }
+        VblankUpdateBar = 0;
+        if (LoadError != 0)
+        {
+            Mess_SetCurrentFont("ingame1.fnt");
+            HiRes_ClearOTag();
+            ResetOT();
+            SetClippingBox(0, 0, SCREENWIDTH, SCREENHEIGHT);
+            DrawColoredBox(0, 0, SCREENWIDTH, SCREENHEIGHT, 0, 0, 0);
+            Mess_SetTextJustify(CENTREJUSTIFY);
+            Mess_SetScale(255);
+            Mess_SetRGB(150, 100, 25, 0);
+            Mess_DrawText(
+                256, 110, GameText.pLoadFailed, 1, 0, 256, 0);
+            Mess_DrawText(
+                256, 130, GameText.pPressXToContinue, 1, 0, 256, 0);
+            HiRes_DrawOTag();
+            Pad_ClearTriggers(&Pad[0]);
+            Pad_ClearTriggers(&Pad[1]);
+            while (Pad[0].X.Triggered == 0 &&
+                   Pad[1].X.Triggered == 0 &&
+                   Pad[0].Start.Triggered == 0 &&
+                   Pad[1].Start.Triggered == 0)
             {
-                LoadError =
-                    Card_Load(THPS_VIDEO_FILE, GVInfo1.pBlockStart, 0);
+                Pad_Update();
             }
-            else
-            {
-                LoadError = Card_Load(
-                    THPS_VIDEO_FILE, GVInfo1.pBlockStart, GVInfo2.pBlockStart);
-            }
-            VblankUpdateBar = 0;
-            if (LoadError != 0)
-            {
-                Mess_SetCurrentFont("ingame1.fnt");
-                HiRes_ClearOTag();
-                ResetOT();
-                SetClippingBox(0, 0, DbScreenWidth, DbScreenHeight);
-                DrawColoredBox(0, 0, DbScreenWidth, DbScreenHeight, 0, 0, 0);
-                Mess_SetTextJustify(0);
-                Mess_SetScale(255);
-                Mess_SetRGB(150, 100, 25, 0);
-                Mess_DrawText(
-                    256, 110, GameText.pLoadFailed, 1, 0, 256, 0);
-                Mess_DrawText(
-                    256, 130, GameText.pPressXToContinue, 1, 0, 256, 0);
-                HiRes_DrawOTag();
-                Pad_ClearTriggers(&Pad[0]);
-                Pad_ClearTriggers(&Pad[1]);
-                while (Pad[0].X.Triggered == 0 &&
-                       Pad[1].X.Triggered == 0 &&
-                       Pad[0].Start.Triggered == 0 &&
-                       Pad[1].Start.Triggered == 0)
-                {
-                    Pad_Update();
-                }
-                EndCode = ENDCODE_LOADVIDEOFAILED;
-                return;
-            }
-            {
-                Sint32 i;
-                SVideoHead *VH1 = Card_VideoHeader(GVInfo1.pBlockStart);
-                SHighlight *pDst;
-                SHighlight *pSrc;
-
-                i = 0;
-                pDst = GVInfo1.Highlights;
-                pSrc = VH1->Highlights;
-                GVInfo1.NumFrames = VH1->NumFrames;
-                do
-                {
-                    *pDst = *pSrc;
-                    pDst++;
-                    pSrc++;
-                    i++;
-                } while (i < 5);
-            }
+            EndCode = ENDCODE_LOADVIDEOFAILED;
+            return;
+        }
+        else
+        {
+            SVideoHead *VH = Card_VideoHeader(GVInfo1.pBlockStart);
+            GVInfo1.NumFrames = VH->NumFrames;
+            for (Sint32 i = 0; i < MAX_HIGHLIGHTS; i++)
+                GVInfo1.Highlights[i] = VH->Highlights[i];
             if (GVideoRestart.NumSkaters == 2)
             {
-                Sint32 i;
-                SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
-                SHighlight *pDst;
-                SHighlight *pSrc;
-
-                i = 0;
-                pDst = GVInfo2.Highlights;
-                pSrc = VH2->Highlights;
-                GVInfo2.NumFrames = VH2->NumFrames;
-                do
-                {
-                    *pDst = *pSrc;
-                    pDst++;
-                    pSrc++;
-                    i++;
-                } while (i < 5);
+                SVideoHead *VH = Card_VideoHeader(GVInfo2.pBlockStart);
+                GVInfo2.NumFrames = VH->NumFrames;
+                for (Sint32 i = 0; i < MAX_HIGHLIGHTS; i++)
+                    GVInfo2.Highlights[i] = VH->Highlights[i];
             }
-            GVideoReplay = -1;
-            GVideoRestart.NumSkaters =
-                -GVideoRestart.NumSkaters;
         }
+        GVideoReplay = ReplayWholeRun;
+        GVideoRestart.NumSkaters = -GVideoRestart.NumSkaters;
     }
 
     if (DemoTimer == 0)
     {
-        Sint32 LoadError;
-        SVideoHead *VH;
-
         VblankUpdateBar = 1;
-        LoadError = Card_LoadReplayFromCD(
+        Sint32 LoadError = Card_LoadReplayFromCD(
             GVInfo1.pBlockStart, GVInfo2.pBlockStart, DemoName);
-        DemoName[4]++;
-        if (DemoName[4] > 'J')
+        DemoName[DemoLetterPlace]++;
+        if (DemoName[DemoLetterPlace] > LastDemoLetter)
         {
-            DemoName[4] = 'A';
+            DemoName[DemoLetterPlace] = FirstDemoLetter;
         }
         VblankUpdateBar = 0;
         if (LoadError != 0)
@@ -1458,69 +1410,46 @@ void Game_Init(void)
             EndCode = ENDCODE_LOADVIDEOFAILED;
             return;
         }
-        VH = Card_VideoHeader(GVInfo1.pBlockStart);
-        GVideoRestart.NumSkaters = VH->NumSkaters;
-        GVideoRestart.Skater = VH->Skater;
-        GVideoRestart.Skater2 = VH->Skater2;
-        GVideoRestart.Level = VH->Level;
-        GVideoRestart.GGame = VH->GGame;
+        else
         {
-            Sint32 i;
-            SHighlight *pDst;
-            SHighlight *pSrc;
-
-            i = 0;
-            pDst = GVInfo1.Highlights;
-            pSrc = VH->Highlights;
+            SVideoHead *VH = Card_VideoHeader(GVInfo1.pBlockStart);
+            GVideoRestart.NumSkaters = VH->NumSkaters;
+            GVideoRestart.Skater = VH->Skater;
+            GVideoRestart.Skater2 = VH->Skater2;
+            GVideoRestart.Level = VH->Level;
+            GVideoRestart.GGame = VH->GGame;
             GVInfo1.NumFrames = VH->NumFrames;
-            do
+            for (Sint32 i = 0; i < MAX_HIGHLIGHTS; i++)
+                GVInfo1.Highlights[i] = VH->Highlights[i];
+            if (GVideoRestart.NumSkaters == 2)
             {
-                *pDst = *pSrc;
-                pDst++;
-                pSrc++;
-                i++;
-            } while (i < 5);
+                SVideoHead *VH = Card_VideoHeader(GVInfo2.pBlockStart);
+                GVInfo2.NumFrames = VH->NumFrames;
+                for (Sint32 i = 0; i < MAX_HIGHLIGHTS; i++)
+                    GVInfo2.Highlights[i] = VH->Highlights[i];
+            }
         }
-        if (GVideoRestart.NumSkaters == 2)
-        {
-            Sint32 i;
-            SVideoHead *VH2 = Card_VideoHeader(GVInfo2.pBlockStart);
-            SHighlight *pDst;
-            SHighlight *pSrc;
-
-            i = 0;
-            pDst = GVInfo2.Highlights;
-            pSrc = VH2->Highlights;
-            GVInfo2.NumFrames = VH2->NumFrames;
-            do
-            {
-                *pDst = *pSrc;
-                pDst++;
-                pSrc++;
-                i++;
-            } while (i < 5);
-        }
-        GVideoReplay = -1;
+        GVideoReplay = ReplayWholeRun;
         GVideoRestart.NumSkaters = -GVideoRestart.NumSkaters;
     }
 
     if (GVideoReplay == 0)
     {
-        if (GGame == 1)
+        if (GGame == GAME_CAREER)
         {
             GVideoFlags = 0;
-            if (Career_Got(3) != 0)
+            if (Career_Got(GOAL_TAPE) != 0)
             {
-                GVideoFlags |= 1;
+                GVideoFlags |= VideoTapeTaken;
             }
-            if (Career_Got(2) != 0)
+            if (Career_Got(GOAL_LETTERS) != 0)
             {
-                GVideoFlags |= 2;
+                GVideoFlags |= VideoLettersTaken;
             }
         }
         else
         {
-            GVideoFlags = 3;
+            GVideoFlags = VideoTapeTaken | VideoLettersTaken;
         }
     }
     else
@@ -1529,9 +1458,9 @@ void Game_Init(void)
             Card_VideoHeader(GVInfo1.pBlockStart)->VideoFlags;
     }
 
-    if (GGame == 1 && Levels[GLevel].isCompetition == 0)
+    if (GGame == GAME_CAREER && Levels[GLevel].isCompetition == 0)
     {
-        if ((GVideoFlags & 2) != 0)
+        if ((GVideoFlags & VideoLettersTaken) != 0)
         {
             GPowS->mLifetime = 1;
             GPowK->mLifetime = 1;
@@ -1539,7 +1468,7 @@ void Game_Init(void)
             GPowT->mLifetime = 1;
             GPowE->mLifetime = 1;
         }
-        if ((GVideoFlags & 1) != 0)
+        if ((GVideoFlags & VideoTapeTaken) != 0)
         {
             GPowTape->mLifetime = 1;
         }
@@ -1547,8 +1476,8 @@ void Game_Init(void)
 
     if (GVideoReplay != 0)
     {
-        CBruce *pSkater = (CBruce *)MechList;
-        CBruce *pSkater2 = (CBruce *)pSkater->mNextItem;
+        CBruce *pSkater = SKATER_FIRST;
+        CBruce *pSkater2 = SKATER_NEXT(pSkater);
 
         if (GVideoReplay > 0)
         {
@@ -1578,27 +1507,17 @@ void Game_Init(void)
         }
         GState = 0;
         Flash_Reset();
-        {
-            CBruce *pMech = (CBruce *)MechList;
-
-            pMech->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
-            if (pMech->mNextItem != 0)
-            {
-                ((CBruce *)pMech->mNextItem)->mPlayTime =
-                    Xblanks + CBruce::ReplayDurationTicks;
-            }
-        }
+        SKATER_FIRST->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
+        if (MechList->mNextItem != 0)
+            SKATER_NEXT(MechList)->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
     }
     else
     {
-        CBruce *pSkater;
-        CBruce *pSkater2;
-
         Video_Cleanup();
-        pSkater = (CBruce *)MechList;
-        pSkater2 = (CBruce *)pSkater->mNextItem;
-        if (GVInfo1.VideoMode == 0 &&
-            ((CCamera *)CameraList)->InCompetitionIntro() == 0)
+        CBruce *pSkater = SKATER_FIRST;
+        CBruce *pSkater2 = SKATER_NEXT(pSkater);
+        if (GVInfo1.VideoMode == VIDEO_OFF &&
+            CAMERA_FIRST->InCompetitionIntro() == 0)
         {
             Video_Start(pSkater, VIDEO_RECORD, 1, VideoNoEndFrame);
             if (pSkater2 != 0)
@@ -1618,14 +1537,8 @@ void Game_Init(void)
     GSkater[0]->mVel.vx = GSkater[0]->mFront.vx * 20;
     GSkater[0]->mVel.vy = GSkater[0]->mFront.vy * 20;
     GSkater[0]->mVel.vz = GSkater[0]->mFront.vz * 20;
-    {
-        Sint32 i;
-
-        for (i = 0; i < 10; i++)
-        {
-            Ob_AI(&CameraList);
-        }
-    }
+    for (Sint32 i = 0; i < 10; i++)
+        Ob_AI(&CameraList);
     GSkater[0]->mVel.vx = 0;
     GSkater[0]->mVel.vy = 0;
     GSkater[0]->mVel.vz = 0;
@@ -1680,57 +1593,55 @@ void System_Logic(void)
  */
 void CheckEndGame(void)
 {
-    CBruce *p0 = GSkater[0];
-    if (((p0->mPhysicsState == PHYSICS_ON_GROUND && p0->mManual == 0) ||
-         p0->mPhysicsState == PHYSICS_STOPPED)
-        && (GSkater[1] == 0
-            || (GSkater[1]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[1]->mManual == 0)
-            || GSkater[1]->mPhysicsState == PHYSICS_STOPPED)
-        && GState == 1 && --GSpin < 1)
+    if (!((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0) ||
+          GSkater[0]->mPhysicsState == PHYSICS_STOPPED))
+        return;
+    if (!(GSkater[1] == 0 ||
+          (GSkater[1]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[1]->mManual == 0) ||
+          GSkater[1]->mPhysicsState == PHYSICS_STOPPED))
+        return;
+
+    if (GState == 1 && --GSpin < 1)
     {
         if (GGame != GAME_HORSE && GSkater[0]->mPanelData.mLandedTotal != 0)
         {
             GSpinSpeed = 0;
-            GSpin = GState;
+            GSpin = 1;
             return;
         }
 
-        CBruce *b0 = GSkater[0];
-        if (b0->mSFXGrind != 0)
+        if (GSkater[0]->mSFXGrind != 0)
         {
-            SFX_Stop(b0->mSFXWallride);
+            // The grind is meant, a mistake of the original: its sound goes on.
+            SFX_Stop(GSkater[0]->mSFXWallride);
             GSkater[0]->mSFXGrind = 0;
+            // The handle was just cleared, so this never runs.
             if (GSkater[0]->mSFXGrind != 0)
             {
-                SFX_Stop(
-                    GSkater[0]->mSFXGrind);
+                SFX_Stop(GSkater[0]->mSFXGrind);
                 GSkater[0]->mSFXGrind = 0;
             }
         }
         if (GSkater[0]->mSFXGround != 0)
         {
-            SFX_Stop(
-                GSkater[0]->mSFXGround);
+            SFX_Stop(GSkater[0]->mSFXGround);
             GSkater[0]->mSFXGround = 0;
         }
         if (GSkater[1] != 0)
         {
             if (GSkater[1]->mSFXGrind != 0)
             {
-                SFX_Stop(
-                    GSkater[1]->mSFXGrind);
+                SFX_Stop(GSkater[1]->mSFXGrind);
                 GSkater[1]->mSFXGrind = 0;
             }
-            if (GSkater[1] != 0 &&
-                GSkater[1]->mSFXGround != 0)
+            if (GSkater[1] != 0 && GSkater[1]->mSFXGround != 0)
             {
-                SFX_Stop(
-                    GSkater[1]->mSFXGround);
+                SFX_Stop(GSkater[1]->mSFXGround);
                 GSkater[1]->mSFXGround = 0;
             }
         }
         GState = 0;
-        if (Levels[GLevel].isCompetition != 0 && GGame == 1)
+        if (Levels[GLevel].isCompetition != 0 && GGame == GAME_CAREER)
             Front_SwitchOnEndHeat();
         else
             Front_SwitchOnEndLevelMenu();
@@ -1746,37 +1657,27 @@ void CheckEndGame(void)
  */
 void CheckSkatersStop(void)
 {
-    Sint32 state = GState;
-    if (state != 1)
-        return;
-    if (GamePaused != 0)
-        return;
-
-    CBruce *player0 = GSkater[0];
-    if (player0->mPhysicsState == PHYSICS_ON_GROUND)
+    if (GState == 1 && GamePaused == 0)
     {
-        if (player0->mManual == 0)
+        if (GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0)
         {
             Sint32 t = Pad[0].Circle.Pressed;
             Pad_ClearAllOne(0);
-            Pad[0].Down.Pressed = state;
+            Pad[0].Down.Pressed = 1;
             Pad[0].Circle.Pressed = t;
         }
+
+        if (GNumberOfPlayers == 2)
+        {
+            if (GSkater[1]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[1]->mManual == 0)
+            {
+                Sint32 t = Pad[1].Circle.Pressed;
+                Pad_ClearAllOne(1);
+                Pad[1].Down.Pressed = 1;
+                Pad[1].Circle.Pressed = t;
+            }
+        }
     }
-
-    if (GNumberOfPlayers != 2)
-        return;
-
-    CBruce *player1 = GSkater[1];
-    if (player1->mPhysicsState != PHYSICS_ON_GROUND)
-        return;
-    if (player1->mManual != 0)
-        return;
-
-    Sint32 t = Pad[1].Circle.Pressed;
-    Pad_ClearAllOne(1);
-    Pad[1].Down.Pressed = 1;
-    Pad[1].Circle.Pressed = t;
 }
 
 /**
@@ -1785,9 +1686,8 @@ void CheckSkatersStop(void)
  * one-player games or when HORSE requests it, unless the screenshot cheat is
  * on.  Then, unless the game is paused or frozen, runs the skaters, bits,
  * rails, power-ups, trick objects, environment, background and baddies, and
- * turns the cameras
- * while the game-over spin is running (a paused or frozen game over runs
- * only the cameras).  The panel, front end, trick tips, messages, spooling
+ * turns the cameras while the game-over spin is running (a paused or frozen
+ * game over runs only the cameras).  The panel, front end, trick tips, messages, spooling
  * and file I/O update every frame, HORSE shows its letters or start menu at
  * the start of a turn, and EndCode becomes ENDCODE_BRUCEDIED when the first
  * skater is dead.
@@ -1803,7 +1703,7 @@ void Game_Logic(void)
     if ((GNumberOfPlayers == 1 || (GGame == GAME_HORSE && GHorseClearInput2 != 0)) &&
         Cheat_ScreenShots == 0)
     {
-        /* Preserve player 2's Select across the input clear. */
+        // Select of the second pad still changes the view.
         Sint32 t = Pad[1].Select.Pressed;
         Pad_ClearAllOne(1);
         Pad[1].Select.Pressed = t;
@@ -1833,8 +1733,8 @@ void Game_Logic(void)
             Ob_AI(&BaddyList);
             Bit_RemoveDeadBits();
 
-            /* Turn the cameras for the game-over spin once the skaters are at rest. */
-            if (GGame != GAME_HORSE && GState == 1 && GSpin < 40)
+            // Turn the cameras for the game-over spin once the skaters are at rest.
+            if (GGame != GAME_HORSE && GState == 1 && GSpin < SPIN_TIME)
             {
                 if ((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND &&
                      GSkater[0]->mManual == 0) ||
@@ -1864,8 +1764,8 @@ void Game_Logic(void)
     Shatter_MaybeMakeGlassShatterSound();
     Panel_Update();
 
-    /* While the second HORSE player has the turn, swap the pad records around
-     * the front-end update so Pad[0] holds that player's controller. */
+    // While the second HORSE player has the turn, swap the pad records around
+    // the front-end update so Pad[0] holds that player's controller.
     if (GGame == GAME_HORSE && GHorsePlayer == 1)
     {
         TempPad = Pad[0];
@@ -1942,6 +1842,8 @@ void Game_Display(void)
  * Paces the frame: pauses if no vblank has passed since GStartTime,
  * renders, pauses again if only one has passed, then records the
  * new GStartTime and polls the host.
+ *
+ * @return Nothing, though a number is declared.
  */
 Sint32 MainLoop_End(void)
 {
@@ -1959,10 +1861,11 @@ Sint32 MainLoop_End(void)
 }
 
 /**
- * Print a signed byte count in decimal thousands and its percentage of PS1 RAM.
- * A negative unaccounted balance also reduces the running total.
+ * Print a number of bytes and its percentage of the console's memory, and add it
+ * to the running count. Nothing calls this and the game holds only the labels of
+ * the report, so this and TellMem are a best guess.
  */
-void PrintMemoryUsage(const char *name, Sint32 bytes)
+void ReportMem(const char *name, Sint32 bytes)
 {
     const Sint32 ramBytes = 2 * 1024 * 1024;
     printf("%5d,%03d - %s (%d%%)\n", bytes / 1000, bytes % 1000, name,
@@ -1971,66 +1874,60 @@ void PrintMemoryUsage(const char *name, Sint32 bytes)
 }
 
 /**
- * Report memory in use after the level has loaded.
- *
- * The May demo calls this from PlayAway on the fifth iteration with Circle
- * held. The March demo links out the report but retains its labels. The
- * May build measures code up to a marker before the SDK routines. March
- * lacks that marker, so this reconstruction takes the range as inputs.
+ * Report the memory in use after a level has loaded. Nothing calls this and the
+ * game holds only the labels, so the numbers behind them are a best guess.
  *
  * @param codeStart Load address of the executable.
  * @param codeEnd First address after the game code.
  */
-void DumpMemoryUsage(Sint32 codeStart, Sint32 codeEnd)
+void TellMem(Sint32 codeStart, Sint32 codeEnd)
 {
     printf("\nMEMORY USAGE  (1K = 1000 bytes\n\n");
-    PrintMemoryUsage("System Area", 32 * 1024);
-    PrintMemoryUsage("Code", codeEnd - codeStart);
-    PrintMemoryUsage("Tables and Variables", TopOfCode - codeEnd);
+    ReportMem("System Area", 32 * 1024);
+    ReportMem("Code", codeEnd - codeStart);
+    ReportMem("Tables and Variables", TopOfCode - codeEnd);
 
     // Begin a separate tally for the big heap.
     MemTotal = 0;
-    PrintMemoryUsage("2 Poly Buffers ", 2 * POLYBUFFERSIZE);
+    ReportMem("2 Poly Buffers ", 2 * POLYBUFFERSIZE);
     // Db_Init requests two extra bytes after each table of 32-bit entries.
-    const Sint32 tableBytes = Db_OTSize() * sizeof(Uint32) + 2;
-    PrintMemoryUsage("2 OTs", 2 * tableBytes);
-    PrintMemoryUsage("Tricks.bin", Mem_GetBlockSize(GTricks));
+    Sint32 tableBytes = Db_OTSize() * sizeof(Uint32) + DbPanelEntries;
+    ReportMem("2 OTs", 2 * tableBytes);
+    ReportMem("Tricks.bin", Mem_GetBlockSize(GTricks));
 
     const Sint32 regionCount = sizeof(PSXRegion) / sizeof(PSXRegion[0]);
     for (Sint32 i = 0; i < regionCount; ++i)
     {
         if (PSXRegion[i].pPSX)
-            PrintMemoryUsage(PSXRegion[i].Filename, PSXRegion[i].Size);
+            ReportMem(PSXRegion[i].Filename, PSXRegion[i].Size);
     }
 
-    PrintMemoryUsage(".TRG file", TrigFileSize);
-    PrintMemoryUsage("CClass usage", TotalCClassUsage);
-    PrintMemoryUsage("Command Point usage", TotalCommandPointMemory);
-    PrintMemoryUsage("Palletes", TotalPaletteUsage);
-    PrintMemoryUsage("Pack Regions", TotalPackUsage);
-    PrintMemoryUsage("Texture Info", TotalTextureUsage);
-    PrintMemoryUsage("VAB Headers", TotalVabUsage);
-    PrintMemoryUsage("Bits effects (glows, fringes)", TotalBitUsage);
+    ReportMem(".TRG file", TrigFileSize);
+    ReportMem("CClass usage", TotalCClassUsage);
+    ReportMem("Command Point usage", TotalCommandPointMemory);
+    ReportMem("Palletes", TotalPaletteUsage);
+    ReportMem("Pack Regions", TotalPackUsage);
+    ReportMem("Texture Info", TotalTextureUsage);
+    ReportMem("VAB Headers", TotalVabUsage);
+    ReportMem("Bits effects (glows, fringes)", TotalBitUsage);
 
-    PrintMemoryUsage("Skater 1 Decompress Buffer",
-                     Mem_GetBlockSize(GSkater[0]->mpDecompressedFrame));
-    PrintMemoryUsage("Skater 1 Video Replay buffer",
-                     Mem_GetBlockSize(GVInfo1.pBlockStart));
+    ReportMem("Skater 1 Decompress Buffer",
+              Mem_GetBlockSize(GSkater[0]->mpDecompressedFrame));
+    ReportMem("Skater 1 Video Replay buffer",
+              Mem_GetBlockSize(GVInfo1.pBlockStart));
     if (GSkater[1])
     {
-        PrintMemoryUsage("Skater 2 Decompress Buffer",
-                         Mem_GetBlockSize(GSkater[1]->mpDecompressedFrame));
-        PrintMemoryUsage("Skater 2 Video Replay buffer",
-                         Mem_GetBlockSize(GVInfo2.pBlockStart));
+        ReportMem("Skater 2 Decompress Buffer",
+                  Mem_GetBlockSize(GSkater[1]->mpDecompressedFrame));
+        ReportMem("Skater 2 Video Replay buffer",
+                  Mem_GetBlockSize(GVInfo2.pBlockStart));
     }
 
-    PrintMemoryUsage("Other Heap Usage", Used[BigHeap] - MemTotal);
+    ReportMem("Other Heap Usage", Used[BIGHEAP] - MemTotal);
     printf("---------\n");
-    PrintMemoryUsage("Free Memory",
-                     HeapDefs[BigHeap][HeapEnd] - HeapDefs[BigHeap][HeapStart] - Used[BigHeap]);
+    ReportMem("Free Memory",
+              HeapDefs[BIGHEAP][HTOP] - HeapDefs[BIGHEAP][HBOT] - Used[BIGHEAP]);
     printf("---------\n");
-
-    // May also calls a zero-returning memory stub here and ignores its result.
 }
 
 /**
@@ -2066,16 +1963,16 @@ void PlayAway(void)
     Crowd_Stop();
 }
 
-/** Set when the build runs from the demo disk; unused. */
+/** Nothing uses it. */
 Sint32 DemoDiskMode = 0;
 
-#include "FRONTSPLASH.h"
-
 /**
- * Initializes the game systems, plays the startup movies, and enters the
- * front end before displaying the high-resolution title screen.
+ * Initializes the game systems, plays the startup movies, shows a picture for
+ * two seconds and enters the front end.  The front end is never left, so
+ * nothing after it runs: a second start of the game and a title screen in high
+ * resolution.
  *
- * @return 0 after the title-screen flow finishes
+ * @return 0
  */
 Sint32 main(void)
 {
@@ -2087,7 +1984,7 @@ Sint32 main(void)
     printf("11,");
     Init_AtStart();
     printf("12,");
-    Init_Restart(PACK512x240, 16);
+    Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
     printf("13\n");
     Db_Init();
 
@@ -2095,58 +1992,77 @@ Sint32 main(void)
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieActivisionLogo);
+        GameFMV_PlayMovie(-MOVIE_ACTIVISIONLOGO);
     }
 
     Pad_Update();
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieLogo);
+        GameFMV_PlayMovie(-MOVIE_LOGO);
     }
 
     Pad_Update();
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieIntro);
+        GameFMV_PlayMovie(-MOVIE_INTRO);
     }
 
-    FRONT_SHOW_SPLASH("s2bgd0.bmp", 120);
+    Front_DisplayScreen("s2bgd0.bmp");
+    Pad_Update();
+    Pad[0].Start.Triggered = 0;
+    Pad[0].X.Triggered = 0;
+    Pad[1].Start.Triggered = 0;
+    Pad[1].X.Triggered = 0;
+    for (Sint32 i = 0; i < 120; i++)
+    {
+        Pause(1);
+        Pad_Update();
+        if (Pad[0].Start.Triggered || Pad[0].X.Triggered ||
+            Pad[1].Start.Triggered || Pad[1].X.Triggered)
+        {
+            break;
+        }
+    }
+    Pad[0].Start.Triggered = 0;
+    Pad[0].X.Triggered = 0;
+    Pad[1].Start.Triggered = 0;
+    Pad[1].X.Triggered = 0;
 
     FrontEnd2_Main();
 
     Options_Init();
     Career_Init();
     Init_AtStart();
-    Init_Restart(PACK512x240, 16);
+    Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
     Db_Init();
 
     Pad_Update();
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieActivisionLogo);
+        GameFMV_PlayMovie(-MOVIE_ACTIVISIONLOGO);
     }
 
     Pad_Update();
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieLogo);
+        GameFMV_PlayMovie(-MOVIE_LOGO);
     }
 
     Pad_Update();
     if (!Pad[0].Start.Pressed &&
         (!Pad[0].LeftOne.Pressed || !Pad[0].LeftTwo.Pressed))
     {
-        GameFMV_PlayMovie(-MovieIntro);
+        GameFMV_PlayMovie(-MOVIE_INTRO);
     }
 
-    Init_Restart(PACK512x240, 16);
+    Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
     Db_Init();
     GNumberOfPlayers = 1;
-    Init_Restart(PACK640x480, 16);
+    Init_Restart(PACK640x480, SMALL_HEAP_SIZE);
     HiRes_Init(true);
     HiRes_TitleScreen();
 
@@ -2160,7 +2076,7 @@ Sint32 main(void)
  * loaded. Backing out of the load returns to the front end instead. The
  * level is then played until it ends, being rebuilt and replayed whenever
  * it ends with ENDCODE_TWEAKJUMP.  Any other end code shows the
- * s2market.bmp screen for up to 480 frames or until Start or X is pressed.
+ * s2market.bmp screen for eight seconds or until Start or X is pressed.
  *
  * @return 0
  */
@@ -2175,14 +2091,14 @@ Sint32 LaunchGame(void)
     }
 
     Pack_Init();
-    Init_Restart(PACK512x240, 16);
+    Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
 
     SSaveGame tmp = StartupGameState;
     Init_ForGame();
     StartupGameState = tmp;
     Front_SetPreferences(StartupGameState.Preferences);
 
-    // The demo always takes the normal load path.
+    // Result is always 0.
     if (Result == 0)
     {
         LoadingScreen_Main();
@@ -2197,11 +2113,11 @@ Sint32 LaunchGame(void)
     {
         if (DemoTimer)
         {
-            StartScreen = 1;
+            StartScreen = START_LEVEL;
         }
         else
         {
-            StartScreen = 4;
+            StartScreen = START_AFTER_DEMO;
         }
         BackOut = 0;
         return 0;
@@ -2212,17 +2128,17 @@ Sint32 LaunchGame(void)
         Horse_Reset();
     }
 
-play_game:
+LABEL_PLAYGAME:
     Pad[0].X.Pressed = 1;
     Pad[0].X.Triggered = 0;
     Pad[1].X.Pressed = 1;
     Pad[1].X.Triggered = 0;
 
     CloseCam = 0;
-    ViewportMode = 0;
+    ViewportMode = VIEWPORT_FULL;
     if (GNumberOfPlayers == 2 && GGame != GAME_HORSE)
     {
-        ViewportMode = 1;
+        ViewportMode = VIEWPORT_LEFT_RIGHT;
     }
 
     PlayAway();
@@ -2234,20 +2150,39 @@ play_game:
     {
     case ENDCODE_TWEAKJUMP:
         printf("ENDCODE_TWEAKJUMP\n");
-        Init_Cleanup(GenerateLevel ? CleanupGeneratedRetry : CleanupRetry);
+        Init_Cleanup(GenerateLevel ? LEVEL_EDITOR_CLEANUP : SOFT_CLEANUP);
         Trig_ParseTRGFile();
         Rail_CreateRails();
         CreateSkatersAndCameras();
         Trig_ExecuteRestart();
-        goto play_game;
+        goto LABEL_PLAYGAME;
 
     default:
         printf("not .... ENDCODE_TWEAKJUMP\n");
         Panel_Uninit();
-        Init_Restart(PACK512x240, 16);
+        Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
         Db_Init();
         GNumberOfPlayers = 1;
-        FRONT_SHOW_SPLASH("s2market.bmp", 480);
+        Front_DisplayScreen("s2market.bmp");
+        Pad_Update();
+        Pad[0].Start.Triggered = 0;
+        Pad[0].X.Triggered = 0;
+        Pad[1].Start.Triggered = 0;
+        Pad[1].X.Triggered = 0;
+        for (Sint32 i = 0; i < 480; i++)
+        {
+            Pause(1);
+            Pad_Update();
+            if (Pad[0].Start.Triggered || Pad[0].X.Triggered ||
+                Pad[1].Start.Triggered || Pad[1].X.Triggered)
+            {
+                break;
+            }
+        }
+        Pad[0].Start.Triggered = 0;
+        Pad[0].X.Triggered = 0;
+        Pad[1].Start.Triggered = 0;
+        Pad[1].X.Triggered = 0;
     }
 
     return 0;

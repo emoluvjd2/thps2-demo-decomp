@@ -74,14 +74,12 @@ char *CaballeroBio[UnavailableBioLineCount] = UNAVAILABLE_BIOGRAPHY;
 /** Demo placeholder biography for Eric Koston. */
 char *KostonBio[UnavailableBioLineCount] = UNAVAILABLE_BIOGRAPHY;
 
-/** Demo placeholder biography for the created-skater slot. */
+/** Demo placeholder biography for the skater made by the player. */
 char *CustomBio[UnavailableBioLineCount] = UNAVAILABLE_BIOGRAPHY;
 
 #undef UNAVAILABLE_BIOGRAPHY
 
-/**
- * The fourteen skater records used by gameplay and the front end.
- */
+/** The skaters: their files, boards and abilities. */
 SStats Stats[SkaterStatsCount] = {
     // Tony Hawk
     {
@@ -99,7 +97,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1hawk01.bmp", "Evil Cat", 21, 6, 3, 3, 5, 0},
             {"b1hawk08.bmp", "Falcon 3", 24, 7, 3, 3, 6, 0},
         },
-        {7, 5, 2, 6, 8, 5, 2, 2, 6, 7, 0, 1},
+        {7, 5, 2, 6, 8, 5, 2, 2, 6, 7, STYLE_VERT, StanceGoofy},
         "s2fhawk.bmp", HawkBio, 1, 0,
     },
     // Chad Muska
@@ -118,7 +116,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1musk03.bmp", "X Large Blue", 21, 3, 5, 5, 3, 0},
             {"b1musk04.bmp", "Muska Thugsta", 24, 4, 6, 6, 3, 0},
         },
-        {4, 3, 8, 4, 5, 6, 6, 8, 4, 2, 1, 0},
+        {4, 3, 8, 4, 5, 6, 6, 8, 4, 2, STYLE_STREET, StanceRegular},
         "s2fmuska.bmp", MuskaBio, 1, -600,
     },
     // Bob Burnquist
@@ -137,7 +135,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1burn12.bmp", "The Firm Team", 21, 5, 3, 3, 5, 0},
             {"b1burn07.bmp", "Team La Familia", 24, 6, 4, 4, 6, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_VERT, StanceRegular},
         "s2win2.bmp", BurnquistBio, 0, 0,
     },
     // Steve Caballero
@@ -156,7 +154,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1stea09.bmp", "Throwin Goats", 21, 3, 5, 4, 3, 0},
             {"b1stea05.bmp", "Stubborn Wood", 24, 4, 6, 5, 4, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", CaballeroBio, 0, 0,
     },
     // Kareem Campbell
@@ -175,7 +173,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1camp04.bmp", "Kareem Campbell", 21, 3, 5, 5, 3, 0},
             {"b1camp08.bmp", "Racer", 24, 3, 6, 6, 4, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", CampbellBio, 0, 0,
     },
     // Rune Glifberg
@@ -194,7 +192,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1glif07.bmp", "Easyrider", 21, 5, 3, 3, 6, 0},
             {"b1glif08.bmp", "Skunk", 24, 6, 3, 3, 7, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_VERT, StanceRegular},
         "s2win2.bmp", GlifbergBio, 0, 0,
     },
     // Eric Koston
@@ -213,7 +211,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1stea09.bmp", "Throwin Goats", 21, 3, 5, 4, 3, 0},
             {"b1stea05.bmp", "Stubborn Wood", 24, 4, 6, 5, 4, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceGoofy},
         "s2win2.bmp", KostonBio, 0, 0,
     },
     // Bucky Lasek
@@ -232,7 +230,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1bird10.bmp", "Birdhouse", 21, 4, 3, 3, 6, 0},
             {"b1lase05.bmp", "Cat Killer", 24, 5, 3, 4, 7, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_VERT, StanceRegular},
         "s2win2.bmp", LasekBio, 0, 0,
     },
     // Rodney Mullen
@@ -251,7 +249,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1burn12.bmp", "The Firm Team", 21, 5, 3, 3, 5, 0},
             {"b1burn07.bmp", "Team La Familia", 24, 6, 4, 4, 6, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", MullenBio, 0, 0,
     },
     // Andrew Reynolds
@@ -270,7 +268,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1bird08.bmp", "The End", 21, 3, 4, 6, 3, 0},
             {"b1reyn04.bmp", "Reaper", 24, 4, 5, 7, 3, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", ReynoldsBio, 0, 0,
     },
     // Geoff Rowley
@@ -289,12 +287,12 @@ SStats Stats[SkaterStatsCount] = {
             {"b1rowl08.bmp", "Bull", 21, 3, 4, 6, 3, 0},
             {"b1rowl07.bmp", "Rocky", 24, 3, 5, 7, 4, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", RowleyBio, 0, 0,
     },
     // Elissa Steamer
     {
-        "sk2mod", "sk2mod", "steamr_f", SteamerComboID,
+        "sk2mod", "sk2mod", "steamr_f", COMBO_STEAMER,
         16, 17, 18, 15, 0,
         6, 4, 5, 6, 1, "Elissa Steamer",
         0x87CAF65C, 0xDA8162BA, 0x4D46A154,
@@ -308,7 +306,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1stea09.bmp", "Throwin Goats", 21, 3, 5, 4, 3, 0},
             {"b1stea05.bmp", "Stubborn Wood", 24, 4, 6, 5, 4, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", SteamerBio, 0, 0,
     },
     // Jamie Thomas
@@ -327,7 +325,7 @@ SStats Stats[SkaterStatsCount] = {
             {"b1thom03.bmp", "Skeleton", 21, 4, 4, 5, 3, 0},
             {"b1thom01.bmp", "Smith Grind", 24, 5, 5, 6, 3, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_STREET, StanceRegular},
         "s2win2.bmp", ThomasBio, 0, 0,
     },
     // Created Skater
@@ -346,14 +344,14 @@ SStats Stats[SkaterStatsCount] = {
             {"b1offi05.bmp", "3 Course Meal", 21, 4, 4, 4, 5, 0},
             {"b1offi01.bmp", "Game Over", 24, 5, 5, 5, 5, 0},
         },
-        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, STYLE_VERT, StanceRegular},
         "s2win2.bmp", CustomBio, 0, 0,
     },
 };
 
 /**
- * Records for the game's levels: eight playable levels, the demo park and an
- * empty entry that ends the table.
+ * The eight levels of the game, of which the demo has only one, then the demo's
+ * park and an empty entry that ends the list.
  */
 SLevel Levels[LevelStatsCount] = {
     // Marseille
@@ -446,7 +444,7 @@ SLevel Levels[LevelStatsCount] = {
         {0, 0}, {0, 0}, 1,
         0, 0, 0, 0, 0, 0,
     },
-    // End-of-table placeholder
+    // The end of the list
     {
         "", "", "",
         false, true, "",

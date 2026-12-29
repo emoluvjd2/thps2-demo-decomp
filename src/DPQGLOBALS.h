@@ -3,21 +3,19 @@
 
 #include "TYPES.h"
 
-/* Active depth-cue parameters, defined by M3D.cpp. */
-
-/** Previous maximum depth-cue distance retained during camera interpolation. */
+/** Where the fog of the level ends, from the last M3dInit_SetFoggingParams call. */
 extern Sint32 LastDpqMax;
 
-/** Previous minimum depth-cue distance retained during camera interpolation. */
+/** Where the fog of the level begins; camera points move the fog out from here. */
 extern Sint32 LastDpqMin;
 
-/** Maximum depth-cue distance used by the renderer. */
+/** Distance at which the fog is complete now. */
 extern Sint32 DpqMax;
 
-/** Minimum depth-cue distance used by the renderer. */
+/** Distance at which the fog begins now. */
 extern Sint32 DpqMin;
 
-/** Scale shift applied to the active depth-cue range. */
+/** How far a distance into the fog is shifted left to make its whole range 4096. */
 extern Sint32 DpqShift;
 
 #endif // DPQGLOBALS_INC_H

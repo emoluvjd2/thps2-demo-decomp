@@ -3,13 +3,13 @@
 
 #include "TYPES.h"
 
-/* Base camera tuning words, defined by CAMERA.cpp. */
+// Where the camera stands behind the skater, defined by CAMERA.cpp.
 
-/** Base camera distance selected by the current display layout. */
+/** Distance from the skater, from the camera preset. */
 extern Sint32 camDist;
-/** Base camera pitch selected by the current display layout. */
+/** Pitch, from the camera preset. */
 extern Sint32 camPitch;
-/** Base camera vertical offset selected by the current display layout. */
+/** Height over the skater, from the camera preset; up is negative. */
 extern Sint32 camYOffset;
 
 #endif // CAMERATUNING_INC_H

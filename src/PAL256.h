@@ -3,14 +3,8 @@
 
 #include "TYPES.h"
 
-/*
- * VRAM coordinates of the 256-colour palette area, set by Pal_Init.
- */
-
-/** X coordinate of the shared 256-colour palette allocation area. */
+/** Place of the 256-color palettes in video memory, set by Pal_Init. */
 extern Sint32 Pal256X;
-
-/** Y coordinate of the shared 256-colour palette allocation area. */
 extern Sint32 Pal256Y;
 
 #endif // PAL256_INC_H

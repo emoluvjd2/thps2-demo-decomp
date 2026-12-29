@@ -9,13 +9,13 @@
 #include <LIBGTE.H>
 
 /** Compact per-part hook offset stored in region data. */
-typedef struct SHook {
+struct SHook {
     SVector Offset;
     Uint16 Part;
-} SHook;
+};
 
 /** Runtime model record stored in each loaded PSX region. */
-typedef struct SModel {
+struct SModel {
     Uint16 Flags;
     Uint16 NumVertices;
     Uint16 NumNormals;
@@ -26,6 +26,6 @@ typedef struct SModel {
     Sint16 zMax;
     Uint16 NextLOD;
     SVECTOR Vertices[1];
-} SModel;
+};
 
 #endif // THPS2_MODELDATA_H

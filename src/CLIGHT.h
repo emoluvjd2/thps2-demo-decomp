@@ -28,6 +28,10 @@ struct CLight : CNonRenderedBit {
            Uint8 r1, Uint8 g1, Uint8 b1);
     /** Destroy the owned glow and the non-rendered-light base. */
     virtual ~CLight();
+    /** Switch the light on. */
+    void SwitchOn() { mOn = 1; }
+    /** Switch the light off. */
+    void SwitchOff() { mOn = 0; }
     /** Update visibility and the owned glow. */
     virtual void Move();
 };

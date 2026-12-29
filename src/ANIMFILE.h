@@ -5,36 +5,22 @@
 #include "PSXFILE.h"
 #include "SCENE.h"
 
-/** The second word stores a count and, for uncompressed clips, a gap. */
-static inline Uint32 AnimFile_Timing(const Uint32 *file, Sint32 anim)
-{
-    return file[anim * AnimEntry_Words + AnimFile_HeaderWords + AnimEntry_FrameInfo];
-}
+/** Return the word of a clip that holds its number of frames and the gap between keys. */
+#define AnimFile_Timing(file, anim) \
+    ((file)[(anim) * AnimEntry_Words + AnimFile_HeaderWords + AnimEntry_FrameInfo])
 
-/** Playback stores only the low byte of the clip frame count. */
-static inline Uint8 AnimFile_PlaybackFrames(const Uint32 *file, Sint32 anim)
-{
-    return AnimFile_Timing(file, anim);
-}
+/** Return the number of frames of a clip as playback stores it, in one byte. */
+#define AnimFile_PlaybackFrames(file, anim) ((Uint8)AnimFile_Timing(file, anim))
 
-/** The low half of the uncompressed frame word includes intermediate frames. */
-static inline Uint16 AnimFile_FrameCount(const Uint32 *file, Sint32 anim)
-{
-    return AnimFile_Timing(file, anim);
-}
+/** Return the number of frames of an uncompressed clip, with those between keys. */
+#define AnimFile_FrameCount(file, anim) ((Uint16)AnimFile_Timing(file, anim))
 
-/** The high half counts the intermediate frames between consecutive keys. */
-static inline Uint16 AnimFile_KeyGap(const Uint32 *file, Sint32 anim)
-{
-    return AnimFile_Timing(file, anim) >> 16;
-}
+/** Return the number of frames between two keys of a clip. */
+#define AnimFile_KeyGap(file, anim) ((Uint16)(AnimFile_Timing(file, anim) >> 16))
 
-/** The directory stores a byte offset from the start of the animation file. */
-static inline SMatrix *AnimFile_Matrices(Uint32 *file, Sint32 anim)
-{
-    const Uint32 offset =
-        file[anim * AnimEntry_Words + AnimFile_HeaderWords + AnimEntry_DataOffset];
-    return (SMatrix *)((Uint8 *)file + offset);
-}
+/** Return the matrices of an uncompressed clip. */
+#define AnimFile_Matrices(file, anim) \
+    ((SMatrix *)((Uint8 *)(file) + \
+        (file)[(anim) * AnimEntry_Words + AnimFile_HeaderWords + AnimEntry_DataOffset]))
 
 #endif // THPS2_ANIMFILE_H

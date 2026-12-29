@@ -5,10 +5,10 @@
 #include "FRONT.h"
 #include "CAREERLOADSTATE.h"
 
-/** Memory-card payload currently selected by the front end. */
+/** What the card screens load. */
 extern ELoadAction GLoadAction;
 
-/** Replay state restored from a saved video header. */
+/** Who skated where in a replay, from the header of its file. */
 struct SVideoRestart
 {
     Sint32 NumSkaters;
@@ -18,14 +18,15 @@ struct SVideoRestart
     Sint32 GGame;
 };
 
-/** Replay restart descriptor shared by gameplay and the front end. */
+/** The replay to restart with. */
 extern SVideoRestart GVideoRestart;
 
-/** Index of the skater selected by the front end. */
+/** The skater that was chosen. */
 extern Sint32 SelectedSkater;
 
-/** Pulse amount used by the name-entry cursor. */
+/** How much larger the letter just entered is still drawn, and what it starts from. */
 extern Sint32 SizeUp;
+enum { SIZEUPTIME = 16 };
 
 /** Read both pads with auto-repeat: -1 for up, 1 for down, 0 when no step is due. */
 Sint32 GetUpDown(void);

@@ -4,7 +4,7 @@
 #include "TYPES.h"
 
 /**
- * Receive a source-located debug message.
+ * Take a debug message. The game does nothing with it.
  *
  * @param p Debug message text.
  * @param line Source line that produced the message.

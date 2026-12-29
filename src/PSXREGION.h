@@ -10,10 +10,17 @@ const Sint32 PSXRegionNameSize = 9;
 /** Number of model and environment regions tracked by the spooler. */
 const Sint32 PSXRegionCapacity = 40;
 
+/** Stands for no region. */
+enum { NoRegion = -1 };
+
+/** What a region holds: nothing yet, a whole file, or the animations of one without its models. */
+enum { RegionEmpty = 0, RegionUsable = 1, RegionAnimationsOnly = 2 };
+
 /** One loadable PSX region slot (64 bytes). */
 struct SPSXRegion {
     char Filename[PSXRegionNameSize];
     Uint8 IsSuper;
+    /** RegionEmpty, RegionUsable or RegionAnimationsOnly. */
     Uint8 Usable;
     Uint8 Protected;
     Uint32 *pModelChecksums;

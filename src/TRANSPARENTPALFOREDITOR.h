@@ -1,11 +1,7 @@
 #ifndef TRANSPARENTPALFOREDITOR_INC_H
 #define TRANSPARENTPALFOREDITOR_INC_H
 
-/*
- * Editor palette-mode flag, defined by PAL.cpp.
- */
-
-/** Whether palette uploads should retain transparent colours for the editor. */
+/** Give every color of a new palette the semi-transparency bit; set by the park editor. */
 extern bool TransparentPalForEditor;
 
 #endif // TRANSPARENTPALFOREDITOR_INC_H

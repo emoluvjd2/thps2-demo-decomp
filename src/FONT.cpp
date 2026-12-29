@@ -1,11 +1,10 @@
-// Immediate-mode debug font queue and renderer.
+// FONT.cpp -- Text that is queued during a frame and drawn at its end.
 
 #include "TYPES.h"
 #include "FONT.h"
 
 #include "globals.h"
 
-// Camera selection and display-buffer globals
 #include "CAMERASELECTION.h"
 #include "PDOUBLEBUFFER.h"
 #include "MAIN.h"
@@ -16,50 +15,51 @@
 #include <INLINE_C.H>
 #include "gte_extensions.h"
 #include <LIBGPU.H>
-#include <MEMORY.H>
-#include "PLACEMENT.h"
 #include "TEXTURE.h"
 #include "SANIMFRAME.h"
 #include "SVIEWPORT.h"
 #include "SCAMERA.h"
 #include "CVECTOROPS.h"
 #include "BIGFONTMAPPING.h"
+#include "GPUCODES.h"
 
-struct SDoubleBuffer;
-struct SViewport;
+/** Entries of the queue, with the one that ends it. Nothing checks whether it is full. */
+enum { STRINGBUFFERSIZE = 100 };
 
-/** One queued font string: position, text, packed colour and draw options. */
+/** Entry of Mapping for a character that only leaves a gap, and the dash, which also draws the underscore. */
+enum { NoLetter = 0xff, DashLetter = 30 };
+
+/** Pixels between two letters, in place of a missing letter, and below which a letter gets more room. */
+enum { LETTER_SPACING = 3, SPACE_WIDTH = 5, NARROW_LETTER_WIDTH = 4 };
+
+/** Size of enlarged text in 32nds. */
+enum { BigTextScale = 55 };
+
+/** One queued string: its place, text, color and way of drawing. */
 struct SString {
-    /** Leaves the entry uninitialized. */
-    SString() {}
-
+    /** Set in the entry after the last one of the queue. */
     Sint32 End;
     Uint16 X;
     Uint16 Y;
     char *pString;
     Uint32 CodeBGR;
+    /** Whether the text stands at Pos in the world; nothing queues such text. */
     Uint8 Is3d;
     Uint8 BigText;
-    struct CVector Pos;
+    CVector Pos;
 };
 
-struct tag_S_Pal;
-
 /** Per-frame queue of strings to draw; an entry with End set ends the queue. */
-SString StringBuffer[100];
+SString StringBuffer[STRINGBUFFERSIZE];
 
-/**
- * Glyph animations for the small and large fonts, and the textured-quad
- * primitive code combined with each queued string's colour.
- */
+/** The letters of the small and the large font. */
 static SAnimFrame *FontAnim = 0;
 SAnimFrame *BigFontAnim = 0;
-enum { TexturedQuadCode = 0x2C };
-static Uint32 CodeVal = TexturedQuadCode << 24;
 
-// Globals
+/** Command of a textured quad in the high byte, to which each string adds its color. */
+static Uint32 CodeVal = PolyFT4Code << 24;
 
-/** Character-to-frame mapping for the small font. */
+/** Letter of the small font for each character; NoLetter leaves a gap. */
 Uint8 Mapping[128] = {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -79,8 +79,6 @@ Uint8 Mapping[128] = {
     0x17, 0x18, 0x19, 0xff, 0xff, 0xff, 0xff, 0xff,
 };
 
-// Functions
-
 /**
  * Append a signed number, in decimal and null-terminated, at pNumberStrings.
  *
@@ -92,18 +90,16 @@ void WriteNumber(Sint32 Num) {
         Num = -Num;
         *pNumberStrings++ = '-';
     }
-    Sint32 PowerTen = 1000000000;
-    do {
+    for (Sint32 PowerTen = 1000000000; PowerTen > 0; PowerTen /= 10) {
         if (Num >= PowerTen) {
             Sint32 digit = Num / PowerTen;
             PrintZeros = 1;
             *pNumberStrings++ = digit + '0';
-            Num = Num - digit * PowerTen;
+            Num -= digit * PowerTen;
         } else if ((PrintZeros != 0) || (PowerTen == 1)) {
             *pNumberStrings++ = '0';
         }
-        PowerTen = PowerTen / 10;
-    } while (PowerTen > 0);
+    }
     *pNumberStrings++ = 0;
 }
 
@@ -115,7 +111,7 @@ void Font_Init(void) {
     BigFontAnim = Spool_FindAnim("Font");
 }
 
-/** Next command slot and next decimal string byte in the current frame. */
+/** Next free entry of the queue and next free byte in NumberStrings. */
 SString *BufferPos = 0;
 char *pNumberStrings = 0;
 
@@ -134,9 +130,9 @@ void Font_Reset(void) {
  * @param X        Screen X of the first character's left edge.
  * @param Y        Screen Y of the top of the text.
  * @param pString  Null-terminated text; storage must remain valid this frame.
- * @param r        Red component of the text colour.
- * @param g        Green component of the text colour.
- * @param b        Blue component of the text colour.
+ * @param r        Red component of the text color.
+ * @param g        Green component of the text color.
+ * @param b        Blue component of the text color.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
 void Font_String(Uint16 X, Uint16 Y, char *pString,
@@ -161,9 +157,9 @@ void Font_String(Uint16 X, Uint16 Y, char *pString,
  * @param X        Screen X of the first character's left edge.
  * @param Y        Screen Y of the top of the text.
  * @param Num      Number to write in decimal.
- * @param r        Red component of the text colour.
- * @param g        Green component of the text colour.
- * @param b        Blue component of the text colour.
+ * @param r        Red component of the text color.
+ * @param g        Green component of the text color.
+ * @param b        Blue component of the text color.
  * @param BigText  Nonzero to draw the glyphs enlarged.
  */
 void Font_Number(Uint16 X, Uint16 Y, Sint32 Num,
@@ -184,10 +180,9 @@ void Font_Number(Uint16 X, Uint16 Y, Sint32 Num,
 }
 
 /**
- * Draw every queued string, projecting 3D strings through the active camera.
- *
- * 3D strings outside the viewport's depth range are skipped. Drawing stops
- * when the primitive buffer is full.
+ * Draw every queued string. A string that stands in the world is projected
+ * through the active camera, and skipped when it is too near or too far. Drawing
+ * stops when the primitive buffer is full.
  */
 void Font_Display(void) {
     SString *pStringInfo;
@@ -201,19 +196,18 @@ void Font_Display(void) {
     CVector camera_pos;
     Uint32 ColourInfo;
 
-    enum { PositionFractionBits = 12 };
-
-    // Load the active camera's view rotation without its translation.
+    // Use the camera's rotation without its translation.
     gte_SetRotMatrix(&MikeCamera[Camera_CurrentMikeCamera].View);
-    gte_ZeroTransVector();
-    camera_pos.vx =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vx * ONE;
-    camera_pos.vy =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vy * ONE;
-    camera_pos.vz =
-        MikeCamera[Camera_CurrentMikeCamera].Position.vz * ONE;
+    m3d_ZeroTransVector();
+    camera_pos.vx = MikeCamera[Camera_CurrentMikeCamera].Position.vx << FRACBITS;
+    camera_pos.vy = MikeCamera[Camera_CurrentMikeCamera].Position.vy << FRACBITS;
+    camera_pos.vz = MikeCamera[Camera_CurrentMikeCamera].Position.vz << FRACBITS;
 
-    for (pStringInfo = StringBuffer; pStringInfo->End == 0; ++pStringInfo) {
+    pStringInfo = StringBuffer;
+    if (pStringInfo->End != 0)
+        return;
+
+    do {
         long zed;
 
         CurrentChar = pStringInfo->pString;
@@ -221,87 +215,71 @@ void Font_Display(void) {
             CVector Temp;
             Uint32 y0x0;
 
-            // 3D text: transform position to screen coordinates
-            Temp = (pStringInfo->Pos - camera_pos) >> PositionFractionBits;
-
-            // Load vector into GTE and run RTPS
+            // Text in the world: project its position.
+            Temp = (pStringInfo->Pos - camera_pos) >> FRACBITS;
             gte_ldlv0(&Temp);
             gte_rtps();
 
             ColourInfo = pStringInfo->CodeBGR;
 
-            // Sort by the projected MAC3 depth.
             gte_stlvnl2(&zed);
 
             if (zed < pCurrentViewport->Hither || zed > pCurrentViewport->Yon)
-                continue;
+                goto SKIP;
 
-            // Read the projected screen coordinate only after depth clipping.
             gte_stsxy(&y0x0);
 
             LetterX = y0x0 & USHRT_MAX;
             LetterY = y0x0 >> 16;
         } else {
-            // 2D text
+            // Text on the screen.
             LetterX = pStringInfo->X;
             LetterY = pStringInfo->Y;
             ColourInfo = pStringInfo->CodeBGR;
         }
 
         while (*CurrentChar) {
-            char letter;
-
-            letter = *CurrentChar++;
+            char letter = *CurrentChar++;
             LetterFrame = Mapping[letter & (sizeof(Mapping) - 1)];
             if (letter == '_') {
                 LetterFrame = Mapping['-'];
             }
 
-            if (LetterFrame != UCHAR_MAX) {
-                SAnimFrame *pFrame;
-                Texture *stored;
-                Uint8 *newppoly;
-
-                pFrame = &FontAnim[LetterFrame];
-                stored = pFrame->pTexture;
+            if (LetterFrame != NoLetter) {
+                SAnimFrame *pFrame = &FontAnim[LetterFrame];
+                Texture *stored = pFrame->pTexture;
                 Width = pFrame->Width;
-                if (Width < 4) {
+                if (Width < NARROW_LETTER_WIDTH) {
                     LetterX++;
                 }
 
-                // Claim the next POLY_FT4 from the primitive buffer, stopping
-                // if it would run past the end.
                 apoly = (POLY_FT4 *)pPoly;
-                newppoly = (Uint8 *)(apoly + 1);
-                if (newppoly > PolyBufferEnd) return;
+                Uint8 *newppoly = (Uint8 *)(apoly + 1);
+                if (newppoly > PolyBufferEnd)
+                    return;
 
-                apoly = new (apoly) POLY_FT4;
-
-                // The first word after the DMA tag holds the RGB bytes and GPU command.
-                Uint32 &command = pPoly[1];
-                const Uint32 packetWords = sizeof(*apoly) / sizeof(*pPoly);
-                pPoly += packetWords;
-                apoly->tag = (packetWords - 1) << 24;
-                command = ColourInfo;
+                pPoly = (Uint32 *)newppoly;
+                apoly->tag = (sizeof(*apoly) / sizeof(Uint32) - 1) << 24;
+                *(Uint32 *)&apoly->r0 = ColourInfo;
 
                 // Copy all four UVs and the texture's palette and page.
-                memcpy(&apoly->u0, &stored->u0, sizeof(Uint32));
-                memcpy(&apoly->u1, &stored->u1, sizeof(Uint32));
-                memcpy(&apoly->u2, &stored->u2, sizeof(Uint32));
-                memcpy(&apoly->u3, &stored->u3, sizeof(Uint16));
+                *(Uint32 *)&apoly->u0 = *(Uint32 *)&stored->u0;
+                *(Uint32 *)&apoly->u1 = *(Uint32 *)&stored->u1;
+                *(Uint32 *)&apoly->u2 = *(Uint32 *)&stored->u2;
+                *(Uint16 *)&apoly->u3 = *(Uint16 *)&stored->u3;
                 Width = apoly->u1 - apoly->u0;
                 Height = apoly->v2 - apoly->v0;
 
                 if (pStringInfo->BigText) {
-                    Width = (Width * 55) >> 5;
-                    Height = (Height * 55) >> 5;
+                    Width = (Width * BigTextScale) >> 5;
+                    Height = (Height * BigTextScale) >> 5;
                     apoly->u1--;
                     apoly->u3--;
                     apoly->v2--;
                     apoly->v3--;
                 }
 
-                if (LetterFrame == 30) {
+                if (LetterFrame == DashLetter) {
                     if (letter == '_') {
                         setXYWH(apoly, LetterX, LetterY + 5, Width, Height);
                     } else {
@@ -314,24 +292,27 @@ void Font_Display(void) {
                 if (pStringInfo->Is3d) {
                     addPrim(
                         &pDoubleBuffer->OrderingTable[
-                            (zed >> 2) & (DbViewportEntries - 1)],
+                            (zed >> 2) & (OTSIZE - 1)],
                         apoly);
                 } else {
                     addPrim(pDoubleBuffer->PanelOT, apoly);
                 }
 
-                LetterX += Width + 3;
-                if (Width < 4) {
+                LetterX += Width + LETTER_SPACING;
+                if (Width < NARROW_LETTER_WIDTH) {
                     LetterX++;
                 }
             } else {
-                LetterX += 5;
+                LetterX += SPACE_WIDTH;
             }
         }
-    }
+
+SKIP:
+        pStringInfo++;
+    } while (pStringInfo->End == 0);
 }
 
-/** Character-to-frame mapping for the large message font. */
+/** Letter of the large font for each character. 0xff is the space; 0x2a stands for those without a letter. */
 Uint8 BigFont_Mapping[256] = {
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
     0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
@@ -367,5 +348,5 @@ Uint8 BigFont_Mapping[256] = {
     0x2a, 0x2a, 0x2a, 0x2a, 0x05, 0x2a, 0x2a, 0x2a,
 };
 
-/** Scratch storage for decimal strings queued by Font_Number. */
+/** The numbers queued by Font_Number, as text. Nothing checks whether it is full. */
 char NumberStrings[512] = {};

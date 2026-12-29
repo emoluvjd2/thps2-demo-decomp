@@ -3,10 +3,7 @@
 
 #include "TYPES.h"
 
-/**
- * Whether the front end accepts the start/select soft-reset chord, defined by
- * FRONT.cpp.
- */
+/** Whether holding Start and Select on the first pad quits the level, defined by FRONT.cpp. */
 extern Sint32 GSoftResetEnabled;
 
 #endif // SOFTRESETSTATE_INC_H

@@ -4,15 +4,16 @@
 #include <STDDEF.H>
 #include <LIBGTE.H>
 #include <LIBGPU.H>
+#include "IMAGEBASE.h"
 
 /**
- * Full-screen effects draw over the display area with dithering enabled.
- * Start each draw-mode packet with the payload length and a cleared link.
+ * Packet that sets how a full-screen effect mixes with the picture: its length,
+ * and the draw modes of a flash, which adds, and of a fade, which subtracts.
  */
 enum {
     FadePageTag = (sizeof(DR_TPAGE) / sizeof(u_long) - 1) << 24,
-    FlashAdditiveMode = _get_mode(1, 1, getTPage(0, 1, 0, 0)),
-    FadeSubtractiveMode = _get_mode(1, 1, getTPage(0, 2, 0, 0))
+    FlashAdditiveMode = _get_mode(1, 1, getTPage(Texture4Bit, TransAdd, 0, 0)),
+    FadeSubtractiveMode = _get_mode(1, 1, getTPage(Texture4Bit, TransSubtract, 0, 0))
 };
 
 #endif

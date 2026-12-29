@@ -1,4 +1,5 @@
-// Memory-card save, replay, directory, and event handling.
+// CARD.cpp -- The memory card: writing and reading saved games and replays,
+// the directory of the card, and the events that tell its state.
 
 #include "TYPES.h"
 #include "CARD.h"
@@ -25,25 +26,25 @@
 /** Stages of the asynchronous card-status state machine. */
 enum ECardStatusMode
 {
-    CARD_STATUS_BEGIN_INFO = 0,
-    CARD_STATUS_WAIT_INFO = 1,
-    CARD_STATUS_BEGIN_LOAD = 2,
-    CARD_STATUS_WAIT_LOAD = 3,
-    CARD_STATUS_FINISH = 4,
+    CARD_INFO_MODE = 0,
+    CARD_INFO_WAIT_MODE = 1,
+    FORMAT_CHK_MODE = 2,
+    FORMAT_WAIT_MODE = 3,
+    CARD_CHK_END_MODE = 4,
 };
 
 /** Results returned by the software and hardware event polls. */
 enum ECardEventResult
 {
     CARD_EVENT_PENDING = 0,
-    CARD_EVENT_COMPLETE = 1,
-    CARD_EVENT_ERROR = 2,
-    CARD_EVENT_TIMED_OUT = 3,
-    CARD_EVENT_NEW = 4,
+    CARD_IOE = 1,
+    CARD_ERROR = 2,
+    CARD_TIMEOUT = 3,
+    CARD_NEWCARD = 4,
 };
 
-// The demo reserves just 128 bytes per replay. Keep these byte counts signed
-// because subtracting the 640-byte header leaves a payload size of -512.
+// A mistake of the original: only 128 bytes are kept for a replay, less than its
+// 640 bytes of headers, so the size of its data is -512 and it cannot be saved.
 static const Sint32 CARD_REPLAY_STREAM_SIZE = VideoStreamWords * sizeof(unsigned long);
 static const Sint32 CARD_REPLAY_DATA_SIZE = CARD_REPLAY_STREAM_SIZE - CARD_HEADER_SIZE;
 
@@ -51,42 +52,46 @@ static const Sint32 CARD_REPLAY_DATA_SIZE = CARD_REPLAY_STREAM_SIZE - CARD_HEADE
 enum ECardFileConstants
 {
     CARD_WRITE_ATTEMPTS = 16,
-    CARD_HEADER_READ_ATTEMPTS = 8,
-    CARD_EVENT_TIMEOUT = 120,
-    CARD_BLOCK_SIZE = 8192,
+    CARD_READ_RETRY = 8,
+    TIME_OUT_MAX = 120,
+    CARD_READY_TIMEOUT = 200,
+    BLOCK_SIZE = 8192,
     CARD_CREATE_BLOCK_SHIFT = 16,
     CARD_CHANNEL_STRIDE = 16,
-    CARD_HEADER_TYPE = 17,
+    CARD_ICON_TYPE = 17,
     CARD_BAD_HEADER_MAGIC = 0x6666,
 };
 
-// Globals
 /**
- * Set by Card_Init. The early THPS1 prototype checks this flag before card
- * operations and stops on a failed check. The demo retains only the write.
+ * Set by Card_Init. Nothing else uses it.
  */
 Sint32 Card_Init_Called = 0;
-Sint32 CardStatus = CARD_STATUS_PENDING;
+/** State of the card that the last check found. */
+Sint32 CardStatus = CARDSTS_BUSY;
+/** Whether the directory of the card in the slot has been read. */
 Sint32 CardLoadFlag = 0;
 
-// Card state without initialisers; in small data it follows the path,
-// wildcard and device-name literals of Card_ReadFileHeader,
-// Card_GetDirAndFreeBlocks and Card_FormatCard.
+/** What CardStatus becomes when the check that is running ends. */
 Sint32 CardStatusTemp;
+/** Step of the check that is running. */
 Sint32 CardStatusMode;
+/** Number for the next saved game, one more than the highest on the card. */
 Sint32 TimeStamp;
+/** Events of the card's software: done, error, no card, and new card. */
 unsigned long ev0;
 unsigned long ev1;
 unsigned long ev2;
 unsigned long ev3;
+/** The same events of the card's hardware. */
 unsigned long ev10;
 unsigned long ev11;
 unsigned long ev12;
 unsigned long ev13;
+/** Number of times that the events were looked at since the last command. */
 Sint32 EVENT_TIME_OUT;
+/** Nothing uses it. */
 long FILE_DSCRPTR;
 
-// Constants
 /** 16-color CLUT for the replay memory-card icon. */
 static const char Tape01IconPalette[SCardHead::IconPaletteBytes] = {
         0xFA, 0x5E, 0x74, 0x35, 0x7B, 0x6F, 0x30, 0x4E,
@@ -143,7 +148,6 @@ static const char Tony01IconTexture[SCardHead::IconFrameBytes] = {
         0x87, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88,
 };
 
-// Globals
 /** Both save types replace the final xx with a two-character checksum. */
 char CARD_FNAME[] = "bu00:BASLUS-00860THPSGxx";
 char CARD_VNAME[] = "bu00:BASLUS-00860THPSVxx";
@@ -158,13 +162,10 @@ enum ECardFileName
     CARD_FILENAME_COMPARE_LENGTH = CARD_DIRECTORY_CHECKSUM_INDEX,
 };
 
-/** Per-directory-entry file classification and raw card directory records. */
-EFileType FileType[CARD_DIRECTORY_ENTRIES] = {THPS_SAVE_FILE};
-DIRENTRY SLOT_DIR[CARD_DIRECTORY_ENTRIES] = {{{0}}};
+/** Kind of each file on the card, and the card's directory. */
+EFileType FileType[MAX_BLOCK] = {THPS_SAVE_FILE};
+DIRENTRY SLOT_DIR[MAX_BLOCK] = {{{0}}};
 
-// Functions
-
-// Forward declarations of routines defined after their first call.
 void _clear_event(void);
 void Card_GetNextTimeStamp(void);
 
@@ -196,8 +197,7 @@ void Card_SetSelectedFile(char *pPName)
  */
 void SetSJISChecksum(char *SJISName, char *FName)
 {
-    const Uint16 *p =
-        (const Uint16 *)SJISName;
+    Uint16 *p = (Uint16 *)SJISName;
     Uint16 val = 0;
     Uint16 val2;
 
@@ -230,11 +230,9 @@ void SetSJISChecksum(char *SJISName, char *FName)
 Sint16 CalcChecksum(unsigned long *pDataBuf, unsigned long DataSize)
 {
     Sint16 Checksum = 0;
-    Sint32 i;
-    const Uint8 *bytes = (const Uint8 *)pDataBuf;
 
-    for (i = 0; i < DataSize; i++)
-        Checksum += bytes[i] + 1;
+    for (Sint32 i = 0; i < DataSize; i++)
+        Checksum += ((Uint8 *)pDataBuf)[i] + 1;
     return Checksum;
 }
 
@@ -255,11 +253,10 @@ void Card_SetHeader(SCardHead *Head, Sint32 NumBlocks, char *pClut, char *pIcon)
 
     Head->Magic[0] = 'S';
     Head->Magic[1] = 'C';
-    Head->Type = CARD_HEADER_TYPE;
+    Head->Type = CARD_ICON_TYPE;
     Head->BlockEntry = NumBlocks;
 
-    const Sint32 titleBytes = sizeof(Head->Title);
-    for (i = 0; i < titleBytes; i++)
+    for (i = 0; i < SCardHead::TitleBytes; i++)
     {
         Head->Title[i] = 0;
     }
@@ -273,20 +270,17 @@ void Card_SetHeader(SCardHead *Head, Sint32 NumBlocks, char *pClut, char *pIcon)
         strcpy(Head->Title, CARD_VTITLE);
     }
 
-    const Sint32 reservedBytes = sizeof(Head->reserve);
-    for (i = 0; i < reservedBytes; i++)
+    for (i = 0; i < SCardHead::ReservedBytes; i++)
     {
         Head->reserve[i] = 0;
     }
 
-    const Sint32 paletteBytes = sizeof(Head->Clut);
-    for (i = 0; i < paletteBytes; i++)
+    for (i = 0; i < SCardHead::IconPaletteBytes; i++)
     {
         Head->Clut[i] = pClut[i];
     }
 
-    const Sint32 iconBytes = sizeof(Head->Icon[0]);
-    for (i = 0; i < iconBytes; i++)
+    for (i = 0; i < SCardHead::IconFrameBytes; i++)
     {
         Head->Icon[0][i] = pIcon[i];
         Head->Icon[1][i] = pIcon[i];
@@ -295,14 +289,14 @@ void Card_SetHeader(SCardHead *Head, Sint32 NumBlocks, char *pClut, char *pIcon)
 }
 
 /**
- * Poll the memory-card state machine until it is ready or times out.
+ * Check the card once per vertical blank until its directory has been read.
  *
- * @return Zero when ready, or one after the retry budget is exhausted.
+ * @return 0 when it has, or 1 when that took more than 200 vertical blanks.
  */
 Sint32 SyncToGoodState(void)
 {
-    Sint32 timeout = 200;
-    CardStatusMode = CARD_STATUS_BEGIN_INFO;
+    Sint32 timeout = CARD_READY_TIMEOUT;
+    CardStatusMode = CARD_INFO_MODE;
     CardLoadFlag = 0;
 
     for (;;)
@@ -314,26 +308,14 @@ Sint32 SyncToGoodState(void)
 
         if (--timeout < 0)
         {
-            CardStatusTemp = CARD_STATUS_PENDING;
-            CardStatus = CARD_STATUS_PENDING;
+            CardStatusTemp = CARDSTS_BUSY;
+            CardStatus = CARDSTS_BUSY;
             return 1;
         }
     }
-    CardStatusTemp = CARD_STATUS_READY;
-    CardStatus = CARD_STATUS_READY;
+    CardStatusTemp = CARDSTS_OK;
+    CardStatus = CARDSTS_OK;
     return 0;
-}
-
-/**
- * Append the player name to the prefix selected by Card_SetHeader.
- * The save action controls the title independently of the file type.
- */
-static inline void Card_SetTitleName(char *title)
-{
-    if (GSaveAction == SAVE_GAME)
-        Front_SetSJISName(title + CARD_CAREER_NAME_OFFSET);
-    else
-        Front_SetSJISName(title + CARD_REPLAY_NAME_OFFSET);
 }
 
 /**
@@ -352,10 +334,12 @@ Sint32 Card_FileExists(EFileType FileType)
 
     FName = FileType == THPS_SAVE_FILE ? CARD_FNAME : CARD_VNAME;
 
-    // Only the title is needed. Use the initialized header bytes as placeholder icon data.
-    char *headerBytes = (char *)&Headdy;
-    Card_SetHeader(&Headdy, 1, headerBytes, headerBytes);
-    Card_SetTitleName(Headdy.Title);
+    // Only the title is needed, so the header itself stands in for the icon.
+    Card_SetHeader(&Headdy, 1, (char *)&Headdy, (char *)&Headdy);
+    if (GSaveAction == SAVE_GAME)
+        Front_SetSJISName(Headdy.Title + CARD_CAREER_NAME_OFFSET);
+    else
+        Front_SetSJISName(Headdy.Title + CARD_REPLAY_NAME_OFFSET);
     SetSJISChecksum(Headdy.Title, FName + CARD_FILENAME_CHECKSUM_INDEX);
     if (SyncToGoodState() == 1)
         return 0;
@@ -364,12 +348,6 @@ Sint32 Card_FileExists(EFileType FileType)
         return 0;
     close(fd);
     return 1;
-}
-
-/** The checksum lives in the video header even for career saves. */
-static inline Sint16 &Card_PayloadChecksum(unsigned long *header)
-{
-    return Card_VideoHeader(header)->Checksum;
 }
 
 /**
@@ -392,8 +370,8 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
     unsigned long *pDataBuf2;
     unsigned long *pHeaderBuf;
     unsigned long *pHeaderBuf2;
-    const char *pClut;
-    const char *pIcon;
+    char *pClut;
+    char *pIcon;
     char *FName;
 
     if (SyncToGoodState() == 1)
@@ -413,8 +391,8 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
         HeaderSize2 = 0;
         pDataBuf2 = 0;
         DataSize2 = 0;
-        pClut = Tony01IconPalette;
-        pIcon = Tony01IconTexture;
+        pClut = (char *)Tony01IconPalette;
+        pIcon = (char *)Tony01IconTexture;
         break;
     case THPS_VIDEO_FILE:
         FName = CARD_VNAME;
@@ -422,8 +400,8 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
         HeaderSize = CARD_HEADER_SIZE;
         pDataBuf = Card_Payload(pHeaderBuf);
         DataSize = CARD_REPLAY_DATA_SIZE;
-        pClut = Tape01IconPalette;
-        pIcon = Tape01IconTexture;
+        pClut = (char *)Tape01IconPalette;
+        pIcon = (char *)Tape01IconTexture;
         pHeaderBuf2 = GVInfo2.pBlockStart;
         HeaderSize2 = CARD_HEADER_SIZE;
         pDataBuf2 = Card_Payload(pHeaderBuf2);
@@ -438,22 +416,24 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
     if (pHeaderBuf2 != 0)
         Video_SetHeader(Card_VideoHeader(pHeaderBuf2), 1);
 
-    SCardHead *head = Card_FileHeader(pHeaderBuf);
-    // Card_SetHeader only reads these arrays through its char * parameters.
-    Card_SetHeader(
-        head, NumBlocks, (char *)pClut, (char *)pIcon);
-    Card_SetTitleName(head->Title);
+    SCardHead *head = (SCardHead *)pHeaderBuf;
+    Card_SetHeader(head, NumBlocks, pClut, pIcon);
+    // The name follows the prefix that Card_SetHeader chose by the save action.
+    if (GSaveAction == SAVE_GAME)
+        Front_SetSJISName(head->Title + CARD_CAREER_NAME_OFFSET);
+    else
+        Front_SetSJISName(head->Title + CARD_REPLAY_NAME_OFFSET);
     SetSJISChecksum(head->Title, FName + CARD_FILENAME_CHECKSUM_INDEX);
 
     switch (FileType)
     {
     case THPS_SAVE_FILE:
-        Card_PayloadChecksum(pHeaderBuf) = CalcChecksum(pDataBuf, DataSize);
+        Card_VideoHeader(pHeaderBuf)->Checksum = CalcChecksum(pDataBuf, DataSize);
         break;
     case THPS_VIDEO_FILE:
-        Card_PayloadChecksum(pHeaderBuf) = CalcChecksum(pDataBuf, DataSize);
+        Card_VideoHeader(pHeaderBuf)->Checksum = CalcChecksum(pDataBuf, DataSize);
         if (pHeaderBuf2 != 0)
-            Card_PayloadChecksum(pHeaderBuf2) = CalcChecksum(pDataBuf2, DataSize2);
+            Card_VideoHeader(pHeaderBuf2)->Checksum = CalcChecksum(pDataBuf2, DataSize2);
         break;
     case THPS_VIDEO_HEADER:
     case OTHER_FILE:
@@ -462,34 +442,34 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
 
     for (i = 0; i < CARD_WRITE_ATTEMPTS; i++)
     {
-        if (CardStatus != CARD_STATUS_NEW || CardStatusTemp != CARD_STATUS_NEW)
+        if (CardStatus != CARDSTS_NEW || CardStatusTemp != CARDSTS_NEW)
         {
             if (FileType == THPS_VIDEO_FILE)
                 erase(FName);
 
-            const unsigned long blocks = NumBlocks;
-            if ((fd = open(FName, (blocks << CARD_CREATE_BLOCK_SHIFT) | O_CREAT)) != -1)
+            if ((fd = open(FName, (NumBlocks << CARD_CREATE_BLOCK_SHIFT) | O_CREAT)) != -1)
                 close(fd);
 
             if ((fd = open(FName, O_WRONLY)) != -1)
             {
+                Sint32 len;
                 _clear_event();
 
-                // A short write exits the retry loop without closing the file.
-                long written = write(fd, pHeaderBuf, HeaderSize);
-                if (written != HeaderSize)
+                // A mistake of the original: a short write leaves the file open.
+                len = write(fd, pHeaderBuf, HeaderSize);
+                if (len != HeaderSize)
                     break;
-                written = write(fd, pDataBuf, DataSize);
-                if (written != DataSize)
+                len = write(fd, pDataBuf, DataSize);
+                if (len != DataSize)
                     break;
 
                 if (pHeaderBuf2 != 0)
                 {
-                    written = write(fd, pHeaderBuf2, HeaderSize2);
-                    if (written != HeaderSize2)
+                    len = write(fd, pHeaderBuf2, HeaderSize2);
+                    if (len != HeaderSize2)
                         break;
-                    written = write(fd, pDataBuf2, DataSize2);
-                    if (written != DataSize2)
+                    len = write(fd, pDataBuf2, DataSize2);
+                    if (len != DataSize2)
                         break;
                 }
                 close(fd);
@@ -501,12 +481,6 @@ Sint32 Card_Write(EFileType FileType, Sint32 NumBlocks)
         Card_CheckStatus(0, 0);
     }
     return 1;
-}
-
-/** PCwrite takes a byte pointer and a signed byte count. */
-static inline void Card_WriteHostBuffer(Sint32 fileid, unsigned long *buffer, Sint32 size)
-{
-    PCwrite(fileid, (char *)buffer, size);
 }
 
 /**
@@ -544,126 +518,27 @@ Sint32 Card_WriteReplayToDisk(EFileType FileType, char *save_name)
 
     if (FileType == THPS_VIDEO_FILE)
     {
-        Card_PayloadChecksum(pHeaderBuf) = CalcChecksum(pDataBuf, DataSize);
+        Card_VideoHeader(pHeaderBuf)->Checksum = CalcChecksum(pDataBuf, DataSize);
         if (pHeaderBuf2 != 0)
-            Card_PayloadChecksum(pHeaderBuf2) = CalcChecksum(pDataBuf2, DataSize2);
+            Card_VideoHeader(pHeaderBuf2)->Checksum = CalcChecksum(pDataBuf2, DataSize2);
     }
 
     PCinit();
     fileid = PCcreat(save_name, 0);
     PClseek(fileid, 0, 0);
     printf("\nWriting the header buffer, size %d", HeaderSize);
-    Card_WriteHostBuffer(fileid, pHeaderBuf, HeaderSize);
+    PCwrite(fileid, (char *)pHeaderBuf, HeaderSize);
     printf("\nWriting the data buffer, size %d", DataSize);
-    Card_WriteHostBuffer(fileid, pDataBuf, DataSize);
+    PCwrite(fileid, (char *)pDataBuf, DataSize);
     if (pHeaderBuf2 != 0)
     {
         printf("\nWriting the 2 player header buffer, size %d", CARD_HEADER_SIZE);
-        Card_WriteHostBuffer(fileid, pHeaderBuf2, CARD_HEADER_SIZE);
+        PCwrite(fileid, (char *)pHeaderBuf2, CARD_HEADER_SIZE);
         printf("\nWriting the 2 player data buffer, size %d", DataSize2);
-        Card_WriteHostBuffer(fileid, pDataBuf2, DataSize2);
+        PCwrite(fileid, (char *)pDataBuf2, DataSize2);
     }
     PCclose(fileid);
     return 0;
-}
-
-/** A save has one checksum. Every replay block has its own. */
-static inline bool Card_ChecksumValid(EFileType FileType, unsigned long *pBuf,
-    bool secondPlayer)
-{
-    Sint32 Chk1 = 0;
-    Sint32 Chk2 = 0;
-
-    switch (FileType)
-    {
-    case THPS_SAVE_FILE:
-        if (secondPlayer)
-            break;
-        Chk1 = Card_PayloadChecksum(pBuf);
-        Chk2 = CalcChecksum(
-            Card_Payload(pBuf), CARD_CAREER_DATA_SIZE);
-        break;
-    case THPS_VIDEO_FILE:
-        Chk1 = Card_PayloadChecksum(pBuf);
-        Chk2 = CalcChecksum(
-            Card_Payload(pBuf), CARD_REPLAY_DATA_SIZE);
-        break;
-    case THPS_VIDEO_HEADER:
-    case OTHER_FILE:
-    default:
-        break;
-    }
-    return Chk1 == Chk2;
-}
-
-/** Storage for a directory entry with its device prefix. */
-typedef char CardDirectoryPath[30];
-static inline void Card_ResolvePath(CardDirectoryPath &FileName, char *entry);
-
-/** Save and replay names already include the device prefix. */
-static inline void Card_ResolvePath(char *&path, char *name)
-{
-    path = name;
-}
-
-/**
- * Directory scans retry an unavailable entry or short header read.
- * A save or replay gets one attempt. As in the demo, a failed data read
- * or checksum returns before closing the file.
- */
-template <class Path, bool DirectoryScan>
-static inline Sint32 Card_ReadBlocks(char *FName, void *buffer, Sint32 ReadSize = 0,
-    EFileType FileType = OTHER_FILE, unsigned long *pBuf2 = 0)
-{
-    Path FileName;
-    Card_ResolvePath(FileName, FName);
-    const Sint32 attempts = DirectoryScan ? CARD_HEADER_READ_ATTEMPTS : 1;
-    const Sint32 size = DirectoryScan ? sizeof(SCardHead) : ReadSize;
-
-    for (Sint32 i = 0; i < attempts; ++i)
-    {
-        Sint32 fd = open(FileName, O_RDONLY);
-        if (fd == -1)
-        {
-            if (!DirectoryScan)
-                return 1;
-
-            *(Uint16 *)buffer = CARD_BAD_HEADER_MAGIC;
-            Pause(1);
-            Card_CheckStatus(0, 0);
-            continue;
-        }
-
-        _clear_event();
-        Sint32 len = read(fd, buffer, size);
-        if (DirectoryScan)
-        {
-            close(fd);
-            if (len == size)
-                return 0;
-            continue;
-        }
-
-        if (len != ReadSize)
-            return 1;
-
-        unsigned long *pBuf = (unsigned long *)buffer;
-        if (!Card_ChecksumValid(FileType, pBuf, false))
-            return 1;
-
-        if (pBuf2)
-        {
-            if (read(fd, pBuf2, ReadSize) != ReadSize)
-                return 1;
-
-            if (!Card_ChecksumValid(FileType, pBuf2, true))
-                return 1;
-        }
-
-        close(fd);
-        return 0;
-    }
-    return 1;
 }
 
 /**
@@ -677,6 +552,7 @@ static inline Sint32 Card_ReadBlocks(char *FName, void *buffer, Sint32 ReadSize 
  */
 Sint32 Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2)
 {
+    Sint32 fd;
     char *FName;
     Sint32 ReadSize;
 
@@ -703,17 +579,87 @@ Sint32 Card_Load(EFileType FileType, unsigned long *pBuf, unsigned long *pBuf2)
     if (SyncToGoodState() == 1)
         return 1;
 
-    return Card_ReadBlocks<char *, false>(FName, pBuf, ReadSize, FileType, pBuf2);
+    // The game has a loop here, as for writing a file and reading a header, but
+    // a failed open returns at once, so there is never a second attempt. The
+    // number of attempts cannot be known; it is a best guess.
+    for (Sint32 i = 0; i < CARD_READ_RETRY; i++)
+    {
+        if ((fd = open(FName, O_RDONLY)) == -1)
+        {
+            return 1;
+        }
+        else
+        {
+            // A mistake of the original: a failed read or a wrong checksum
+            // leaves the file open.
+            _clear_event();
+            if (read(fd, pBuf, ReadSize) != ReadSize)
+                return 1;
+
+            // Test the checksum of the first block.
+            {
+                Sint32 Chk1 = 0;
+                Sint32 Chk2 = 0;
+
+                switch (FileType)
+                {
+                case THPS_SAVE_FILE:
+                    Chk1 = Card_VideoHeader(pBuf)->Checksum;
+                    Chk2 = CalcChecksum(Card_Payload(pBuf), CARD_CAREER_DATA_SIZE);
+                    break;
+                case THPS_VIDEO_FILE:
+                    Chk1 = Card_VideoHeader(pBuf)->Checksum;
+                    Chk2 = CalcChecksum(Card_Payload(pBuf), CARD_REPLAY_DATA_SIZE);
+                    break;
+                case THPS_VIDEO_HEADER:
+                case OTHER_FILE:
+                    break;
+                }
+                if (Chk1 != Chk2)
+                    return 1;
+            }
+
+            if (pBuf2 != 0)
+            {
+                if (read(fd, pBuf2, ReadSize) != ReadSize)
+                    return 1;
+
+                // Test the checksum of the second block.
+                {
+                    Sint32 Chk1 = 0;
+                    Sint32 Chk2 = 0;
+
+                    switch (FileType)
+                    {
+                    case THPS_VIDEO_FILE:
+                        Chk1 = Card_VideoHeader(pBuf2)->Checksum;
+                        Chk2 = CalcChecksum(Card_Payload(pBuf2), CARD_REPLAY_DATA_SIZE);
+                        break;
+                    case THPS_SAVE_FILE:
+                    case THPS_VIDEO_HEADER:
+                    case OTHER_FILE:
+                        break;
+                    }
+                    if (Chk1 != Chk2)
+                        return 1;
+                }
+            }
+
+            close(fd);
+            break;
+        }
+    }
+    return 0;
 }
 
 /**
- * Load replay headers from a CD file and check both players' checksums,
- * printing a diagnostic for each mismatch.
+ * Load the replays of one or two players from a file on the CD and print a
+ * message for each wrong checksum.
  *
- * @param pBuf Destination for player one's replay header.
- * @param pBuf2 Optional destination for player two's replay header.
- * @param file_name CD file to load.
- * @return Zero; a checksum mismatch is only reported.
+ * @param pBuf Destination for player one's replay.
+ * @param pBuf2 Destination for player two's replay, or 0.
+ * @param file_name File on the CD.
+ * @return Always 0.
  */
 Sint32 Card_LoadReplayFromCD(unsigned long *pBuf, unsigned long *pBuf2, char *file_name)
 {
@@ -722,7 +668,7 @@ Sint32 Card_LoadReplayFromCD(unsigned long *pBuf, unsigned long *pBuf2, char *fi
     Sint32 Chk1;
 
     size = FileIO_Open(file_name);
-    pData = (unsigned long *)Mem_New(size, 1, 1);
+    pData = (unsigned long *)Mem_New(size, BIGHEAP, 1);
     if (pData != 0)
     {
         FileIO_Load(pData);
@@ -731,22 +677,18 @@ Sint32 Card_LoadReplayFromCD(unsigned long *pBuf, unsigned long *pBuf2, char *fi
     Mem_Copy(pBuf, pData, CARD_REPLAY_STREAM_SIZE);
     if (pBuf2 != 0)
     {
-        Mem_Copy(
-            pBuf2,
-            pData + VideoStreamWords,
-            CARD_REPLAY_STREAM_SIZE);
+        Mem_Copy(pBuf2, pData + VideoStreamWords, CARD_REPLAY_STREAM_SIZE);
     }
     Mem_Delete(pData);
-    Chk1 = Card_PayloadChecksum(pBuf);
+    Chk1 = Card_VideoHeader(pBuf)->Checksum;
     if (Chk1 != CalcChecksum(Card_Payload(pBuf), CARD_REPLAY_DATA_SIZE))
     {
         printf("\nChecksum error for 1P in Card_LoadReplayFromCD()");
     }
     if (pBuf2 != 0)
     {
-        Chk1 = Card_PayloadChecksum(pBuf2);
-        if (Chk1 != CalcChecksum(
-                Card_Payload(pBuf2), CARD_REPLAY_DATA_SIZE))
+        Chk1 = Card_VideoHeader(pBuf2)->Checksum;
+        if (Chk1 != CalcChecksum(Card_Payload(pBuf2), CARD_REPLAY_DATA_SIZE))
         {
             printf("\nChecksum error for 2P in Card_LoadReplayFromCD()");
         }
@@ -785,14 +727,13 @@ void Card_Init(long val)
     EnableEvent(ev11);
     EnableEvent(ev12);
     EnableEvent(ev13);
-    CardStatusMode = CARD_STATUS_BEGIN_INFO;
+    CardStatusMode = CARD_INFO_MODE;
     CardLoadFlag = 0;
 }
 
 /**
  * Close the software and hardware events opened by Card_Init.
- * The name is inferred. March retains the removal boundary and the SDK
- * member for CloseEvent. The event order survives in Apocalypse.
+ * Nothing calls it, and its name is a best guess.
  */
 void Card_CloseEvents(void)
 {
@@ -809,7 +750,8 @@ void Card_CloseEvents(void)
 }
 
 /**
- * Poll the primary card events and apply the event timeout.
+ * Look once at the events of the card's software. After 120 looks without
+ * _card_info or _card_load being sent again, the answer is an error.
  *
  * @return 1 when the operation completed, 2 on an error or once the poll
  *         count runs out, 3 when no card answered, 4 for a newly inserted
@@ -818,19 +760,22 @@ void Card_CloseEvents(void)
 Sint32 _card_event(void)
 {
     Sint32 ret;
-    ret = TestEvent(ev0) == 1 ? CARD_EVENT_COMPLETE : CARD_EVENT_PENDING;
+
+    ret = CARD_EVENT_PENDING;
+    if (TestEvent(ev0) == 1)
+        ret = CARD_IOE;
     if (TestEvent(ev1) == 1)
-        ret = CARD_EVENT_ERROR;
+        ret = CARD_ERROR;
     if (TestEvent(ev2) == 1)
-        ret = CARD_EVENT_TIMED_OUT;
+        ret = CARD_TIMEOUT;
     if (TestEvent(ev3) == 1)
-        ret = CARD_EVENT_NEW;
-    if (EVENT_TIME_OUT++ >= CARD_EVENT_TIMEOUT)
-        ret = CARD_EVENT_ERROR;
+        ret = CARD_NEWCARD;
+    if (EVENT_TIME_OUT++ >= TIME_OUT_MAX)
+        ret = CARD_ERROR;
     return ret;
 }
 
-/** Clear all pending primary card events. */
+/** Clear all pending events of the card's software. */
 void _clear_event(void)
 {
     TestEvent(ev0);
@@ -840,26 +785,27 @@ void _clear_event(void)
 }
 
 /**
- * Wait for one of the secondary card events.
+ * Wait for one of the events of the card's hardware, for as long as it takes.
  *
  * @return 1 when the operation completed, 2 on an error, 3 when no card
  *         answered, or 4 for a newly inserted card.
  */
 Sint32 _card_event_x(void)
 {
-    do
+    for (;;)
     {
         if (TestEvent(ev10) == 1)
-            return CARD_EVENT_COMPLETE;
+            return CARD_IOE;
         if (TestEvent(ev11) == 1)
-            return CARD_EVENT_ERROR;
+            return CARD_ERROR;
         if (TestEvent(ev12) == 1)
-            return CARD_EVENT_TIMED_OUT;
-    } while (TestEvent(ev13) != 1);
-    return CARD_EVENT_NEW;
+            return CARD_TIMEOUT;
+        if (TestEvent(ev13) == 1)
+            return CARD_NEWCARD;
+    }
 }
 
-/** Clear all pending secondary card events. */
+/** Clear all pending events of the card's hardware. */
 void _clear_event_x(void)
 {
     TestEvent(ev10);
@@ -868,26 +814,42 @@ void _clear_event_x(void)
     TestEvent(ev13);
 }
 
-/** Directory entries are relative to the first memory card. */
-static inline void Card_ResolvePath(CardDirectoryPath &FileName, char *entry)
-{
-    sprintf(FileName, "bu00:%s", entry);
-}
-
 /**
- * Read one complete save-file header, retrying while the card is unavailable.
+ * Read the header of one file, in up to eight attempts.
  *
- * @param FName File name relative to the first memory card.
- * @param pHeader Destination header.
- * @return Zero on success, otherwise one after all retries fail.
+ * @param FName Name of the file on the first memory card, without the device.
+ * @param pHeader Destination; its magic is spoiled when the file does not open.
+ * @return 0 on success, or 1 after the last attempt failed.
  */
 Sint32 Card_ReadFileHeader(char *FName, SCardHead *pHeader)
 {
-    return Card_ReadBlocks<CardDirectoryPath, true>(FName, pHeader);
+    Sint32 fd;
+    char FileName[30];
+
+    sprintf(FileName, "bu00:%s", FName);
+
+    for (Sint32 i = 0; i < CARD_READ_RETRY; i++)
+    {
+        if ((fd = open(FileName, O_RDONLY)) == -1)
+        {
+            *(Uint16 *)pHeader->Magic = CARD_BAD_HEADER_MAGIC;
+            Pause(1);
+            Card_CheckStatus(0, 0);
+        }
+        else
+        {
+            _clear_event();
+            Sint32 len = read(fd, pHeader, sizeof(SCardHead));
+            close(fd);
+            if (len == sizeof(SCardHead))
+                return 0;
+        }
+    }
+    return 1;
 }
 
 /**
- * Map the selected card directory, classify saves, and count free blocks.
+ * Read the directory of a card, note the kind of each file and count the free blocks.
  *
  * @param cnct Memory-card connector number.
  * @param slot Memory-card slot number.
@@ -900,7 +862,7 @@ Sint32 Card_GetDirAndFreeBlocks(Sint32 cnct, Sint32 slot)
     char key[32];
     DIRENTRY *d;
 
-    for (i = 0; i < CARD_DIRECTORY_ENTRIES; i++)
+    for (i = 0; i < MAX_BLOCK; i++)
     {
         FileType[i] = OTHER_FILE;
     }
@@ -909,31 +871,32 @@ Sint32 Card_GetDirAndFreeBlocks(Sint32 cnct, Sint32 slot)
 
     i = 0;
     d = SLOT_DIR;
-    DIRENTRY *entry = firstfile(key, d);
-    while (entry == d)
+    if (firstfile(key, d) == d)
     {
-        size += d->size;
-        if (Utils_CompareStrings(
-                d->name,
-                CARD_FNAME + CARD_FILENAME_COMPARE_OFFSET,
-                CARD_FILENAME_COMPARE_LENGTH) != 0)
+        do
         {
-            FileType[i] = THPS_SAVE_FILE;
-        }
-        else if (Utils_CompareStrings(
-                d->name,
-                CARD_VNAME + CARD_FILENAME_COMPARE_OFFSET,
-                CARD_FILENAME_COMPARE_LENGTH) != 0)
-        {
-            FileType[i] = THPS_VIDEO_FILE;
-        }
-        i++;
-        d++;
-        entry = nextfile(d);
+            size += d->size;
+            if (Utils_CompareStrings(
+                    d->name,
+                    CARD_FNAME + CARD_FILENAME_COMPARE_OFFSET,
+                    CARD_FILENAME_COMPARE_LENGTH) != 0)
+            {
+                FileType[i] = THPS_SAVE_FILE;
+            }
+            else if (Utils_CompareStrings(
+                    d->name,
+                    CARD_VNAME + CARD_FILENAME_COMPARE_OFFSET,
+                    CARD_FILENAME_COMPARE_LENGTH) != 0)
+            {
+                FileType[i] = THPS_VIDEO_FILE;
+            }
+            i++;
+            d++;
+        } while (nextfile(d) == d);
     }
 
-    size /= CARD_BLOCK_SIZE;
-    return CARD_DIRECTORY_ENTRIES - size;
+    size /= BLOCK_SIZE;
+    return MAX_BLOCK - size;
 }
 
 /**
@@ -947,92 +910,91 @@ Sint32 Card_GetDirAndFreeBlocks(Sint32 cnct, Sint32 slot)
  */
 Sint32 Card_CheckStatus(Sint32 cnct, Sint32 slot)
 {
+    long chan = cnct * CARD_CHANNEL_STRIDE + slot;
     Sint32 ret;
-    long chan;
 
-    chan = cnct * CARD_CHANNEL_STRIDE + slot;
     switch (CardStatusMode)
     {
-    case CARD_STATUS_BEGIN_INFO:
+    case CARD_INFO_MODE:
         _card_info(chan);
-        CardStatusMode = CARD_STATUS_WAIT_INFO;
+        CardStatusMode = CARD_INFO_WAIT_MODE;
         EVENT_TIME_OUT = 0;
-        CardStatus = CARD_STATUS_PENDING;
+        CardStatus = CARDSTS_BUSY;
         break;
-    case CARD_STATUS_WAIT_INFO:
+    case CARD_INFO_WAIT_MODE:
         ret = _card_event();
         if (ret != CARD_EVENT_PENDING)
         {
             switch (ret)
             {
-            case CARD_EVENT_COMPLETE:
-                CardStatusTemp = CARD_STATUS_READY;
+            case CARD_IOE:
+                CardStatusTemp = CARDSTS_OK;
                 if (CardLoadFlag == 1)
                 {
-                    CardStatusMode = CARD_STATUS_FINISH;
+                    CardStatusMode = CARD_CHK_END_MODE;
                 }
                 else
                 {
-                    CardStatusMode = CARD_STATUS_BEGIN_LOAD;
+                    CardStatusMode = FORMAT_CHK_MODE;
                 }
                 break;
-            case CARD_EVENT_TIMED_OUT:
-                CardStatusTemp = CARD_STATUS_NO_CARD;
-                CardStatusMode = CARD_STATUS_FINISH;
+            case CARD_TIMEOUT:
+                CardStatusTemp = CARDSTS_NONE;
+                CardStatusMode = CARD_CHK_END_MODE;
                 CardLoadFlag = 0;
                 break;
-            case CARD_EVENT_NEW:
+            case CARD_NEWCARD:
                 GHasCareerLoaded = 0;
-                CardStatusTemp = CARD_STATUS_NEW;
+                CardStatusTemp = CARDSTS_NEW;
                 _clear_event_x();
                 _card_clear(chan);
                 _card_event_x();
-                CardStatusMode = CARD_STATUS_BEGIN_LOAD;
+                CardStatusMode = FORMAT_CHK_MODE;
                 CardLoadFlag = 0;
                 break;
-            case CARD_EVENT_ERROR:
+            case CARD_ERROR:
             default:
-                CardStatusTemp = CARD_STATUS_ERROR;
-                CardStatusMode = CARD_STATUS_FINISH;
+                CardStatusTemp = CARDSTS_ERR;
+                CardStatusMode = CARD_CHK_END_MODE;
                 CardLoadFlag = 0;
                 break;
             }
         }
         break;
-    case CARD_STATUS_BEGIN_LOAD:
+    case FORMAT_CHK_MODE:
         _clear_event();
         _card_load(chan);
-        CardStatusMode = CARD_STATUS_WAIT_LOAD;
+        CardStatusMode = FORMAT_WAIT_MODE;
         EVENT_TIME_OUT = 0;
         break;
-    case CARD_STATUS_WAIT_LOAD:
+    case FORMAT_WAIT_MODE:
         ret = _card_event();
         if (ret != CARD_EVENT_PENDING)
         {
-            CardStatusMode = CARD_STATUS_FINISH;
+            CardStatusMode = CARD_CHK_END_MODE;
             switch (ret)
             {
-            case CARD_EVENT_COMPLETE:
+            case CARD_IOE:
                 CardLoadFlag = 1;
                 break;
-            case CARD_EVENT_TIMED_OUT:
-                CardStatusTemp = CARD_STATUS_NO_CARD;
+            case CARD_TIMEOUT:
+                CardStatusTemp = CARDSTS_NONE;
                 CardLoadFlag = 0;
                 break;
-            case CARD_EVENT_NEW:
-                CardStatusTemp = CARD_STATUS_UNFORMATTED;
+            case CARD_NEWCARD:
+                CardStatusTemp = CARDSTS_UNFMT;
                 CardLoadFlag = 0;
                 break;
-            case CARD_EVENT_ERROR:
+            case CARD_ERROR:
             default:
-                CardStatusTemp = CARD_STATUS_ERROR;
+                CardStatusTemp = CARDSTS_ERR;
                 CardLoadFlag = 0;
                 break;
             }
         }
         break;
-    case CARD_STATUS_FINISH:
-        CardStatusMode = CARD_STATUS_BEGIN_INFO;
+    case CARD_CHK_END_MODE:
+        CardStatusMode = CARD_INFO_MODE;
         CardStatus = CardStatusTemp;
     }
     return CardStatus;
@@ -1047,22 +1009,25 @@ Sint32 Card_CheckStatus(Sint32 cnct, Sint32 slot)
  */
 Sint32 Card_FormatCard(Sint32 cnct, Sint32 slot)
 {
+    Sint32 fret;
+    Sint32 ret;
     char fs[6];
+
     sprintf(fs, "bu%1d%1d:", cnct, slot);
     _clear_event_x();
-    Sint32 fret = format(fs);
-    Sint32 ret = _card_event_x();
-    if (ret != CARD_EVENT_COMPLETE)
+    fret = format(fs);
+    ret = _card_event_x();
+    if (ret != CARD_IOE)
     {
-        if (ret == CARD_EVENT_TIMED_OUT)
-            ret = CARD_STATUS_NO_CARD;
+        if (ret == CARD_TIMEOUT)
+            ret = CARDSTS_NONE;
         else
-            ret = CARD_STATUS_ERROR;
+            ret = CARDSTS_ERR;
     }
 
-    if (fret == 0 && ret == CARD_EVENT_COMPLETE)
+    if (fret == 0 && ret == CARD_IOE)
     {
-        ret = CARD_STATUS_ERROR;
+        ret = CARDSTS_ERR;
     }
     return ret;
 }
@@ -1072,32 +1037,25 @@ Sint32 Card_FormatCard(Sint32 cnct, Sint32 slot)
  */
 void Card_GetNextTimeStamp(void)
 {
-    Sint32 i;
-    unsigned long *pTmp;
     SCareer TmpCareer;
 
     TimeStamp = 0;
-    if (SyncToGoodState() == 0)
+    if (SyncToGoodState() != 0)
+        return;
+
+    for (Sint32 i = 0; i < MAX_BLOCK; i++)
     {
-        for (i = 0; i < CARD_DIRECTORY_ENTRIES; i++)
+        if (FileType[i] == THPS_SAVE_FILE)
         {
-            if (FileType[i] == THPS_SAVE_FILE)
+            unsigned long *pTmp = (unsigned long *)Mem_New(CARD_COMPLETE_FILE_SIZE, BIGHEAP, 1);
+            Card_SetSelectedFile(SLOT_DIR[i].name);
+            if (Card_Load(THPS_SAVE_FILE, pTmp, 0) == 0)
             {
-                pTmp = (unsigned long *)Mem_New(CARD_COMPLETE_FILE_SIZE, 1, 1);
-                Card_SetSelectedFile(SLOT_DIR[i].name);
-                if (Card_Load(THPS_SAVE_FILE, pTmp, 0) == 0)
-                {
-                    memcpy(&TmpCareer, Card_Payload(pTmp), sizeof(TmpCareer));
-                    {
-                        Uint16 ts = TmpCareer.TimeStamp;
-                        if (TimeStamp <= ts)
-                        {
-                            TimeStamp = ts + 1;
-                        }
-                    }
-                }
-                Mem_Delete(pTmp);
+                TmpCareer = *(SCareer *)Card_Payload(pTmp);
+                if (TimeStamp <= TmpCareer.TimeStamp)
+                    TimeStamp = TmpCareer.TimeStamp + 1;
             }
+            Mem_Delete(pTmp);
         }
     }
 }

@@ -3,20 +3,32 @@
 #include "TYPES.h"
 #include "BIT.h"
 #include "DUST.h"
+#include "M3DFACE.h"
 #include "M3DUTILS.h"
 #include "PSXREGION.h"
 #include "UTILS.h"
 #include "CBRUCE.h"
 #include <LIMITS.H>
 
-/** Mode selected when a skater starts raising dust. */
-enum DustMode { LandingDust, BailDust, BrakeDust };
+/** Scale up to which a cloud grows. */
+enum { MAX_GROW_SIZE = 512 };
+
+/** Speed of the smoke animation of a cloud, in 256ths of a picture per frame. */
+enum { DustAnimSpeed = 85 };
+
+/** A cloud before the terrain has its say: tint, its fading and growing, and its distance. */
+enum {
+    DefaultDustTint = 64,
+    DefaultDustFade = 1,
+    DefaultDustGrowth = 8,
+    DefaultDustOffset = 16
+};
 
 /**
  * Initialize an empty dust-particle manager.
  */
 Dust::Dust() {
-    for (Sint32 i = 0; i < 12; ++i) {
+    for (Sint32 i = 0; i < MAX_DUST_CLOUDS; ++i) {
         mDustStack[i] = 0;
     }
     mDustCount = 0;
@@ -42,17 +54,17 @@ Dust::~Dust() {
  * generate from that mode's parameters for the terrain.
  *
  * @param terrainType  Terrain type under the skater.
- * @param dustType  Dust mode: 0 landing, 1 bail, 2 braking.
+ * @param dustType  What raises the dust, one of DustMode.
  */
 void Dust::Reset(Sint32 terrainType, Sint32 dustType) {
-    Sint16 scale;
-    Uint8 tint = 64;
-    Sint16 transDecay = 1;
-    Sint16 scaleDecay = 8;
-    Sint32 randomOffset = 16;
     mDustType = dustType;
     mCloudsLeftToGenerate = 0;
-    scale = 0;
+
+    Sint16 scale = 0;
+    Uint8 tint = DefaultDustTint;
+    Sint16 transDecay = DefaultDustFade;
+    Sint16 scaleDecay = DefaultDustGrowth;
+    Sint32 randomOffset = DefaultDustOffset;
     get_terrain_parameters(
         terrainType, &scale, &tint, &transDecay, &scaleDecay,
         &mCloudsLeftToGenerate, &randomOffset);
@@ -61,34 +73,34 @@ void Dust::Reset(Sint32 terrainType, Sint32 dustType) {
 
 /**
  * Advance the dust effect by one frame.  Every live particle grows while its
- * scale is below 512, fades, drifts with the skater's horizontal velocity
+ * scale is below MAX_GROW_SIZE, fades, drifts with the skater's horizontal velocity
  * (half of it outside bail mode) and rises a random amount.  While clouds
  * remain, one new cloud is spawned with the terrain's parameters: on a random
  * part of the skater's model for a bail, which also doubles its size and
- * growth, otherwise scattered around the skater's position.  Once no clouds
+ * growth, otherwise scattered around the skater's position by the terrain's
+ * range, which a bail does not use.  Once no clouds
  * remain and every particle has faded to black, the particles are deleted.
  *
  * @param pBruce  Skater raising the dust.
  */
 void Dust::Update(CBruce *pBruce) {
     for (Sint32 i = 0; i < mDustCount; ++i) {
-        if (mDustStack[i]->mScale < 512)
+        if (mDustStack[i]->mScale < MAX_GROW_SIZE)
             mDustStack[i]->mScale += mDustStack[i]->mScaleDecay;
         mDustStack[i]->Fade(0);
-        const Sint32 shift = mDustType != BailDust;
+        Sint32 shift = mDustType == DUST_BAIL ? 0 : 1;
         mDustStack[i]->mPos.vx += pBruce->mVel.vx >> shift;
         mDustStack[i]->mPos.vz += pBruce->mVel.vz >> shift;
-        mDustStack[i]->mPos.vy -= Rnd(3) << 12;
+        mDustStack[i]->mPos.vy -= Rnd(3) << FRACBITS;
     }
 
     // Default parameters for a new cloud
     Sint16 scale = 0;
-    Uint8 tint = 64;
-    Sint16 transDecay = 1;
-    Sint16 scaleDecay = 8;
-    Sint32 randomOffset = 16;
+    Uint8 tint = DefaultDustTint;
+    Sint16 transDecay = DefaultDustFade;
+    Sint16 scaleDecay = DefaultDustGrowth;
+    Sint32 randomOffset = DefaultDustOffset;
     Sint32 dummy;
-    CFlatBit *pDust;
     if (mCloudsLeftToGenerate <= 0) {
         // Wait for the last clouds to fade.
         Sint32 done = 1;
@@ -112,16 +124,16 @@ void Dust::Update(CBruce *pBruce) {
     get_terrain_parameters(
         pBruce->mTerrain, &scale, &tint, &transDecay,
         &scaleDecay, &dummy, &randomOffset);
-    pDust = new CFlatBit();
+    CFlatBit *pDust = new CFlatBit();
     // Start at the skater's position
     pDust->mPos = pBruce->mPos;
-    if (mDustType == BailDust) {
+    if (mDustType == DUST_BAIL) {
         CVector tempVector(0, 0, 0);
         apply_random_offset(tempVector, 32, 0);
         // Place the cloud on a random part of the skater's model
         Uint16 numParts = PSXRegion[pBruce->mRegion].NumParts;
-        // The demo sets only X and Z. The hook transform also reads Y,
-        // so the previous stack contents can move a bail cloud.
+        // The Y offset is used but never set, a mistake of the original: a
+        // bail cloud starts at whatever height is left in memory.
         SHook hook;
         hook.Offset.vx = tempVector.vx;
         hook.Offset.vz = tempVector.vz;
@@ -138,7 +150,7 @@ void Dust::Update(CBruce *pBruce) {
     pDust->SetAnim("smoke");
     pDust->SetSemiTransparent();
     pDust->ChooseRandomFrame();
-    pDust->mAnimSpeed = 85;
+    pDust->mAnimSpeed = DustAnimSpeed;
     pDust->mScale = scale;
     pDust->SetTint(tint, tint, tint);
     pDust->mTransDecay = transDecay;
@@ -147,19 +159,13 @@ void Dust::Update(CBruce *pBruce) {
 }
 
 
-/** Read a colour byte from the particle command word. */
-static inline Uint8 DustChannel(const Uint32 &color, Sint32 channel)
-{
-    return ((const Uint8 *)&color)[channel];
-}
-
 /**
  * Insert a particle, replacing the dimmest live particle when full.
  *
  * @param pDust  New dust particle to add.
  */
 void Dust::insert_dust(CFlatBit *pDust) {
-    if (mDustCount < 12) {
+    if (mDustCount < MAX_DUST_CLOUDS) {
         mDustStack[mDustCount] = pDust;
         mDustCount++;
         return;
@@ -168,9 +174,10 @@ void Dust::insert_dust(CFlatBit *pDust) {
     Sint32 unusedSlot = -1;
     Sint32 dimmestColor = USHRT_MAX;
     for (Sint32 i = 0; i < mDustCount; i++) {
-        const Uint32 &color = mDustStack[i]->mCodeBGR;
-        Sint32 newColor = DustChannel(color, 0) + DustChannel(color, 1) +
-                       DustChannel(color, 2);
+        Uint8 r = mDustStack[i]->mCodeBGR;
+        Uint8 g = mDustStack[i]->mCodeBGR >> 8;
+        Uint8 b = mDustStack[i]->mCodeBGR >> 16;
+        Sint32 newColor = r + g + b;
         if (newColor < dimmestColor) {
             dimmestColor = newColor;
             unusedSlot = i;
@@ -188,7 +195,7 @@ void Dust::insert_dust(CFlatBit *pDust) {
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
- * @param pTint  Receives the grey tint level.
+ * @param pTint  Receives the gray tint level.
  * @param pTransDecay  Receives the per-frame tint fade.
  * @param pScaleDecay  Receives the per-frame scale growth.
  * @param pNumClouds  Receives the number of clouds to generate.
@@ -199,17 +206,17 @@ void Dust::get_terrain_parameters(
     Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (mDustType) {
-    case LandingDust:
+    case DUST_LAND:
         get_land_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
         break;
-    case BailDust:
+    case DUST_BAIL:
         get_bail_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
         break;
-    case BrakeDust:
+    case DUST_BRAKE:
         get_brake_terrain_parameters(
             terrainType, pScale, pTint, pTransDecay, pScaleDecay,
             pNumClouds, pRandomOffset);
@@ -219,12 +226,12 @@ void Dust::get_terrain_parameters(
 
 
 /**
- * Select landing-dust particle parameters.  Terrain types 3 and 6 raise dust;
+ * Select landing-dust particle parameters.  Dirt raises dust and water a spray;
  * every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
- * @param pTint  Receives the grey tint level.
+ * @param pTint  Receives the gray tint level.
  * @param pTransDecay  Receives the per-frame tint fade.
  * @param pScaleDecay  Receives the per-frame scale growth.
  * @param pNumClouds  Receives the number of clouds to generate.
@@ -236,15 +243,15 @@ void Dust::get_land_terrain_parameters(
     int *pRandomOffset)
 {
     switch (terrainType) {
-    case 6:
+    case WaterTerrain:
         *pScale = 1024;
         *pTint = 64;
         *pTransDecay = 8;
         *pScaleDecay = 64;
-        *pNumClouds = 12;
+        *pNumClouds = MAX_DUST_CLOUDS;
         *pRandomOffset = 32;
         break;
-    case 3:
+    case DirtTerrain:
         *pScale = 256;
         *pTint = 64;
         *pTransDecay = 1;
@@ -265,12 +272,12 @@ void Dust::get_land_terrain_parameters(
 
 
 /**
- * Select bail-dust particle parameters.  Terrain types 2, 3, 5, 8 and 13 raise
- * dust; every other terrain gets zero for every parameter, so no clouds.
+ * Select bail-dust particle parameters.  Dirt, grass and terrain types 2, 8 and
+ * 13 raise dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
- * @param pTint  Receives the grey tint level.
+ * @param pTint  Receives the gray tint level.
  * @param pTransDecay  Receives the per-frame tint fade.
  * @param pScaleDecay  Receives the per-frame scale growth.
  * @param pNumClouds  Receives the number of clouds to generate.
@@ -281,7 +288,7 @@ void Dust::get_bail_terrain_parameters(
     Sint16 *pTransDecay, Sint16 *pScaleDecay, Sint32 *pNumClouds,
     int *pRandomOffset) {
     switch (terrainType) {
-    case 3:
+    case DirtTerrain:
         *pScale = 128;
         *pTint = 64;
         *pTransDecay = 2;
@@ -290,7 +297,7 @@ void Dust::get_bail_terrain_parameters(
         *pRandomOffset = 4;
         break;
     case 2:
-    case 5:
+    case GrassTerrain:
     case 8:
     case 13:
         *pScale = 64;
@@ -313,12 +320,12 @@ void Dust::get_bail_terrain_parameters(
 
 
 /**
- * Select braking-dust particle parameters.  Terrain types 2, 3, 8 and 13 raise
+ * Select braking-dust particle parameters.  Dirt and terrain types 2, 8 and 13 raise
  * dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
- * @param pTint  Receives the grey tint level.
+ * @param pTint  Receives the gray tint level.
  * @param pTransDecay  Receives the per-frame tint fade.
  * @param pScaleDecay  Receives the per-frame scale growth.
  * @param pNumClouds  Receives the number of clouds to generate.
@@ -339,7 +346,7 @@ void Dust::get_brake_terrain_parameters(
         *pNumClouds = 6;
         *pRandomOffset = 6;
         break;
-    case 3:
+    case DirtTerrain:
         *pScale = 64;
         *pTint = 64;
         *pTransDecay = 2;
@@ -360,7 +367,7 @@ void Dust::get_brake_terrain_parameters(
 
 
 /**
- * Add independent random offsets to a position's X and Z.  Each offset is
+ * Add random offsets, each its own, to a position's X and Z.  Each offset is
  * drawn from [-2 * randomRange, 2 * randomRange) and then shifted left by
  * shiftAmount.
  *
@@ -372,7 +379,6 @@ void Dust::get_brake_terrain_parameters(
 void Dust::apply_random_offset(
     CVector &pos, Sint32 randomRange, Sint32 shiftAmount) {
     const Sint32 span = 4 * randomRange;
-    // Shift unsigned values to preserve the low word for negative offsets.
     Sint32 offset = -(span >> 1) + Rnd(span);
     pos.vx += offset << shiftAmount;
     offset = -(span >> 1) + Rnd(span);

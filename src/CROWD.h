@@ -4,31 +4,34 @@
 #include "TYPES.h"
 
 /**
- * Crowd boredom; while it is nonzero the crowd boos now and then, lowering it
- * each time.  Bails and weak competition tricks adjust it, and a competition
- * trick worth 100 or more clears it.
+ * Boredom of the crowd. While it is not zero the crowd boos now and then, which
+ * lowers it by one. Bails and competition tricks worth less than 100 points
+ * change it; a better trick clears it.
  */
 extern Sint32 Crowd_Bored;
 
-/** Initialize the crowd-audio subsystem. */
+/** Would set up the crowd when a level starts; it is empty. */
 void Crowd_Init(void);
 
-/** Start the ambient crowd voice for the current level. */
+/** Start the crowd's murmur in career mode if the level has a crowd. */
 void Crowd_Start(void);
 
-/** Stop every active crowd voice. */
+/** Stop the crowd's murmur. */
 void Crowd_Stop(void);
 
-/** Update the active crowd voice and boredom reactions. */
+/** Update the crowd's murmur and its boos. */
 void Crowd_Update(void);
 
-/** Play a positive crowd reaction for one score. */
-void Crowd_Cheer(Sint32 score);
+/** Cheer a trick with this score. */
+void Crowd_Cheer(Sint32 Score);
 
-/** Play a crowd pain reaction for one impact speed. */
-void Crowd_Oww(Sint32 speed);
+/** Groan at a bail with this speed and no score. */
+void Crowd_Oww(Sint32 Speed);
 
-/** Play a crowd surprise reaction for one score. */
-void Crowd_Ahh(Sint32 score);
+/** Gasp at a trick that ends in a bail and loses this score. */
+void Crowd_Ahh(Sint32 Score);
+
+/** Boo at about this volume. */
+void Crowd_Boo(Sint32 Volume);
 
 #endif // CROWD_INC_H

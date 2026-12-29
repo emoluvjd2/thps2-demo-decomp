@@ -7,7 +7,6 @@
 #include "PSXREGION.h"
 #include "PSXFILE.h"
 #include <STDDEF.H>
-#include <MEMORY.H>
 #include <LIBGTE.H>
 #include "SMODEL.h"
 #include "M3DFACE.h"
@@ -18,46 +17,27 @@
 #include "WIBBLETABLES.h"
 #include "RCOSSIN.h"
 
-// Fog, default LOD distance, fade colour and vertex-workspace globals, defined
+// Fog, default LOD distance, fade color and vertex-workspace globals, defined
 // by M3D.cpp.
 #include "DPQGLOBALS.h"
 #include "M3DINITSTATE.h"
 #include "M3DCOLOURSTATE.h"
 #include "PROJECTEDVERTICES.h"
 #include "TEXTURE.h"
+#include "GPUCODES.h"
 
-// Vertex, model, and item flag bits of the serialized PSX model data.
-#define M3DINIT_VERTEX_STITCH_SOURCE 0x01
-#define M3DINIT_VERTEX_STITCHED 0x02
-#define M3DINIT_VERTEX_SPRITE 0x10
-#define M3DINIT_RGB_MASK 0xffffff
-
-/** Return the first vertex record following a texture-wibble item header. */
-static inline STexWibVertInfo *M3dInit_GetFirstWibVertex(
-    STexWibItemInfo *pTexWibItemInfo)
-{
-    return (STexWibVertInfo *)(pTexWibItemInfo + 1);
-}
-
-/** Return the item header that follows an item's last vertex record. */
-static inline STexWibItemInfo *M3dInit_GetNextWibItem(
-    STexWibVertInfo *pTexWibVertInfo)
-{
-    return (STexWibItemInfo *)pTexWibVertInfo;
-}
-
-/** Return the model header that follows the end of a model's face list. */
-static inline SModel *M3dInit_GetNextModel(Uint32 *pFace)
-{
-    return (SModel *)pFace;
-}
-
-/** Skater parts and neck offset for the big-head cheat. */
+/**
+ * Parts of the skater that is loaded with the big-head cheat, and how far the
+ * head is moved. Nothing uses the board and the wheels once they are set.
+ */
 Sint32 GHeadPart = NoSkaterPart;
 Sint32 GBoardPart = NoSkaterPart;
 Sint32 GWheel1Part = NoSkaterPart;
 Sint32 GWheel2Part = NoSkaterPart;
 Sint32 GHeadUp = 7;
+
+/** The last part of a skater that has all of them. */
+enum { LastSkaterPart = 18 };
 
 /** Fog maximum from the last M3dInit_SetFoggingParams call. */
 Sint32 LastDpqMax;
@@ -68,35 +48,33 @@ Sint32 LastDpqMax;
  */
 Sint32 LastDpqMin;
 
-/** Fog shift from the last M3dInit_SetFoggingParams call. */
+/** Fog shift from the last M3dInit_SetFoggingParams call. Nothing reads it. */
 Sint32 LastDpqShift;
-
-// Functions
 
 /**
  * Initializes the renderer's vertex workspace, display geometry, fog defaults,
- * texture-wibble table and fade colour.
+ * texture-wibble table and fade color.
  *
  * WibbleTables receives 16 amplitude rows of 64 sine samples each.
  */
 void M3dInit_InitAtStart(void) {
     ProjectedVertices = (SProjectedVertex *)Vertices;
     RotatedVertices =
-        (SRotatedVertex *)(Vertices + M3dVerticesPerBuffer);
-    M3dInit_SetResolution(DbScreenWidth, DbScreenHeight);
+        (SRotatedVertex *)(Vertices + MAXVERTICES);
+    M3dInit_SetResolution(SCREENWIDTH, SCREENHEIGHT);
     M3dInit_SetFoggingParams(0, M3dDefaultFogMinimum, M3dDefaultFogRange);
 
-    Sint32 Amp = 0;
-    Sint16 *pHalfword = WibbleTables;
-    while (Amp < WibbleAmplitudeCount) {
-        for (Sint32 Angle = 0; Angle <= SinCosAngleMask;
-             Angle += (SinCosAngleMask + 1) / WibbleSamplesPerCycle) {
+    Sint32 Amp;
+    Sint32 Angle;
+    Sint16 *pHalfword;
+    for (Amp = 0, pHalfword = WibbleTables; Amp < WibbleAmplitudeCount; Amp++) {
+        for (Angle = 0; Angle < FullTurn;
+             Angle += FullTurn / WibbleSamplesPerCycle) {
             *pHalfword++ = (SinCosTable[Angle].Sin * Amp) >> 4;
         }
-        Amp++;
     }
 
-    M3d_FadeColour = 0x80000000;
+    M3d_FadeColour = DbBlackSky;
 }
 
 /**
@@ -106,22 +84,20 @@ void M3dInit_InitAtStart(void) {
  * @param Y Display height in pixels.
  */
 void M3dInit_SetResolution(Uint32 X, Uint32 Y) {
-    Uint32 widthTimes3 = (X << 1) + X;
-    Uint32 heightTimes4 = Y << 2;
     Xres = X;
     Yres = Y;
-    if (heightTimes4 < widthTimes3) {
+    // The screen is four units wide for three high.
+    if (X * 3 > Y * 4) {
         PixelAspectX = ONE;
-        PixelAspectY = widthTimes3 * ONE / heightTimes4;
+        PixelAspectY = X * 3 * ONE / (Y * 4);
     } else {
         PixelAspectY = ONE;
-        PixelAspectX = heightTimes4 * ONE / widthTimes3;
+        PixelAspectX = Y * 4 * ONE / (X * 3);
     }
 }
 
 /**
- * Stores the fog endpoints and normalizes the range around 4096 while
- * recording the corresponding binary shift.
+ * Stores the ends of the fog and the shift that brings its range to about 4096.
  *
  * @param Dummy Unused.
  * @param Min Fog minimum distance.
@@ -129,18 +105,17 @@ void M3dInit_SetResolution(Uint32 X, Uint32 Y) {
  */
 void M3dInit_SetFoggingParams(Sint32 Dummy, Sint32 Min, Uint32 Range) {
     DpqMin = Min;
-    Min += Range;
-    DpqMax = Min;
+    DpqMax = Min + Range;
     DpqShift = 0;
 
     while (Range < ONE) {
         Range <<= 1;
-        ++DpqShift;
+        DpqShift++;
     }
 
     while (Range > ONE) {
         Range >>= 1;
-        --DpqShift;
+        DpqShift--;
     }
 
     LastDpqMax = DpqMax;
@@ -154,37 +129,35 @@ void M3dInit_SetFoggingParams(Sint32 Dummy, Sint32 Min, Uint32 Range) {
  * modified in place; the file itself holds the unmodified values.
  *
  * Vertices (per model):
- *   - Type bit 0 (0x01): stitch source.  The region stays on the fast path
- *     only while each model's vertex count plus the stitch sources counted so
- *     far is at most 100.
- *   - Type bit 1 (0x02): stitched vertex.  X becomes Y<<3, the byte offset of
- *     the source vertex it copies at runtime, and Y is zeroed.
- *   - Type bit 4 (0x10): sprite vertex; sets model flag 0x100.
+ *   - VERTEXFLAGS_STITCH: shared with other models.  The region stays on the
+ *     fast path only while each model's vertex count plus the shared vertices
+ *     counted so far is at most MaxFastVertices.
+ *   - VERTEXFLAGS_GHOST: X becomes Y times eight, the byte offset of the shared
+ *     vertex it stands for, and Y is zeroed.
+ *   - VERTEXFLAGS_ALWAYSFACING: a sprite; the model gets
+ *     MODELFLAGS_ALWAYSFACING.
  *   - The other vertices of the GHeadPart model are enlarged for the big-head
  *     cheat (x*3, y*2 + GHeadUp*16, z*3, and z -= 240 if GHeadUp is negative).
  * Normals (when NumNormals == NumVertices + NumFaces):
- *   The stitch type bits are copied from each vertex to its normal, and a
- *   stitched normal takes the vertex's X byte offset and a zero Y.
+ *   The first two flags are copied from each vertex to its normal, and the
+ *   normal of a ghost vertex takes its X byte offset and a zero Y.
  * Faces (per model):
- *   - The normal index (low halfword of word 3) is shifted left 3 to become a
- *     byte offset into the normal array.
- *   - If bit 6 is clear, bit 7 is toggled.
- *   - If bit 11 (Gouraud) is clear, the colour word is masked to 24 bits.
- *   - Textured faces (bits 0 and 1 set) have the texture pointer and UV words
- *     repacked as UV pairs with the texture's clut and tpage. Faces with bit 5
- *     set take the texture window word. The others have the texture's base
- *     UV added to all four UVs.
- *   - Triangles (bit 4 set) copy vertex index 2 to index 3.
- *   - The top 14 bits of the flag word give the face's length in words.
- * Model flags accumulated from the faces:
- *   0x10: every face carries the non-solid surface flag
- *   0x20: no face has bit 6 or 7 set after the fixup (the renderer skips
- *         such models)
- *   0x40: at least one face has bit 12 set (environment mapping)
- *   0x04: at least one face uses lighting
+ *   - The normal index becomes a byte offset into the normals.
+ *   - A face without FACEFLAGS_TRANSPARENT has FACEFLAGS_TRANSRATELO toggled.
+ *     A face that then has neither is not drawn.
+ *   - Without FACEFLAGS_VERTEXCOLOURS the color word is masked to 24 bits.
+ *   - Faces with FACEFLAGS_PACKEDTEXTURE have the texture pointer and UV words
+ *     repacked as UV pairs with the texture's clut and tpage. Those with
+ *     FACEFLAGS_TILED take the texture window word. The others have the
+ *     texture's base UV added to all four UVs.
+ *   - Triangles copy vertex index 2 to index 3.
+ * Model flags from the faces:
+ *   - MODELFLAGS_NONCOLLIDABLE: every face is FU_NONCOLLIDABLE.
+ *   - MODELFLAGS_INVISIBLE: no face is drawn.
+ *   - MODELFLAGS_SUBDIVIDABLE and MODELFLAGS_LIT: at least one face is.
  * Items (after all models):
- *   Link the items and record their region. The line pass skips items with
- *   all non-solid faces. The visibility pass culls items with hidden models.
+ *   The items are linked and get their region. Those whose model is
+ *   non-collidable or invisible get the item flag of that kind.
  *
  * @param Region  PSX region index.
  */
@@ -198,9 +171,9 @@ void M3dInit_ParsePSX(Sint32 Region) {
     Sint32 NumModels;
     Sint32 NumParts;
     Sint32 NumItems;
-    Sint32 NumVertices; // Mesh vertex count
-    Sint32 NumNormals; // Mesh normal count
-    Sint32 NumFaces;  // Mesh face count
+    Sint32 NumVertices;
+    Sint32 NumNormals;
+    Sint32 NumFaces;
     Sint32 NumStitchVertices;
     Texture *pTex;
     SVECTOR *pVertex;
@@ -211,20 +184,21 @@ void M3dInit_ParsePSX(Sint32 Region) {
     Uint16 u1v1;
     Uint16 u2v2;
     Uint16 u3v3;
+    Uint16 baseUV;
     Uint32 OrOfFlags;
     Uint32 AndOfFUFlags;
 
-    // With a head part set, the board and wheels are parts 0-2 when the head is
-    // part 18, otherwise parts 16-18.
+    // The board and the wheels are the last three parts, or the first three when
+    // the head comes last.
     if (GHeadPart != NoSkaterPart) {
-        if (GHeadPart == 18) {
+        if (GHeadPart == LastSkaterPart) {
             GBoardPart = 0;
             GWheel1Part = 1;
             GWheel2Part = 2;
         } else {
-            GBoardPart = 16;
-            GWheel1Part = 17;
-            GWheel2Part = 18;
+            GBoardPart = LastSkaterPart - 2;
+            GWheel1Part = LastSkaterPart - 1;
+            GWheel2Part = LastSkaterPart;
         }
     }
 
@@ -233,10 +207,9 @@ void M3dInit_ParsePSX(Sint32 Region) {
     Fastable = 1;
     NumParts = 0;
     NumModels = PSXFile_ModelCount(PSXRegion[Region].ppModels);
-    i = 0;
     pModel = PSXRegion[Region].ppModels[0];
 
-    while (i < NumModels) {
+    for (i = 0; i < NumModels; i++) {
         OrOfFlags = 0;
         AndOfFUFlags = ~0;
         NumVertices = pModel->NumVertices;
@@ -244,67 +217,55 @@ void M3dInit_ParsePSX(Sint32 Region) {
         NumFaces = pModel->NumFaces;
 
         if (pModel->NextLOD == SModel_NoNextLOD) {
-            NumParts = NumParts + 1;
+            NumParts++;
         }
-        j = 0;
         // A zMax of -1 requests the default LOD distance.
-        if (pModel->zMax == AndOfFUFlags) {
+        if (pModel->zMax == SModel_DefaultLODDistance) {
             pModel->zMax = M3d_DefaultLODDistance;
         }
-        pVertex = pModel->Vertices;
 
-        // VERTEX LOOP
-        if (NumVertices != 0) {
-            Sint32 headUp = GHeadUp;
-            do {
-                // Head-part enlargement for the big-head cheat.
-                if ((i == GHeadPart) &&
-                    ((pVertex->pad & (M3DINIT_VERTEX_STITCHED |
-                        M3DINIT_VERTEX_SPRITE)) == 0)) {
-                    pVertex->vx = pVertex->vx * 3;
-                    pVertex->vy = pVertex->vy * 2;
-                    pVertex->vz = pVertex->vz * 3;
-                    pVertex->vy = pVertex->vy + headUp * 16;
-                    if (headUp < 0) {
-                        pVertex->vz = pVertex->vz - 240;
-                    }
+        for (j = 0, pVertex = pModel->Vertices; j < NumVertices; j++, pVertex++) {
+            // Enlarge the head for the big-head cheat.
+            if (i == GHeadPart &&
+                (pVertex->pad & (VERTEXFLAGS_GHOST | VERTEXFLAGS_ALWAYSFACING)) == 0) {
+                pVertex->vx *= 3;
+                pVertex->vy *= 2;
+                pVertex->vz *= 3;
+                pVertex->vy += GHeadUp * 16;
+                if (GHeadUp < 0) {
+                    pVertex->vz -= 240;
                 }
+            }
 
-                // Type bit1 (0x02): stitched — X = Y<<3 (byte offset), Y = 0.
-                if ((pVertex->pad & M3DINIT_VERTEX_STITCHED) != 0) {
-                    pVertex->vx = pVertex->vy << 3;
-                    pVertex->vy = 0;
-                }
+            // A ghost vertex names the vertex it stands for by byte offset from now on.
+            if ((pVertex->pad & VERTEXFLAGS_GHOST) != 0) {
+                pVertex->vx = pVertex->vy << Vertex_StitchShift;
+                pVertex->vy = 0;
+            }
 
-                // Type bit4 (0x10): sprite — flag the mesh.
-                if ((pVertex->pad & M3DINIT_VERTEX_SPRITE) != 0) {
-                    pModel->Flags |= SModel_HasSprites;
-                }
+            if ((pVertex->pad & VERTEXFLAGS_ALWAYSFACING) != 0) {
+                pModel->Flags |= MODELFLAGS_ALWAYSFACING;
+            }
 
-                // Type bit0 (0x01): stitch source — count for fast-path threshold.
-                if ((pVertex->pad & M3DINIT_VERTEX_STITCH_SOURCE) != 0) {
-                    NumStitchVertices = NumStitchVertices + 1;
-                }
-
-                j = j + 1;
-                pVertex++;
-            } while (j < NumVertices);
+            // The fast path has room for a limited number of stitches.
+            if ((pVertex->pad & VERTEXFLAGS_STITCH) != 0) {
+                NumStitchVertices++;
+            }
         }
 
-        if (100 < NumVertices + NumStitchVertices) {
+        if (NumVertices + NumStitchVertices > MaxFastVertices) {
             Fastable = 0;
         }
 
-        // NORMAL STITCH PROPAGATION when normals cover vertices and faces.
+        // With a normal for each vertex and face, stitch the vertex normals too.
         if (NumNormals == NumFaces + NumVertices) {
-            // Rewind to the vertex start, then finish at the face-data boundary.
             pNormal = pVertex;
-            pVertex = pVertex - NumVertices;
+            pVertex -= NumVertices;
             for (j = 0; j < NumVertices; j++, pNormal++, pVertex++) {
-                if (pVertex->pad & M3DINIT_VERTEX_STITCH_SOURCE)
-                    pNormal->pad |= M3DINIT_VERTEX_STITCH_SOURCE;
-                if (pVertex->pad & M3DINIT_VERTEX_STITCHED) {
-                    pNormal->pad |= M3DINIT_VERTEX_STITCHED;
+                if (pVertex->pad & VERTEXFLAGS_STITCH)
+                    pNormal->pad |= VERTEXFLAGS_STITCH;
+                if (pVertex->pad & VERTEXFLAGS_GHOST) {
+                    pNormal->pad |= VERTEXFLAGS_GHOST;
                     pNormal->vx = pVertex->vx;
                     pNormal->vy = 0;
                 }
@@ -315,82 +276,75 @@ void M3dInit_ParsePSX(Sint32 Region) {
         // before the renderer and collision cache start reading faces.
         pFace = M3dFace_First(pVertex, NumNormals);
         for (j = 0; j < NumFaces; j++) {
-            Uint32 faceWord = pFace[M3dFace_HeaderWord];
-
             // Loaded faces address normals by byte offset.
-            M3dFaceHeader &header = M3dFace_Header(pFace);
-            header.normal *= sizeof(SVECTOR);
+            M3dFace_Header(pFace).normal *= sizeof(SVECTOR);
 
-            // Toggle STP on faces without semitransparency.
-            if ((faceWord & M3dFace_SemiTransparent) == 0) {
-                pFace[M3dFace_HeaderWord] = faceWord ^ M3dFace_STP;
-                faceWord = pFace[M3dFace_HeaderWord];
+            // Afterward a face with neither of the two flags is one that is not drawn.
+            if ((pFace[CFACE_FLAGS] & FACEFLAGS_TRANSPARENT) == 0) {
+                pFace[CFACE_FLAGS] ^= FACEFLAGS_TRANSRATELO;
             }
 
-            if ((faceWord & M3dFace_Gouraud) == 0) {
-                header.color &= M3DINIT_RGB_MASK;
-                faceWord = pFace[M3dFace_HeaderWord];
+            if ((pFace[CFACE_FLAGS] & FACEFLAGS_VERTEXCOLOURS) == 0) {
+                pFace[CFACE_COLOUR] &= RGBMask;
             }
 
             // The file carries texture data when both bits are set.
-            if ((faceWord & M3dFace_PackedTexture) ==
-                M3dFace_PackedTexture) {
-                u0v0 = pFace[M3dFace_UV01Word];
-                u1v1 = pFace[M3dFace_UV01Word] >> 16;
-                u2v2 = pFace[M3dFace_UV23Word];
-                u3v3 = pFace[M3dFace_UV23Word] >> 16;
-                pTex = (STexture *)M3dFace_TexturedPacket(pFace).texture.Rel.Checksum;
+            if ((pFace[CFACE_FLAGS] & FACEFLAGS_PACKEDTEXTURE) ==
+                FACEFLAGS_PACKEDTEXTURE) {
+                u0v0 = pFace[CFACE_UV01];
+                u1v1 = pFace[CFACE_UV01] >> 16;
+                u2v2 = pFace[CFACE_UV23];
+                u3v3 = pFace[CFACE_UV23] >> 16;
+                pTex = (Texture *)pFace[CFACE_TEXTURENUM];
                 clut = pTex->clut;
                 tpage = pTex->tpage;
 
-                if ((faceWord & M3dFace_TextureWindow) != 0) {
-                    pFace[M3dFace_TextureWindowWord] = pTex->TexWin;
+                if ((pFace[CFACE_FLAGS] & FACEFLAGS_TILED) != 0) {
+                    pFace[CFACE_TEXWIN] = pTex->TexWin;
                 } else {
-                    Uint32 baseUV = 0;
-                    memcpy(&baseUV, pTex, sizeof(Uint16));
-                    u0v0 = u0v0 + baseUV;
-                    u1v1 = u1v1 + baseUV;
-                    u2v2 = u2v2 + baseUV;
-                    u3v3 = u3v3 + baseUV;
+                    baseUV = *(Uint16 *)&pTex->u0;
+                    u0v0 += baseUV;
+                    u1v1 += baseUV;
+                    u2v2 += baseUV;
+                    u3v3 += baseUV;
                 }
-                pFace[M3dFace_UV0ClutWord] =
+                pFace[CFACE_UV0CLUT] =
                     u0v0 | (clut << 16);
-                faceWord = pFace[M3dFace_HeaderWord];
-                pFace[M3dFace_UV1TPageWord] =
+                pFace[CFACE_UV1TPAGE] =
                     u1v1 | (tpage << 16);
-                pFace[M3dFace_UV23Word] =
+                pFace[CFACE_UV23] =
                     u2v2 | (u3v3 << 16);
             }
 
-            OrOfFlags |= faceWord;
+            OrOfFlags |= pFace[CFACE_FLAGS];
             AndOfFUFlags &= M3dFace_SurfaceFlags(pFace);
 
-            if ((faceWord & M3dFace_Triangle) != 0) {
-                M3dFace_CloseTriangle(pFace);
-                faceWord = pFace[M3dFace_HeaderWord];
+            if ((pFace[CFACE_FLAGS] & FACEFLAGS_TRIANGLE) != 0) {
+                // Close the triangle: its last corner goes into the fourth slot too.
+                M3dFace_Header(pFace).vertexIndices[3] =
+                    M3dFace_Header(pFace).vertexIndices[2];
             }
 
-            pFace += M3dFace_Words(faceWord);
+            pFace += FACELEN(pFace[CFACE_FLAGS]);
         }
 
         // Test the surface flags separately from the rendering flags.
-        if ((AndOfFUFlags & M3dFace_NonSolid) != 0) {
-            pModel->Flags |= SModel_AllFacesNonSolid;
+        if ((AndOfFUFlags & FU_NONCOLLIDABLE) != 0) {
+            pModel->Flags |= MODELFLAGS_NONCOLLIDABLE;
         }
-        if ((OrOfFlags & M3dFace_TransparencyMask) == 0) {
-            pModel->Flags |= SModel_Hidden;
+        if ((OrOfFlags & FACEFLAGS_TRANSPARENCY) == 0) {
+            pModel->Flags |= MODELFLAGS_INVISIBLE;
         }
-        if ((OrOfFlags & M3dFace_EnvironmentMapped) != 0) {
-            pModel->Flags |= SModel_EnvironmentMapped;
+        if ((OrOfFlags & FACEFLAGS_SUBDIVIDABLE) != 0) {
+            pModel->Flags |= MODELFLAGS_SUBDIVIDABLE;
         }
-        if ((OrOfFlags & M3dFace_Lit) != 0) {
-            pModel->Flags |= SModel_HasLitFaces;
+        if ((OrOfFlags & FACEFLAGS_LIT) != 0) {
+            pModel->Flags |= MODELFLAGS_LIT;
         }
-        i = i + 1;
-        pModel = M3dInit_GetNextModel(pFace);
+        // The next model follows the last face.
+        pModel = (SModel *)pFace;
     }
 
-    // STORE RESULTS and ITEM SETUP.
     PSXRegion[Region].Fastable = Fastable;
     PSXRegion[Region].NumParts = NumParts;
 
@@ -404,64 +358,64 @@ void M3dInit_ParsePSX(Sint32 Region) {
         }
         pItem->Region = Region;
         if ((PSXRegion[pItem->Region].ppModels[pItem->Model]->Flags &
-                SModel_AllFacesNonSolid) != 0) {
-            pItem->Flags |= M3dItem_SkipLineCollision;
+                MODELFLAGS_NONCOLLIDABLE) != 0) {
+            pItem->Flags |= ITEMFLAGS_NONCOLLIDABLE;
         }
         if ((PSXRegion[pItem->Region].ppModels[pItem->Model]->Flags &
-                SModel_Hidden) != 0) {
-            pItem->Flags |= M3dItem_ForceCull;
+                MODELFLAGS_INVISIBLE) != 0) {
+            pItem->Flags |= ITEMFLAGS_INVISIBLE;
         }
     }
 }
+
+/** Wibble amplitudes below this are left out. */
+enum { SmallestWibble = 6 };
 
 /**
  * Marks each texture-wibble item whose U or V amplitudes are all small enough
  * to skip, by setting its ZeroUAmplitudes or ZeroVAmplitudes flag.
  *
  * Each item header is followed by four vertex records per face.  A vertex
- * whose amplitude (the upper nibble of its amplitude/phase byte) is six or
- * more clears the matching flag.  A zero ItemOffset ends the table.
+ * whose amplitude (the upper nibble of its amplitude/phase byte) is at
+ * least SmallestWibble clears the matching flag.  A zero ItemOffset ends the table.
  *
  * @param pTexWibItemInfo  First item record of a texture-wibble packet.
  */
 void M3dInit_FlagZeroWibbles(STexWibItemInfo *pTexWibItemInfo) {
-    for (;;) {
+    while (1) {
         if (pTexWibItemInfo->ItemOffset == 0) {
-            return;
+            break;
         }
 
-        {
-            STexWibVertInfo *pTexWibVertInfo =
-                M3dInit_GetFirstWibVertex(pTexWibItemInfo);
-            Sint32 NumFaces = pTexWibItemInfo->NumFaces;
-            Sint32 i = 0;
-            pTexWibItemInfo->ZeroUAmplitudes = 1;
+        Sint32 NumFaces = pTexWibItemInfo->NumFaces;
+        STexWibVertInfo *pTexWibVertInfo =
+            (STexWibVertInfo *)(pTexWibItemInfo + 1);
 
-            pTexWibItemInfo->ZeroVAmplitudes = 1;
-            while (i < NumFaces) {
-                if ((pTexWibVertInfo->uAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroUAmplitudes = 0;
-                if ((pTexWibVertInfo->vAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroVAmplitudes = 0;
-                pTexWibVertInfo++;
-                if ((pTexWibVertInfo->uAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroUAmplitudes = 0;
-                if ((pTexWibVertInfo->vAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroVAmplitudes = 0;
-                pTexWibVertInfo++;
-                if ((pTexWibVertInfo->uAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroUAmplitudes = 0;
-                if ((pTexWibVertInfo->vAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroVAmplitudes = 0;
-                pTexWibVertInfo++;
-                if ((pTexWibVertInfo->uAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroUAmplitudes = 0;
-                if ((pTexWibVertInfo->vAmpPhase >> 4) >= 6)
-                    pTexWibItemInfo->ZeroVAmplitudes = 0;
-                pTexWibVertInfo++;
-                i++;
-            }
-            pTexWibItemInfo = M3dInit_GetNextWibItem(pTexWibVertInfo);
+        pTexWibItemInfo->ZeroUAmplitudes = 1;
+        pTexWibItemInfo->ZeroVAmplitudes = 1;
+        for (Sint32 i = 0; i < NumFaces; i++) {
+            if ((pTexWibVertInfo->uAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroUAmplitudes = 0;
+            if ((pTexWibVertInfo->vAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroVAmplitudes = 0;
+            pTexWibVertInfo++;
+            if ((pTexWibVertInfo->uAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroUAmplitudes = 0;
+            if ((pTexWibVertInfo->vAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroVAmplitudes = 0;
+            pTexWibVertInfo++;
+            if ((pTexWibVertInfo->uAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroUAmplitudes = 0;
+            if ((pTexWibVertInfo->vAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroVAmplitudes = 0;
+            pTexWibVertInfo++;
+            if ((pTexWibVertInfo->uAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroUAmplitudes = 0;
+            if ((pTexWibVertInfo->vAmpPhase >> 4) >= SmallestWibble)
+                pTexWibItemInfo->ZeroVAmplitudes = 0;
+            pTexWibVertInfo++;
         }
+        // The next item follows the last vertex.
+        pTexWibItemInfo = (STexWibItemInfo *)pTexWibVertInfo;
     }
 }

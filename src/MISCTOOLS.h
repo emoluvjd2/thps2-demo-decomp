@@ -7,7 +7,7 @@
 
 /**
  * Cubic motion over a fixed number of steps. X is the last sampled position.
- * V is present in the demo layout but is not updated by the recovered methods.
+ * Nothing sets or reads V.
  */
 struct Slider : CClass {
     Sint32 X;
@@ -24,9 +24,9 @@ struct Slider : CClass {
     /** Initialize the acceleration coefficients. */
     Slider();
     /** Set the positions and velocities at the start and end of the motion. */
-    void SetEndpoints(Sint32 x0, Sint32 x1, Sint32 v0, Sint32 v1);
-    /** Recompute the cubic for these endpoints and start at time zero. */
-    void SetDuration(Sint32 duration);
+    void setStartEnd(Sint32 x0, Sint32 x1, Sint32 v0, Sint32 v1);
+    /** Set the number of steps, compute the cubic and start at step zero. */
+    void setCycles(Sint32 cycles);
     /** Sample X and advance, or return true if no samples remain. */
     bool Step();
 };

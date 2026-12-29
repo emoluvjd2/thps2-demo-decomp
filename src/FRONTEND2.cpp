@@ -22,47 +22,27 @@
 #include "CREATE.h"
 #include "FRONTEND2.h"
 
-/** Sound bank entry and volume change per shell update. */
-static const Sint32 ShellMusicLoop = 157;
-static const Sint32 ShellFadeStep = 136;
-
-/** Screens the shell loop moves between. */
-enum EWhichScreen {
-    MAIN_MENU,
-    SKATER_SELECT,
-    LEVEL_SELECT,
-    CREATA_SKATA,
-    LEVEL_EDITOR,
-    PLAY_GAME,
-    CONTEST_MENU,
-    CONTEST_NUMPLAYER_MENU,
-    CONTEST_DIFFICULTY_MENU,
-    MULTI_SELECT
-};
-
-// Globals
+/** Change of the shell music's volume in each call. */
+static const Sint32 MusicLoopFadeStep = 136;
 
 /** Voice handle for the looping front-end music track. */
 Sint32 FrontEnd2_MusicLoopVoice = 0;
 /** Front-end screen currently selected by the shell loop. */
 EWhichScreen WhichScreen;
-/** Front-end screen to return to after the active selection flow. */
+/** Screen that the level selection goes back to. */
 EWhichScreen LastScreen;
 /** Game mode selected by the front-end flow. */
 Sint32 FrontEnd2_GameMode;
 /** Level selected by the active front-end flow. */
 Sint32 FrontEnd2_SelectedLevel;
-/** Whether the active front-end path is selecting a second player. */
+/** Whether two players are to play. */
 bool FrontEnd2_TwoPlayer;
 /** Current volume of the looping front-end music track. */
 Sint32 FrontEnd2_MusicLoopCurrentVol;
-/** Requested volume of the looping front-end music track. */
+/** Volume that the looping front-end music track fades to. */
 Sint32 FrontEnd2_MusicLoopDesiredVol;
 
-// Prototypes
 void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode);
-
-// Functions
 
 /**
  * Runs the shell's screen loop forever, moving between the main menu, skater
@@ -78,7 +58,7 @@ void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode);
  */
 void FrontEnd2_Main(void) {
     WhichScreen = MAIN_MENU;
-    FrontEnd2_GameMode = GAME_FREE_SKATE;
+    FrontEnd2_GameMode = GAME_PRACTICE;
     FrontEnd2_SelectedLevel = 0;
     FrontEnd2_TwoPlayer = false;
     GenerateLevel = 0;
@@ -86,45 +66,43 @@ void FrontEnd2_Main(void) {
     SFX_Init("shell.vab");
     FrontEnd2_MusicLoopCurrentVol = 0;
     FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
-    FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
+    FrontEnd2_MusicLoopVoice = SFX_PlayX(SND_MUSICLOOP1, FrontEnd2_MusicLoopCurrentVol, 0);
     PRE_Init();
     Spooler::Init();
     Create_InitSystem();
 
-    for (;;) {
-        Sint32 choice;
-
+    while (true) {
         switch (WhichScreen) {
-        case MAIN_MENU:
+        case MAIN_MENU: {
             LastScreen = MAIN_MENU;
-            choice = MainMenu_Main();
+            Sint32 choice = MainMenu_Main();
             switch (choice) {
-            case MENU_FREE_SKATE:
-                FrontEnd2_GameMode = GAME_FREE_SKATE;
+            case MENU_PRACTICE_MODE:
+                FrontEnd2_GameMode = GAME_PRACTICE;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
-            case MENU_CAREER:
+            case MENU_CAREER_MODE:
                 FrontEnd2_GameMode = GAME_CAREER;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
-            case MENU_PARK_EDITOR:
+            case MENU_LEVEL_EDITOR:
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = LEVEL_EDITOR;
                 break;
-            case MENU_CREATE_SKATER:
+            case MENU_CREATA_SKATA:
                 WhichScreen = CREATA_SKATA;
                 break;
             case MENU_LEVEL_SELECT:
                 WhichScreen = LEVEL_SELECT;
                 break;
-            case MENU_MULTIPLAYER:
+            case MENU_MULTI_SELECT:
                 FrontEnd2_TwoPlayer = true;
                 WhichScreen = MULTI_SELECT;
                 break;
             case MENU_SINGLE_SESSION:
-                FrontEnd2_GameMode = GAME_SINGLE_SESSION;
+                FrontEnd2_GameMode = GAME_SINGLE;
                 FrontEnd2_TwoPlayer = false;
                 WhichScreen = SKATER_SELECT;
                 break;
@@ -132,30 +110,33 @@ void FrontEnd2_Main(void) {
                 break;
             }
             break;
+        }
 
-        case SKATER_SELECT:
+        case SKATER_SELECT: {
             LastScreen = SKATER_SELECT;
-            choice = PlayerSelect_Main(FrontEnd2_GameMode);
-            if (choice != -1) {
+            Sint32 choice = PlayerSelect_Main(FrontEnd2_GameMode);
+            if (choice != MENU_BACK) {
                 WhichScreen = LEVEL_SELECT;
             } else {
-                if (FrontEnd2_TwoPlayer != 0) {
+                if (FrontEnd2_TwoPlayer) {
                     WhichScreen = MULTI_SELECT;
                 } else {
                     WhichScreen = MAIN_MENU;
                 }
             }
             break;
+        }
 
-        case LEVEL_SELECT:
-            choice = LevelSelect2_Main();
-            if (choice != -1) {
+        case LEVEL_SELECT: {
+            Sint32 choice = LevelSelect2_Main();
+            if (choice != MENU_BACK) {
                 WhichScreen = PLAY_GAME;
                 FrontEnd2_SelectedLevel = choice;
             } else {
                 WhichScreen = LastScreen;
             }
             break;
+        }
 
         case CREATA_SKATA:
             Create_Main();
@@ -169,9 +150,9 @@ void FrontEnd2_Main(void) {
             if (FrontEnd2_MusicLoopVoice != 0) {
                 SFX_Stop(FrontEnd2_MusicLoopVoice);
             }
-            FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
+            FrontEnd2_MusicLoopVoice = SFX_PlayX(SND_MUSICLOOP1, FrontEnd2_MusicLoopCurrentVol, 0);
             if (GenerateLevel != 0) {
-                FrontEnd2_GameMode = GAME_SINGLE_SESSION;
+                FrontEnd2_GameMode = GAME_SINGLE;
                 FrontEnd2_TwoPlayer = false;
                 FrontEnd2_SelectedLevel = 0;
                 WhichScreen = PLAY_GAME;
@@ -190,12 +171,13 @@ void FrontEnd2_Main(void) {
             }
             break;
 
-        case MULTI_SELECT:
+        case MULTI_SELECT: {
             LastScreen = MULTI_SELECT;
-            choice = MultiSelect_Main(&FrontEnd2_GameMode);
-            if (choice == -1) {
+            Sint32 choice = MultiSelect_Main(&FrontEnd2_GameMode);
+            if (choice == MENU_BACK) {
                 WhichScreen = MAIN_MENU;
             } else {
+                // The contest has no screen in this loop: the menus stop, a mistake of the original.
                 if (FrontEnd2_GameMode == GAME_CONTEST) {
                     WhichScreen = CONTEST_MENU;
                 } else {
@@ -203,6 +185,7 @@ void FrontEnd2_Main(void) {
                 }
             }
             break;
+        }
 
         default:
             break;
@@ -217,7 +200,7 @@ void FrontEnd2_Main(void) {
  * The front end's PRE data and spooler are released, both pads' Triangle
  * state, the video restart data and the soft-reset state are cleared, the
  * career is reset, and the game mode and player count are set before kickIt
- * starts the level with the selected skater.  Afterwards any generated level is
+ * starts the level with the selected skater.  Afterward any generated level is
  * unloaded, the display, PRE, spooler and shell sound bank are set up again,
  * and the music loop restarts from silence, fading up.
  *
@@ -240,11 +223,8 @@ void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode) {
 
     DemoTimer = 1000;
     GGame = mode;
-    Sint32 players = 2;
-    if (mode >= GAME_CAREER && mode <= GAME_SINGLE_SESSION)
-        players = 1;
-    GNumberOfPlayers = players;
-    HiresMode = 0;
+    GNumberOfPlayers = (GGame >= GAME_CAREER && GGame <= GAME_SINGLE) ? 1 : 2;
+    HiresMode = 0; // Nothing reads it.
 
     LoadingScreen_SetCurrentLevel(selected_level, 1, 0);
     kickIt(selected_level, SelectedSkater);
@@ -252,19 +232,18 @@ void LaunchTheDamnGame(Sint32 selected_level, Sint32 mode) {
     if (GenerateLevel != 0)
         LevelGenerator::UnloadOutPSX(false);
 
-    Init_Restart(PACK512x240, 16);
+    Init_Restart(PACK512x240, SMALL_HEAP_SIZE);
     Db_Init();
     PRE_Init();
     Spooler::Init();
     SFX_Init("shell.vab");
 
-    Uint32 voice = FrontEnd2_MusicLoopVoice;
     FrontEnd2_MusicLoopCurrentVol = 0;
     FrontEnd2_MusicLoopDesiredVol = SfxUnityGain;
-    if (voice != 0)
-        SFX_Stop(voice);
+    if (FrontEnd2_MusicLoopVoice != 0)
+        SFX_Stop(FrontEnd2_MusicLoopVoice);
 
-    FrontEnd2_MusicLoopVoice = SFX_PlayX(ShellMusicLoop, FrontEnd2_MusicLoopCurrentVol, 0);
+    FrontEnd2_MusicLoopVoice = SFX_PlayX(SND_MUSICLOOP1, FrontEnd2_MusicLoopCurrentVol, 0);
 }
 
 /**
@@ -289,7 +268,7 @@ void FrontEnd2_UpdateMusicLoop(void)
 
     if (FrontEnd2_MusicLoopCurrentVol < FrontEnd2_MusicLoopDesiredVol)
     {
-        FrontEnd2_MusicLoopCurrentVol += ShellFadeStep;
+        FrontEnd2_MusicLoopCurrentVol += MusicLoopFadeStep;
         if (FrontEnd2_MusicLoopCurrentVol > FrontEnd2_MusicLoopDesiredVol)
             FrontEnd2_MusicLoopCurrentVol = FrontEnd2_MusicLoopDesiredVol;
 
@@ -299,7 +278,7 @@ void FrontEnd2_UpdateMusicLoop(void)
     }
     else if (FrontEnd2_MusicLoopCurrentVol > FrontEnd2_MusicLoopDesiredVol)
     {
-        FrontEnd2_MusicLoopCurrentVol -= ShellFadeStep;
+        FrontEnd2_MusicLoopCurrentVol -= MusicLoopFadeStep;
         if (FrontEnd2_MusicLoopCurrentVol < FrontEnd2_MusicLoopDesiredVol)
             FrontEnd2_MusicLoopCurrentVol = FrontEnd2_MusicLoopDesiredVol;
 

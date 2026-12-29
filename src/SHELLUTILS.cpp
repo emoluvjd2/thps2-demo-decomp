@@ -8,22 +8,18 @@
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 #include <LIBETC.H>
-#include "BMR.h"
 #include "BMP8.h"
 
 #include "PAL256.h"
 
-// Asynchronous file loading.
 #include "FILEIO.h"
 
-// Palette slot allocation.
 #include "PAL.h"
 
-// Text drawing and controller input used by the menu classes below.
 #include "MESS.h"
+#include "FONTTOOLS.h"
 #include "PAD.h"
 
-// Active display buffer.
 #include "PDOUBLEBUFFER.h"
 #include "MEM.h"
 #include "PACK.h"
@@ -42,24 +38,26 @@ struct EraseSprite : CClass {
     ~EraseSprite();
 };
 
-/** Circular buffer of controller states used by shell input. */
-struct PadBuffer : CClass {
-    /** Class-wide flag for ignoring the second controller's input. */
-    static Sint32 mIgnoreTwo;
+#include "SHELLUTILS.h"
 
-    Sint32 entries;
-    Sint32 down;
-    Sint32 buffer[64];
-    Sint32 first;
-    Sint32 last;
-    Sint32 current;
-    Sint32 mWhich_pad;
-
-    /** Start buffering input from one controller, or both when passed -1. */
-    PadBuffer(Sint32 which);
+/**
+ * VerticalMenu::tick counts down. A new selection starts above the blinking;
+ * what has to be drawn over is drawn over in two frames, one per frame buffer.
+ */
+enum {
+    /** The cursor shows from this tick until CursorBlinkOff, where it is drawn over. */
+    CursorBlinkStart = 60,
+    CursorBlinkOff = 15,
+    /** The sprites that restore the picture behind the cursor are made at its new place. */
+    CursorPlaced = 61,
+    /** The selection changed again before the cursor was drawn. */
+    CursorMovedAgain = 62,
+    /** The cursor is removed from the entry selected before. */
+    CursorMoved = 64
 };
 
-#include "SHELLUTILS.h"
+/** Size of one triangle of the cursor, and the distance from its center to the text. */
+enum { CursorWidth = 44, CursorHeight = 68, CursorGap = 30 };
 
 /** Non-interactive vertical dialog rendered with menu item geometry. */
 struct VerticalDialog : public VerticalMenu {
@@ -69,34 +67,20 @@ struct VerticalDialog : public VerticalMenu {
     void draw();
 };
 
-// Bitmap loading constants
-/** Diagnostic emitted when a bitmap is not in the expected 8-bit format. */
-static const char ShellInvalidBitmapDepthMessage[] =
-        "\nNot 8 bits per pixel, is %d bits per pixel";
-
 /**
  * Shell ordering-table entry that the next shell primitive is added at; each
  * primitive steps it back one. OT_half is cleared with it by ResetOT.
  */
-Sint32 OT_entry = DbViewportEntries;
+Sint32 OT_entry = OTSIZE;
 static Sint32 OT_half = 0;
-
-/** Report an out-of-range shell ordering-table entry before drawing. */
-static inline void CheckShellOTEntry()
-{
-    if (OT_entry < 0 || OT_entry >= 2 * DbViewportEntries)
-        printf("\nOT_entry is %d", OT_entry);
-}
-
-// Functions
 
 /**
  * Decode an 8-bit BMP held in memory.
  *
- * The palette is converted to 15-bit colour and uploaded to a free 256-colour
- * CLUT slot: magenta entries (both outer channels at least 0xF8, green 0)
- * become colour 0 and mark the transparent index, and entries that reduce to
- * black become 0x8000. Pixel rows are copied into a new buffer in reverse row
+ * The palette is converted to 15-bit color and uploaded to a free 256-color
+ * CLUT slot: magenta entries (both outer channels at least Bmp8MagentaLevel, green 0)
+ * become color 0 and mark the transparent index, and entries that reduce to
+ * black become PaletteOpaqueBlack. Pixel rows are copied into a new buffer in reverse row
  * order, each padded to a multiple of four pixels with the transparent index.
  *
  * @param pData  BMP file contents; freed once decoded.
@@ -122,58 +106,47 @@ Sint32 Load8BitBMP2(char *pData, char **data, Sint32 *ww, Sint32 *hh, Uint16 *cl
     char *in;
     char *out;
 
-    const Uint16 *header = (const Uint16 *)pData;
+    const BmpHeader *header = (const BmpHeader *)pData;
     *data = 0;
-    w = header[Bmp8WidthWord];
-    bpp = header[Bmp8DepthWord];
-    h = header[Bmp8HeightWord];
+    w = header->Width[0];
+    bpp = header->BitsPerPixel;
+    h = header->Height[0];
     if (bpp != 8)
     {
-        printf(ShellInvalidBitmapDepthMessage, bpp);
+        printf("\nNot 8 bits per pixel, is %d bits per pixel", bpp);
         return 0;
     }
 
-    colors = header[Bmp8ColorCountWord];
-    pColor = pData + Bmp8PaletteOffset;
+    colors = header->ColorsUsed[0];
+    pColor = pData + sizeof(BmpHeader);
     if (colors == 0)
     {
         colors = Bmp8PaletteSize;
     }
 
-    Sint32 i = 0;
     transparent_color = 0;
-    if (colors != 0)
+    for (Sint32 i = 0; i < colors; i++)
     {
-        Uint16 opaqueBlack = 0x8000;
-        Uint16 *pal = colorTab;
-        do
+        Uint16 r, g, b;
+        b = pColor[0];
+        g = pColor[1];
+        r = pColor[2];
+        if (b >= Bmp8MagentaLevel && g == 0 && r >= Bmp8MagentaLevel)
         {
-            Uint16 b = pColor[0];
-            Uint16 g = pColor[1];
-            Uint16 r = pColor[2];
-            if (b >= 248 && g == 0 && r >= 248)
-            {
-                transparent_color = i;
-                *pal = 0;
-            }
+            transparent_color = i;
+            colorTab[i] = 0;
+        }
+        else
+        {
+            b >>= 3;
+            g >>= 3;
+            r >>= 3;
+            if (b == 0 && g == 0 && r == 0)
+                colorTab[i] = PaletteOpaqueBlack;
             else
-            {
-                b >>= 3;
-                g >>= 3;
-                r >>= 3;
-                if (b == 0 && g == 0 && r == 0)
-                {
-                    *pal = opaqueBlack;
-                }
-                else
-                {
-                    *pal = r + ((b << 10) + (g << 5));
-                }
-            }
-            pColor += Bmp8PaletteEntryBytes;
-            i++;
-            pal++;
-        } while (i < colors);
+                colorTab[i] = (b << 10) + (g << 5) + r;
+        }
+        pColor += Bmp8PaletteEntryBytes;
     }
 
     clutx = Pal256X;
@@ -192,8 +165,8 @@ Sint32 Load8BitBMP2(char *pData, char **data, Sint32 *ww, Sint32 *hh, Uint16 *cl
     }
     w += pad;
 
-    *data = (char *)Mem_New(w * h, 1, 1);
-    in = pData + (colors * Bmp8PaletteEntryBytes + Bmp8PaletteOffset);
+    *data = (char *)Mem_New(w * h, BIGHEAP, 1);
+    in = pData + (colors * Bmp8PaletteEntryBytes + sizeof(BmpHeader));
     out = *data + (h - 1) * w;
     for (Sint32 j = 0; j < h; j++, out -= w * 2)
     {
@@ -235,7 +208,7 @@ Sint32 Load8BitBMP(char *file, char **data, Sint32 *ww, Sint32 *hh, Uint16 *clut
         return 0;
     }
 
-    char *pData = (char *)Mem_New(size, 1, 1);
+    char *pData = (char *)Mem_New(size, BIGHEAP, 1);
     if (pData != 0)
     {
         FileIO_Load(pData);
@@ -249,184 +222,64 @@ Sint32 Load8BitBMP(char *file, char **data, Sint32 *ww, Sint32 *hh, Uint16 *clut
 }
 
 /**
- * The demo retains the short colour-depth warning between the indexed BMP
- * readers and the shell drawing code. These two background readers are
- * reconstructed from THPS1 final. Their original names are unknown.
+ * Upload a background picture to the top left of the screen's memory. The rows
+ * of the file run from the bottom up. A best guess: nothing calls it, and only
+ * its message about the color depth is left.
  *
- * Release any background left by the BMR reader.
- */
-static inline void ReleaseShellBackground()
-{
-    if (pBMR)
-    {
-        Mem_Delete(pBMR);
-        pBMR = 0;
-    }
-}
-
-/** Return zero for unsupported colour depth, leaving the file with the caller. */
-static inline Sint32 BackgroundPaletteSize(const Uint16 *header)
-{
-    if (header[Bmp8DepthWord] != 8)
-    {
-        printf("\nNot 8 bits per pixel");
-        return 0;
-    }
-    Sint32 colors = header[Bmp8ColorCountWord];
-    return colors ? colors : Bmp8PaletteSize;
-}
-
-/** Translate the BMP palette to PS1 colours and return the padding index. */
-static inline Sint32 BackgroundPalette(const char *file, Sint32 colors,
-                                    Uint16 *palette)
-{
-    Sint32 transparent = 0;
-    const Uint8 *entry =
-        (const Uint8 *)(file + Bmp8PaletteOffset);
-    for (Sint32 i = 0; i < colors; i++)
-    {
-        Uint16 blue = entry[0];
-        Uint16 green = entry[1];
-        Uint16 red = entry[2];
-        if (blue >= 248 && green == 0 && red >= 248)
-        {
-            transparent = i;
-            *palette = 0;
-        }
-        else
-        {
-            blue >>= 3;
-            green >>= 3;
-            red >>= 3;
-            if (blue == 0 && green == 0 && red == 0)
-                *palette = 0x8000;
-            else
-                *palette = red + ((blue << 10) + (green << 5));
-        }
-        entry += Bmp8PaletteEntryBytes;
-        palette++;
-    }
-    return transparent;
-}
-
-/** Compute the number of padding bytes following each row of indices. */
-static inline Sint32 BackgroundPadding(Sint32 width)
-{
-    Sint32 remainder = width % 4;
-    return remainder ? 4 - remainder : 0;
-}
-
-/** Copy a row and replace its file padding with the transparent index. */
-static inline void CopyBackgroundRow(const char *in, char *out, Sint32 width,
-                                     Sint32 pad, Sint32 transparent)
-{
-    for (Sint32 i = 0; i < width - pad; i++)
-        *out++ = *in++;
-    for (Sint32 i = 0; i < pad; i++)
-        *out++ = transparent;
-}
-
-/** Expand from the end so the colours can reuse the index buffer. */
-static inline void ExpandBackground(char *data, Sint32 count,
-                                    const Uint16 *palette)
-{
-    Uint16 *pixels = (Uint16 *)data;
-    const Uint8 *indices = (Uint8 *)data;
-    for (Sint32 i = count - 1; i >= 0; --i)
-        pixels[i] = palette[indices[i]];
-}
-
-/**
- * Upload a half-height background by displaying each source row twice.
- * The input buffer is freed after decoding.
- */
-void LoadDoubleHeightBackgroundBMP(char *file)
-{
-    ReleaseShellBackground();
-    const Uint16 *header = (const Uint16 *)file;
-    Sint32 width = header[Bmp8WidthWord];
-    Sint32 height = header[Bmp8HeightWord];
-    Sint32 colors = BackgroundPaletteSize(header);
-    if (!colors)
-        return;
-
-    Uint16 palette[Bmp8PaletteSize];
-    Sint32 transparent = BackgroundPalette(file, colors, palette);
-    Sint32 pad = BackgroundPadding(width);
-    width += pad;
-    Sint32 rows = 2 * height;
-    const Sint32 count = width * rows;
-    char *data = (char *)Mem_New(count * sizeof(Uint16), 1, 1);
-    char *in = file + Bmp8PaletteOffset + colors * Bmp8PaletteEntryBytes;
-    char *out = data + count;
-    for (Sint32 j = 0; j < height; j++, in += width)
-    {
-        out -= width;
-        CopyBackgroundRow(in, out, width, pad, transparent);
-        out -= width;
-        CopyBackgroundRow(in, out, width, pad, transparent);
-    }
-    Mem_Delete(file);
-    ExpandBackground(data, count, palette);
-
-    RECT rect;
-    rect.x = 0;
-    rect.y = 0;
-    rect.w = width;
-    rect.h = rows;
-    DrawSync(0);
-    LoadImage(&rect, (unsigned long *)data);
-    DrawSync(0);
-    VSync(0);
-    Mem_Delete(data);
-}
-
-/**
- * Upload a full-height background without repeating rows.
- * The input buffer is freed after decoding.
+ * @param file  BMP file contents; freed once decoded.
  */
 void LoadBackgroundBMP(char *file)
 {
-    ReleaseShellBackground();
-    const Uint16 *header = (const Uint16 *)file;
-    Sint32 width = header[Bmp8WidthWord];
-    Sint32 height = header[Bmp8HeightWord];
-    Sint32 colors = BackgroundPaletteSize(header);
-    if (!colors)
+    const BmpHeader *header = (const BmpHeader *)file;
+    Sint32 w = header->Width[0];
+    Sint32 h = header->Height[0];
+    if (header->BitsPerPixel != 8)
+    {
+        printf("\nNot 8 bits per pixel");
         return;
+    }
+
+    Sint32 colors = header->ColorsUsed[0];
+    if (colors == 0)
+        colors = Bmp8PaletteSize;
 
     Uint16 palette[Bmp8PaletteSize];
-    Sint32 transparent = BackgroundPalette(file, colors, palette);
-    Sint32 pad = BackgroundPadding(width);
-    width += pad;
-    char *data = (char *)Mem_New(width * height * sizeof(Uint16), 1, 1);
-    char *in = file + Bmp8PaletteOffset + colors * Bmp8PaletteEntryBytes;
-    for (Sint32 row = height - 1; row >= 0; row--, in += width)
-        CopyBackgroundRow(in, data + row * width, width, pad, transparent);
+    const Uint8 *entry = (const Uint8 *)(file + sizeof(BmpHeader));
+    for (Sint32 i = 0; i < colors; i++, entry += Bmp8PaletteEntryBytes)
+        palette[i] = ((entry[0] >> 3) << 10) + ((entry[1] >> 3) << 5) + (entry[2] >> 3);
+
+    // Each row of the file is padded to a multiple of four bytes.
+    Sint32 rowBytes = (w + 3) / 4 * 4;
+    Uint16 *data = (Uint16 *)Mem_New(w * h * sizeof(Uint16), BIGHEAP, 1);
+    const Uint8 *in = entry;
+    for (Sint32 row = h - 1; row >= 0; row--, in += rowBytes)
+    {
+        for (Sint32 i = 0; i < w; i++)
+            data[row * w + i] = palette[in[i]];
+    }
     Mem_Delete(file);
-    ExpandBackground(data, width * height, palette);
 
     RECT rect;
     rect.x = 0;
     rect.y = 0;
-    rect.w = width;
-    rect.h = height;
+    rect.w = w;
+    rect.h = h;
     LoadImage(&rect, (unsigned long *)data);
     DrawSync(0);
     Mem_Delete(data);
 }
 
 /**
- * Add a flat-coloured box at the current shell ordering-table entry, then
+ * Add a flat-colored box at the current shell ordering-table entry, then
  * decrement OT_entry.
  *
  * @param x  Screen X of the box's left edge.
  * @param y  Screen Y of the box's top edge.
  * @param w  Box width in pixels.
  * @param h  Box height in pixels.
- * @param r  Red level of the box colour.
- * @param g  Green level of the box colour.
- * @param b  Blue level of the box colour.
+ * @param r  Red level of the box color.
+ * @param g  Green level of the box color.
+ * @param b  Blue level of the box color.
  */
 void DrawColoredBox(Sint32 x, Sint32 y, Sint32 w, Sint32 h, Uint8 r, Uint8 g, Uint8 b)
 {
@@ -468,7 +321,7 @@ void SetClippingBox(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
 void ResetOT(void)
 {
     OT_half = 0;
-    OT_entry = DbViewportEntries - 1;
+    OT_entry = OTSIZE - 1;
 }
 
 /**
@@ -512,54 +365,30 @@ SlicedImage::SlicedImage(
     num_slices_x = w / slicew;
     num_slices_y = (h + sliceh - 1) / sliceh;
 
-    slicedBuffer = (char *)Mem_New(w * h * 2, 1, 1);
+    slicedBuffer = (char *)Mem_New(w * h * sizeof(Uint16), BIGHEAP, 1);
     Uint16 *out = (Uint16 *)slicedBuffer;
     Uint16 *in = (Uint16 *)pImg;
-    Sint32 slicesX = num_slices_x;
-    Sint32 copyW = slice_width;
-    Sint32 k = 0;
-    while (k < slicesX)
+    for (Sint32 k = 0; k < num_slices_x; k++)
     {
-        Sint32 rows = height;
-        Sint32 j = 0;
-        while (j < rows)
+        for (Sint32 j = 0; j < height; j++)
         {
-            Sint32 i = 0;
-            while (i < copyW)
-            {
-                *out = *in;
-                in++;
-                i++;
-                copyW = slice_width;
-                out++;
-            }
-            j++;
-            rows = height;
-            in += width - copyW;
+            for (Sint32 i = 0; i < slice_width; i++)
+                *out++ = *in++;
+            in += width - slice_width;
         }
-        slicesX = num_slices_x;
-        k++;
-        in += copyW - width * rows;
+        in += slice_width - width * height;
     }
 
-    Sint32 remainder = width - slicesX * copyW;
+    Sint32 remainder = width - num_slices_x * slice_width;
     if (remainder > 0)
     {
-        Sint32 j = 0;
-        while (j < height)
+        for (Sint32 j = 0; j < height; j++)
         {
-            Sint32 i = 0;
-            while (i < remainder)
-            {
-                *out = *in;
-                in++;
-                i++;
-                out++;
-            }
-            j++;
+            for (Sint32 i = 0; i < remainder; i++)
+                *out++ = *in++;
             in += width - remainder;
         }
-        num_slices_x = num_slices_x + 1;
+        num_slices_x++;
     }
 
     Mem_Delete(pImg);
@@ -615,7 +444,7 @@ Sint32 SlicedImage::pack()
 
     is_packed = 1;
     sliceTab = (RECT *)Mem_New(
-        num_slices_y * num_slices_x * sizeof(RECT), 1, 1);
+        num_slices_y * num_slices_x * sizeof(RECT), BIGHEAP, 1);
     data_col = (Uint16 *)slicedBuffer;
 
     Sint32 numx = width / slice_width;
@@ -633,23 +462,21 @@ Sint32 SlicedImage::pack()
         {
             if (bpp == 8)
             {
-                Pack_Pack(0, slice_width * 2, slice_height,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, slice_width * 2, slice_height,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
             else if (bpp == 16)
             {
-                Pack_Pack(0, slice_width, slice_height,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, slice_width, slice_height,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
 
             r.w = slice_width;
             r.h = slice_height;
-            Uint16 packedX = dum1;
-            Uint16 packedY = dum2;
-            r.x = packedX;
-            r.y = packedY;
-            sliceTab[k * num_slices_x + j].x = packedX;
-            sliceTab[k * num_slices_x + j].y = packedY;
+            r.x = dum1;
+            r.y = dum2;
+            sliceTab[k * num_slices_x + j].x = dum1;
+            sliceTab[k * num_slices_x + j].y = dum2;
             sliceTab[k * num_slices_x + j].w = slice_width;
             sliceTab[k * num_slices_x + j].h = slice_height;
             LoadImage(&r, (unsigned long *)data);
@@ -660,23 +487,21 @@ Sint32 SlicedImage::pack()
         {
             if (bpp == 8)
             {
-                Pack_Pack(0, slice_width * 2, remy,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, slice_width * 2, remy,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
             else if (bpp == 16)
             {
-                Pack_Pack(0, slice_width, remy,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, slice_width, remy,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
 
             r.w = slice_width;
             r.h = remy;
-            Uint16 packedX = dum1;
-            Uint16 packedY = dum2;
-            r.x = packedX;
-            r.y = packedY;
-            sliceTab[numy * num_slices_x + j].x = packedX;
-            sliceTab[numy * num_slices_x + j].y = packedY;
+            r.x = dum1;
+            r.y = dum2;
+            sliceTab[numy * num_slices_x + j].x = dum1;
+            sliceTab[numy * num_slices_x + j].y = dum2;
             sliceTab[numy * num_slices_x + j].w = slice_width;
             sliceTab[numy * num_slices_x + j].h = remy;
             LoadImage(&r, (unsigned long *)data);
@@ -693,23 +518,21 @@ Sint32 SlicedImage::pack()
         {
             if (bpp == 8)
             {
-                Pack_Pack(0, remx * 2, slice_height,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, remx * 2, slice_height,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
             else if (bpp == 16)
             {
-                Pack_Pack(0, remx, slice_height,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, remx, slice_height,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
 
             r.w = remx;
             r.h = slice_height;
-            Uint16 packedX = dum1;
-            Uint16 packedY = dum2;
-            r.x = packedX;
-            r.y = packedY;
-            sliceTab[k * num_slices_x + numx].x = packedX;
-            sliceTab[k * num_slices_x + numx].y = packedY;
+            r.x = dum1;
+            r.y = dum2;
+            sliceTab[k * num_slices_x + numx].x = dum1;
+            sliceTab[k * num_slices_x + numx].y = dum2;
             sliceTab[k * num_slices_x + numx].w = remx;
             sliceTab[k * num_slices_x + numx].h = slice_height;
             LoadImage(&r, (unsigned long *)data);
@@ -720,23 +543,21 @@ Sint32 SlicedImage::pack()
         {
             if (bpp == 8)
             {
-                Pack_Pack(0, remx * 2, remy,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, remx * 2, remy,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
             else if (bpp == 16)
             {
-                Pack_Pack(0, remx, remy,
-                                        &dum1, &dum2, bpp, 0, 0);
+                Pack_Pack(PackInPage, remx, remy,
+                                        &dum1, &dum2, bpp, PackAnywhere, 0);
             }
 
             r.w = remx;
             r.h = remy;
-            Uint16 packedX = dum1;
-            Uint16 packedY = dum2;
-            r.x = packedX;
-            r.y = packedY;
-            sliceTab[numy * num_slices_x + numx].x = packedX;
-            sliceTab[numy * num_slices_x + numx].y = packedY;
+            r.x = dum1;
+            r.y = dum2;
+            sliceTab[numy * num_slices_x + numx].x = dum1;
+            sliceTab[numy * num_slices_x + numx].y = dum2;
             sliceTab[numy * num_slices_x + numx].w = remx;
             sliceTab[numy * num_slices_x + numx].h = remy;
             LoadImage(&r, (unsigned long *)data);
@@ -763,17 +584,18 @@ void SlicedImage::unpack()
             return;
         }
         Pack_Unpack(sliceTab->x, sliceTab->y);
+        Mem_Delete(sliceTab);
+        sliceTab = 0;
+        return;
     }
-    else
+
+    is_packed = 0;
+    for (Sint32 j = 0; j < num_slices_y; j++)
     {
-        is_packed = 0;
-        for (Sint32 j = 0; j < num_slices_y; j++)
+        for (Sint32 i = 0; i < num_slices_x; i++)
         {
-            for (Sint32 i = 0; i < num_slices_x; i++)
-            {
-                Pack_Unpack(sliceTab[j * num_slices_x + i].x,
-                            sliceTab[j * num_slices_x + i].y);
-            }
+            Pack_Unpack(sliceTab[j * num_slices_x + i].x,
+                        sliceTab[j * num_slices_x + i].y);
         }
     }
     Mem_Delete(sliceTab);
@@ -789,9 +611,9 @@ void SlicedImage::unpack()
  * @param x  Screen X of the image's left edge.
  * @param y  Screen Y of the image's top edge.
  * @param UsePanelOT  Nonzero to draw through the panel ordering table.
- * @param r  Red tint level, or -1 to draw the texture unshaded.
- * @param g  Green tint level, used when r is not -1.
- * @param b  Blue tint level, used when r is not -1.
+ * @param r  Red tint level, or NoTint to draw the texture unshaded.
+ * @param g  Green tint level, used when r is not NoTint.
+ * @param b  Blue tint level, used when r is not NoTint.
  * @param Trans  Nonzero to enable semi-transparency.
  * @param DrawStraight  Nonzero to submit each primitive immediately.
  */
@@ -804,10 +626,9 @@ void SlicedImage::draw(Sint32 x, Sint32 y, Sint32 UsePanelOT, Sint32 r, Sint32 g
     Uint32 *pOT;
     POLY_FT4 *apoly;
     Sint32 bpp8;
-    Sint32 j = 0;
-    Sint32 i;
 
-    CheckShellOTEntry();
+    if (OT_entry < 0 || OT_entry >= 2 * OTSIZE)
+        printf("\nOT_entry is %d", OT_entry);
 
     if (UsePanelOT != 0)
     {
@@ -819,16 +640,16 @@ void SlicedImage::draw(Sint32 x, Sint32 y, Sint32 UsePanelOT, Sint32 r, Sint32 g
     }
 
     bpp8 = bpp == 8;
-    for (j = 0; j < num_slices_y; j++)
+    for (Sint32 j = 0; j < num_slices_y; j++)
     {
         xt = x;
-        for (i = 0; i < num_slices_x; i++)
+        for (Sint32 i = 0; i < num_slices_x; i++)
         {
             apoly = (POLY_FT4 *)pPoly;
             pPoly += sizeof(*apoly) / sizeof(*pPoly);
 
             setPolyFT4(apoly);
-            if (r == -1)
+            if (r == NoTint)
             {
                 setRGB0(apoly, 0, 0, 0);
             }
@@ -843,32 +664,21 @@ void SlicedImage::draw(Sint32 x, Sint32 y, Sint32 UsePanelOT, Sint32 r, Sint32 g
                    xt, yt + sliceTab[index].h,
                    xt + (sliceTab[index].w << bpp8),
                    yt + sliceTab[index].h);
-            setUV0(apoly,
-                   (sliceTab[index].x & 0x3f) << bpp8,
-                   sliceTab[index].y);
-            apoly->u1 =
-                ((sliceTab[index].x & 0x3f) << bpp8) +
-                (sliceTab[index].w << bpp8);
-            apoly->v1 = sliceTab[index].y;
-            apoly->u2 = (sliceTab[index].x & 0x3f)
-                << bpp8;
-            {
-                Uint8 sliceY = sliceTab[index].y;
-                Uint8 sliceH = sliceTab[index].h;
-                apoly->v2 = sliceH + sliceY;
-            }
-            apoly->u3 =
-                ((sliceTab[index].x & 0x3f) << bpp8) +
-                (sliceTab[index].w << bpp8);
-            {
-                Uint8 sliceY = sliceTab[index].y;
-                Uint8 sliceH = sliceTab[index].h;
-                apoly->v3 = sliceH + sliceY;
-            }
+            // Slices are halfwords wide in video memory; an 8-bit texture has two
+            // pixels in each.
+            setUV4(apoly,
+                   (sliceTab[index].x & (PageWidth - 1)) << bpp8,
+                   sliceTab[index].y & (PageSize - 1),
+                   ((sliceTab[index].x & (PageWidth - 1)) << bpp8) + (sliceTab[index].w << bpp8),
+                   sliceTab[index].y & (PageSize - 1),
+                   (sliceTab[index].x & (PageWidth - 1)) << bpp8,
+                   (sliceTab[index].y & (PageSize - 1)) + sliceTab[index].h,
+                   ((sliceTab[index].x & (PageWidth - 1)) << bpp8) + (sliceTab[index].w << bpp8),
+                   (sliceTab[index].y & (PageSize - 1)) + sliceTab[index].h);
 
             setSemiTrans(apoly, Trans != 0);
-            setShadeTex(apoly, r == -1);
-            apoly->tpage = getTPage(bpp == 8 ? 1 : 2, 0,
+            setShadeTex(apoly, r == NoTint);
+            apoly->tpage = getTPage(bpp == 8 ? Texture8Bit : Texture16Bit, TransAverage,
                                     sliceTab[index].x,
                                     sliceTab[index].y);
             apoly->clut = clut;
@@ -894,7 +704,10 @@ void SlicedImage::draw(Sint32 x, Sint32 y, Sint32 UsePanelOT, Sint32 r, Sint32 g
     }
 }
 
-/** Nonzero while the shell is rendering through its high-resolution path. */
+/**
+ * Meant for a high-resolution mode of the shell. It is only ever cleared, and
+ * nothing reads it.
+ */
 Sint32 HiresMode;
 
 /**
@@ -918,34 +731,24 @@ void DrawIt(RECT *r, Sint32 x, Sint32 y, Sint32 bpp, Sint32 clut)
 
     if (bpp == 16)
     {
-        setXYWH(apoly, x, y, r->w,
-                r->h);
+        setXYWH(apoly, x, y, r->w, r->h);
         setUV4(apoly,
-               (Uint8)(r->x & 0x3f), r->y,
-               (Uint8)(r->x & 0x3f) + r->w,
-               r->y,
-               (Uint8)(r->x & 0x3f),
-               r->h + r->y,
-               (Uint8)(r->x & 0x3f) + r->w,
-               r->h + r->y);
-        apoly->tpage = getTPage(2, 0, r->x, r->y);
+               r->x & (PageWidth - 1), r->y & (PageSize - 1),
+               (r->x & (PageWidth - 1)) + r->w, r->y & (PageSize - 1),
+               r->x & (PageWidth - 1), (r->y & (PageSize - 1)) + r->h,
+               (r->x & (PageWidth - 1)) + r->w, (r->y & (PageSize - 1)) + r->h);
+        apoly->tpage = getTPage(Texture16Bit, TransAverage, r->x, r->y);
     }
     else
     {
-        setXYWH(apoly, x, y, (r->w) << 1,
-                r->h);
+        // The rectangle is in halfwords, with two pixels in each.
+        setXYWH(apoly, x, y, r->w << 1, r->h);
         setUV4(apoly,
-               ((Uint8)(r->x & 0x3f)) << 1,
-               r->y,
-               (((Uint8)(r->x & 0x3f)) << 1) +
-                   ((r->w) << 1),
-               r->y,
-               ((Uint8)(r->x & 0x3f)) << 1,
-               r->h + r->y,
-               (((Uint8)(r->x & 0x3f)) << 1) +
-                   ((r->w) << 1),
-               r->h + r->y);
-        apoly->tpage = getTPage(1, 0, r->x, r->y);
+               (r->x & (PageWidth - 1)) << 1, r->y & (PageSize - 1),
+               ((r->x & (PageWidth - 1)) << 1) + (r->w << 1), r->y & (PageSize - 1),
+               (r->x & (PageWidth - 1)) << 1, (r->y & (PageSize - 1)) + r->h,
+               ((r->x & (PageWidth - 1)) << 1) + (r->w << 1), (r->y & (PageSize - 1)) + r->h);
+        apoly->tpage = getTPage(Texture8Bit, TransAverage, r->x, r->y);
         apoly->clut = clut;
     }
 
@@ -967,17 +770,14 @@ void SlicedImage::rotateDraw(Sint32 x, Sint32 y)
     RECT r;
     Uint16 *data_col;
     Uint16 *data;
-    Sint32 remx;
-    Sint32 j;
-    Sint32 k;
 
     if (sliceTab == 0)
     {
         Sint32 dum1;
         Sint32 dum2;
-        sliceTab = (RECT *)Mem_New(sizeof(RECT), 1, 1);
-        Pack_Pack(0, slice_width, slice_height,
-                                &dum1, &dum2, 16, 0, 0);
+        sliceTab = (RECT *)Mem_New(sizeof(RECT), BIGHEAP, 1);
+        Pack_Pack(PackInPage, slice_width, slice_height,
+                                &dum1, &dum2, 16, PackAnywhere, 0);
         sliceTab->w = slice_width;
         sliceTab->h = slice_height;
         sliceTab->x = dum1;
@@ -990,17 +790,19 @@ void SlicedImage::rotateDraw(Sint32 x, Sint32 y)
     r.x = sliceTab->x;
     r.y = sliceTab->y;
     data_col = (Uint16 *)slicedBuffer;
-    Sint32 num_slices_x = width / slice_width;
-    remx = width - num_slices_x * slice_width;
-    Sint32 num_slices_y = height / slice_height;
-    Sint32 remy = height - num_slices_y * slice_height;
+    Sint32 numx = width / slice_width;
+    Sint32 remx = width - numx * slice_width;
+    Sint32 numy = height / slice_height;
+    Sint32 remy = height - numy * slice_height;
+    Sint32 j;
+    Sint32 k;
     Pack_NoBottom = 1;
 
-    for (j = 0; j < num_slices_x; j++)
+    for (j = 0; j < numx; j++)
     {
         data = data_col;
         yt = y;
-        for (k = 0; k < num_slices_y; k++)
+        for (k = 0; k < numy; k++)
         {
             r.w = slice_width;
             r.h = slice_height;
@@ -1035,7 +837,7 @@ void SlicedImage::rotateDraw(Sint32 x, Sint32 y)
     {
         data = data_col;
         yt = y;
-        for (k = 0; k < num_slices_y; k++)
+        for (k = 0; k < numy; k++)
         {
             r.w = remx;
             r.h = slice_height;
@@ -1060,27 +862,20 @@ void SlicedImage::rotateDraw(Sint32 x, Sint32 y)
 }
 
 /**
- * Replace every 0x0000 pixel of a 16-bit image with 0x8000, so that black
+ * Replace every 0x0000 pixel of a 16-bit image with PaletteOpaqueBlack, so that black
  * areas draw as opaque black instead of transparent.
  */
 void SlicedImage::removeBlack()
 {
     if (bpp != 16)
         return;
-    Sint32 temp = width * height;
     Uint16 *buf = (Uint16 *)slicedBuffer;
-    if (temp <= 0)
-        return;
-    Sint32 i = 0;
-    do
+    Sint32 temp = width * height;
+    for (Sint32 i = 0; i < temp; i++, buf++)
     {
         if (*buf == 0)
-        {
-            *buf = 0x8000;
-        }
-        i++;
-        buf++;
-    } while (i < temp);
+            *buf = PaletteOpaqueBlack;
+    }
 }
 
 /**
@@ -1111,14 +906,12 @@ Sprite::Sprite(char *file, Sint32 pack, Sint32 slicew, Sint32 sliceh)
         sliceh = 0;
     }
 
-    SlicedImage *image = new SlicedImage(
-        buf, w, h, slicew, sliceh, m_bpp, clut);
-    m_image = image;
+    m_image = new SlicedImage(buf, w, h, slicew, sliceh, m_bpp, clut);
     buf = 0;
     m_packed = pack;
     if (pack != 0)
     {
-        image->pack();
+        m_image->pack();
     }
 }
 
@@ -1139,9 +932,7 @@ Sprite::Sprite(Sint32 x, Sint32 y, Sint32 w, Sint32 h,
                Sint32 pack, Sint32 slicew, Sint32 sliceh)
 {
     RECT r;
-    Sint32 bpp = 16;
-
-    m_bpp = bpp;
+    m_bpp = 16;
     m_w = w;
     m_h = h;
     r.x = x;
@@ -1157,14 +948,12 @@ Sprite::Sprite(Sint32 x, Sint32 y, Sint32 w, Sint32 h,
         sliceh = 0;
     }
 
-    unsigned long *buf = (unsigned long *)Mem_New(w * h * 2, 1, 1);
+    unsigned long *buf = (unsigned long *)Mem_New(w * h * sizeof(Uint16), BIGHEAP, 1);
     StoreImage(&r, buf);
     DrawSync(0);
 
-    SlicedImage *image = new SlicedImage(
-        (char *)buf, w, h, slicew, sliceh, bpp, 0);
-    m_image = image;
-    image->removeBlack();
+    m_image = new SlicedImage((char *)buf, w, h, slicew, sliceh, 16, 0);
+    m_image->removeBlack();
     m_packed = pack;
     if (pack != 0)
     {
@@ -1187,7 +976,7 @@ Sprite::~Sprite()
  * @param x  Screen X of the sprite's left edge.
  * @param y  Screen Y of the sprite's top edge.
  * @param UsePanelOT  Nonzero to submit through the panel ordering table.
- * @param r  Red tint level, or -1 to draw unshaded; packed sprites only.
+ * @param r  Red tint level, or NoTint to draw unshaded; packed sprites only.
  * @param g  Green tint level; packed sprites only.
  * @param b  Blue tint level; packed sprites only.
  */
@@ -1211,53 +1000,46 @@ EraseSprite::~EraseSprite()
     Mem_Delete(mData);
 }
 
-/** Clear held directions before a shell menu starts reading input. */
-static inline void ClearMenuDirections(SControl &pad)
-{
-    pad.Left.Pressed = 0;
-    pad.Right.Pressed = 0;
-    pad.Up.Pressed = 0;
-    pad.Down.Pressed = 0;
-}
-
 /**
- * Reset the ring indices and discard directional input carried over from
- * the previous screen. Reconstructed from the earlier shell constructor.
+ * Start with an empty buffer. Nothing makes a PadBuffer, so what this does is a
+ * best guess.
+ *
+ * @param which  Controller to read, or any other number for both.
  */
 PadBuffer::PadBuffer(Sint32 which)
 {
     entries = 0;
     down = 0;
-    first = last = 0;
+    first = 0;
+    last = 0;
     mWhich_pad = which;
     if (mIgnoreTwo)
         mWhich_pad = 0;
-
-    if (mWhich_pad == 0 || mWhich_pad == 1)
-        ClearMenuDirections(Pad[mWhich_pad]);
-    else
-    {
-        ClearMenuDirections(Pad[0]);
-        ClearMenuDirections(Pad[1]);
-    }
 }
+
+/** Middle of the shell's screen, which is 640 pixels wide. */
+enum { MiddleX = 320 };
+
+/** Size of the selected entry, in 256ths of that of the others. */
+enum { SelectedScale = 320 };
 
 /**
  * Build the item metrics and erase sprites used by a vertical shell menu.
  *
- * The entries are centred as a block between top and bottom unless ylist
- * gives their positions. Each entry gets a 550-pixel-wide erase sprite
- * captured from the screen behind it, and its text is drawn once in the
- * unselected colour before the initial selection is made.
+ * The entries are centered as a block between top and bottom unless ylist
+ * gives their positions. Each entry gets an erase sprite captured from the
+ * screen behind it, and its text is drawn once in the unselected color before
+ * the initial selection is made.
  *
  * @param top  Top of the vertical layout range.
  * @param bottom  Bottom of the vertical layout range.
  * @param spacing  Extra space inserted between entries.
  * @param items  Null-terminated text for each entry.
  * @param num  Number of entries.
- * @param xlist  Screen X of each entry's text; entries at 0 or 320 place their
- *               erase sprite at X 45.
- * @param ylist  Screen Y of each entry, or null to centre the entries between
+ * @param xlist  Screen X of each entry's text, or null for the middle of the
+ *               screen. The erase sprite of an entry at 0 or at MiddleX starts
+ *               near the left edge.
+ * @param ylist  Screen Y of each entry, or null to center the entries between
  *               top and bottom.
  * @param selection  Index of the entry selected initially.
  */
@@ -1269,14 +1051,14 @@ VerticalMenu::VerticalMenu(Sint32 top, Sint32 bottom, Sint32 spacing, char **ite
     item_spacing = spacing;
     num_items = num;
     font_scale = Mess_GetFontScale();
-    font_scale_big = (font_scale * 320) / 256;
+    font_scale_big = (font_scale * SelectedScale) / 256;
 
     for (Sint32 i = 0; i < num_items; i++)
     {
         strcpy(list[i].string, items[i]);
         list[i].w = Mess_TextWidth(items[i]);
         list[i].h = Mess_TextHeight(items[i]);
-        list[i].x = (xlist != 0) ? xlist[i] : 320;
+        list[i].x = (xlist != 0) ? xlist[i] : MiddleX;
         list[i].baseline = Mess_TextHeightAboveBaseline(list[i].string);
         list[i].grayed = 0;
         tot_h += item_spacing + list[i].h;
@@ -1285,25 +1067,24 @@ VerticalMenu::VerticalMenu(Sint32 top, Sint32 bottom, Sint32 spacing, char **ite
     Sint32 y = (top + bottom - tot_h) / 2;
     for (Sint32 i = 0; i < num_items; i++)
     {
-        Sint32 item_y = y + (list[i].h >> 1);
-        list[i].y = item_y;
-        y += item_spacing + list[i].h;
-        if (ylist != 0)
-        {
-            list[i].y = ylist[i];
-        }
-        else
-        {
-            list[i].y = item_y;
-        }
+        // Boxes that rub out the items: where one starts for an item in the middle of the
+        // screen, how far left of any other item, and the width.
+        enum { EraseLeftX = 45, EraseLeftMargin = 230, EraseWidth = 550 };
 
-        if (xlist[i] != 0 && xlist[i] != 320)
+        list[i].y = y + (list[i].h >> 1);
+        y += item_spacing + list[i].h;
+        // Without a list the centered position stays.
+        list[i].y = (ylist != 0) ? ylist[i] : list[i].y;
+
+        // xlist is null in the only menu that is made, so this reads the start of memory:
+        // a mistake of the original.
+        if (xlist[i] != 0 && xlist[i] != MiddleX)
         {
-            list[i].erase_sprite_x = list[i].x - 230;
+            list[i].erase_sprite_x = list[i].x - EraseLeftMargin;
         }
         else
         {
-            list[i].erase_sprite_x = 45;
+            list[i].erase_sprite_x = EraseLeftX;
         }
 
         list[i].erase_sprite =
@@ -1312,7 +1093,7 @@ VerticalMenu::VerticalMenu(Sint32 top, Sint32 bottom, Sint32 spacing, char **ite
                 list[i].y -
                     (((list[i].h >> 1) * font_scale_big) /
                      font_scale) - 1,
-                550,
+                EraseWidth,
                 ((list[i].h * font_scale_big) /
                  font_scale) + 4,
                 1, 32, 128);
@@ -1320,11 +1101,11 @@ VerticalMenu::VerticalMenu(Sint32 top, Sint32 bottom, Sint32 spacing, char **ite
         DrawSync(0);
         if (list[i].grayed != 0)
         {
-            Mess_SetRGB(64, 64, 64, 0);
+            Mess_SetRGB(DimGrayLevel, DimGrayLevel, DimGrayLevel, 0);
         }
         else
         {
-            Mess_SetRGB(122, 122, 122, 0);
+            Mess_SetRGB(GrayLevel, GrayLevel, GrayLevel, 0);
         }
         Mess_DrawText(
             list[i].x,
@@ -1349,7 +1130,7 @@ VerticalMenu::VerticalMenu(Sint32 top, Sint32 bottom, Sint32 spacing, char **ite
 void VerticalMenu::setString(Sint32 i, char *string)
 {
     strcpy(list[i].string, string);
-    if (tick < 61 && i == selected)
+    if (tick < CursorPlaced && i == selected)
     {
         select(i);
     }
@@ -1374,7 +1155,6 @@ VerticalMenu::~VerticalMenu()
     {
         delete list[i].erase_sprite;
     }
-
 }
 
 /**
@@ -1385,43 +1165,42 @@ void VerticalMenu::draw()
 {
     Sint32 tri_off;
     Sint32 y;
-    Sint32 i;
-    Mess_SetTextJustify(0);
+    Mess_SetTextJustify(CENTREJUSTIFY);
     Mess_SetFontScale(font_scale);
 
-    if (tick == 63 || tick == 64)
+    if (tick == CursorMoved - 1 || tick == CursorMoved)
     {
         tri_off = (((list[old_selected].w >> 1) * font_scale_big) /
-                   font_scale) + 30;
+                   font_scale) + CursorGap;
         if (mEraseTri1 != 0)
         {
-            mEraseTri1->draw(list[old_selected].x - tri_off - 22,
-                             list[old_selected].y - 34,
-                             0, -1, -1, -1);
+            mEraseTri1->draw(list[old_selected].x - tri_off - CursorWidth / 2,
+                             list[old_selected].y - CursorHeight / 2,
+                             0, NoTint, NoTint, NoTint);
         }
         if (mEraseTri2 != 0)
         {
-            mEraseTri2->draw(list[old_selected].x + tri_off - 22,
-                             list[old_selected].y - 34,
-                             0, -1, -1, -1);
+            mEraseTri2->draw(list[old_selected].x + tri_off - CursorWidth / 2,
+                             list[old_selected].y - CursorHeight / 2,
+                             0, NoTint, NoTint, NoTint);
         }
-        if (tick == 63)
+        if (tick == CursorMoved - 1)
         {
             list[selected].w = Mess_TextWidth(list[selected].string);
         }
     }
 
-    for (i = 0; i < num_items; i++)
+    for (Sint32 i = 0; i < num_items; i++)
     {
         list[i].erase_sprite->draw(
             list[i].erase_sprite_x,
             list[i].y - (((list[i].h >> 1) * font_scale_big) /
                          font_scale) - 1,
-            0, -1, -1, -1);
+            0, NoTint, NoTint, NoTint);
 
         if (i == selected)
         {
-            Mess_SetRGB(182, 132, 36, 0);
+            Mess_SetRGB(GoldRed, GoldGreen, GoldBlue, 0);
             Mess_SetFontScale(font_scale_big);
             y = list[i].y -
                 ((((list[i].h >> 1) - list[i].baseline) * font_scale_big) /
@@ -1431,11 +1210,11 @@ void VerticalMenu::draw()
         {
             if (list[i].grayed != 0)
             {
-                Mess_SetRGB(64, 64, 64, 0);
+                Mess_SetRGB(DimGrayLevel, DimGrayLevel, DimGrayLevel, 0);
             }
             else
             {
-                Mess_SetRGB(122, 122, 122, 0);
+                Mess_SetRGB(GrayLevel, GrayLevel, GrayLevel, 0);
             }
             y = list[i].y - (list[i].h >> 1) + list[i].baseline;
         }
@@ -1446,56 +1225,56 @@ void VerticalMenu::draw()
     }
 
     tri_off = (((list[selected].w >> 1) * font_scale_big) /
-               font_scale) + 30;
+               font_scale) + CursorGap;
 
-    if (tick == 61)
+    if (tick == CursorPlaced)
     {
         delete mEraseTri1;
 
         mEraseTri1 = new Sprite(
             list[selected].x -
                 (((list[selected].w >> 1) * font_scale_big) / font_scale) -
-                52,
-            list[selected].y - 34, 44, 68, 1, 0, 0);
+                (CursorGap + CursorWidth / 2),
+            list[selected].y - CursorHeight / 2, CursorWidth, CursorHeight, 1, 0, 0);
 
         delete mEraseTri2;
 
         mEraseTri2 = new Sprite(
             list[selected].x +
                 (((list[selected].w >> 1) * font_scale_big) / font_scale) +
-                8,
-            list[selected].y - 34, 44, 68, 1, 0, 0);
+                (CursorGap - CursorWidth / 2),
+            list[selected].y - CursorHeight / 2, CursorWidth, CursorHeight, 1, 0, 0);
     }
 
-    if (tick >= 16 && tick <= 60)
+    if (tick > CursorBlinkOff && tick <= CursorBlinkStart)
     {
         if (mTri1 != 0)
         {
-            mTri1->draw(list[selected].x - tri_off - 22,
-                        list[selected].y - 34,
-                        0, -1, -1, -1);
+            mTri1->draw(list[selected].x - tri_off - CursorWidth / 2,
+                        list[selected].y - CursorHeight / 2,
+                        0, NoTint, NoTint, NoTint);
         }
         if (mTri2 != 0)
         {
-            mTri2->draw(list[selected].x + tri_off - 22,
-                        list[selected].y - 34,
-                        0, -1, -1, -1);
+            mTri2->draw(list[selected].x + tri_off - CursorWidth / 2,
+                        list[selected].y - CursorHeight / 2,
+                        0, NoTint, NoTint, NoTint);
         }
     }
-    else if (tick == 14 || tick == 15)
+    else if (tick == CursorBlinkOff - 1 || tick == CursorBlinkOff)
     {
-        mEraseTri1->draw(list[selected].x - tri_off - 22,
-                         list[selected].y - 34,
-                         0, -1, -1, -1);
-        mEraseTri2->draw(list[selected].x + tri_off - 22,
-                         list[selected].y - 34,
-                         0, -1, -1, -1);
+        mEraseTri1->draw(list[selected].x - tri_off - CursorWidth / 2,
+                         list[selected].y - CursorHeight / 2,
+                         0, NoTint, NoTint, NoTint);
+        mEraseTri2->draw(list[selected].x + tri_off - CursorWidth / 2,
+                         list[selected].y - CursorHeight / 2,
+                         0, NoTint, NoTint, NoTint);
     }
 
     tick--;
     if (tick <= 0)
     {
-        tick = 60;
+        tick = CursorBlinkStart;
     }
 }
 
@@ -1505,21 +1284,21 @@ void VerticalMenu::draw()
 void VerticalMenu::erase()
 {
     Sint32 tri_off = (((list[selected].w >> 1) * font_scale_big) /
-                   font_scale) + 30;
+                   font_scale) + CursorGap;
 
-    if (tick < 61)
+    if (tick < CursorPlaced)
     {
         if (mEraseTri1 != 0)
         {
-            mEraseTri1->draw(list[selected].x - tri_off - 22,
-                             list[selected].y - 34,
-                             0, -1, -1, -1);
+            mEraseTri1->draw(list[selected].x - tri_off - CursorWidth / 2,
+                             list[selected].y - CursorHeight / 2,
+                             0, NoTint, NoTint, NoTint);
         }
         if (mEraseTri2 != 0)
         {
-            mEraseTri2->draw(list[selected].x + tri_off - 22,
-                             list[selected].y - 34,
-                             0, -1, -1, -1);
+            mEraseTri2->draw(list[selected].x + tri_off - CursorWidth / 2,
+                             list[selected].y - CursorHeight / 2,
+                             0, NoTint, NoTint, NoTint);
         }
     }
 
@@ -1529,12 +1308,12 @@ void VerticalMenu::erase()
             list[i].erase_sprite_x,
             list[i].y - (((list[i].h >> 1) * font_scale_big) /
                          font_scale) - 1,
-            0, -1, -1, -1);
+            0, NoTint, NoTint, NoTint);
     }
 }
 
 /**
- * Select an entry unless it is greyed out, remembering the previous selection
+ * Select an entry unless it is grayed out, remembering the previous selection
  * and restarting the cursor animation.
  *
  * @param num  Menu-entry index to select.
@@ -1545,12 +1324,10 @@ void VerticalMenu::select(Sint32 num)
         return;
     old_selected = selected;
     selected = num;
-    if (tick >= 61)
-    {
-        tick = 62;
-        return;
-    }
-    tick = 64;
+    if (tick >= CursorPlaced)
+        tick = CursorMovedAgain;
+    else
+        tick = CursorMoved;
 }
 
 /**
@@ -1564,15 +1341,15 @@ Sint32 VerticalMenu::getSelected()
 }
 
 /**
- * Move the selection to the previous entry that is not greyed out, wrapping
+ * Move the selection to the previous entry that is not grayed out, wrapping
  * from the first entry to the last.
  *
- * While a selection change is still being drawn (tick 61 or more) it only
+ * While a selection change is still being drawn it only
  * clears both controllers' triggers.
  */
 void VerticalMenu::up()
 {
-    if (tick >= 61)
+    if (tick >= CursorPlaced)
     {
         Pad_ClearTriggers(&Pad[0]);
         Pad_ClearTriggers(&Pad[1]);
@@ -1594,15 +1371,15 @@ void VerticalMenu::up()
 }
 
 /**
- * Move the selection to the next entry that is not greyed out, wrapping from
+ * Move the selection to the next entry that is not grayed out, wrapping from
  * the last entry to the first.
  *
- * While a selection change is still being drawn (tick 61 or more) it only
+ * While a selection change is still being drawn it only
  * clears both controllers' triggers.
  */
 void VerticalMenu::down()
 {
-    if (tick >= 61)
+    if (tick >= CursorPlaced)
     {
         Pad_ClearTriggers(&Pad[0]);
         Pad_ClearTriggers(&Pad[1]);
@@ -1635,7 +1412,7 @@ VerticalDialog::~VerticalDialog()
  */
 void VerticalDialog::draw()
 {
-    Mess_SetTextJustify(0);
+    Mess_SetTextJustify(CENTREJUSTIFY);
     Mess_SetFontScale(font_scale);
 
     for (Sint32 i = 0; i < num_items; i++)
@@ -1644,15 +1421,15 @@ void VerticalDialog::draw()
             list[i].erase_sprite_x,
             list[i].y - (((list[i].h >> 1) * font_scale_big) /
                          font_scale) - 1,
-            0, -1, -1, -1);
+            0, NoTint, NoTint, NoTint);
 
         if (list[i].grayed != 0)
         {
-            Mess_SetRGB(64, 64, 64, 0);
+            Mess_SetRGB(DimGrayLevel, DimGrayLevel, DimGrayLevel, 0);
         }
         else
         {
-            Mess_SetRGB(122, 122, 122, 0);
+            Mess_SetRGB(GrayLevel, GrayLevel, GrayLevel, 0);
         }
 
         Mess_DrawText(

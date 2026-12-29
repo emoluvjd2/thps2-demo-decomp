@@ -10,8 +10,8 @@ enum ELimitBailVel {
 };
 
 /**
- * Indices selected directly by the skater and car code in the March demo.
- * The names describe their uses. Slots 4 and 5 contain only the end command.
+ * Numbers of the bail scripts that the skater and car code ask for. Scripts 4
+ * and 5 contain only the end command.
  */
 static const Sint32 DefaultBailScript = 0;
 static const Sint32 SlowBailScript = 1;

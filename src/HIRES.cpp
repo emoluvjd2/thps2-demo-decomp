@@ -13,7 +13,6 @@
 #include "M3DMATHS.h"
 #include "SVIEWPORT.h"
 
-#include "DB.h"
 #include "ORDERINGTABLE.h"
 #include "STATS.h"
 #include "STARTUPGAMESTATE.h"
@@ -28,21 +27,23 @@
 
 /** Projection used while rendering the high-resolution front end. */
 SViewport HiResViewport = {
-    640, 480, 0, 0, 10, 30000, 3413, 0, 0, 0,
+    640, 480, 0, 0, DefaultHither, DefaultYon, FullViewTanHalf, 0, 0, 0,
 };
 
-/** One model region per entry in the skater roster. */
+/** Meant for the model region of each skater. Nothing uses it. */
 Sint32 SkaterRegion[SkaterStatsCount] = {};
 
+/** Index into Levels of the level being played. */
 Sint32 GLevel;
 
-/** The high-resolution menu's input repeat counter, unused in this demo. */
+/** Meant to repeat a held button in a menu. Nothing uses it. */
 static Sint32 AutoRepeatTimer = 0;
 
 /**
  * Clear the high-resolution display and the last line of video RAM.
- * Both THPS1 builds call this helper before enabling the display.
- * Its name is inferred. The demo retains the rectangle but drops the call.
+ *
+ * Nothing calls this function. Only its rectangle is left, so the rest is a best
+ * guess.
  */
 void HiRes_ClearScreen(void)
 {
@@ -65,29 +66,29 @@ void HiRes_ClearScreen(void)
 }
 
 /**
- * High-resolution rendering initialization hook, called before the title
- * screen starts; does nothing.
+ * Meant to prepare the high-resolution screens before the title screen starts;
+ * does nothing.
  *
- * @param clear_screen  Whether the caller wants the screen cleared first
- *                      (unused).
+ * @param clear_screen  Whether to clear the screen first (unused).
  */
 void HiRes_Init(bool clear_screen)
 {
 }
 
 /**
- * Initialize the skater preview camera and return its viewport.
- * The name is inferred from the first game. The caller sets the bounds.
+ * Initialize the skater preview camera and return its viewport, whose bounds
+ * the caller sets. Only the credits' skaters use it, and the demo has neither.
+ * It is a best guess, with its name.
  */
 SViewport *HiRes_SetupPreview(void)
 {
-    HiResViewport.TanHalf = 3413;
+    HiResViewport.TanHalf = FullViewTanHalf;
     M3dMaths_SetIdentityRotation(&MikeCamera[0].Transform);
     MikeCamera[0].Position.vx = 0;
     MikeCamera[0].Position.vy = 0;
     MikeCamera[0].Position.vz = -200;
     TransMatrix(&MikeCamera[0].Transform, &MikeCamera[0].Position);
-    M3dInit_SetFoggingParams(10, M3dDefaultFogMinimum, M3dDefaultFogRange);
+    M3dInit_SetFoggingParams(DefaultHither, M3dDefaultFogMinimum, M3dDefaultFogRange);
     return &HiResViewport;
 }
 
@@ -109,7 +110,7 @@ void HiRes_DrawOTag(void)
 {
     FlickerSync();
     ResetGraph(1);
-    DrawOTag((unsigned long *)(pDoubleBuffer->OrderingTable + DbViewportEntries));
+    DrawOTag((unsigned long *)(pDoubleBuffer->OrderingTable + OTSIZE));
 
     pDoubleBuffer = pDoubleBuffer == DoubleBuffer
         ? DoubleBuffer + 1 : DoubleBuffer;

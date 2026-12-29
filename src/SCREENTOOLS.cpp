@@ -10,25 +10,23 @@
 #include "MEM.h"
 #include <STRINGS.H>
 
-// Functions
-
 /**
  * Create an element with its home and starting screen positions, visible and with no delay.
  *
- * @param homeX  Screen X the element moves towards and rests at.
- * @param homeY  Screen Y the element moves towards and rests at.
- * @param screenX  Starting screen X, or -1 to start at home.
- * @param screenY  Starting screen Y, or -1 to start at home.
+ * @param homeX  Screen X the element moves toward and rests at.
+ * @param homeY  Screen Y the element moves toward and rests at.
+ * @param screenX  Starting screen X, or StartAtHome.
+ * @param screenY  Starting screen Y, or StartAtHome.
  */
 ScreenElement::ScreenElement(Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY) {
     mHomeX = homeX;
     mHomeY = homeY;
-    if (screenX == -1) {
+    if (screenX == StartAtHome) {
         mScreenX = homeX;
     } else {
         mScreenX = screenX;
     }
-    if (screenY == -1) {
+    if (screenY == StartAtHome) {
         mScreenY = mHomeY;
     } else {
         mScreenY = screenY;
@@ -54,7 +52,7 @@ Sint32 ScreenElement::width() {
 }
 
 /**
- * Move the element's screen position towards its home position.
+ * Move the element's screen position toward its home position.
  *
  * While mDelay is positive it only counts down. Otherwise each coordinate
  * moves a quarter of its remaining distance (half when the quarter is zero)
@@ -63,37 +61,35 @@ Sint32 ScreenElement::width() {
 void ScreenElement::update() {
     if (mDelay > 0) {
         mDelay--;
+        return;
+    }
+
+    Sint32 distX = mHomeX - mScreenX;
+    if (distX >= -1 && distX <= 1) {
+        mScreenX = mHomeX;
     } else {
-        // Interpolate X
-        Sint32 distX = mHomeX - mScreenX;
-        if (distX >= -1 && distX <= 1) {
-            mScreenX = mHomeX;
-        } else {
-            Sint32 add = distX >> 2;
-            if (add == 0) {
-                add = distX >> 1;
-            }
-            mScreenX += add;
+        Sint32 add = distX >> 2;
+        if (add == 0) {
+            add = distX >> 1;
         }
+        mScreenX += add;
+    }
 
-        // Interpolate Y
-        Sint32 distY = mHomeY - mScreenY;
-        if (distY >= -1 && distY <= 1) {
-            mScreenY = mHomeY;
-        } else {
-            Sint32 add = distY >> 2;
-            if (add == 0) {
-                add = distY >> 1;
-            }
-            mScreenY += add;
+    Sint32 distY = mHomeY - mScreenY;
+    if (distY >= -1 && distY <= 1) {
+        mScreenY = mHomeY;
+    } else {
+        Sint32 add = distY >> 2;
+        if (add == 0) {
+            add = distY >> 1;
         }
+        mScreenY += add;
+    }
 
-        // Check if arrived
-        if (mScreenY == mHomeY && mScreenX == mHomeX) {
-            mAtHome = true;
-        } else {
-            mAtHome = false;
-        }
+    if (mScreenY == mHomeY && mScreenX == mHomeX) {
+        mAtHome = true;
+    } else {
+        mAtHome = false;
     }
 }
 
@@ -129,23 +125,18 @@ Sint32 ScreenElement::GetScreenY() {
 }
 
 /**
- * Create an empty list with room for sixteen elements.
+ * Create an empty list with room for MAX_SCREEN_SLOTS elements.
  *
- * @param homeX  Screen X the list moves towards and rests at.
- * @param homeY  Screen Y the list moves towards and rests at.
- * @param screenX  Starting screen X, or -1 to start at home.
- * @param screenY  Starting screen Y, or -1 to start at home.
+ * @param homeX  Screen X the list moves toward and rests at.
+ * @param homeY  Screen Y the list moves toward and rests at.
+ * @param screenX  Starting screen X, or StartAtHome.
+ * @param screenY  Starting screen Y, or StartAtHome.
  */
 ScreenElementList::ScreenElementList(
     Sint32 homeX, Sint32 homeY, Sint32 screenX, Sint32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY) {
-    Sint32 i = 0;
-    ScreenElement **ptr = mpItem;
-    do {
-        *ptr = 0;
-        i++;
-        ptr++;
-    } while (i < 16);
+    for (Sint32 i = 0; i < MAX_SCREEN_SLOTS; i++)
+        mpItem[i] = 0;
     mCount = 0;
 }
 
@@ -153,51 +144,31 @@ ScreenElementList::ScreenElementList(
  * Delete every element the list holds.
  */
 ScreenElementList::~ScreenElementList() {
-    Sint32 i = 0;
-    ScreenElement **ptr = mpItem;
-    do {
-        ScreenElement *item = *ptr;
-        delete item;
-        i++;
-        ptr++;
-    } while (i < 16);
+    for (Sint32 i = 0; i < MAX_SCREEN_SLOTS; i++)
+        delete mpItem[i];
 }
 
 /**
- * Store an element in the first empty slot; nothing is stored when all sixteen are used.
+ * Store an element in the first empty slot; nothing is stored when all its slots are used.
  *
  * @param pScreenElement  Element to add; the list deletes it when destroyed.
  */
 void ScreenElementList::addItem(ScreenElement *pScreenElement) {
-    Sint32 i = 0;
-    ScreenElement **ptr = mpItem;
-    do {
-        if (*ptr == 0) {
-            *ptr = pScreenElement;
-            mCount = mCount + 1;
+    for (Sint32 i = 0; i < MAX_SCREEN_SLOTS; i++) {
+        if (mpItem[i] == 0) {
+            mpItem[i] = pScreenElement;
+            mCount++;
             return;
         }
-        i++;
-        ptr++;
-    } while (i < 16);
+    }
 }
 
 /**
- * Update every element in the list, then move the list itself towards home.
+ * Update every element in the list, then move the list itself toward home.
  */
 void ScreenElementList::update() {
-    Sint32 count = mCount;
-    if (count > 0) {
-        Sint32 i = 0;
-        ScreenElement **ptr = mpItem;
-        do {
-            ScreenElement *item = *ptr;
-            item->update();
-            ptr++;
-            count = mCount;
-            i++;
-        } while (i < count);
-    }
+    for (Sint32 i = 0; i < mCount; i++)
+        mpItem[i]->update();
     ScreenElement::update();
 }
 
@@ -209,19 +180,8 @@ void ScreenElementList::update() {
  */
 void ScreenElementList::draw(Sint32 x, Sint32 y) {
     if (mHide != 0) return;
-    Sint32 count = mCount;
-    if (count <= 0) return;
-    Sint32 i = 0;
-    ScreenElement **ptr = mpItem;
-    do {
-        ScreenElement *item = *ptr;
-        ptr++;
-        Sint32 sx = mScreenX + x;
-        Sint32 sy = mScreenY + y;
-        item->draw(sx, sy);
-        count = mCount;
-        i++;
-    } while (i < count);
+    for (Sint32 i = 0; i < mCount; i++)
+        mpItem[i]->draw(mScreenX + x, mScreenY + y);
 }
 
 /**
@@ -229,19 +189,17 @@ void ScreenElementList::draw(Sint32 x, Sint32 y) {
  *
  * @param pString  Text to display (copied into a fresh allocation).
  * @param pFont  Font the text is drawn and measured with.
- * @param homeX  Screen X the element moves towards and rests at.
- * @param homeY  Screen Y the element moves towards and rests at.
- * @param screenX  Starting screen X, or -1 to start at home.
- * @param screenY  Starting screen Y, or -1 to start at home.
+ * @param homeX  Screen X the element moves toward and rests at.
+ * @param homeY  Screen Y the element moves toward and rests at.
+ * @param screenX  Starting screen X, or StartAtHome.
+ * @param screenY  Starting screen Y, or StartAtHome.
  */
 TextScreenElement::TextScreenElement(
     char *pString, Font *pFont, Sint32 homeX, Sint32 homeY,
     Sint32 screenX, Sint32 screenY)
     : ScreenElement(homeX, homeY, screenX, screenY) {
-    Sint32 len = strlen(pString);
-    char *buf = (char *)Mem_New(len + 1, 0, 1);
-    mpString = buf;
-    strcpy(buf, pString);
+    mpString = (char *)Mem_New(strlen(pString) + 1, SMALLHEAP, 1);
+    strcpy(mpString, pString);
     mpFont = pFont;
 }
 
@@ -259,10 +217,8 @@ TextScreenElement::~TextScreenElement() {
  */
 void TextScreenElement::setString(char *pString) {
     Mem_Delete(mpString);
-    Sint32 len = strlen(pString);
-    char *buf = (char *)Mem_New(len + 1, 0, 1);
-    mpString = buf;
-    strcpy(buf, pString);
+    mpString = (char *)Mem_New(strlen(pString) + 1, SMALLHEAP, 1);
+    strcpy(mpString, pString);
 }
 
 /**
@@ -274,8 +230,7 @@ void TextScreenElement::setString(char *pString) {
 void TextScreenElement::draw(Sint32 x, Sint32 y) {
     if (mDelay > 0) return;
     if (mHide != 0) return;
-    Font *font = mpFont;
-    font->draw(mScreenX + x, mScreenY + y, mpString, mDrawFirst);
+    mpFont->draw(mScreenX + x, mScreenY + y, mpString, mDrawFirst);
 }
 
 /**
@@ -292,10 +247,10 @@ Sint32 TextScreenElement::width() {
  * its justification.
  *
  * @param pFileName  Sprite image file name.
- * @param homeX  Screen X the element moves towards and rests at.
- * @param homeY  Screen Y the element moves towards and rests at.
- * @param screenX  Starting screen X, or -1 to start at home.
- * @param screenY  Starting screen Y, or -1 to start at home.
+ * @param homeX  Screen X the element moves toward and rests at.
+ * @param homeY  Screen Y the element moves toward and rests at.
+ * @param screenX  Starting screen X, or StartAtHome.
+ * @param screenY  Starting screen Y, or StartAtHome.
  * @param justY  Vertical justification for the sprite image.
  * @param justX  Horizontal justification for the sprite image.
  */
@@ -303,8 +258,7 @@ SpriteScreenElement::SpriteScreenElement(
     char *pFileName, Sint32 homeX, Sint32 homeY,
     Sint32 screenX, Sint32 screenY, Sint32 justY, Sint32 justX)
     : ScreenElement(homeX, homeY, screenX, screenY) {
-    Sprite2 *sprite = new Sprite2(pFileName, 1, 64, 64);
-    mSprite = sprite;
+    mSprite = new Sprite2(pFileName, 1, 64, 64);
     mSprite->JustY = justY;
     mSprite->JustX = justX;
 }
@@ -325,11 +279,7 @@ SpriteScreenElement::~SpriteScreenElement() {
 void SpriteScreenElement::draw(Sint32 x, Sint32 y) {
     if (mDelay > 0) return;
     if (mHide != 0) return;
-    Sprite2 *sprite = mSprite;
-    Sint32 sx = mScreenX + x;
-    Sint32 sy = mScreenY + y;
-    Sint32 scale = mDrawFirst;
-    sprite->draw(sx, sy, scale);
+    mSprite->draw(mScreenX + x, mScreenY + y, mDrawFirst);
 }
 
 /**

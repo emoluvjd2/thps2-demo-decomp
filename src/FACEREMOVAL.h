@@ -4,11 +4,22 @@
 #include "TYPES.h"
 #include "SCENE.h"
 
+/** Where a point of one outline lies by the other outline. */
+enum PointPlace {
+    PointOutside = 0,
+    PointInside = 1,
+    /** On an edge of the other outline, where the two cross. */
+    PointCrossing = 2
+};
+
 /** Circular point used by the face-clipping polygon routines. */
 struct FP {
     Vector pt;
+    /** A PointPlace. */
     Uint8 in;
+    /** Next point of the same outline. */
     FP *next;
+    /** Where the two outlines share a point, the next point of the other one. */
     FP *next2;
 };
 
@@ -30,11 +41,12 @@ Sint32 GetArea(FP *list);
 /** Returns the area shared by two coplanar circular point lists. */
 Sint32 GetEmbeddedArea(FP *points1, FP *points2);
 
+/** Size of the face-point pool. */
 enum FaceRemovalConstant {
-    FaceRemovalPoolCapacity = 40
+    TOTAL_FP_SLOTS = 40
 };
 
-// Face-point pool: next free point, pool base and points in use.
+// Face-point pool: its base, the next free point and the points in use.
 extern FP *FPBuf;
 extern FP *CurrentFP;
 extern Sint32 NumUsedFps;

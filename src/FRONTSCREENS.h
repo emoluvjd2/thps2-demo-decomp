@@ -3,21 +3,35 @@
 
 #include "TYPES.h"
 
-/**
- * Commands returned by the main menu. The demo wheel enables only
- * multiplayer, single session and the park editor.
- */
+/** What the player can choose on the wheel of the main menu. MENU_DISABLED entries cannot be. */
 enum MainMenuCommand
 {
     MENU_DISABLED = -1,
-    MENU_FREE_SKATE = 32,
-    MENU_CAREER = 33,
-    MENU_PARK_EDITOR = 34,
-    MENU_CREATE_SKATER = 35,
+    MENU_PRACTICE_MODE = 32,
+    MENU_CAREER_MODE = 33,
+    MENU_LEVEL_EDITOR = 34,
+    MENU_CREATA_SKATA = 35,
     MENU_LEVEL_SELECT = 38,
-    MENU_MULTIPLAYER = 39,
+    MENU_MULTI_SELECT = 39,
     MENU_SINGLE_SESSION = 40
 };
+
+/** Screens the shell loop moves between. */
+enum EWhichScreen {
+    MAIN_MENU,
+    SKATER_SELECT,
+    LEVEL_SELECT,
+    CREATA_SKATA,
+    LEVEL_EDITOR,
+    PLAY_GAME,
+    CONTEST_MENU,
+    CONTEST_NUMPLAYER_MENU,
+    CONTEST_DIFFICULTY_MENU,
+    MULTI_SELECT
+};
+
+/** Result of a screen that the player left to go back. */
+enum { MENU_BACK = -1 };
 
 /** Run the main-menu screen and return the selected destination. */
 Sint32 MainMenu_Main(void);
@@ -29,6 +43,6 @@ Sint32 PlayerSelect_Main(Sint32 gameMode);
 Sint32 LevelSelect2_Main(void);
 
 /** Run multiplayer selection and update the requested game mode. */
-Sint32 MultiSelect_Main(Sint32 *gameMode);
+Sint32 MultiSelect_Main(Sint32 *pGameMode);
 
 #endif // FRONTSCREENS_H

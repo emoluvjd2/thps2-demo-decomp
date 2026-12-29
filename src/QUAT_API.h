@@ -9,10 +9,10 @@ struct CQuat;
 struct CVector;
 
 /** Compose two fixed-point quaternion rotations. */
-CQuat operator*(const CQuat &left, const CQuat &right);
+CQuat operator*(const CQuat &a, const CQuat &b);
 
-/** Build a unit quaternion from one direction vector. */
-CQuat QFromV(const CVector &vector);
+/** Build a turn around a vector by the angle that is its length. */
+CQuat QFromV(const CVector &v);
 
 /** Build a quaternion for one rotation around the X axis. */
 CQuat QFromXRot(Sint16 angle);
@@ -24,13 +24,13 @@ CQuat QFromYRot(Sint16 angle);
 CQuat QFromZRot(Sint16 angle);
 
 /** Convert one fixed-point quaternion to a rotation matrix. */
-void QToM(const CQuat &quaternion, MATRIX &matrix);
+void QToM(const CQuat &q, MATRIX &m);
 
 /** Convert one rotation matrix to a fixed-point quaternion. */
-void MToQ(const MATRIX &matrix, CQuat &quaternion);
+void MToQ(const MATRIX &m, CQuat &q);
 
 /** Spherically interpolate between two fixed-point quaternions. */
 void Quat_Slerp(
-    CQuat begin, CQuat end, Sint32 time, CQuat &result);
+    CQuat p, CQuat q, Sint32 t, CQuat &qt);
 
 #endif // QUAT_API_INC_H

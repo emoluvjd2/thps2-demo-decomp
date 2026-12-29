@@ -15,7 +15,6 @@
 #include <STDDEF.H>
 #include <STDIO.H>
 #include <LIBGTE.H>
-#include "SMODEL.h"
 #include "M3DFACE.h"
 #include "TEXTURE.h"
 #include "SPOOLANIM.h"
@@ -26,63 +25,74 @@
 #include "STRLIB.h"
 #include <LIBGPU.H>
 
-/**
- * Spool queue, PSX region slots, texture checksum hash table, per-region
- * memory records, and the environment and queue position.
- */
 #include "SPOOLQUEUE.h"
 #include "ENVREGIONS.h"
 #include "ENVIROLIST.h"
 #include "SPOOLSTATE.h"
-
-// Default skater animation index lists used by Spool_GetReducedSkater.
 #include "DEFAULTANIMATIONS.h"
 #include "SPOOLENV.h"
+#include "GPUCODES.h"
+#include "IMAGEBASE.h"
 
-SQueue SpoolQ[SpoolQueueCapacity] = {};
+/** The files that wait to be loaded: a circular queue from SpoolPos to FreePos. */
+SQueue SpoolQ[QUEUESIZE] = {};
+/** The PSX files in memory. An empty name marks a free slot. */
 SPSXRegion PSXRegion[PSXRegionCapacity] = {};
-enum { TextureBucketCount = 512, TextureBucketMask = TextureBucketCount - 1 };
-Texture *TextureChecksumHashTable[TextureBucketCount] = {};
+
+/** Lists in the hash table of the textures, and the bits of a checksum that choose one. */
+enum { TEXTUREHASHTABSIZE = 512, TEXTUREHASHTABMASK = TEXTUREHASHTABSIZE - 1 };
+/** Texture entries by the low bits of their checksums, each bucket a linked list. */
+Texture *TextureChecksumHashTable[TEXTUREHASHTABSIZE] = {};
+
+/** Copies that Spool_SavePreview made of the start of each region's file. */
 Uint32 *Memories[PSXRegionCapacity] = {};
 
-Sint32 EnvRegions[2] = {-1, -1};
+/** Regions of the two parts of the level, or NoRegion. */
+Sint32 EnvRegions[2] = {NoRegion, NoRegion};
+/** Texture wibble packet of the file that is processed, or null. */
 static Uint32 *pCurrentTexWibPacket = 0;
+/** Texture wibble packet of each part of the level. */
 Uint32 *pTexWibPacket[2] = {};
+/** First item of the level. */
 Item *EnviroList = 0;
+/** Part of the level that the next file replaces when both are in use. */
 Sint32 OtherEnvIndex = 0;
+/** Entry of SpoolQ that is loaded now. */
 Sint32 SpoolPos = 0;
+/** Entry of SpoolQ that takes the next request. */
 static Sint32 FreePos = 0;
+/** Newest animation packet of all loaded files. */
 SAnimPacket *AnimPackets = 0;
+/** Bytes that all texture entries take, with what the allocator adds to each. */
 Sint32 TotalTextureUsage = 0;
 
+/** Position of NextTexture: the bucket and the entry it returns next. */
 static Sint32 HashIndex;
 static Texture *pCurrentTex;
 
-// Prototypes
 Texture *NewTextureEntry(Uint32 checksum);
-void RemoveTextureEntry(Texture *texEntry);
+void RemoveTextureEntry(Texture *pEntry);
 void GotoStartOfTextureList(void);
 Texture *NextTexture(void);
 void AttachNewEnviro(Sint32 region);
 void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag);
 void DetachOldEnviro(Uint8 index);
-void PreProcessAnimPacket(Uint32 * pPSX, Uint32 * pPacket);
+void PreProcessAnimPacket(Uint32 *pPSX, Uint32 *pPacket);
 void LoadNameExt(char *Name, char *Ext);
-
-// Functions
 
 /**
  * Reset the spool system at startup or on a level change.
  *
  * Marks all 20 spool queue entries unoccupied, resets the names, flags and
  * data pointers of the 40 PSX region slots (an empty Filename marks a free
- * slot; WhichHeap returns to heap 1), empties the 512-bucket texture checksum hash table, and resets the
- * queue positions, animation packet list, and environment regions.
+ * slot; WhichHeap returns to the big heap), empties the 512-bucket texture checksum
+ * hash table, and resets the queue positions, animation packet list, and
+ * environment regions.
  */
 void Spool_Init(void) {
     Sint32 i;
 
-    for (i = 0; i < SpoolQueueCapacity; i++)
+    for (i = 0; i < QUEUESIZE; i++)
         SpoolQ[i].Occupied = 0;
 
     SpoolPos = 0;
@@ -90,7 +100,7 @@ void Spool_Init(void) {
     for (i = 0; i < PSXRegionCapacity; i++) {
         PSXRegion[i].Filename[0] = 0;
         PSXRegion[i].Protected = 0;
-        PSXRegion[i].Usable = 0;
+        PSXRegion[i].Usable = RegionEmpty;
         PSXRegion[i].ppModels = 0;
         PSXRegion[i].pPSX = 0;
         PSXRegion[i].pAnimFile = 0;
@@ -100,15 +110,15 @@ void Spool_Init(void) {
         PSXRegion[i].pHooks = 0;
         PSXRegion[i].TexturesInRAM = 0;
         PSXRegion[i].KeepTexturesInRAM = 0;
-        PSXRegion[i].WhichHeap = 1;
+        PSXRegion[i].WhichHeap = BIGHEAP;
     }
 
-    for (i = 0; i < TextureBucketCount; i++)
+    for (i = 0; i < TEXTUREHASHTABSIZE; i++)
         TextureChecksumHashTable[i] = 0;
 
     AnimPackets = 0;
-    EnvRegions[0] = -1;
-    EnvRegions[1] = -1;
+    EnvRegions[0] = NoRegion;
+    EnvRegions[1] = NoRegion;
     EnviroList = 0;
     OtherEnvIndex = 0;
 }
@@ -117,10 +127,10 @@ void Spool_Init(void) {
  * Find an unused PSX region slot: the first of the 40 slots whose Filename is
  * empty.
  *
- * @return The free slot index (0-39), or -1 when every slot is in use.
+ * @return The free slot index (0-39), or NoRegion when every slot is in use.
  */
 Sint32 Spool_FreeRegion(void) {
-    Sint32 freeregion = -1;
+    Sint32 freeregion = NoRegion;
 
     for (Sint32 i = 0; i < PSXRegionCapacity; i++) {
         if (PSXRegion[i].Filename[0] == 0) {
@@ -133,29 +143,37 @@ Sint32 Spool_FreeRegion(void) {
 }
 
 /**
- * The first game's skater preview saves the first 30,000 bytes of each
- * raw model before processing it. Both helper names and the retained
- * size are inferred for March. The caller owns a full-sized model.
+ * How much of a file Spool_SavePreview keeps. The names of the two functions and
+ * the size are a best guess.
  */
 static const Sint32 PreviewBytes = 30000;
 static const Sint32 PreviewWords = PreviewBytes / sizeof(Uint32);
 
-/** Save a region's original model data before applying runtime fixups. */
+/**
+ * Keep a copy of the start of a region's file, as it is before ProcessNewPSX
+ * changes it.
+ *
+ * @param region  PSX region index. Its file must be at least as long as the copy.
+ */
 void Spool_SavePreview(Sint32 region)
 {
-    const Uint32 *source = PSXRegion[region].pPSX;
-    Uint32 *copy = (Uint32 *)Mem_New(PreviewBytes, BigHeap, 1);
+    Uint32 *source = PSXRegion[region].pPSX;
+    Uint32 *copy = (Uint32 *)Mem_New(PreviewBytes, BIGHEAP, 1);
     Memories[region] = copy;
-    for (Sint32 i = 0; i < PreviewWords; ++i)
+    for (Sint32 i = 0; i < PreviewWords; i++)
         *copy++ = *source++;
 }
 
-/** Undo the preview's fixups and release the saved copy. */
+/**
+ * Put the start of a region's file back as it was, and free the copy.
+ *
+ * @param region  PSX region index.
+ */
 void Spool_RestorePreview(Sint32 region)
 {
     Uint32 *dest = PSXRegion[region].pPSX;
-    const Uint32 *source = Memories[region];
-    for (Sint32 i = 0; i < PreviewWords; ++i)
+    Uint32 *source = Memories[region];
+    for (Sint32 i = 0; i < PreviewWords; i++)
         *dest++ = *source++;
     Mem_Delete(Memories[region]);
     Memories[region] = 0;
@@ -166,20 +184,15 @@ void Spool_RestorePreview(Sint32 region)
  *
  * @param Checksum  Model checksum to find.
  * @param Region  PSX region index.
- * @return Index of the matching model. The function has no return statement
- *         for an absent checksum, so callers must pass a model the region has.
+ * @return Index of the model. Nothing is returned for a model that is missing.
  */
 Uint32 Spool_GetModel(Uint32 Checksum, Sint32 Region) {
-    Uint32 NumModels;
-    Uint32 *pChecksums;
-    Uint32 i;
+    Uint32 NumModels = PSXFile_ModelCount(PSXRegion[Region].ppModels);
+    Uint32 *pChecksums = PSXRegion[Region].pModelChecksums;
 
-    NumModels = PSXFile_ModelCount(PSXRegion[Region].ppModels);
-    pChecksums = PSXRegion[Region].pModelChecksums;
-    for (i = 0; i < NumModels; ++i, ++pChecksums) {
-        if (*pChecksums == Checksum) {
+    for (Uint32 i = 0; i < NumModels; i++, pChecksums++) {
+        if (*pChecksums == Checksum)
             return i;
-        }
     }
 }
 
@@ -194,7 +207,7 @@ Uint32 Spool_GetModel(Uint32 Checksum, Sint32 Region) {
  */
 Item *Spool_FindEnviroItem(Uint32 Checksum) {
     Item *pItem = EnviroList;
-    Sint32 Region = -1;
+    Sint32 Region = NoRegion;
     Uint32 *pChecksums;
 
     while (pItem != 0) {
@@ -222,10 +235,10 @@ Item *Spool_FindEnviroItem(Uint32 Checksum) {
  * @return The new entry, with zero usage and not yet in VRAM.
  */
 Texture *NewTextureEntry(Uint32 checksum) {
-    Texture *pNew = (Texture *)Mem_New(sizeof(Texture), 0, 1);
+    Texture *pNew = (Texture *)Mem_New(sizeof(Texture), SMALLHEAP, 1);
     TotalTextureUsage += sizeof(Texture) + MemAllocationOverhead;
 
-    Uint32 Lower = checksum & TextureBucketMask;
+    Uint32 Lower = checksum & TEXTUREHASHTABMASK;
     pNew->pNext = TextureChecksumHashTable[Lower];
     pNew->pPrevious = 0;
     TextureChecksumHashTable[Lower] = pNew;
@@ -253,7 +266,7 @@ void RemoveTextureEntry(Texture *pEntry) {
     if (pEntry->pPrevious != 0) {
         pEntry->pPrevious->pNext = pEntry->pNext;
     }
-    Lower = pEntry->Checksum & TextureBucketMask;
+    Lower = pEntry->Checksum & TEXTUREHASHTABMASK;
     if (pEntry == TextureChecksumHashTable[Lower]) {
         TextureChecksumHashTable[Lower] = pEntry->pNext;
     }
@@ -262,7 +275,7 @@ void RemoveTextureEntry(Texture *pEntry) {
 }
 
 /**
- * Use the low bits of the checksum to find the texture bucket to search.
+ * Find a texture entry by its checksum.
  *
  * @param checksum  Texture checksum.
  * @return The matching entry, or null when none exists.
@@ -270,7 +283,7 @@ void RemoveTextureEntry(Texture *pEntry) {
 Texture *Spool_FindTextureEntry(Uint32 checksum) {
     Texture *pSearch;
 
-    for (pSearch = TextureChecksumHashTable[checksum & TextureBucketMask];
+    for (pSearch = TextureChecksumHashTable[checksum & TEXTUREHASHTABMASK];
          pSearch != 0 && pSearch->Checksum != checksum;
          pSearch = pSearch->pNext) {
     }
@@ -291,15 +304,16 @@ void GotoStartOfTextureList(void) {
  * Return the texture iterator's current entry and advance it.
  *
  * When the current bucket's chain is exhausted, the iterator moves on to the
- * next non-empty bucket. The original reads the next word before checking
- * the limit. At the end this reads Memories[0], but the iterator returns null.
+ * next bucket that holds a texture. It reads the next bucket before checking
+ * the limit, so at the end it reads the word behind the table, a mistake of the
+ * original without effect.
  *
  * @return The next texture entry, or null after the final hash bucket.
  */
 Texture *NextTexture(void) {
     Texture *pReturnedTex;
 
-    if (HashIndex >= TextureBucketCount)
+    if (HashIndex >= TEXTUREHASHTABSIZE)
         return 0;
 
     pReturnedTex = pCurrentTex;
@@ -311,13 +325,12 @@ Texture *NextTexture(void) {
     // The bucket is used up: go on to the next one that holds a texture.
     do {
         HashIndex++;
-        pReturnedTex = TextureChecksumHashTable[HashIndex];
-        pCurrentTex = pReturnedTex;
-        if (HashIndex >= TextureBucketCount) {
+        pCurrentTex = TextureChecksumHashTable[HashIndex];
+        if (HashIndex >= TEXTUREHASHTABSIZE)
             return 0;
-        }
-    } while (pReturnedTex == 0);
+    } while (pCurrentTex == 0);
 
+    pReturnedTex = pCurrentTex;
     pCurrentTex = pReturnedTex->pNext;
     return pReturnedTex;
 }
@@ -334,10 +347,10 @@ Texture *NextTexture(void) {
  */
 Uint32 *Spool_SkipPackets(Uint32 *pPSX) {
     Uint32 *pPacket = PSXFile_Packets(pPSX);
-    while (pPacket[PSXPacket_Type] != PSXPacket_End) {
+    while (pPacket[PSXPacket_Type] != PK_END) {
         pPacket++;
         Sint32 NumBytes = *pPacket++;
-        pPacket = (Uint32 *)((Uint8 *)pPacket + NumBytes);
+        pPacket = (Uint32 *)((char *)pPacket + NumBytes);
     }
     return pPacket + 1;
 }
@@ -348,7 +361,7 @@ Uint32 *Spool_SkipPackets(Uint32 *pPSX) {
  * The region's texture table follows its model checksum table (found with
  * Spool_SkipPackets); each Texture entry listed there has its Usage count
  * decremented. Entries left unused are freed later by
- * Spool_RemoveUnusedTextures. Regions marked Usable == 2 hold no texture
+ * Spool_RemoveUnusedTextures. Regions with animations only hold no texture
  * references.
  *
  * @param region  PSX region index.
@@ -357,25 +370,16 @@ void DecrementTextureUsage(Sint32 region) {
     Uint32 *pPSX = PSXRegion[region].pPSX;
 
     // Animation-only regions have no texture references to release.
-    if (PSXRegion[region].Usable != 2) {
-        Uint32 *pNumModels =
-            PSXFile_ModelCountWord(pPSX, PSXFile_ItemCount(pPSX));
-        Uint32 NumModels = *pNumModels;
-        pPSX = Spool_SkipPackets(pPSX);
-        Uint32 *ChecksumTable = pPSX + (NumModels + 1);
-        Uint32 NumChecksums = ChecksumTable[-1];
-        Sint32 i = 0;
+    if (PSXRegion[region].Usable == RegionAnimationsOnly) return;
 
-        if (NumChecksums != 0) {
-            Uint32 *cursor = ChecksumTable;
-            do {
-                Texture *pTexture = (Texture *)*cursor;
-                cursor = cursor + 1;
-                i = i + 1;
-                pTexture->Usage--;
-            } while (i < NumChecksums);
-        }
-    }
+    Uint32 *pNumModels =
+        PSXFile_ModelCountWord(pPSX, PSXFile_ItemCount(pPSX));
+    Uint32 NumModels = *pNumModels;
+    pPSX = Spool_SkipPackets(pPSX);
+    Uint32 *ChecksumTable = pPSX + (NumModels + 1);
+    Uint32 NumChecksums = ChecksumTable[-1];
+    for (Sint32 i = 0; i < NumChecksums; i++)
+        ((Texture *)ChecksumTable[i])->Usage--;
 }
 
 /**
@@ -388,36 +392,14 @@ void Spool_RemoveUnusedTextures(void) {
     Texture *pTex;
 
     GotoStartOfTextureList();
-    while (pTex = NextTexture(), pTex != 0) {
-        // In VRAM but no longer referenced by any region
+    while ((pTex = NextTexture()) != 0) {
         if (pTex->InVRAM != 0 && pTex->Usage == 0) {
-            // Release this texture's reference to its palette
             pTex->pPalette->Usage--;
-            // Return its VRAM rectangle to the packer
             Pack_Unpack(pTex->x, pTex->y);
-            // Remove the unused texture entry from the hash table
             RemoveTextureEntry(pTex);
         }
     }
 }
-
-/** Each palette starts with its checksum, followed by two colours per word. */
-enum
-{
-    Palette16Words = 1 + 16 * sizeof(Uint16) / sizeof(Uint32),
-    Palette256Words = 1 + 256 * sizeof(Uint16) / sizeof(Uint32)
-};
-
-/** Word indices in the file's texture header. Pixel data follows the dimensions. */
-enum PSXTextureHeader
-{
-    PSXTexture_Flags,
-    PSXTexture_NumColours,
-    PSXTexture_PaletteChecksum,
-    PSXTexture_TextureIndex,
-    PSXTexture_Dimensions,
-    PSXTexture_HeaderWords
-};
 
 /** Request aligned placement when packing this texture into VRAM. */
 enum { PSXTexture_Aligned = 1 };
@@ -431,22 +413,23 @@ enum { PSXTexture_Aligned = 1 };
  *  3. In every textured face (flag bit 0), replace the texture index in face
  *     word 4 with the resolved Texture entry.
  *  4. Remove textures and palettes no longer used by any region.
- *  5. Load the file's 16-colour palettes (9 words each: checksum and 8 colour
- *     words) and 256-colour palettes (129 words each: checksum and 128 colour
+ *  5. Load the file's 16-color palettes (9 words each: checksum and 8 color
+ *     words) and 256-color palettes (129 words each: checksum and 128 color
  *     words) that are not already loaded.
  *  6. Upload the textures to VRAM; the "bits" region packs with Pack_NoBottom
  *     and Pack_NoRight set. Unless the region keeps its textures in RAM,
  *     shrink the allocation to drop the palette and texture data.
  *  7. Apply the runtime model fixups with M3dInit_ParsePSX.
  *  8. Walk the tagged packet chain (tag, size, data) that starts at the file
- *     offset in word 1:
- *       6            texture wibble data -> pTexWibData
- *       7            colour pulse data   -> pColourPulseData
- *       10           environment zone    -> M3dZone_SetZone
- *       0x2A, 0x2C   animation file      -> pAnimFile, and sets IsSuper
- *       0x45         animation packet    -> PreProcessAnimPacket
- *       "HIER"       hierarchy           -> pHierarchy
- *       "RGBs"       colour table        -> pColourTable
+ *     offset in word 1. The tags are those of PSXPacketType:
+ *       PK_TEXTUREWIBBLE  texture wibble data -> pTexWibData
+ *       PK_COLOURPULSE    color pulse data    -> pColourPulseData
+ *       PK_ZONE           environment zone    -> M3dZone_SetZone
+ *       PK_3DANIM, PK_COMPRESSED3DANIM
+ *                         animation file      -> pAnimFile, and sets IsSuper
+ *       PK_ANIMATIONINFO  sprite animations   -> PreProcessAnimPacket
+ *       PK_HIERARCHY      hierarchy           -> pHierarchy
+ *       PK_VERTEXCOLOURS  color table         -> pColourTable
  *  9. If an animation packet was found, shrink the allocation to end just after
  *     the packet chain. Mark the region usable.
  *
@@ -470,98 +453,63 @@ void ProcessNewPSX(Sint32 region) {
     pCurrentTexWibPacket = 0;
     pPSX = PSXRegion[region].pPSX;
     NumItems = PSXFile_ItemCount(pPSX);
-    // Resolve each file offset in place before publishing the table.
-    Uint32 *offsets = PSXFile_ModelCountWord(pPSX, NumItems) + 1;
-    ppModels = (SModel **)offsets;
+
+    // The file holds the offset of each model; turn them into pointers in place.
+    Uint32 *pOffsets = PSXFile_ModelCountWord(pPSX, NumItems) + 1;
+    ppModels = (SModel **)pOffsets;
     NumModels = PSXFile_ModelCount(ppModels);
-    const Uint32 baseAddress = (Uint32)pPSX;
     for (Sint32 i = 0; i < NumModels; i++)
-        ppModels[i] = (SModel *)(offsets[i] + baseAddress);
+        pOffsets[i] += (Uint32)pPSX;
     PSXRegion[region].ppModels = ppModels;
 
-    {
-        Sint32 i;
-        Uint32 *pChecksumBase = Spool_SkipPackets(pPSX);
-        PSXRegion[region].pModelChecksums = pChecksumBase;
-        ChecksumTable = pChecksumBase + NumModels + 1;
-        NumChecksums = ChecksumTable[-1];
-        i = 0;
-        if (NumChecksums != 0) {
-            Uint32 *pChecksum = ChecksumTable;
-            do {
-                Texture *pTextureEntry =
-                    Spool_FindTextureEntry(*pChecksum);
-                if (pTextureEntry == 0)
-                    pTextureEntry = NewTextureEntry(*pChecksum);
-                ++i;
-                ++pTextureEntry->Usage;
-                *pChecksum++ = (Uint32)pTextureEntry;
-            } while (i < NumChecksums);
-        }
+    PSXRegion[region].pModelChecksums = Spool_SkipPackets(pPSX);
+    ChecksumTable = PSXRegion[region].pModelChecksums + NumModels + 1;
+    NumChecksums = ChecksumTable[-1];
+    for (Sint32 i = 0; i < NumChecksums; i++) {
+        Texture *pTextureEntry = Spool_FindTextureEntry(ChecksumTable[i]);
+        if (pTextureEntry == 0)
+            pTextureEntry = NewTextureEntry(ChecksumTable[i]);
+        pTextureEntry->Usage++;
+        ChecksumTable[i] = (Uint32)pTextureEntry;
     }
 
-    {
-        Sint32 m = 0;
-        Sint32 i;
-        if (NumModels != 0) {
-            SModel **pModelEntry = ppModels;
-            do {
-                SModel *pModel = *pModelEntry;
-                Uint32 NumVertices = pModel->NumVertices;
-                Uint32 NumNormals = pModel->NumNormals;
-                Uint32 NumFaces = pModel->NumFaces;
-                SVECTOR *normals = pModel->Vertices + NumVertices;
-                Uint32 *pFace = M3dFace_First(normals, NumNormals);
-                Sint32 j = 0;
+    for (Sint32 m = 0; m < NumModels; m++) {
+        SModel *pModel = ppModels[m];
+        Uint32 NumVertices = pModel->NumVertices;
+        Uint32 NumNormals = pModel->NumNormals;
+        Uint32 NumFaces = pModel->NumFaces;
+        Uint32 *pFace = M3dFace_First(pModel->Vertices + NumVertices, NumNormals);
 
-                while (j < NumFaces) {
-                    i = *pFace;
-                    if (i & M3dFace_Textured) {
-                        SRelTex &tex = M3dFace_TexturedPacket(pFace).texture.Rel;
-                        tex.Checksum = ChecksumTable[tex.Checksum];
-                    }
-                    pFace += M3dFace_Words(i);
-                    ++j;
-                }
-
-                ++m;
-                ++pModelEntry;
-            } while (m < NumModels);
-        }
-    }
-
-    {
-        Sint32 i;
-        Uint32 ChecksumBytes;
-        i = 0;
-        Spool_RemoveUnusedTextures();
-        Pal_RemoveUnusedPalettes();
-
-        GeometryAndTableSize =
-            (Uint32)((char *)Spool_SkipPackets(pPSX) - (char *)pPSX) +
-            NumModels * 4 +
-            (ChecksumBytes = NumChecksums * 4 + 4);
-        pPaletteInfo = (Uint32 *)((char *)pPSX + GeometryAndTableSize);
-        Num16CPalettes = *pPaletteInfo++;
-        while (i < Num16CPalettes) {
-            if (Pal_FindPaletteEntry(*pPaletteInfo) == 0) {
-                Pal_LoadPalette(
-                    *pPaletteInfo, pPaletteInfo + 1, 1, 1);
+        for (Sint32 j = 0; j < NumFaces; j++) {
+            if (*pFace & FACEFLAGS_TEXTURED) {
+                M3dFace_TexturedPacket(pFace).texture.Rel.Checksum =
+                    ChecksumTable[M3dFace_TexturedPacket(pFace).texture.Rel.Checksum];
             }
-            ++i;
-            pPaletteInfo += Palette16Words;
+            pFace += FACELEN(*pFace);
         }
     }
 
-    {
-        Sint32 i;
-        Num256CPalettes = *pPaletteInfo++;
-        for (i = 0; i < Num256CPalettes; i++, pPaletteInfo += Palette256Words) {
-            if (Pal_FindPaletteEntry(*pPaletteInfo) == 0) {
-                Pal_LoadPalette(
-                    *pPaletteInfo, pPaletteInfo + 1, 2, 1);
-            }
-        }
+    Spool_RemoveUnusedTextures();
+    Pal_RemoveUnusedPalettes();
+
+    // The checksums of the models follow the packets, then the number of textures
+    // and their checksums.
+    GeometryAndTableSize = (char *)Spool_SkipPackets(pPSX) - (char *)pPSX +
+        NumModels * sizeof(Uint32) + sizeof(Uint32) + NumChecksums * sizeof(Uint32);
+    pPaletteInfo = (Uint32 *)((char *)pPSX + GeometryAndTableSize);
+
+    Num16CPalettes = *pPaletteInfo++;
+    for (Sint32 i = 0; i < Num16CPalettes; i++) {
+        if (Pal_FindPaletteEntry(*pPaletteInfo) == 0)
+            Pal_LoadPalette(*pPaletteInfo, pPaletteInfo + 1, PALETTE_16_ENTRY, 1);
+        pPaletteInfo += Palette16Words;
+    }
+
+    Num256CPalettes = *pPaletteInfo++;
+    for (Sint32 i = 0; i < Num256CPalettes; i++) {
+        if (Pal_FindPaletteEntry(*pPaletteInfo) == 0)
+            Pal_LoadPalette(*pPaletteInfo, pPaletteInfo + 1, PALETTE_256_ENTRY, 1);
+        pPaletteInfo += Palette256Words;
     }
 
     Pack_NoBottom = 0;
@@ -593,54 +541,49 @@ void ProcessNewPSX(Sint32 region) {
     PSXRegion[region].pColourPulseData = 0;
 
     pPacket = PSXFile_Packets(pPSX);
-    PacketType = pPacket[PSXPacket_Type];
-    while (PacketType != PSXPacket_End) {
-        ++pPacket;
+    while ((PacketType = *pPacket) != PK_END) {
+        pPacket++;
         Sint32 NumBytes = *pPacket++;
 
         switch (PacketType) {
-        case PSXPacket_Zone:
-            {
-                Sint32 EnvIndex = Spool_GetEnvIndex(region);
-                M3dZone_SetZone(EnvIndex, pPacket);
-            }
+            Sint32 EnvIndex;
+        case PK_ZONE:
+            EnvIndex = Spool_GetEnvIndex(region);
+            M3dZone_SetZone(EnvIndex, pPacket);
             break;
-        case PSXPacket_Animation:
+        case PK_ANIMATIONINFO:
             PreProcessAnimPacket(pPSX, pPacket);
             AnimPacketFound = 1;
             break;
-        case PSXPacket_UncompressedAnimation:
-        case PSXPacket_CompressedAnimation:
+        case PK_3DANIM:
+        case PK_COMPRESSED3DANIM:
             PSXRegion[region].pAnimFile = pPacket;
             PSXRegion[region].IsSuper = 1;
             break;
-        case PSXPacket_ColourTable:
+        case PK_VERTEXCOLOURS:
             PSXRegion[region].pColourTable = pPacket;
             break;
-        case PSXPacket_TextureWibble:
+        case PK_TEXTUREWIBBLE:
             PSXRegion[region].pTexWibData = pPacket;
             M3dInit_FlagZeroWibbles((STexWibItemInfo *)pPacket);
             pCurrentTexWibPacket = pPacket - PSXPacket_HeaderWords;
             break;
-        case PSXPacket_ColourPulse:
+        case PK_COLOURPULSE:
             PSXRegion[region].pColourPulseData = pPacket;
             break;
-        case PSXPacket_Hierarchy:
+        case PK_HIERARCHY:
             PSXRegion[region].pHierarchy = (Uint16 *)pPacket;
             break;
         }
         pPacket = (Uint32 *)((char *)pPacket + NumBytes);
-        PacketType = pPacket[PSXPacket_Type];
     }
 
     if (AnimPacketFound) {
-        ++pPacket;
-        const Uint32 size =
-            (Uint8 *)pPacket - (Uint8 *)pPSX;
-        Mem_Shrink(pPSX, size);
-        PSXRegion[region].Size = size;
+        pPacket++;
+        Mem_Shrink(pPSX, (char *)pPacket - (char *)pPSX);
+        PSXRegion[region].Size = (char *)pPacket - (char *)pPSX;
     }
-    PSXRegion[region].Usable = 1;
+    PSXRegion[region].Usable = RegionUsable;
 }
 
 /**
@@ -654,13 +597,12 @@ void ProcessNewPSX(Sint32 region) {
  * @param region  PSX region index.
  */
 void AttachNewEnviro(Sint32 region) {
-    Item *pStart;
-    Item *pScan;
-
     if (EnviroList == 0) {
         EnviroList = PSXFile_Items(PSXRegion[region].pPSX);
     } else {
-        pStart = PSXFile_Items(PSXRegion[region].pPSX);
+        Item *pScan;
+        Item *pStart = PSXFile_Items(PSXRegion[region].pPSX);
+
         pScan = pStart;
         while (pScan->NextItem != 0)
             pScan = pScan->NextItem;
@@ -674,15 +616,15 @@ void AttachNewEnviro(Sint32 region) {
  * Upload a loaded PSX region's textures to VRAM.
  *
  * The texture list follows the file's palette data; each word is the file
- * offset of a texture record: flag, colour count, palette checksum and
+ * offset of a texture record: flag, color count, palette checksum and
  * texture index words, then 16-bit width and height, then the pixels. For
  * each texture whose Texture entry is not yet in VRAM:
- *   1. Allocate a VRAM rectangle with Pack_Pack at 8 bpp (256 colours, width
- *      rounded up to even) or 4 bpp (16 colours, width rounded up to a
+ *   1. Allocate a VRAM rectangle with Pack_Pack at 8 bpp (256 colors, width
+ *      rounded up to even) or 4 bpp (16 colors, width rounded up to a
  *      multiple of 4). The reflection map and smoke-jet texture always use
  *      aligned placement. Other textures request it through flag bit 0.
  *   2. Swap pixel index 0 with the palette's RemapIndex (per nibble for
- *      16-colour textures), then upload the pixels with LoadImage.
+ *      16-color textures), then upload the pixels with LoadImage.
  *   3. Fill in the entry's palette, CLUT, texture page, UV corners, and
  *      texture-window command, and mark it in VRAM.
  *
@@ -690,7 +632,7 @@ void AttachNewEnviro(Sint32 region) {
  * Create_SaveTextures runs first.
  *
  * @param Region  PSX region index.
- * @param defrag Whether to defragment texture memory before loading.
+ * @param defrag  Whether to defragment texture memory before loading.
  */
 void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
     Uint32 *pPSX;
@@ -700,7 +642,6 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
     Texture **TextureLookup;
     Uint32 *pTextureInfo;
     Uint32 NumTextures;
-    Sint32 i;
 
     if (defrag)
         Pack_DefragmentFully();
@@ -710,7 +651,6 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
     pPSX = PSXRegion[Region].pPSX;
     pStuff = Spool_SkipPackets(pPSX);
     NumModels = PSXFile_ModelCount(PSXRegion[Region].ppModels);
-    i = 0;
     pStuff += NumModels;
     Temp = *pStuff++;
     TextureLookup = (Texture **)pStuff;
@@ -722,19 +662,17 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
     pTextureInfo = pStuff;
     NumTextures = *pTextureInfo++;
 
-    while (i < NumTextures) {
-        Uint32 *pTexture =
-            (Uint32 *)((char *)pPSX + *pTextureInfo);
+    for (Sint32 i = 0; i < NumTextures; i++) {
+        Uint32 *pTexture = (Uint32 *)((char *)pPSX + *pTextureInfo);
         Uint32 Flags = pTexture[PSXTexture_Flags];
-        Uint32 NumColours = pTexture[PSXTexture_NumColours];
+        Uint32 NumColours = pTexture[PSXTexture_NumColors];
         Uint32 PaletteChecksum = pTexture[PSXTexture_PaletteChecksum];
         Uint32 TextureIndex = pTexture[PSXTexture_TextureIndex];
         Texture *pTextureEntry = TextureLookup[TextureIndex];
-        ++pTextureInfo;
+        pTextureInfo++;
 
         if (pTextureEntry != 0) {
-            S_Pal *pPal =
-                Pal_FindPaletteEntry(PaletteChecksum);
+            S_Pal *pPal = Pal_FindPaletteEntry(PaletteChecksum);
 
             if (pTextureEntry->InVRAM == 0) {
                 if (pTextureEntry->Checksum == ReflectionMapTextureChecksum)
@@ -748,42 +686,41 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
                 Sint32 x;
                 Sint32 y;
 
-                if (NumColours == 256) {
+                if (NumColours == Palette256ColorCount) {
                     Sint32 AlignedWidth = (Width + 1) & ~1;
                     RECT rec;
                     Pack_Pack(
-                        0, AlignedWidth, Height, &x, &y, 8,
-                        (Flags & PSXTexture_Aligned) ? 2 : 0,
+                        PackInPage, AlignedWidth, Height, &x, &y, 8,
+                        (Flags & PSXTexture_Aligned) ? PackAligned : PackAnywhere,
                         pTextureEntry->Checksum);
                     pTextureEntry->x = x;
                     pTextureEntry->y = y;
                     rec.x = x;
                     rec.y = y;
-                    rec.w = (Sint16)(AlignedWidth / 2);
+                    rec.w = AlignedWidth / 2;
                     rec.h = Height;
 
                     Uint8 remap = pPal->RemapIndex;
                     if (remap != 0) {
                         Sint32 Size = Width * Height;
                         Uint8 *pRemap = (Uint8 *)pTextureData;
-                        Sint32 i;
-                        for (i = 0; i < Size; i++, pRemap++) {
-                            Uint8 pixel = *pRemap;
-                            if (pixel == 0)
+                        for (Sint32 i = 0; i < Size; i++, pRemap++) {
+                            Uint8 x = *pRemap;
+                            if (x == 0)
                                 *pRemap = remap;
-                            else if (pixel == remap)
+                            else if (x == remap)
                                 *pRemap = 0;
                         }
                     }
                     LoadImage(&rec, (unsigned long *)pTextureData);
                 }
 
-                if (NumColours == 16) {
+                if (NumColours == Palette16ColorCount) {
                     Sint32 AlignedWidth = (Width + 3) & ~3;
                     RECT rec;
                     Pack_Pack(
-                        0, AlignedWidth, Height, &x, &y, 4,
-                        (Flags & PSXTexture_Aligned) ? 2 : 0,
+                        PackInPage, AlignedWidth, Height, &x, &y, 4,
+                        (Flags & PSXTexture_Aligned) ? PackAligned : PackAnywhere,
                         pTextureEntry->Checksum);
                     pTextureEntry->x = x;
                     pTextureEntry->y = y;
@@ -791,11 +728,10 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
                     Uint8 remap = pPal->RemapIndex;
                     if (remap != 0) {
                         Sint32 Size = Width * Height / 2;
-                        Uint8 hi = (Uint8)(remap << 4);
+                        Uint8 hi = remap << 4;
                         Uint8 lo = remap;
                         Uint8 *pRemap = (Uint8 *)pTextureData;
-                        Sint32 i;
-                        for (i = 0; i < Size; i++, pRemap++) {
+                        for (Sint32 i = 0; i < Size; i++, pRemap++) {
                             Uint8 x = *pRemap;
                             Uint8 y = x;
                             if ((x & 0xF0) == 0)
@@ -813,7 +749,7 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
 
                     rec.x = x;
                     rec.y = y;
-                    rec.w = (Sint16)(AlignedWidth / 4);
+                    rec.w = AlignedWidth / 4;
                     rec.h = Height;
                     LoadImage(&rec, (unsigned long *)pTextureData);
                 }
@@ -821,31 +757,23 @@ void Spool_LoadTexturesToVRAM(Sint32 Region, Sint32 defrag) {
                 ++pPal->Usage;
                 pTextureEntry->pPalette = pPal;
                 pTextureEntry->clut = pPal->Clut;
-                pTextureEntry->tpage = GetTPage(NumColours == 256, 0, x, y);
-                pTextureEntry->u0 = (Uint8)((x & 0x3F) *
-                    (NumColours == 256 ? 2 : 4));
+                pTextureEntry->tpage = GetTPage(NumColours == Palette256ColorCount, TransAverage, x, y);
+                pTextureEntry->u0 = (x & (PageWidth - 1)) * (NumColours == Palette256ColorCount ? 2 : 4);
                 pTextureEntry->v0 = y;
-                pTextureEntry->u1 =
-                    (Uint8)(pTextureEntry->u0 + Width - 1);
+                pTextureEntry->u1 = pTextureEntry->u0 + Width - 1;
                 pTextureEntry->v1 = pTextureEntry->v0;
                 pTextureEntry->u2 = pTextureEntry->u0;
-                pTextureEntry->v2 =
-                    (Uint8)(pTextureEntry->v0 + Height - 1);
+                pTextureEntry->v2 = pTextureEntry->v0 + Height - 1;
                 pTextureEntry->u3 = pTextureEntry->u1;
                 pTextureEntry->v3 = pTextureEntry->v2;
-                Sint32 VWin = (pTextureEntry->v0 & 0xF8) << 12;
-                Uint32 TexWindow =
-                    ((pTextureEntry->u0 & 0xF8) << 7) | 0xE2000000;
-                pTextureEntry->TexWin =
-                    VWin |
-                    TexWindow |
+                pTextureEntry->TexWin = TEXTURE_WINDOW_COMMAND |
+                    ((pTextureEntry->v0 & 0xF8) << 12) |
+                    ((pTextureEntry->u0 & 0xF8) << 7) |
                     ((-Height & 0xF8) << 2) |
                     ((-Width & 0xF8) >> 3);
                 pTextureEntry->InVRAM = 1;
             }
         }
-
-        ++i;
     }
 }
 
@@ -868,7 +796,7 @@ void DetachOldEnviro(Uint8 index) {
     pThisStart = PSXFile_Items(PSXRegion[EnvRegions[index]].pPSX);
     pOtherStart = 0;
 
-    if (EnvRegions[index ^ 1] != -1) {
+    if (EnvRegions[index ^ 1] != NoRegion) {
         pOtherStart = PSXFile_Items(PSXRegion[EnvRegions[index ^ 1]].pPSX);
     }
 
@@ -885,37 +813,32 @@ void DetachOldEnviro(Uint8 index) {
     }
 }
 
-static const Uint32 CompareEntireName = ~0;
-
 /**
  * Find a PSX region slot by name, comparing the whole name with
  * Utils_CompareStrings against each of the 40 slots' Filename.
  *
  * @param pName  Region name to find.
- * @return The matching region index, or -1 when no name matches.
+ * @return The matching region index, or NoRegion when no name matches.
  */
 Sint32 Spool_FindRegion(char *pName) {
     for (Sint32 i = 0; i < PSXRegionCapacity; i++) {
-        if (Utils_CompareStrings(pName, PSXRegion[i].Filename, CompareEntireName))
+        if (Utils_CompareStrings(pName, PSXRegion[i].Filename, CompareWholeString))
             return i;
     }
-    return -1;
+    return NoRegion;
 }
 
 /**
  * Unload a named PSX region if it is usable, freeing its memory and any
- * textures and palettes left unused.
+ * textures and palettes left unused. A name that is not loaded makes it read in
+ * front of the table of regions, a mistake of the original.
  *
  * @param pName  Name of the region to unload.
  */
 void Spool_ClearPSX(char *pName) {
-    Sint32 slotIndex;
-
-    slotIndex = Spool_FindRegion(pName);
-    if (PSXRegion[slotIndex].Usable != 0) {
-        slotIndex = Spool_FindRegion(pName);
-        ClearRegion(slotIndex, 1, 0);
-    }
+    Sint32 Region = Spool_FindRegion(pName);
+    if (PSXRegion[Region].Usable != RegionEmpty)
+        ClearRegion(Spool_FindRegion(pName), 1, 0);
 }
 
 /**
@@ -938,23 +861,21 @@ void Spool_ClearAllPSXs(void) {
 /**
  * Release a PSX region slot.
  *
- * Does nothing for Region -1 or an empty slot. A reduced region
- * (Usable == 2) only frees its file data and clears its name. Otherwise the
- * region's texture references are released and, unless KeepInMemory is set,
+ * Does nothing for NoRegion or an empty slot. A reduced region
+ * (RegionAnimationsOnly) only frees its file data and clears its name. Otherwise
+ * the region's texture references are released and, unless KeepInMemory is set,
  * its fields are reset, an environment region frees its zone and leaves
  * EnviroList, and its file data is freed.
  *
- * @param Region  PSX region index, or -1.
+ * @param Region  PSX region index, or NoRegion.
  * @param cleanuptextures Whether to free now-unused texture and palette data.
  * @param KeepInMemory Whether to keep the region's fields and file data.
  */
 void ClearRegion(Sint32 Region, Sint32 cleanuptextures, Sint32 KeepInMemory) {
-    Sint32 EnvIndex;
-
-    if (Region == -1) return;
+    if (Region == NoRegion) return;
     if (PSXRegion[Region].Filename[0] == 0) return;
 
-    if (PSXRegion[Region].Usable == 2) {
+    if (PSXRegion[Region].Usable == RegionAnimationsOnly) {
         Mem_Delete(PSXRegion[Region].pPSX);
         PSXRegion[Region].pPSX = 0;
         PSXRegion[Region].Filename[0] = 0;
@@ -963,23 +884,25 @@ void ClearRegion(Sint32 Region, Sint32 cleanuptextures, Sint32 KeepInMemory) {
 
     DecrementTextureUsage(Region);
     if (KeepInMemory == 0) {
+        Sint32 EnvIndex;
+
         PSXRegion[Region].pAnimFile = 0;
         PSXRegion[Region].pColourPulseData = 0;
         PSXRegion[Region].pTexWibData = 0;
         PSXRegion[Region].Protected = 0;
-        PSXRegion[Region].Usable = 0;
+        PSXRegion[Region].Usable = RegionEmpty;
         PSXRegion[Region].pHooks = 0;
         PSXRegion[Region].ppModels = 0;
         PSXRegion[Region].Filename[0] = 0;
         PSXRegion[Region].TexturesInRAM = 0;
         PSXRegion[Region].KeepTexturesInRAM = 0;
-        PSXRegion[Region].WhichHeap = 1;
+        PSXRegion[Region].WhichHeap = BIGHEAP;
 
         EnvIndex = Spool_GetEnvIndex(Region);
-        if (EnvIndex != -1) {
+        if (EnvIndex != NoEnvIndex) {
             M3dZone_FreePSX(EnvIndex);
             DetachOldEnviro(EnvIndex);
-            EnvRegions[EnvIndex] = -1;
+            EnvRegions[EnvIndex] = NoRegion;
         }
 
         Mem_Delete(PSXRegion[Region].pPSX);
@@ -992,14 +915,14 @@ void ClearRegion(Sint32 Region, Sint32 cleanuptextures, Sint32 KeepInMemory) {
 }
 
 /**
- * Clear both environment regions, reset EnvRegions to -1, remove unused
+ * Clear both environment regions, reset EnvRegions to NoRegion, remove unused
  * textures, and reset OtherEnvIndex.
  */
 void Spool_ClearEnvironmentRegions(void) {
     ClearRegion(EnvRegions[0], 0, 0);
     ClearRegion(EnvRegions[1], 0, 0);
-    EnvRegions[0] = -1;
-    EnvRegions[1] = -1;
+    EnvRegions[0] = NoRegion;
+    EnvRegions[1] = NoRegion;
     Spool_RemoveUnusedTextures();
     OtherEnvIndex = 0;
 }
@@ -1017,14 +940,15 @@ enum {
  * Register an animation packet in AnimPackets and resolve its texture indices.
  *
  * The texture table follows the last packet. Resolve each frame's texture
- * index in place, set its texture page flag and extend its UV coordinates.
+ * index in place, let the texture add to what is behind it and extend its UV
+ * coordinates.
  *
  * @param pPSX  Loaded PSX file containing the packet.
  * @param pPacket  Animation packet data, following its tag and size words.
  */
-void PreProcessAnimPacket(Uint32 * pPSX, Uint32 * pPacket) {
+void PreProcessAnimPacket(Uint32 *pPSX, Uint32 *pPacket) {
     Texture **pTextures = (Texture **)(Spool_SkipPackets(pPSX) + 1);
-    SAnimPacket *pNewAnimPacket = (SAnimPacket *)Mem_New(sizeof(SAnimPacket), 0, 1);
+    SAnimPacket *pNewAnimPacket = (SAnimPacket *)Mem_New(sizeof(SAnimPacket), SMALLHEAP, 1);
     pNewAnimPacket->pPacket = pPacket;
     pNewAnimPacket->pNext = AnimPackets;
     AnimPackets = pNewAnimPacket;
@@ -1038,7 +962,7 @@ void PreProcessAnimPacket(Uint32 * pPSX, Uint32 * pPacket) {
             // The file stores the texture index in the pointer field.
             Uint32 index = (Uint32)frame->pTexture;
             frame->pTexture = pTextures[index];
-            frame->pTexture->tpage |= 0x20;
+            frame->pTexture->tpage |= getTPage(Texture4Bit, TransAdd, 0, 0);
             frame->pTexture->u1++;
             frame->pTexture->v2++;
             frame->pTexture->u3++;
@@ -1110,7 +1034,7 @@ SAnimFrame *Spool_FindAnim(char *pName) {
 /**
  * Write a name followed by an extension into the name of SpoolQ[FreePos].
  *
- * Used by Spool_PSX to build filenames like "BOSTON.PSX" in the spool queue.
+ * Used by Spool_PSX to build filenames like "boston.psx" in the spool queue.
  *
  * @param Name Base filename to copy into the active queue entry.
  * @param Ext Extension to append to the base filename.
@@ -1133,12 +1057,14 @@ void LoadNameExt(char *Name, char *Ext) {
  * Returns the existing region when one with this name is already loaded, or
  * when a queued request's filename matches the name up to its '.'. Otherwise
  * a free region is claimed and "<Name>.psx" is queued at SpoolQ[FreePos], a
- * circular queue of 20 requests that Spool_Continue loads in order.
+ * circular queue of 20 requests that Spool_Continue loads in order. The end of a
+ * name of PSXRegionNameSize letters or more would go behind the region's
+ * Filename, a mistake of the original.
  *
  * @param Name Base filename without the PSX extension.
- * @param IsEnviro Request type: 0 for a regular region, 1 for an environment
- *        region (named when its load starts), or 2 to load the file without
- *        processing it.
+ * @param IsEnviro Request type: FILE_PSX for a regular region,
+ *        FILE_ENVPSX for a part of the level, or FILE_PSX_NOPROCESS to load the
+ *        file without processing it.
  * @param KeepTextures Whether the region keeps its texture data in RAM after
  *        the textures are uploaded.
  * @param WhichHeap Heap selector stored on the allocated region.
@@ -1149,12 +1075,12 @@ Sint32 Spool_PSX(char *Name, Sint32 IsEnviro, Sint32 KeepTextures, Sint32 WhichH
 
     for (Sint32 i = 0; i < PSXRegionCapacity; i++) {
         if ((PSXRegion[i].Filename[0] != '\0') &&
-            (Utils_CompareStrings(Name, PSXRegion[i].Filename, CompareEntireName) != 0)) {
+            (Utils_CompareStrings(Name, PSXRegion[i].Filename, CompareWholeString) != 0)) {
             return i;
         }
     }
 
-    for (Sint32 i = 0; i < SpoolQueueCapacity; i++) {
+    for (Sint32 i = 0; i < QUEUESIZE; i++) {
         if (SpoolQ[i].Occupied != 0) {
             char *pQName = SpoolQ[i].Name;
             char *pPSXName = Name;
@@ -1178,7 +1104,7 @@ Sint32 Spool_PSX(char *Name, Sint32 IsEnviro, Sint32 KeepTextures, Sint32 WhichH
 
     freeregion = Spool_FreeRegion();
 
-    if ((IsEnviro == 0) || (IsEnviro == 2)) {
+    if ((IsEnviro == FILE_PSX) || (IsEnviro == FILE_PSX_NOPROCESS)) {
         char *pNew = Name;
         char *pDest = PSXRegion[freeregion].Filename;
         Sint32 c;
@@ -1191,15 +1117,14 @@ Sint32 Spool_PSX(char *Name, Sint32 IsEnviro, Sint32 KeepTextures, Sint32 WhichH
     PSXRegion[freeregion].WhichHeap = WhichHeap;
     LoadNameExt(Name, ".psx");
 
-    if (IsEnviro != 2) {
-        SpoolQ[FreePos].FileType = IsEnviro != 0;
-    } else {
-        SpoolQ[FreePos].FileType = 2;
-    }
+    if (IsEnviro != FILE_PSX_NOPROCESS)
+        SpoolQ[FreePos].FileType = IsEnviro != FILE_PSX ? FILE_ENVPSX : FILE_PSX;
+    else
+        SpoolQ[FreePos].FileType = FILE_PSX_NOPROCESS;
     SpoolQ[FreePos].Region = freeregion;
     SpoolQ[FreePos].Occupied = 1;
     SpoolQ[FreePos].KeepTextures = KeepTextures;
-    FreePos = (FreePos + 1) % SpoolQueueCapacity;
+    FreePos = (FreePos + 1) % QUEUESIZE;
 
     return freeregion;
 }
@@ -1208,13 +1133,16 @@ Sint32 Spool_PSX(char *Name, Sint32 IsEnviro, Sint32 KeepTextures, Sint32 WhichH
  * Look up which environment slot (EnvRegions) holds a region.
  *
  * @param region  PSX region index.
- * @return Zero for environment slot 0, one for slot 1, or -1 otherwise.
+ * @return Zero for environment slot 0, one for slot 1, or NoEnvIndex otherwise.
  */
 Sint32 Spool_GetEnvIndex(Sint32 region) {
     if (region == EnvRegions[0]) return 0;
     if (region == EnvRegions[1]) return 1;
-    return -1;
+    return NoEnvIndex;
 }
+
+/** What the next call of Spool_Continue does with a file: open it, wait until it is read, or process it. */
+enum { SPOOL_STARTLOAD, SPOOL_LOADING, SPOOL_PROCESSING };
 
 /**
  * Advance the queued PSX load through open, asynchronous transfer, and
@@ -1222,93 +1150,93 @@ Sint32 Spool_GetEnvIndex(Sint32 region) {
  * slots; model and animation requests use their assigned region directly.
  */
 void Spool_Continue(void) {
-    /** Asynchronous phase retained between calls to this state machine. */
-    static Sint32 SpoolMode = 0;
+    /** What is done next with the file at the front of the queue. */
+    static Sint32 SpoolMode = SPOOL_STARTLOAD;
     SQueue *Q = &SpoolQ[SpoolPos];
 
-    if (Q->Occupied == 0)
-        return;
+    if (Q->Occupied != 0) {
+        switch (SpoolMode) {
+        case SPOOL_STARTLOAD:
+            Sint32 FileSize;
+            FileSize = FileIO_Open(Q->Name);
+            switch (Q->FileType) {
+            case FILE_ENVPSX:
+                if (EnvRegions[0] != NoRegion && EnvRegions[1] != NoRegion) {
+                    Q->Region = EnvRegions[OtherEnvIndex];
+                    ClearRegion(Q->Region, 0, 0);
+                    EnvRegions[OtherEnvIndex] = Q->Region;
+                } else if (EnvRegions[0] == NoRegion) {
+                    EnvRegions[0] = Q->Region;
+                } else {
+                    EnvRegions[1] = Q->Region;
+                }
 
-    switch (SpoolMode) {
-    case 0: {
-        Sint32 FileSize = FileIO_Open(Q->Name);
-        switch (Q->FileType) {
-        case 1: {
-            if (EnvRegions[0] != -1 && EnvRegions[1] != -1) {
-                Q->Region = EnvRegions[OtherEnvIndex];
-                ClearRegion(Q->Region, 0, 0);
-                EnvRegions[OtherEnvIndex] = Q->Region;
-            } else if (EnvRegions[0] == -1) {
-                EnvRegions[0] = Q->Region;
-            } else {
-                EnvRegions[1] = Q->Region;
-            }
+                char *pNew;
+                char *pDest;
+                Sint32 c;
+                pNew = Q->Name;
+                pDest = PSXRegion[Q->Region].Filename;
+                for (c = 0; *pNew != '.' && c < PSXRegionNameSize; ++c)
+                    *pDest++ = *pNew++;
+                *pDest = '\0';
 
-            char *pNew = Q->Name;
-            char *pDest = PSXRegion[Q->Region].Filename;
-            Sint32 c;
-            for (c = 0; *pNew != '.' && c < PSXRegionNameSize; ++c)
-                *pDest++ = *pNew++;
-            *pDest = '\0';
-
-            PSXRegion[Q->Region].pPSX =
-                (Uint32 *)Mem_New(
-                    FileSize, PSXRegion[Q->Region].WhichHeap, 1);
-            PSXRegion[Q->Region].Size = FileSize;
-            FileIO_Load(PSXRegion[Q->Region].pPSX);
-            break;
-        }
-
-        case 0:
-        case 2:
-            if (Create_ProcessingBuildPSX() ||
-                Create_ProcessingSourcePSX()) {
-                Uint32 *Temp = (Uint32 *)Mem_New(30 * 1024, 0, 1);
                 PSXRegion[Q->Region].pPSX =
                     (Uint32 *)Mem_New(
                         FileSize, PSXRegion[Q->Region].WhichHeap, 1);
                 PSXRegion[Q->Region].Size = FileSize;
-                Mem_Delete(Temp);
-            } else {
-                PSXRegion[Q->Region].pPSX =
-                    (Uint32 *)Mem_New(
-                        FileSize, PSXRegion[Q->Region].WhichHeap, 1);
-                PSXRegion[Q->Region].Size = FileSize;
+                FileIO_Load(PSXRegion[Q->Region].pPSX);
+                break;
+
+            case FILE_PSX:
+            case FILE_PSX_NOPROCESS:
+                if (Create_ProcessingBuildPSX() ||
+                    Create_ProcessingSourcePSX()) {
+                    // Keep 30 KB of the small heap free from the file.
+                    Uint32 *Temp = (Uint32 *)Mem_New(30 * 1024, SMALLHEAP, 1);
+                    PSXRegion[Q->Region].pPSX =
+                        (Uint32 *)Mem_New(
+                            FileSize, PSXRegion[Q->Region].WhichHeap, 1);
+                    PSXRegion[Q->Region].Size = FileSize;
+                    Mem_Delete(Temp);
+                } else {
+                    PSXRegion[Q->Region].pPSX =
+                        (Uint32 *)Mem_New(
+                            FileSize, PSXRegion[Q->Region].WhichHeap, 1);
+                    PSXRegion[Q->Region].Size = FileSize;
+                }
+                FileIO_Load(PSXRegion[Q->Region].pPSX);
+                break;
             }
-            FileIO_Load(PSXRegion[Q->Region].pPSX);
+
+            SpoolMode = SPOOL_LOADING;
+            PSXRegion[Q->Region].KeepTexturesInRAM = Q->KeepTextures;
+            break;
+
+        case SPOOL_LOADING:
+            if (Loading == 0)
+                SpoolMode = SPOOL_PROCESSING;
+            break;
+
+        case SPOOL_PROCESSING:
+            switch (Q->FileType) {
+            case FILE_ENVPSX:
+                ProcessNewPSX(Q->Region);
+                AttachNewEnviro(Q->Region);
+                EnvModelChecksums[Spool_GetEnvIndex(Q->Region)] =
+                    Spool_SkipPackets(PSXRegion[Q->Region].pPSX);
+                break;
+            case FILE_PSX:
+                ProcessNewPSX(Q->Region);
+                break;
+            case FILE_PSX_NOPROCESS:
+                break;
+            }
+
+            Q->Occupied = 0;
+            SpoolMode = SPOOL_STARTLOAD;
+            SpoolPos = (SpoolPos + 1) % QUEUESIZE;
             break;
         }
-
-        SpoolMode = 1;
-        PSXRegion[Q->Region].KeepTexturesInRAM = Q->KeepTextures;
-        break;
-    }
-
-    case 1:
-        if (Loading == 0)
-            SpoolMode = 2;
-        break;
-
-    case 2:
-        switch (Q->FileType) {
-        case 1: {
-            ProcessNewPSX(Q->Region);
-            AttachNewEnviro(Q->Region);
-            EnvModelChecksums[Spool_GetEnvIndex(Q->Region)] =
-                Spool_SkipPackets(PSXRegion[Q->Region].pPSX);
-            break;
-        }
-        case 0:
-            ProcessNewPSX(Q->Region);
-            break;
-        case 2:
-            break;
-        }
-
-        Q->Occupied = 0;
-        SpoolMode = 0;
-        SpoolPos = (SpoolPos + 1) % SpoolQueueCapacity;
-        break;
     }
 }
 
@@ -1323,7 +1251,11 @@ void Spool_Sync(void) {
     }
 }
 
-/** Check the same two conditions as Spool_Sync without advancing either queue. */
+/**
+ * Check the same two conditions as Spool_Sync without advancing either queue.
+ * Only the credits' skaters use it, and the demo has neither. It is a best
+ * guess, with its name.
+ */
 bool Spool_Busy(void)
 {
     return Loading != 0 || SpoolQ[SpoolPos].Occupied != 0;
@@ -1339,37 +1271,26 @@ bool Spool_Busy(void)
  * @param Region  PSX region index.
  */
 void Spool_StripAnim(Sint32 Region) {
-    char *pPSX;
-    char *pAnim;
-    Uint32 *pStuff;
-    Sint32 NumModels;
-    Uint32 *pDest;
-    Sint32 NumTextures;
-    Sint32 NewModelLen;
-
-    Uint32 *file = PSXRegion[Region].pPSX;
-    pPSX = (char *)file;
-    pAnim = pPSX + file[PSXFile_PacketOffset];
-    pStuff = Spool_SkipPackets(file);
-
-    NumModels = PSXRegion[Region].NumParts;
-    pDest = (Uint32 *)pAnim;
+    char *pPSX = (char *)PSXRegion[Region].pPSX;
+    char *pAnim = (char *)PSXFile_Packets((Uint32 *)pPSX);
+    Uint32 *pStuff = Spool_SkipPackets((Uint32 *)pPSX);
+    Sint32 NumModels = PSXRegion[Region].NumParts;
 
     // The model checksums follow the new end of the packet chain.
-    *pDest++ = PSXPacket_End;
+    Uint32 *pDest = (Uint32 *)pAnim;
+    *pDest++ = PK_END;
     PSXRegion[Region].pModelChecksums = pDest;
-    for (Sint32 i = 0; i < NumModels; ++i)
+    for (Sint32 i = 0; i < NumModels; i++)
         *pDest++ = *pStuff++;
 
     // The texture table starts with its entry count.
-    NumTextures = *pStuff++;
+    Sint32 NumTextures = *pStuff++;
     *pDest++ = NumTextures;
-    for (Sint32 i = 0; i < NumTextures; ++i)
+    for (Sint32 i = 0; i < NumTextures; i++)
         *pDest++ = *pStuff++;
 
-    NewModelLen = (char *)pDest - pPSX;
+    Sint32 NewModelLen = (char *)pDest - pPSX;
     Mem_Shrink(pPSX, NewModelLen);
-
     PSXRegion[Region].Size = NewModelLen;
 }
 
@@ -1379,11 +1300,11 @@ void Spool_StripAnim(Sint32 Region) {
  * Release the region's textures and move the animation packet after the PSX
  * file header. Update offsets for retained clips and clear the other directory
  * entries. Append the hierarchy, shrink the allocation and report its size.
- * Regions already marked as reduced (Usable == 2) are left alone.
+ * Regions already marked as reduced (RegionAnimationsOnly) are left alone.
  *
  * @param AnimRegion Region whose animation file is compacted.
- * @param pAnimationList  Two consecutive -1-terminated lists of animation
- *        indices to keep.
+ * @param pAnimationList  Two lists of animation indices to keep, one after
+ *        the other, each closed by EndOfAnimations.
  */
 void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     Uint32 *pAnimPSX;
@@ -1394,11 +1315,11 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     char *pSourceBytes;
     char *pDestBytes;
     Sint16 *pDA;
-    enum { AnimationSlots = 512 };
-    char AnimUsed[AnimationSlots];
+    enum { MAXDEFAULTANIM = 512 };
+    char AnimUsed[MAXDEFAULTANIM];
     Sint32 NewLen;
 
-    if (PSXRegion[AnimRegion].Usable == 2)
+    if (PSXRegion[AnimRegion].Usable == RegionAnimationsOnly)
         return;
 
     DecrementTextureUsage(AnimRegion);
@@ -1409,14 +1330,12 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     pAnimAnim = PSXRegion[AnimRegion].pAnimFile;
     pAnimHierarchy = (Uint32 *)PSXRegion[AnimRegion].pHierarchy;
 
-    const Uint32 *hierarchyPacket = pAnimHierarchy - PSXPacket_HeaderWords;
-    HierarchyLen = hierarchyPacket[PSXPacket_NumBytes];
+    HierarchyLen = pAnimHierarchy[PSXPacket_NumBytes - PSXPacket_HeaderWords];
 
     // Keep the PSX file header and move the animation packet immediately after it.
-    const Uint32 *animationPacket = pAnimAnim - PSXPacket_HeaderWords;
-    pAnimPSX += PSXFile_HeaderWords;
-    *pAnimPSX++ = animationPacket[PSXPacket_Type];
-    *pAnimPSX++ = animationPacket[PSXPacket_NumBytes];
+    pAnimPSX += CFILE_ITEMS;
+    *pAnimPSX++ = pAnimAnim[PSXPacket_Type - PSXPacket_HeaderWords];
+    *pAnimPSX++ = pAnimAnim[PSXPacket_NumBytes - PSXPacket_HeaderWords];
     PSXRegion[AnimRegion].pAnimFile = pAnimPSX;
 
     NumAnims = *pAnimAnim++;
@@ -1426,22 +1345,23 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     pSourceBytes = (char *)(pAnimAnim + NumAnims * AnimEntry_Words);
     pDestBytes = (char *)(pAnimPSX + NumAnims * AnimEntry_Words);
     for (Sint32 i = 0; i < NumAnims; i++) {
-        const Sint32 entry = i * AnimEntry_Words;
-        pAnimPSX[entry + AnimEntry_DataOffset] = pAnimAnim[entry + AnimEntry_DataOffset];
-        pAnimPSX[entry + AnimEntry_FrameInfo] = pAnimAnim[entry + AnimEntry_FrameInfo];
+        pAnimPSX[i * AnimEntry_Words + AnimEntry_DataOffset] =
+            pAnimAnim[i * AnimEntry_Words + AnimEntry_DataOffset];
+        pAnimPSX[i * AnimEntry_Words + AnimEntry_FrameInfo] =
+            pAnimAnim[i * AnimEntry_Words + AnimEntry_FrameInfo];
     }
 
     // The two lists are terminated separately.
     pDA = pAnimationList;
-    for (Sint32 i = 0; i < AnimationSlots; i++) {
+    for (Sint32 i = 0; i < MAXDEFAULTANIM; i++) {
         AnimUsed[i] = 0;
     }
-    while (*pDA != -1) {
+    while (*pDA != EndOfAnimations) {
         AnimUsed[*pDA] = 1;
         pDA++;
     }
     pDA++;
-    while (*pDA != -1) {
+    while (*pDA != EndOfAnimations) {
         AnimUsed[*pDA] = 1;
         pDA++;
     }
@@ -1449,14 +1369,14 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     // Offsets are relative to the animation count, one word before each directory.
     for (Sint32 i = 0; i < NumAnims; i++) {
         char *pNextSource;
-        const Sint32 entry = i * AnimEntry_Words;
+        Sint32 entry = i * AnimEntry_Words;
 
         if (i == NumAnims - 1) {
             // This end pointer includes the hierarchy header in the last clip.
             pNextSource = (char *)pAnimHierarchy;
         } else {
-            const Uint32 offset = pAnimPSX[entry + AnimEntry_Words + AnimEntry_DataOffset];
-            pNextSource = (char *)(pAnimAnim - AnimFile_HeaderWords) + offset;
+            pNextSource = (char *)(pAnimAnim - AnimFile_HeaderWords) +
+                pAnimPSX[entry + AnimEntry_Words + AnimEntry_DataOffset];
         }
 
         if (AnimUsed[i] == 0) {
@@ -1474,17 +1394,14 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
     }
 
     // The hierarchy begins on the next word boundary.
-    enum { WordBytes = sizeof(Uint32), WordMask = WordBytes - 1 };
-    const Uint32 end = (Uint32)pDestBytes;
-    pAnimPSX = (Uint32 *)((end + WordMask) & ~WordMask);
+    pAnimPSX = (Uint32 *)(((Uint32)pDestBytes + 3) & ~3);
     PSXRegion[AnimRegion].pHierarchy = (Uint16 *)pAnimPSX;
 
-    for (Sint32 i = 0; i < HierarchyLen / WordBytes; ++i) {
+    for (Sint32 i = 0; i < HierarchyLen / 4; i++) {
         *pAnimPSX++ = *pAnimHierarchy++;
     }
 
-    NewLen = (char *)pAnimPSX -
-             (char *)PSXRegion[AnimRegion].pPSX;
+    NewLen = (char *)pAnimPSX - (char *)PSXRegion[AnimRegion].pPSX;
     Mem_Shrink(PSXRegion[AnimRegion].pPSX, NewLen);
     PSXRegion[AnimRegion].Size = NewLen;
     printf("Shrinking animation %s.psx to %d\n",
@@ -1499,7 +1416,7 @@ void Spool_StripModel(Sint32 AnimRegion, Sint16 *pAnimationList) {
  * file is loaded, the extra skater animations are added, and it is compacted
  * to DefaultAnimations with Spool_StripModel. The model region then takes the
  * animation region's hierarchy and animation file; the animation region
- * shares the model table and is marked reduced (Usable == 2).
+ * shares the model table and is marked reduced (Usable == RegionAnimationsOnly).
  *
  * @param modelFile Skater model filename, without extension.
  * @param animFile Skater animation filename, without extension.
@@ -1509,14 +1426,11 @@ Sint32 Spool_GetReducedSkater(char *modelFile, char *animFile) {
     Sint32 ModelRegion;
     Sint32 AnimRegion;
 
-    /* Load the model PSX and strip its packet data */
-    ModelRegion = Spool_PSX(modelFile, 0, 0, 1);
+    ModelRegion = Spool_PSX(modelFile, FILE_PSX, 0, BIGHEAP);
     Spool_Sync();
     Spool_StripAnim(ModelRegion);
 
-    /* Load the animation PSX, add the extra skater animations, and keep only
-       the default animations */
-    AnimRegion = Spool_PSX(animFile, 0, 0, 1);
+    AnimRegion = Spool_PSX(animFile, FILE_PSX, 0, BIGHEAP);
     Spool_Sync();
     ExtraAnims_AddSkatersAnims();
     Spool_StripModel(AnimRegion, DefaultAnimations);
@@ -1524,28 +1438,17 @@ Sint32 Spool_GetReducedSkater(char *modelFile, char *animFile) {
     PSXRegion[ModelRegion].pHierarchy = PSXRegion[AnimRegion].pHierarchy;
     PSXRegion[ModelRegion].pAnimFile = PSXRegion[AnimRegion].pAnimFile;
     PSXRegion[AnimRegion].ppModels = PSXRegion[ModelRegion].ppModels;
-    PSXRegion[AnimRegion].Usable = 2;
+    PSXRegion[AnimRegion].Usable = RegionAnimationsOnly;
     return ModelRegion;
 }
 
 /**
  * Load a PSH file and collect the part names it lists.
  *
- * Loads a ".psh" text file from disc and parses it to extract texture part
- * names into an array. PSH files list texture-to-part assignments, one per line,
- * in the format:
- *   <pPSHName>part_<partName> <texturefile> [other data]
- * The parser:
- *   1. Constructs the PSH filename ("<pPSHName>.psh") and a search pattern
- *      ("<pPSHName>part_") for matching lines
- *   2. Loads the PSH file, null-terminates it, lowercases everything
- *   3. For each occurrence of the pattern:
- *      a. Advances past the pattern match to find the '_' separator
- *      b. Stores a pointer to the '_<partName>' substring in pHierarchyArray
- *      c. Null-terminates the name at the first whitespace
- *      d. Skips any remaining data on the line (past the newline)
- *      e. Increments the name count
- *   4. Returns the file buffer pointer (caller owns the memory)
+ * Each line that names a part reads "<pPSHName>part_<partName> ...". The parser
+ * lower-cases the file, finds every "<pPSHName>part_", stores where the text from
+ * the next '_' starts, ends it at the next white space and goes on with the next
+ * line.
  *
  * @param pPSHName  Base name of the PSH file, e.g. "boston".
  * @param pHierarchyArray  Receives a pointer to each part name found.
@@ -1554,66 +1457,50 @@ Sint32 Spool_GetReducedSkater(char *modelFile, char *animFile) {
  * @return The loaded PSH buffer, which the part names point into; the caller
  *         owns it.
  */
-char * Spool_LoadPSH(
+char *Spool_LoadPSH(
     char *pPSHName, char **pHierarchyArray, Sint32 *pPartCount,
-    Sint32 maxPartNames) {
+    Sint32 maxPartNames)
+{
+    char filename[16];
+    char prefixString[16];
     char *pData;
     Sint32 prefixStringLength;
     char *p;
-    char filename[16];
-    char prefixString[16];
 
-    // Build PSH filename and search pattern
     sprintf(filename, "%s.psh", pPSHName);
     sprintf(prefixString, "%spart_", pPSHName);
     LowerCase(prefixString);
 
-    // Load PSH file from disc, null-terminate, and lowercase
     pData = FileIO_OpenLoad(filename);
-    pData[FileIO_Size - 1] = '\0';
+    pData[FileIO_Size - 1] = 0;
     LowerCase(pData);
 
     *pPartCount = 0;
-    p = pData;
     prefixStringLength = strlen(prefixString);
 
-    // Parse loop: find each occurrence of the part pattern
-    while (*p != '\0') {
-        // Search for pattern in remaining text
+    p = pData;
+    while (*p != 0) {
         p = strstr(p, prefixString);
-        if (p == 0) break;       // No more matches
-        p = p + prefixStringLength;
+        if (p == 0)
+            break;
+        p += prefixStringLength;
 
-        // Advance to the '_' separator (start of the actual part name)
-        if (*p != '_') {
-            do {
-                p = p + 1;
-            } while (*p != '_');
-        }
-
-        // Store pointer to this name in the output array
+        while (*p != '_')
+            p++;
         pHierarchyArray[*pPartCount] = p;
 
-        // Find end of name: scan forward to first whitespace character
-        while (WhiteSpace(p) == 0) {
-            p = p + 1;
-        }
+        while (!WhiteSpace(p))
+            p++;
+        *p++ = 0;
 
-        // Null-terminate the name at the whitespace
-        *p = '\0';
-        p = p + 1;
+        // Go on to the end of the line.
+        while (*p != '\n')
+            p++;
 
-        // Skip remaining data on this line (advance past newline)
-        if (*p != '\n') {
-            do {
-                p = p + 1;
-            } while (*p != '\n');
-        }
-
-        *pPartCount = *pPartCount + 1;
+        (*pPartCount)++;
     }
     return pData;
 }
 
-/** Model-checksum tables for the two active streamed environment regions. */
+/** Model checksums of the two parts of the level. */
 Uint32 *EnvModelChecksums[2] = {};

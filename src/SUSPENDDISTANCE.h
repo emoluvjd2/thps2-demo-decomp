@@ -9,4 +9,7 @@
  */
 extern Uint32 SuspendDistance;
 
+/** Its value where the level sets none. */
+enum { DEFAULT_SUSPEND_DISTANCE = 13000 };
+
 #endif // SUSPENDDISTANCE_INC_H

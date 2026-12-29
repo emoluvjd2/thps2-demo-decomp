@@ -3,7 +3,7 @@
 
 #include "TYPES.h"
 
-/** Ordering-table slot currently selected by the shell renderer. */
+/** Ordering-table entry that the next text or box of the menus goes to. */
 extern Sint32 OT_entry;
 
 #endif // OTENTRY_INC_H

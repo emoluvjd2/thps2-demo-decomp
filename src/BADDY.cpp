@@ -21,7 +21,6 @@
 #include "MAIN.h"
 #include "MECH.h"
 #include "OB.h"
-#include "CITEM.h"
 #include "CBODY.h"
 #include "CSUPER.h"
 #include "CPOWERUP.h"
@@ -39,6 +38,7 @@
 #include "CAREER.h"
 #include "UTILS.h"
 #include "POWERUP.h"
+#include "PICKUPS.h"
 #include "SMOKE.h"
 #include "FLASH.h"
 #include <STDIO.H>
@@ -46,11 +46,31 @@
 #include "BODYLISTS.h"
 #include "CBIT.h"
 #include "CSPARK.h"
-#include "CSPECIALDISPLAY.h"
-#include "CTEXTUREDRIBBON.h"
 #include "CSMOKEJET.h"
+#include "TRIGNODE.h"
+#include "ANGLE.h"
+
+/**
+ * Strengths of a camera shake in a script; any other number is a big one. Their
+ * order is the reverse of the one in EShakeType.
+ */
+enum
+{
+    ScriptShakeSmall = 0,
+    ScriptShakeMedium = 1
+};
+
+/** Rain falls in a square around the skater and starts at a height in a range above him. */
+enum
+{
+    RainWidth = 2400,
+    RainStartHeight = 1200,
+    RainStartRange = 400
+};
 
 // Globals
+
+/** Baddies that exist now, three counts that nothing uses, and the first baddy. */
 Sint32 NumBaddies = 0;
 Sint32 NumGenericBaddies = 0;
 Sint32 NumHoverSWATS = 0;
@@ -60,32 +80,30 @@ CBody *BaddyList;
 // Functions
 
 /**
- * Initialize CBaddy defaults and bump the active baddy count.
+ * Create a baddy without a trigger node or a sound, and count it.
  */
 CBaddy::CBaddy()
 {
-    mNode = 0xFFFF;
+    mNode = NO_NODE;
     mRMinor = 128;
     mVerticalCompliance = 32;
     mPushVal = 64;
     mWaitTimer = 0;
     mpWeaponAttributes = 0;
     mLoopingSound = 0;
-    mLoopingSoundUpdate = -1;
+    mLoopingSoundUpdate = NoLoopingSoundUpdate;
     NumBaddies++;
 }
 
 /**
- * Destroy CBaddy-owned sound state.
+ * Count the baddy out and stop its looping sound.
  */
 CBaddy::~CBaddy()
 {
-    Sint32 cnt = NumBaddies;
-    Sint32 scriptData = mLoopingSound;
-    NumBaddies = cnt - 1;
-    if (scriptData != 0)
+    NumBaddies--;
+    if (mLoopingSound != 0)
     {
-        SFX_Stop(scriptData);
+        SFX_Stop(mLoopingSound);
     }
 }
 
@@ -94,12 +112,12 @@ CBaddy::~CBaddy()
  */
 void CBaddy::Die()
 {
-    if (IsDead() == 0)
-    {
-        SendDeathPulse();
-        mCBodyFlags |= MarkedDead;
-        mFlags |= M3dItem_HiddenInBothViews;
-    }
+    if (IsDead())
+        return;
+
+    SendDeathPulse();
+    mCBodyFlags |= CBODY_ZOMBIE;
+    Hide();
 }
 
 /**
@@ -107,75 +125,64 @@ void CBaddy::Die()
  */
 void CBaddy::SendDeathPulse()
 {
-    Uint16 node;
-
-    if ((mDeathPulseSent == '\0') &&
-        (mNode != 0xffff)) {
-        node = mNode;
-        mDeathPulseSent = '\x01';
-        Trig_SendPulse((Uint16 *)(OffsetList[node] + 3));
+    if (!mDeathPulseSent && mNode != NO_NODE)
+    {
+        mDeathPulseSent = 1;
+        // The links of an object node follow its type, its object's type and a word.
+        Trig_SendPulse((Uint16 *)(OffsetList[mNode] + 3));
     }
 }
 
 /**
- * Advance the script pointer past the endif (0x4120) that closes the current
- * conditional block.  Nested conditionals (opcodes 0x4112-0x4116) are
- * counted so that their own endifs are skipped; the scan also stops after
- * reading an end-of-script word (0x4100).
+ * Advance the script pointer past the endif that closes the current
+ * conditional block.  Nested conditionals are counted so that their own endifs
+ * are skipped; the scan also stops after reading the end of the script.
  */
 void CBaddy::SkipToEndif()
 {
-    Sint32 conditionals = 0;
-    Sint32 endif_cmd = 16672;
-    Sint32 if_cmd = 0x4100;
     Uint16 token;
+    Sint32 conditionals = 0;
     do
     {
-        Uint16 *scriptPtr = mpScript;
-        token = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        if (token == endif_cmd)
+        token = *mpScript++;
+        if (token == C_ENDIF)
         {
             if (conditionals == 0)
                 return;
             conditionals--;
         }
-        else
+        else if (token >= C_IF_GT && token <= C_IF_FLAG_CLEAR)
         {
-            if (token >= 16658 && token <= 16662)
-            {
-                conditionals++;
-            }
+            conditionals++;
         }
-    } while (token != if_cmd);
+    } while (token != C_DONE);
 }
 
 /**
  * Run the baddy's script from p_script until a command pauses it or the
- * end-of-script word (0x4100) is reached.  Words with bit 0x4000 set are
- * commands passed to ExecuteCommand; words with bit 0x2000 set are variable
- * assignments passed to SetVariable.  Reaching the end of the script clears
- * mDoScript; a pause leaves mpScript at the point to resume from.
+ * end of the script is reached.  Command words are passed to ExecuteCommand;
+ * variable words are assignments passed to SetVariable.  Reaching the end of the
+ * script clears mDoScript; a pause leaves mpScript at the point to resume from.
  *
  * @param p_script  Script command stream to execute.
  */
 void CBaddy::ParseScript(Uint16 *p_script)
 {
     mpScript = p_script;
-    while (*mpScript != 0x4100)
+    while (*mpScript != C_DONE)
     {
         Uint16 command = *mpScript++;
-        if (command & 0x4000)
+        if (command & BASE_COMMAND)
         {
             if (ExecuteCommand(command) == 0)
                 return;
         }
-        else if (command & 0x2000)
+        else if (command & BASE_VARIABLE)
         {
             SetVariable(command);
         }
     }
-    mDoScript = 0;
+    StopScript();
 }
 
 /**
@@ -183,11 +190,12 @@ void CBaddy::ParseScript(Uint16 *p_script)
  * from mpScript.  The command set covers script flow (labels, jumps, jumps
  * into a trigger node's script, and the if-flags / compare-variables
  * conditionals), adding to or subtracting from variables, waiting (a frame
- * count, or until input bit 0 is set), stopping the script, animation,
+ * count, or until a signal comes in), stopping the script, animation,
  * item flags and death, sounds and music fades, sparks, screen flash, camera
  * shake, power-up creation, water level and damage, trigger signals and
- * pulses, and the career goal counter.  Operands flagged with 0x2000 are
- * read through GetVariable.  FMV commands are consumed and ignored.
+ * pulses, and the career goal counter.  Operands that name a variable are
+ * read through GetVariable.  Movie commands only print a message, and explosions
+ * are skipped.
  *
  * @param command  Script opcode to execute.
  * @return 0 when script execution must pause; otherwise 1.
@@ -196,55 +204,58 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
 {
     switch (command)
     {
-    case 0x42A0:
+    case C_MAKE_POWERUP:
     {
         Uint16 type = *mpScript++;
-        if (type & 0x2000)
+        if (type & BASE_VARIABLE)
         {
             type = GetVariable(type);
         }
 
-        Uint32 flags = *mpScript++;
-        Sint32 lifetime = *mpScript++;
+        Uint16 flags = *mpScript++;
+        Uint16 lifetime = *mpScript++;
         Sint32 gravity = *mpScript++;
-        CPowerUp *p_powerup = PowerUp_Create(
-            type, mPos,
-            flags, lifetime, ZeroVector);
+        CPowerUp *p_powerup = PowerUp_Create(type, mPos, flags, lifetime, ZeroVector);
         if (p_powerup)
         {
-            p_powerup->SetGravity(gravity << 12, 5);
+            p_powerup->SetGravity(gravity * ONE, PickupFriction);
         }
         return 1;
     }
 
-    case 0x429E:
+    case C_SET_WATER_LEVEL:
         if (mpCreatedByPlayer != 0)
         {
-            if (mpCreatedByPlayer ==
-                MechList)
+            if (mpCreatedByPlayer == MechList)
             {
                 CurrentWaterLevel = mPos.vy;
-                break;
             }
-            CurrentWaterLevel2 = mPos.vy;
-            break;
+            else
+            {
+                CurrentWaterLevel2 = mPos.vy;
+            }
         }
-        CurrentWaterLevel = mPos.vy;
-        CurrentWaterLevel2 = CurrentWaterLevel;
+        else
+        {
+            CurrentWaterLevel = mPos.vy;
+            CurrentWaterLevel2 = CurrentWaterLevel;
+        }
         break;
 
-    case 0x42A2:
+    case C_SET_WATER_DAMAGE:
         CurrentWaterDamage = *mpScript++;
         break;
 
-    case 0x429A:
-    case 0x42A6:
+    // Explosions, at a node or at the baddy, which this game leaves out: only the operands
+    // are read. The last kind has three more. What the kinds were is not known.
+    case C_EXPLODE_NODE:
+    case C_EXPLODE:
     {
         CVector pos;
-        if (command == 0x429A)
+        if (command == C_EXPLODE_NODE)
         {
             Uint16 node = *mpScript++;
-            if (node & 0x2000)
+            if (node & BASE_VARIABLE)
             {
                 node = GetVariable(node);
             }
@@ -267,24 +278,26 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4227:
+    case C_FOLLOW_COMPLEX_SURFACE:
     {
         Uint16 interval = *mpScript++;
         if (interval)
         {
             mComplexSurfaceInterval = interval;
             mComplexSurfaceTimer = 0;
-            mSpecificFlags |= 2;
-            break;
+            mSpecificFlags |= GLOBAL_FLAG_FOLLOW_COMPLEX_SURFACE;
         }
-        mSpecificFlags &= ~2;
+        else
+        {
+            mSpecificFlags &= ~GLOBAL_FLAG_FOLLOW_COMPLEX_SURFACE;
+        }
         break;
     }
 
-    case 0x4298:
+    case C_SHAKE_CAMERA:
     {
         Uint16 shake = *mpScript++;
-        if (shake & 0x2000)
+        if (shake & BASE_VARIABLE)
         {
             shake = GetVariable(shake);
         }
@@ -293,65 +306,68 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         {
             return 1;
         }
-        if (shake == 0)
+        if (shake == ScriptShakeSmall)
         {
-            ((CCamera *)CameraList)->Shake(
-                mPos,
-                CAMERASHAKE_SMALL);
+            CAMERA_FIRST->Shake(mPos, CAMERASHAKE_SMALL);
             return 1;
         }
-        if (shake == 1)
+        else if (shake == ScriptShakeMedium)
         {
-            ((CCamera *)CameraList)->Shake(
-                mPos,
-                CAMERASHAKE_MEDIUM);
+            CAMERA_FIRST->Shake(mPos, CAMERASHAKE_MEDIUM);
             return 1;
         }
-        ((CCamera *)CameraList)->Shake(
-            mPos,
-            CAMERASHAKE_BIG);
+        CAMERA_FIRST->Shake(mPos, CAMERASHAKE_BIG);
         return 1;
     }
 
-    case 0x4296:
-        SFX_MIDIFadeIn(*mpScript++);
-        return 1;
-
-    case 0x4297:
-        SFX_MIDIFadeOut(*mpScript++);
-        return 1;
-
-    case 0x4299:
-        printf("ignoring script cmd: setting fmv track %d\n", *mpScript++);
-        return 1;
-
-    case 0x4293:
+    case C_MIDI_FADE_IN:
     {
-        Uint32 *p_checksum = (Uint32 *)
-            (((Uint32)mpScript + 3) & ~3);
+        Uint16 ticks = *mpScript++;
+        SFX_MIDIFadeIn(ticks);
+        return 1;
+    }
+
+    case C_MIDI_FADE_OUT:
+    {
+        Uint16 ticks = *mpScript++;
+        SFX_MIDIFadeOut(ticks);
+        return 1;
+    }
+
+    case C_SET_FMV_TRACK:
+    {
+        Uint16 track = *mpScript++;
+        printf("ignoring script cmd: setting fmv track %d\n", track);
+        return 1;
+    }
+
+    case C_SET_FMV_CHECKSUM:
+    {
+        // A mistake of the original: the message shows where the checksum is, not its value.
+        Uint32 *p_checksum = WHOLE_WORDS(Uint32, mpScript);
         printf("ignoring script cmd: setting fmv checksum %x\n", p_checksum);
         mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
 
-    case 0x4294:
+    case C_START_FMV:
         printf("ignoring script cmd: starting fmv\n");
         return 1;
 
-    case 0x429D:
+    case C_START_FRAMEBUFFER_FMV:
         printf("ignoring script cmd: starting framebuffer fmv\n");
         return 1;
 
-    case 0x42B1:
-    case 0x42B2:
+    case C_SEND_SIGNAL_TO_LINKS:
+    case C_SEND_PULSE_TO_LINKS:
     {
         Uint16 node = *mpScript++;
-        if (node & 0x2000)
+        if (node & BASE_VARIABLE)
         {
             node = GetVariable(node);
         }
         Uint16 *p_links = Trig_GetLinksPointer(node);
-        if (command == 0x42B1)
+        if (command == C_SEND_SIGNAL_TO_LINKS)
         {
             SendSignalToLinks(p_links);
         }
@@ -362,15 +378,15 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         return 1;
     }
 
-    case 0x42B3:
-    case 0x42B4:
+    case C_SEND_SIGNAL_TO_NODE:
+    case C_SEND_PULSE_TO_NODE:
     {
         Uint16 node = *mpScript++;
-        if (node & 0x2000)
+        if (node & BASE_VARIABLE)
         {
             node = GetVariable(node);
         }
-        if (command == 0x42B3)
+        if (command == C_SEND_SIGNAL_TO_NODE)
         {
             SendSignalToNode(BaddyList, node);
             SendSignalToNode(EnvironmentalObjectList, node);
@@ -382,19 +398,21 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         return 1;
     }
 
-    case 0x42C0:
+    case C_GOALCOUNTER:
     {
         Uint16 goal = *mpScript++;
-        if ((GGame == 1) && !Career_Got(1) &&
-            ((GVInfo1.VideoMode ^ VIDEO_PLAYBACK) != 0))
+        // A goal reached in a replay does not count.
+        if (GGame == GAME_CAREER && !Career_Got(GOAL_TARGETS) && !Video_Playing())
         {
             Panel_GoalCounter(goal);
         }
         return 1;
     }
 
-    case 0x42B0:
+    // The text is not shown.
+    case C_TEXT_MESSAGE:
     {
+        // The script goes on at the next word after the text's terminator.
         char *p_string = (char *)mpScript;
         while (*p_string)
         {
@@ -411,13 +429,15 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         return 1;
     }
 
-    case 0x4226:
+    case C_ZERO_VELOCITY:
         mVel.Clear();
         break;
 
-    case 0x4200:
+    case C_INIT_ITEM:
     {
         InitItem((char *)mpScript);
+
+        // The script goes on at the next word after the item's name.
         char *p_string = (char *)mpScript;
         while (*p_string)
         {
@@ -434,33 +454,35 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         return 1;
     }
 
-    case 0x4106:
+    case C_SET_SCRIPT_NODE:
     {
-        CVector dummy;
         Uint16 node = *mpScript++;
-        if (node & 0x2000)
+        Uint16 *pNode;
+        CVector dummy;
+        if (node & BASE_VARIABLE)
         {
             node = GetVariable(node);
         }
-        Uint16 *pNode = Trig_GetPosition(dummy, node);
-        mpScript = pNode + 3;
+        pNode = Trig_GetPosition(dummy, node);
+        pNode += AngleWords;
+        mpScript = pNode;
         return 1;
     }
 
-    case 0x4104:
+    case C_LABEL:
     {
         Uint16 label = *mpScript++;
         mpScriptLabel[label] = mpScript;
         break;
     }
 
-    case 0x4105:
+    case C_READ_LABELS:
     {
         Uint16 *p_return = mpScript;
-        while (*mpScript != 0x4100)
+        while (*mpScript != C_DONE)
         {
             Uint16 script_command = *mpScript++;
-            if (script_command == 0x4104)
+            if (script_command == C_LABEL)
             {
                 Uint16 label = *mpScript++;
                 mpScriptLabel[label] = mpScript;
@@ -470,23 +492,23 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4101:
+    case C_GOTO:
     {
         Uint16 label = *mpScript++;
         mpScript = mpScriptLabel[label];
         break;
     }
 
-    case 0x4102:
+    case C_GOTO_BREAK:
     {
         Uint16 label = *mpScript++;
         mpScript = mpScriptLabel[label];
         return 0;
     }
 
-    case 0x4116:
+    case C_IF_FLAG_CLEAR:
     {
-        Uint32 flags = *mpScript++;
+        Uint16 flags = *mpScript++;
         if ((mSpecificFlags & flags) != 0)
         {
             SkipToEndif();
@@ -494,9 +516,9 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4115:
+    case C_IF_FLAG_SET:
     {
-        Uint32 flags = *mpScript++;
+        Uint16 flags = *mpScript++;
         if ((mSpecificFlags & flags) != flags)
         {
             SkipToEndif();
@@ -504,9 +526,11 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4110:
-    case 0x4111:
+    case C_ADD:
+    case C_SUB:
     {
+        // SetVariable reads its value from the script, so give it a short one that holds
+        // the variable's other operands and the result.
         Uint16 dummy_script[8];
         Sint32 dummy_script_index = 0;
         Sint32 var_id = *mpScript++;
@@ -519,12 +543,12 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         }
 
         Sint32 v1 = *mpScript++;
-        if (v1 & 0x2000)
+        if (v1 & BASE_VARIABLE)
         {
             v1 = GetVariable(v1);
         }
         dummy_script[dummy_script_index] =
-            (command == 0x4110) ? v0 + v1 : v0 - v1;
+            (command == C_ADD) ? v0 + v1 : v0 - v1;
 
         p_start = mpScript;
         mpScript = dummy_script;
@@ -533,16 +557,16 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4112:
+    case C_IF_GT:
     {
         Sint32 v0 = *mpScript++;
-        if (v0 & 0x2000)
+        if (v0 & BASE_VARIABLE)
         {
             v0 = GetVariable(v0);
         }
 
         Sint32 v1 = *mpScript++;
-        if (v1 & 0x2000)
+        if (v1 & BASE_VARIABLE)
         {
             v1 = GetVariable(v1);
         }
@@ -554,16 +578,16 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4113:
+    case C_IF_LT:
     {
         Sint32 v0 = *mpScript++;
-        if (v0 & 0x2000)
+        if (v0 & BASE_VARIABLE)
         {
             v0 = GetVariable(v0);
         }
 
         Sint32 v1 = *mpScript++;
-        if (v1 & 0x2000)
+        if (v1 & BASE_VARIABLE)
         {
             v1 = GetVariable(v1);
         }
@@ -575,16 +599,16 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4114:
+    case C_IF_EQ:
     {
         Sint32 v0 = *mpScript++;
-        if (v0 & 0x2000)
+        if (v0 & BASE_VARIABLE)
         {
             v0 = GetVariable(v0);
         }
 
         Sint32 v1 = *mpScript++;
-        if (v1 & 0x2000)
+        if (v1 & BASE_VARIABLE)
         {
             v1 = GetVariable(v1);
         }
@@ -596,132 +620,127 @@ Sint32 CBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4280:
+    case C_WAIT:
     {
         mWaitTimer = *mpScript++;
-        if (mWaitTimer & 0x2000)
+        if (mWaitTimer & BASE_VARIABLE)
         {
-            mWaitTimer =
-                GetVariable(mWaitTimer);
+            mWaitTimer = GetVariable(mWaitTimer);
         }
         return 0;
     }
 
-    case 0x4281:
-        if (mInputFlagsCopy & 1)
+    case C_WAIT_FOR_SIGNAL:
+        if (mInputFlagsCopy & INPUT_SIGNAL)
         {
             return 1;
         }
         --mpScript;
         return 0;
 
-    case 0x4240:
-        mDoScript = 0;
+    case C_DO_PATTERN:
+        StopScript();
         return 0;
 
-    case 0x4107:
+    case C_BREAK:
         return 0;
 
-    case 0x4201:
+    case C_CYCLE_ANIM:
     {
-        Sint32 anim = *mpScript++;
-        Sint32 direction = *mpScript++;
+        Uint16 anim = *mpScript++;
+        Uint16 direction = *mpScript++;
         CycleAnim(anim, direction);
         return 1;
     }
 
-    case 0x4202:
-        RunAnim(*mpScript++, 0, -1, -1);
-        return 1;
-
-    case 0x4203:
-        mFlags &= ~1;
-        break;
-
-    case 0x4204:
-        mFlags |= M3dItem_HiddenInBothViews;
-        break;
-
-    case 0x4205:
+    case C_RUN_ANIM:
     {
+        Uint16 anim = *mpScript++;
+        RunAnim(anim, 0, END, NO_TURN_BACK);
+        return 1;
+    }
+
+    case C_DISPLAY_ON:
+        // The item stays hidden in the second view.
+        Show();
+        break;
+
+    case C_DISPLAY_OFF:
+        Hide();
+        break;
+
+    case C_DIE_QUIETLY:
         Die();
         return 1;
+
+    case C_PLAY_SFX:
+    {
+        Sint16 sound = *mpScript++;
+        SFX_PlayX(sound, NormalSoundVolume, 0);
+        return 1;
     }
 
-    case 0x4290:
-        // Unlike the looping command, this sound operand is sign-extended.
-        SFX_PlayX((Sint16)*mpScript++, SfxUnityGain / 2, 0);
+    case C_PLAY_POSITIONAL_SFX:
+    {
+        Sint16 sound = *mpScript++;
+        SFX_PlayPos(sound, mPos, 0);
         return 1;
+    }
 
-    case 0x4291:
-        SFX_PlayPos(
-            (Sint16)*mpScript++,
-            mPos, 0);
-        return 1;
-
-    case 0x4292:
+    case C_SPARK:
     {
         Uint16 sparks = *mpScript++;
-        if (BitCount >= 200)
+        if (BitCount < MaxBitsForEffects)
         {
-            return 1;
-        }
+            CSVector cone;
+            Bit_SetSparkTrajectory(mAngles);
+            cone.Set(EighthTurn, FullTurn, 0);
+            Bit_SetSparkTrajectoryCone(cone);
+            Bit_SetSparkSize(1);
+            Bit_SetSparkRGB(128, 128, 128);
+            Bit_SetSparkFadeRGB(4, 4, 4);
 
-        Bit_SetSparkTrajectory(
-            mAngles);
-        CSVector cone;
-        cone.Set(512, 0x1000, 0);
-        Bit_SetSparkTrajectoryCone(cone);
-        Bit_SetSparkSize(1);
-        Bit_SetSparkRGB(128, 128, 128);
-        Bit_SetSparkFadeRGB(4, 4, 4);
-
-        UseCacheForBits = 0;
-        for (Sint32 i = 0; i < sparks; ++i)
-        {
-            if (Mem_GetFree(1) > 10000)
+            UseCacheForBits = 0;
+            for (Sint32 i = 0; i < sparks; ++i)
             {
-                new CSpark(mPos, 32, 2 * ONE, 32);
+                if (Mem_GetFree(BIGHEAP) > MinMemoryForEffects)
+                {
+                    new CSpark(mPos, 32, 2 * ONE, 32);
+                }
             }
+            UseCacheForBits = 1;
         }
-        UseCacheForBits = 1;
         break;
     }
 
-    case 0x429C:
-        Flash_Screen(
-            mpScript[0],
-            mpScript[1],
-            mpScript[2],
-            mpScript[3], 0, mpScript[4]);
+    case C_FLASH_SCREEN:
+        Flash_Screen(mpScript[0], mpScript[1], mpScript[2], mpScript[3], 0, mpScript[4]);
         mpScript += 5;
         break;
 
-    // Commands a plain baddy does nothing for.  0x4120 (endif) and 0x4300 are
-    // inferred: besides 0x4295 and 0x42A3 the demo has two such cases, one in
-    // 0x4117-0x41FF and one above 0x42F5, and does not show which.
-    case 0x4120:
+    // Commands a plain baddy does nothing for. That C_ENDIF and C_STOP_LOOPING_SFX are
+    // among them is a best guess. What 0x4295 and 0x42A3 were is not known.
+    case C_ENDIF:
     case 0x4295:
     case 0x42A3:
-    case 0x4300:
+    case C_STOP_LOOPING_SFX:
         break;
     }
     return 1;
 }
 
 /**
- * Consume the next script word, resolving virtual-variable references.
+ * Consume the next script word. A word that names a variable stands for its
+ * value; a negative number is never taken for one.
  *
- * @return Script literal or virtual variable value.
+ * @return The number in the script, or the variable's value.
  */
 Uint16 CBaddy::GetScriptValue()
 {
-    Uint16 *scriptPtr = mpScript;
-    Uint16 value = *scriptPtr;
-    mpScript = scriptPtr + 1;
-    if ((value & 0x8000) == 0)
+    Uint16 value = *mpScript++;
+    if ((value & SCRIPT_NEGATIVE_BIT) == 0)
     {
-        if (value & 0x2000)
+        if (value & BASE_VARIABLE)
         {
             value = GetVariable(value);
         }
@@ -738,153 +757,94 @@ void CBaddy::SetVariable(Uint16 variable)
 {
     switch (variable)
     {
-    case 0x2135:
+    case V_DEAD_CHECKSUM:
     {
-        Uint32 *p_checksum =
-            (Uint32 *)(((Sint32)mpScript + 3) & ~3);
-        Uint32 val = *p_checksum;
-        mpScript = (Uint16 *)(p_checksum + 1);
-        mDeadChecksum = val;
-        break;
-    }
-    case 0x212f:
-    {
-        Uint32 *p_checksum =
-            (Uint32 *)(((Sint32)mpScript + 3) & ~3);
-        Uint16 model = Spool_GetModel(
-            *p_checksum, mRegion);
-        mModel = model;
+        Uint32 *p_checksum = WHOLE_WORDS(Uint32, mpScript);
+        mDeadChecksum = *p_checksum;
         mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
-    case 0x2140:
+    case V_MODEL_CHECKSUM:
     {
-        Sint32 val = GetScriptValue();
-        mPos.vx = (val << 16) >> 4;
+        Uint32 *p_checksum = WHOLE_WORDS(Uint32, mpScript);
+        mModel = Spool_GetModel(*p_checksum, mRegion);
+        mpScript = (Uint16 *)(p_checksum + 1);
         break;
     }
-    case 0x2141:
+    case V_MY_X_POS:
     {
-        Sint32 val = GetScriptValue();
-        mPos.vy = (val << 16) >> 4;
+        Sint16 x = GetScriptValue();
+        mPos.vx = x << FRACBITS;
         break;
     }
-    case 0x2142:
+    case V_MY_Y_POS:
     {
-        Sint32 val = GetScriptValue();
-        mPos.vz = (val << 16) >> 4;
+        Sint16 y = GetScriptValue();
+        mPos.vy = y << FRACBITS;
         break;
     }
-    case 0x2131:
+    case V_MY_Z_POS:
     {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        if (val != 0)
+        Sint16 z = GetScriptValue();
+        mPos.vz = z << FRACBITS;
+        break;
+    }
+    case V_ALLOW_WATER_CLIP:
+    {
+        Uint16 test_water = *mpScript++;
+        if (test_water != 0)
         {
-            mFlags =
-                mFlags | 8;
+            mFlags |= ITEMFLAGS_INWATER;
         }
         else
         {
-            mFlags =
-                mFlags & 0xFFF7;
+            mFlags &= ~ITEMFLAGS_INWATER;
         }
         break;
     }
-    case 0x212e:
+    case V_VERTICAL_COMPLIANCE:
+        mVerticalCompliance = *mpScript++;
+        break;
+    case V_INPUT_SIGNAL:
+        mInputSignal = *mpScript++;
+        break;
+    case V_INPUT_HIT:
+        mHit = *mpScript++;
+        break;
+    case V_HEALTH:
+        mHealth = *mpScript++;
+        break;
+    case V_COLLISION_RADIUS:
+        mRMinor = *mpScript++;
+        break;
+    case V_ATTRIBUTE:
     {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mVerticalCompliance = val;
+        Uint16 index = *mpScript++;
+        mBaddyAttributes[index] = *mpScript++;
         break;
     }
-    case 0x212c:
+    case V_PATTERN:
+        mPattern = *mpScript++;
+        break;
+    case V_SUBPATTERN:
+        mSubPattern = *mpScript++;
+        break;
+    case V_REGISTER:
     {
-        Uint16 *scriptPtr = mpScript;
-        Uint8 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mInputSignal = val;
+        Uint16 index = *mpScript++;
+        Uint16 value = GetScriptValue();
+        SetRegister(index, value);
         break;
     }
-    case 0x212d:
+    case V_ANIM_SPEED:
     {
-        Uint16 *scriptPtr = mpScript;
-        Uint8 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mHit = val;
+        Sint16 speed = *mpScript++;
+        mAnimSpeed = speed;
         break;
     }
-    case 0x2100:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mHealth = val;
+    case V_GROUND_TO_ORIGIN:
+        mGroundToOrigin = *mpScript++;
         break;
-    }
-    case 0x2101:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mRMinor = val;
-        break;
-    }
-    case 0x2125:
-    {
-        Uint16 *p = mpScript;
-        Uint16 idx = *p;
-        p++;
-        mpScript = p;
-        Uint16 val2 = *p;
-        p++;
-        mBaddyAttributes[idx] = val2;
-        mpScript = p;
-        break;
-    }
-    case 0x2114:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mPattern = val;
-        break;
-    }
-    case 0x2115:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mSubPattern = val;
-        break;
-    }
-    case 0x2120:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 idx = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        Uint16 val = GetScriptValue();
-        mRegister[idx & 0xFF] = val;
-        break;
-    }
-    case 0x2121:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Sint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mAnimSpeed = val;
-        break;
-    }
-    case 0x2122:
-    {
-        Uint16 *scriptPtr = mpScript;
-        Uint16 val = *scriptPtr;
-        mpScript = scriptPtr + 1;
-        mGroundToOrigin = val;
-        break;
-    }
     }
 }
 
@@ -896,134 +856,104 @@ void CBaddy::SetVariable(Uint16 variable)
  */
 Sint16 CBaddy::GetVariable(Uint16 variable)
 {
-    Sint16 value;
-
     switch (variable)
     {
-    case 0x2136:
-        value = GameFMV_CurrentFrame;
-        break;
+    case V_VIDEO_FRAME:
+        return GameFMV_CurrentFrame;
 
-    case 0x2132:
+    case V_BRUCE_XZ_DIST:
         if (MechList != 0)
         {
-            Uint32 dist = Utils_XZDist(
-                this->mPos,
-                MechList->mPos);
-            if (dist >= 0x2000)
+            Uint32 dist = Utils_XZDist(mPos, MechList->mPos);
+            if (dist > MAX_SCRIPT_VALUE)
             {
-                dist = 0x1FFF;
+                dist = MAX_SCRIPT_VALUE;
             }
-            value = dist;
-            break;
+            return dist;
         }
-        return 0x1FFF;
+        return MAX_SCRIPT_VALUE;
 
-    case 0x2133:
+    case V_BRUCE_LINEOFSIGHT:
         if (MechList != 0)
         {
-            CVector eye_pos = this->mPos;
-            eye_pos.vy -= this->mOriginToEye << 12;
-            return (Sint16)Utils_LineOfSight(
-                eye_pos,
-                MechList->mPos);
+            CVector eye_pos = mPos;
+            eye_pos.vy -= mOriginToEye << FRACBITS;
+            return Utils_LineOfSight(eye_pos, MechList->mPos);
         }
         return 0;
 
-    case 0x212E:
-        value = this->mVerticalCompliance;
-        break;
+    case V_VERTICAL_COMPLIANCE:
+        return mVerticalCompliance;
 
-    case 0x212C:
-        value = this->mInputSignal;
-        break;
+    case V_INPUT_SIGNAL:
+        return mInputSignal;
 
-    case 0x212D:
-        value = this->mHit;
-        break;
+    case V_INPUT_HIT:
+        return mHit;
 
-    case 0x2140:
-        value = (Sint16)(this->mPos.vx >> 12);
-        break;
+    case V_MY_X_POS:
+        return mPos.vx >> FRACBITS;
 
-    case 0x2141:
-        value = (Sint16)(this->mPos.vy >> 12);
-        break;
+    case V_MY_Y_POS:
+        return mPos.vy >> FRACBITS;
 
-    case 0x2142:
-        value = (Sint16)(this->mPos.vz >> 12);
-        break;
+    case V_MY_Z_POS:
+        return mPos.vz >> FRACBITS;
 
-    case 0x2150:
+    case V_BRUCE_X_POS:
         if (MechList != 0)
         {
-            return (Sint16)(MechList->mPos.vx >> 12);
+            return MechList->mPos.vx >> FRACBITS;
         }
         return 0;
 
-    case 0x2151:
+    case V_BRUCE_Y_POS:
         if (MechList != 0)
         {
-            return (Sint16)(MechList->mPos.vy >> 12);
+            return MechList->mPos.vy >> FRACBITS;
         }
         return 0;
 
-    case 0x2152:
+    case V_BRUCE_Z_POS:
         if (MechList != 0)
         {
-            return (Sint16)(MechList->mPos.vz >> 12);
+            return MechList->mPos.vz >> FRACBITS;
         }
         return 0;
 
-    case 0x2100:
-        value = this->mHealth;
-        break;
+    case V_HEALTH:
+        return mHealth;
 
-    case 0x2129:
+    case V_RANDOM:
+        return Rnd(*mpScript++);
+
+    case V_REGISTER:
     {
-        Uint16 *script = this->mpScript;
-        Uint16 limit = *script;
-        this->mpScript = script + 1;
-        value = Rnd(limit);
-        break;
+        Uint8 index = *mpScript++;
+        return GetRegister(index);
     }
 
-    case 0x2120:
-    {
-        Uint16 *script = this->mpScript;
-        Uint8 index = *script;
-        this->mpScript = script + 1;
-        value = this->mRegister[index];
-        break;
-    }
+    case V_MY_NODE:
+        return mNode;
 
-    case 0x212A:
-        value = this->mNode;
-        break;
-
-    case 0x212B:
+    case V_LINKED_NODE:
     {
-        Uint16 *script = this->mpScript;
-        Uint16 node = *script;
-        this->mpScript = script + 1;
-        if (node & 0x2000)
+        Uint16 node = *mpScript++;
+        if (node & BASE_VARIABLE)
         {
-            node = GetVariable(node) & 0xFFFF;
+            node = GetVariable(node);
         }
 
         Uint16 *p_links = Trig_GetLinksPointer(node);
         if (p_links[0] != 0)
         {
-            return (Sint16)p_links[1];
+            return p_links[1];
         }
         return 0;
     }
-
-    default:
-        return 0;
     }
 
-    return value;
+    return 0;
 }
 
 /**
@@ -1034,27 +964,21 @@ Sint16 CBaddy::GetVariable(Uint16 variable)
  */
 CScriptOnlyBaddy::CScriptOnlyBaddy(Sint16 *p_info, Sint32 node_index)
 {
-    CBruce *createdByPlayer = pCurrentPlayer;
-    mpCreatedByPlayer = createdByPlayer;
-    Sint16 *pos = SquirtPos(p_info);
-    Sint16 *angles = SquirtAngles(pos);
-    mpScript = (Uint16 *)angles;
-    Uint16 flags = mFlags;
-    mLoopingSoundUpdate = -1;
-    Uint16 bodyFlags = mCBodyFlags;
-    mDoScript = 1;
+    mpCreatedByPlayer = pCurrentPlayer;
+    mpScript = (Uint16 *)SquirtAngles(SquirtPos(p_info));
+    mLoopingSoundUpdate = NoLoopingSoundUpdate;
+    StartScript();
     mNode = node_index;
-    flags |= M3dItem_HiddenInBothViews;
-    bodyFlags &= ~0x10;
-    mFlags = flags;
-    mCBodyFlags = bodyFlags;
+    Hide();
+    SetScriptOnly();
     AttachTo(&BaddyList);
     mRMinor = 0;
-    mType = ScriptOnlyObjectType;
+    mType = SCRIPTONLYBADDY;
 }
 
 /**
- * Destroy script-only baddy effects and weather state.
+ * Take the actor off the baddy list, stop its looping sound and delete its
+ * smoke jet and rain.
  */
 CScriptOnlyBaddy::~CScriptOnlyBaddy()
 {
@@ -1065,33 +989,17 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
         SFX_Stop(mLoopingSound);
     }
 
-    {
-        CSmokeJet *obj = mpSmokeJet;
-        if (obj != 0)
-        {
-            delete obj;
-        }
-    }
+    delete mpSmokeJet;
 
+    if (mpWeather != 0)
     {
-        SRainEntry *arr = mpWeather;
-        if (arr != 0)
+        for (Sint32 i = 0; i < mWeatherData; i++)
         {
-            for (Sint32 i = 0; i < mWeatherData; i++)
-            {
-                Sint32 idx = i;
-                SRainEntry *base = mpWeather;
-                SRainEntry *p_entry = &base[idx];
-                CGPolyLine *obj = p_entry->p_line;
-                if (obj != 0)
-                {
-                    delete obj;
-                }
-            }
-            Mem_Delete(mpWeather);
+            SRainEntry *p_entry = &mpWeather[i];
+            delete p_entry->p_line;
         }
+        Mem_Delete(mpWeather);
     }
-
 }
 
 /**
@@ -1100,13 +1008,11 @@ CScriptOnlyBaddy::~CScriptOnlyBaddy()
  */
 void CScriptOnlyBaddy::AI()
 {
-    Uint16 inputFlags = mInputFlags;
-    mFlags |= M3dItem_HiddenInBothViews;
-    mInputFlagsCopy = inputFlags;
-
-    if (inputFlags & 1)
+    Hide();
+    mInputFlagsCopy = mInputFlags;
+    if (mInputFlags & INPUT_SIGNAL)
     {
-        mInputFlags = inputFlags & 0xFFFE;
+        mInputFlags &= ~INPUT_SIGNAL;
         mInputSignal++;
     }
 
@@ -1126,55 +1032,38 @@ void CScriptOnlyBaddy::AI()
         Die();
     }
 
-    if (mLoopingSoundUpdate != -1 &&
-        TTime % mLoopingSoundUpdate == 0)
+    if (mLoopingSoundUpdate != NoLoopingSoundUpdate)
     {
-        // The actor saves SFX_v as a percentage when the loop starts.
-        Sint32 t = SFXLEVEL;
-        SFXLEVEL = t * mLoopingSoundVol / 100;
-        SFX_ModifyPos(mLoopingSound, mPos, 0);
-        SFXLEVEL = t;
+        if (TTime % mLoopingSoundUpdate == 0)
+        {
+            // Play the loop at the percentage of the sound level it started with.
+            Sint32 t = SFXLEVEL;
+            SFXLEVEL = t * mLoopingSoundVol / 100;
+            SFX_ModifyPos(mLoopingSound, mPos, 0);
+            SFXLEVEL = t;
+        }
     }
 
     if (mpWeather != 0)
     {
         Sint32 ground = MechList->mShadowPos.vy;
-        Sint32 i = 0;
-
-        if (mWeatherData != 0)
+        for (Sint32 i = 0; i < mWeatherData; i++)
         {
-            CVector pos;
+            SRainEntry *p_entry = &mpWeather[i];
+            CVector pos = p_entry->p_line->mStart;
+            pos += p_entry->vel;
 
-            do
+            if (pos.vy > ground)
             {
-                SRainEntry *p_entry = &mpWeather[i];
+                CVector offset((Rnd(RainWidth) - RainWidth / 2) << FRACBITS,
+                               (Rnd(RainStartRange) - RainStartHeight) << FRACBITS,
+                               (Rnd(RainWidth) - RainWidth / 2) << FRACBITS);
+                pos = MechList->mPos + offset;
+            }
 
-                {
-                    CGPolyLine *line = p_entry->p_line;
-                    pos = line->mStart;
-                }
-                pos += p_entry->vel;
-
-                if (ground < pos.vy)
-                {
-                    CVector offset;
-                    Sint32 randomX = (Rnd(2400) - 1200) << 12;
-                    Sint32 randomY = (Rnd(400) - 1200) << 12;
-                    Sint32 randomZ = (Rnd(2400) - 1200) << 12;
-                    offset.vx = randomX;
-                    offset.vy = randomY;
-                    offset.vz = randomZ;
-                    pos = MechList->mPos + offset;
-                }
-
-                p_entry->p_line->mStart = pos;
-                SLineSeg *segment = p_entry->p_line->mSegs;
-                CVector offset =
-                    (pos - p_entry->vel) + (CameraList->mVel >> 1);
-                segment->End = offset;
-
-                i++;
-            } while (i < mWeatherData);
+            // The streak reaches back along its fall, bent by the camera's motion.
+            p_entry->p_line->mStart = pos;
+            p_entry->p_line->mSegs[0].End = (pos - p_entry->vel) + (CameraList->mVel >> 1);
         }
     }
 }
@@ -1199,28 +1088,20 @@ void CScriptOnlyBaddy::SetVariable(Uint16 variable)
  */
 Sint32 CScriptOnlyBaddy::ExecuteCommand(Uint16 command)
 {
-    CVector origin;
-    Sint32 i;
-    SRainEntry *p_entry;
-    CVector offset;
-    CGPolyLine *p_droplet;
-
     switch (command)
     {
-    case 0x4507:
-    {
+    case C_PLAY_LOOPING_SFX:
         if (mLoopingSound != 0)
         {
             SFX_Stop(mLoopingSound);
         }
 
-        mLoopingSound = SFX_PlayX(*mpScript++, SfxUnityGain / 2, 0);
-        mLoopingSoundUpdate = -1;
+        mLoopingSound = SFX_PlayX(*mpScript++, NormalSoundVolume, 0);
+        mLoopingSoundUpdate = NoLoopingSoundUpdate;
         mLoopingSoundVol = SFX_v;
         break;
-    }
 
-    case 0x4508:
+    case C_PLAY_LOOPING_POSITIONAL_SFX:
     {
         if (mLoopingSound != 0)
         {
@@ -1234,7 +1115,7 @@ Sint32 CScriptOnlyBaddy::ExecuteCommand(Uint16 command)
         break;
     }
 
-    case 0x4509:
+    case C_STOP_LOOPING_SFX:
         if (mLoopingSound != 0)
         {
             SFX_Stop(mLoopingSound);
@@ -1242,106 +1123,74 @@ Sint32 CScriptOnlyBaddy::ExecuteCommand(Uint16 command)
         mLoopingSound = 0;
         break;
 
-    case 0x4506:
+    case C_SNAP_TO_BRUCE:
         if (MechList != 0)
         {
-            mPos =
-                MechList->mPos;
+            mPos = MechList->mPos;
         }
         break;
 
-    case 0x4700:
-    {
-        Uint16 *script = mpScript;
-        Uint16 enabled = *script;
-        mpScript = script + 1;
-        if (enabled != 0)
+    case C_BUBBLES:
+        // Nothing here makes bubbles. Only a script can test this flag.
+        if (*mpScript++ != 0)
         {
-            mSpecificFlags |= 0x100;
+            SpecificFlagsOn(SCRIPTONLYBADDY_FLAG_CREATE_BUBBLES);
         }
         else
         {
-            mSpecificFlags &= ~0x100;
+            SpecificFlagsOff(SCRIPTONLYBADDY_FLAG_CREATE_BUBBLES);
         }
         break;
-    }
 
-    case 0x4504:
+    case C_SMOKEJET_EXTRA:
         mpScript += 4;
-        // Fall through: this variant skips four leading script parameters.
-    case 0x429B:
-    {
-        CSmokeJet *smoke = new CSmokeJet(
+        // This one has four more operands in front, which are not used; fall through.
+    case C_SMOKEJET_ON:
+        mpSmokeJet = new CSmokeJet(
             mPos, mAngles, mpScript[0], SMOKE_PERMANENT_LIFETIME,
             mpScript[1], mpScript[2], mpScript[3], mpScript[4],
             mpScript[5], ReflectionMapTextureChecksum);
-
-        mpSmokeJet = smoke;
-        smoke->mProtected = 1;
+        mpSmokeJet->mProtected = 1;
         mpScript += 6;
         break;
-    }
 
-    case 0x42A1:
-    {
-        CSmokeJet *smoke = new CSmokeJet(
+    case C_FIREJET_ON:
+        mpSmokeJet = new CSmokeJet(
             mPos, mAngles, mpScript[0], SMOKE_PERMANENT_LIFETIME,
             mpScript[1], mpScript[2], mpScript[3], mpScript[4],
             mpScript[5], SmokeJetTextureChecksum);
-
-        mpSmokeJet = smoke;
         mpScript += 6;
         break;
-    }
 
-    case 0x429F:
-    {
-        CSmokeJet *smoke = mpSmokeJet;
-        if (smoke != 0)
-        {
-            delete smoke;
-        }
+    case C_SMOKEJET_OFF:
+        delete mpSmokeJet;
         mpSmokeJet = 0;
         break;
-    }
 
-    case 0x4503:
+    case C_MAKE_RAIN:
     {
         mWeatherData = GetScriptValue();
-        SRainEntry *weather = (SRainEntry *)Mem_New(
-            mWeatherData << 4, 0, 1);
-        CBody *mech = MechList;
-        Uint32 weatherCount = mWeatherData;
-        mpWeather = weather;
+        mpWeather = (SRainEntry *)Mem_New(mWeatherData * sizeof(SRainEntry), SMALLHEAP, 1);
         UseCacheForBits = 0;
 
-        origin = mech->mPos;
-        for (i = 0; i < mWeatherData; i++)
+        CVector origin = MechList->mPos;
+        for (Sint32 i = 0; i < mWeatherData; i++)
         {
-            p_entry = &mpWeather[i];
-
-            Sint32 offsetX = (Rnd(2400) - 1200) << 12;
-            Sint32 offsetY = (Rnd(400) - 1200) << 12;
-            Sint32 offsetZ = (Rnd(2400) - 1200) << 12;
-            offset.vx = offsetX;
-            offset.vy = offsetY;
-            offset.vz = offsetZ;
+            SRainEntry *p_entry = &mpWeather[i];
+            CVector offset((Rnd(RainWidth) - RainWidth / 2) << FRACBITS,
+                           (Rnd(RainStartRange) - RainStartHeight) << FRACBITS,
+                           (Rnd(RainWidth) - RainWidth / 2) << FRACBITS);
             offset += origin;
+            p_entry->vel.Set((Rnd(16) - 8) << FRACBITS,
+                             (Rnd(48) + 48) << FRACBITS,
+                             (Rnd(16) - 8) << FRACBITS);
 
-            Sint32 velocityX = (Rnd(16) - 8) << 12;
-            Sint32 velocityY = (Rnd(48) + 48) << 12;
-            Sint32 velocityZ = (Rnd(16) - 8) << 12;
-            p_entry->vel.Set(velocityX, velocityY, velocityZ);
-
-            p_droplet = new CGPolyLine(1);
-
+            // The streak reaches back along its fall, bent by the camera's motion.
+            CGPolyLine *p_droplet = new CGPolyLine(1);
             p_entry->p_line = p_droplet;
             p_droplet->mProtected = 1;
             p_droplet->mStart = offset;
-
-            SLineSeg *segment = p_droplet->mSegs;
-            segment->End =
-                (offset - p_entry->vel) + (CameraList->mVel >> 1);
+            p_droplet->mSegs->End = (offset - p_entry->vel) + (CameraList->mVel >> 1);
 
             p_droplet->mStartR = 64;
             p_droplet->mStartG = 64;

@@ -6,15 +6,46 @@
 #include "FRONT.h"
 #include "FONTTOOLS.h"
 #include "UTILS.h"
+#include "M3DMATHS.h"
 
 #include "IMAGE.h"
 #include "ROTATESPRITE.h"
+#include "ANGLE.h"
+#include "DBAPI.h"
 
-// Globals
 /** Blood sprite shared by every falling text effect. */
 Sprite2 *FallingTextEffect::mpBloodSprite = 0;
 
-// Functions
+/** Falling letters below this line have left the screen. */
+enum { LANDING_Y = 270 };
+
+/** How falling text bleeds. */
+enum {
+    /** Width of the strip that the blood of one letter is clipped to. */
+    FRAMEWIDTH = 16,
+    /** Gray of the blood, the updates until it fades, and what it then loses in each. */
+    BLOOD_TRANS_START = 0x60,
+    MIN_BLOOD_DELAY = 50,
+    BLOOD_STEP = 3
+};
+
+/** Scale of the trick text where it starts to grow. */
+enum { TRICK_START_SIZE = 960 };
+
+/** Updates that each step of the trick text takes. */
+enum {
+    TRICK_GROW_TIME = 5,
+    TRICK_SHRINK_TIME = 5,
+    TRICK_STEADY_TIME = 30,
+    TRICK_VANISH_TIME = 10,
+    TRICK_BAIL_TIME = 10
+};
+
+/** Return the value at a step of an even change from A to B over a duration. */
+static inline Sint32 Blend(Sint32 A, Sint32 B, Sint32 Pos, Sint32 Duration)
+{
+    return A + (B - A) * Pos / Duration;
+}
 
 /**
  * Construct a disabled text effect.
@@ -74,8 +105,7 @@ void TextEffect::getScreenPos(Sint32 *pX, Sint32 *pY)
  * @param pG Green component of the text color, which an effect may override.
  * @param pB Blue component of the text color, which an effect may override.
  */
-void TextEffect::getColor(
-    Uint8 *pR, Uint8 *pG, Uint8 *pB)
+void TextEffect::getColor(Uint8 *pR, Uint8 *pG, Uint8 *pB)
 {
 }
 
@@ -126,20 +156,20 @@ void FallingTextEffect::SetBloodiness(Sint32 bloody)
  * Enable the effect with a random wait time, blood-sprite X offset and rotation
  * for each character.
  *
- * Characters stop falling at screen Y 270, the bloody variant is picked at
+ * Characters stop falling at LANDING_Y, the bloody variant is picked at
  * random and the blood-sprite fade timer restarts.
  */
 void FallingTextEffect::init()
 {
     mEnabled = 1;
-    for (Sint32 i = 0; i < CharacterCount; ++i)
+    for (Sint32 i = 0; i < FALLING_EFFECT_TABLE_SIZE; ++i)
     {
         mTextEffectInfo[i].waitTime = Rnd(30) + 15;
         mTextEffectInfo[i].bloodOffsetX = Rnd(48);
         mTextEffectInfo[i].bloodOffsetY = 0;
-        mTextEffectInfo[i].bloodRotation = (Rnd(256) - 128) & 0xFFF;
+        mTextEffectInfo[i].bloodRotation = (Rnd(256) - 128) & AngleMask;
     }
-    mOffscreenY = 270;
+    mOffscreenY = LANDING_Y;
     mBloody = Rnd(2) == 0;
     mFrameSize = 0;
 }
@@ -151,22 +181,22 @@ void FallingTextEffect::init()
  */
 void FallingTextEffect::update()
 {
-    if (mEnabled && !GameFrozen && !GamePaused)
-    {
-        for (Sint32 i = 0; i < CharacterCount; ++i)
-            --mTextEffectInfo[i].waitTime;
-        ++mFrameSize;
-    }
+    if (!mEnabled || GameFrozen || GamePaused)
+        return;
+
+    for (Sint32 i = 0; i < FALLING_EFFECT_TABLE_SIZE; ++i)
+        --mTextEffectInfo[i].waitTime;
+    ++mFrameSize;
 }
 
 /**
- * Draw the blood sprite behind a bloody character, then clip to the strip it
- * has fallen through.
+ * Put blood behind a bloody character, clipped to the strip it has fallen through.
  *
- * Only on-screen characters of the bloody variant are handled. The sprite is
- * drawn with full-screen clipping; the clipping box is then set to the
- * character's 16-pixel column between its undisplaced and displaced Y, limited
- * to the screen.
+ * Only characters of the bloody variant between the left and right edges of the
+ * screen are handled. The panel is drawn from its last entry to its first, so
+ * the box added after the sprite clips it: the character's column, FRAMEWIDTH
+ * wide, from its undisplaced to its displaced Y, cut off at the right and lower
+ * edges of the screen. The box added before the sprite ends the clipping.
  *
  * @param oldX  Fixed-point glyph X before the effect's displacement.
  * @param oldY  Fixed-point glyph Y before the effect's displacement.
@@ -175,44 +205,35 @@ void FallingTextEffect::update()
  */
 void FallingTextEffect::PostEffect(Sint32 oldX, Sint32 oldY, Sint32 ScreenX, Sint32 ScreenY)
 {
-    if (mEnabled != 0)
+    if (mEnabled == 0)
+        return;
+
+    if (mBloody == 1)
     {
-        if (mBloody == 1)
+        Sint32 clipX = oldX >> FRACBITS;
+        Sint32 clipY = oldY >> FRACBITS;
+        if (clipX + FRAMEWIDTH < 0 || clipX + FRAMEWIDTH > SCREENWIDTH + FRAMEWIDTH)
+            return;
+
+        SetClippingBox2(0, 0, SCREENWIDTH, SCREENHEIGHT);
+
+        mpBloodSprite->Scale = 2 * ONE;
+        mpBloodSprite->draw(
+            clipX - mTextEffectInfo[mCharCount & FALLING_EFFECT_TABLE_MASK].bloodOffsetX,
+            clipY - mTextEffectInfo[mCharCount & FALLING_EFFECT_TABLE_MASK].bloodOffsetY,
+            mTextEffectInfo[mCharCount & FALLING_EFFECT_TABLE_MASK].bloodRotation);
+
+        Sint32 clipW = FRAMEWIDTH;
+        Sint32 clipH = (ScreenY - oldY) >> FRACBITS;
+        if (clipX + clipW > SCREENWIDTH)
         {
-            Sint32 clipX = oldX >> 12;
-            Sint32 clipY = oldY >> 12;
-            Sint32 x2 = clipX + 16;
-            if ((Uint32)x2 < 529)
-            {
-                SetClippingBox2(0, 0, 512, 240);
-
-                Sprite2 *sprite = mpBloodSprite;
-                sprite->Scale = 0x2000;
-
-                sprite->draw(
-                    clipX - mTextEffectInfo[
-                        mCharCount & CharacterMask].bloodOffsetX,
-                    clipY - mTextEffectInfo[
-                        mCharCount & CharacterMask].bloodOffsetY,
-                    mTextEffectInfo[
-                        mCharCount & CharacterMask].bloodRotation);
-
-                Sint32 clipW = 16;
-                Sint32 clipH =
-                    (ScreenY - oldY) >> FixedPointShift;
-                if (x2 >= 513)
-                {
-                    clipW = 528 - x2;
-                }
-                Sint32 yh = clipY + clipH;
-                if (yh >= 241)
-                {
-                    Sint32 hPlus = clipH + 240;
-                    clipH = hPlus - yh;
-                }
-                SetClippingBox2(clipX, clipY, clipW, clipH);
-            }
+            clipW -= clipX + clipW - SCREENWIDTH;
         }
+        if (clipY + clipH > SCREENHEIGHT)
+        {
+            clipH -= clipY + clipH - SCREENHEIGHT;
+        }
+        SetClippingBox2(clipX, clipY, clipW, clipH);
     }
 }
 
@@ -232,35 +253,33 @@ void FallingTextEffect::getScreenPos(Sint32 *pX, Sint32 *pY)
     if (mEnabled == 0)
         return;
 
-    Sint32 gravity = -mTextEffectInfo[mCharCount & CharacterMask].waitTime;
+    Sint32 gravityIdx = -mTextEffectInfo[mCharCount & FALLING_EFFECT_TABLE_MASK].waitTime;
 
     Sint32 gravShifted;
     if (mBloody == 1)
     {
-        gravShifted = gravity << 13;
+        gravShifted = gravityIdx << 13;
     }
     else
     {
-        gravShifted = (gravity * gravity) << 12;
+        gravShifted = (gravityIdx * gravityIdx) << FRACBITS;
     }
 
     // A character counts as falling until it reaches the off-screen line.
-    if (mTextEffectInfo[mCharCount & CharacterMask].waitTime >= 0)
+    if (mTextEffectInfo[mCharCount & FALLING_EFFECT_TABLE_MASK].waitTime >= 0)
     {
         mFallingCount++;
     }
     else
     {
-        Sint32 newPos = *pY + gravShifted;
-        Sint32 limit = mOffscreenY << 12;
-        if (newPos < limit)
+        if (*pY + gravShifted < mOffscreenY << FRACBITS)
         {
-            *pY = newPos;
+            *pY += gravShifted;
             mFallingCount++;
         }
         else
         {
-            *pY = limit;
+            *pY = mOffscreenY << FRACBITS;
         }
     }
     mCharCount++;
@@ -273,12 +292,11 @@ void FallingTextEffect::getScreenPos(Sint32 *pX, Sint32 *pY)
  * @param pG Receives the green component of the text color.
  * @param pB Receives the blue component of the text color.
  */
-void FallingTextEffect::getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB)
+void FallingTextEffect::getColor(Uint8 *pR, Uint8 *pG, Uint8 *pB)
 {
     if (mEnabled != 0)
     {
-        Sint32 red = 255;
-        *pR = red;
+        *pR = 255;
         *pG = 50;
         *pB = 50;
     }
@@ -317,16 +335,15 @@ void FallingTextEffect::bind(Font *pFont)
  */
 Sint32 FallingTextEffect::handleComplete()
 {
-    Sint32 active = (Uint32)mFallingCount > 0;
-    mEnabled = active;
-    return active ^ 1;
+    mEnabled = mFallingCount != 0;
+    return !mEnabled;
 }
 
 /**
- * Set the shared blood sprite's translucent tint, fading it out after fifty updates.
+ * Set the shared blood sprite's translucent tint, fading it out after a while.
  *
- * Only the bloody variant does anything. The tint is grey 0x60 until the fade
- * timer passes 50, then drops by 3 per update to black.
+ * Only the bloody variant does anything. The tint is BLOOD_TRANS_START until the fade
+ * timer passes MIN_BLOOD_DELAY, then drops by BLOOD_STEP per update to black.
  *
  * @param x  Unused.
  * @param y  Unused.
@@ -334,32 +351,31 @@ Sint32 FallingTextEffect::handleComplete()
  */
 void FallingTextEffect::drawBloodyFrame(Sint32 x, Sint32 y, Sint32 width)
 {
-    if (mEnabled)
-    {
-        if (mBloody == 1)
-        {
-            Sprite2 *sprite = mpBloodSprite;
-            sprite->Transparent = true;
-            sprite->TransType = 1;
+    if (!mEnabled)
+        return;
 
-            if (mFrameSize > 50)
-            {
-                Sint32 g = 96 - 3 * (mFrameSize - 50);
-                Sint32 r = g;
-                Sint32 b = g;
-                if (r < 0) r = 0;
-                if (g < 0) g = 0;
-                if (b < 0) b = 0;
-                sprite->R = r;
-                mpBloodSprite->G = g;
-                mpBloodSprite->B = b;
-            }
-            else
-            {
-                sprite->R = 96;
-                mpBloodSprite->G = 96;
-                mpBloodSprite->B = 96;
-            }
+    if (mBloody == 1)
+    {
+        mpBloodSprite->Transparent = true;
+        mpBloodSprite->TransType = TransAdd;
+
+        if (mFrameSize > MIN_BLOOD_DELAY)
+        {
+            Sint32 r = BLOOD_TRANS_START - BLOOD_STEP * (mFrameSize - MIN_BLOOD_DELAY);
+            Sint32 g = r;
+            Sint32 b = r;
+            if (r < 0) r = 0;
+            if (g < 0) g = 0;
+            if (b < 0) b = 0;
+            mpBloodSprite->R = r;
+            mpBloodSprite->G = g;
+            mpBloodSprite->B = b;
+        }
+        else
+        {
+            mpBloodSprite->R = BLOOD_TRANS_START;
+            mpBloodSprite->G = BLOOD_TRANS_START;
+            mpBloodSprite->B = BLOOD_TRANS_START;
         }
     }
 }
@@ -370,9 +386,8 @@ void FallingTextEffect::drawBloodyFrame(Sint32 x, Sint32 y, Sint32 width)
  */
 void FallingTextEffect::InitSprite()
 {
-    RotateSprite *sprite = new RotateSprite("s2blood.bmp", 1, 32, 32);
-    mpBloodSprite = sprite;
-    sprite->Shaded = true;
+    mpBloodSprite = new RotateSprite("s2blood.bmp", 1, 32, 32);
+    mpBloodSprite->Shaded = true;
 }
 
 /**
@@ -392,7 +407,7 @@ void FallingTextEffect::FreeSprite()
  */
 TrickTextEffect::TrickTextEffect()
 {
-    mTrickState = Idle;
+    mTrickState = TRICK_STATE_NONE;
 }
 
 /**
@@ -406,99 +421,78 @@ TrickTextEffect::~TrickTextEffect()
  * Attach the effect to a font and set the font scale for the current animation state.
  *
  * Each state interpolates the scale by mTrickTime and passes to the next state
- * when its time is up: growing from 0x3C0 to full size over 5 updates,
- * settling to the steady size over 5, holding for 30, then shrinking to
- * nothing over 10. A bail eases from the scale at the moment of the bail to the
- * steady size over 10. The steady size is smaller with more than one player.
- * The resulting scale is kept in mScale.
+ * when its time is up: growing from TRICK_START_SIZE over 5 updates, to full
+ * size with one player and to the steady size with more, settling to the steady
+ * size over 5, holding for 30, then shrinking to nothing over 10. A bail goes
+ * evenly from the scale at the moment of the bail to the steady size over 10. The
+ * steady size is smaller with more than one player. The resulting scale is kept
+ * in mScale.
  *
  * @param pFont Font whose scale is animated by the current trick state.
  */
 void TrickTextEffect::bind(Font *pFont)
 {
     TextEffect::bind(pFont);
-    if (mEnabled != 0)
-    {
-        Sint32 Steady = 3008;
-        if (GNumberOfPlayers > 1)
-            Steady = 2368;
-        Sint32 Grown = Steady;
-        if (GNumberOfPlayers == 1)
-            Grown = 0x1000;
+    if (mEnabled == 0)
+        return;
 
-        switch (mTrickState)
+    Sint32 Steady = TRICK_DEFAULT_SIZE;
+    if (GNumberOfPlayers > 1)
+        Steady = TRICK_DEFAULT_SIZE_2P;
+    Sint32 Grown = Steady;
+    if (GNumberOfPlayers == 1)
+        Grown = ONE;
+
+    switch (mTrickState)
+    {
+    case TRICK_STATE_BAIL:
+        pFont->Scale = Blend(mBailStartSize, Steady, mTrickTime, TRICK_BAIL_TIME);
+        if (mTrickTime == TRICK_BAIL_TIME)
         {
-        case Bailing:
+            mTrickTime = 0;
+            mTrickState = TRICK_STATE_BAIL_DONE;
+        }
+        break;
+    case TRICK_STATE_GROW:
+        pFont->Scale = Blend(TRICK_START_SIZE, Grown, mTrickTime, TRICK_GROW_TIME);
+        if (mTrickTime == TRICK_GROW_TIME)
         {
-            Sint32 A = mBailStartSize;
-            Sint32 B = Steady;
-            Sint32 Pos = mTrickTime;
-            Sint32 Duration = 10;
-            pFont->Scale = A + ((B - A) * Pos) / Duration;
-            if (mTrickTime == Duration)
-            {
-                mTrickTime = 0;
-                mTrickState = BailComplete;
-            }
-            break;
+            mTrickTime = 0;
+            mTrickState = TRICK_STATE_SHRINK;
         }
-        case Growing:
+        break;
+    case TRICK_STATE_SHRINK:
+        pFont->Scale = Blend(Grown, Steady, mTrickTime, TRICK_SHRINK_TIME);
+        if (mTrickTime == TRICK_SHRINK_TIME)
         {
-            Sint32 B = Grown;
-            Sint32 Pos = mTrickTime;
-            Sint32 Duration = 5;
-            pFont->Scale = 960 + ((B - 960) * Pos) / Duration;
-            if (mTrickTime == Duration)
-            {
-                mTrickTime = 0;
-                mTrickState = Settling;
-            }
-            break;
+            mTrickTime = 0;
+            mTrickState = TRICK_STATE_STEADY;
         }
-        case Settling:
+        break;
+    case TRICK_STATE_STEADY:
+        pFont->Scale = Steady;
+        if (mTrickTime == TRICK_STEADY_TIME)
         {
-            Sint32 A = Grown;
-            Sint32 B = Steady;
-            Sint32 Pos = mTrickTime;
-            Sint32 Duration = 5;
-            pFont->Scale = A + ((B - A) * Pos) / Duration;
-            if (mTrickTime == Duration)
-            {
-                mTrickTime = 0;
-                mTrickState = Holding;
-            }
-            break;
+            mTrickTime = 0;
+            mTrickState = TRICK_STATE_VANISH;
         }
-        case Holding:
-            pFont->Scale = Steady;
-            if (mTrickTime == 30)
-            {
-                mTrickTime = 0;
-                mTrickState = Shrinking;
-            }
-            break;
-        case Shrinking:
+        break;
+    case TRICK_STATE_VANISH:
+        pFont->Scale = Blend(Steady, 0, mTrickTime, TRICK_VANISH_TIME);
+        if (mTrickTime == TRICK_VANISH_TIME)
         {
-            Sint32 A = Steady;
-            Sint32 Pos = mTrickTime;
-            Sint32 Duration = 10;
-            pFont->Scale = A + ((0 - A) * Pos) / Duration;
-            if (mTrickTime == Duration)
-            {
-                mTrickTime = 0;
-                mTrickState = Complete;
-            }
-            break;
+            mTrickTime = 0;
+            mTrickState = TRICK_STATE_DONE;
         }
-        case Complete:
-            pFont->Scale = 0;
-            break;
-        case Idle:
-        default:
-            break;
-        }
-        mScale = pFont->Scale;
+        break;
+    case TRICK_STATE_DONE:
+        pFont->Scale = 0;
+        break;
+    case TRICK_STATE_NONE:
+    default:
+        break;
     }
+    mScale = pFont->Scale;
 }
 
 /**
@@ -508,7 +502,7 @@ void TrickTextEffect::init()
 {
     mEnabled = 1;
     mTrickTime = 0;
-    mTrickState = Growing;
+    mTrickState = TRICK_STATE_GROW;
 }
 
 /**
@@ -516,20 +510,14 @@ void TrickTextEffect::init()
  */
 void TrickTextEffect::update()
 {
-    if (mEnabled != 0)
+    if (mEnabled && !GameFrozen && !GamePaused)
     {
-        if (GameFrozen == 0)
-        {
-            if (GamePaused == 0)
-            {
-                mTrickTime = mTrickTime + 1;
-            }
-        }
+        ++mTrickTime;
     }
 }
 
 /**
- * Fade bailed trick text from grey (128, 128, 128) to red (255, 50, 50) over the ten-update bail.
+ * Fade bailed trick text from gray (128, 128, 128) to red (255, 50, 50) over the ten-update bail.
  *
  * Outside the bail states the color is left unchanged; once the bail is
  * complete the text stays fully red.
@@ -538,29 +526,23 @@ void TrickTextEffect::update()
  * @param pG Receives the green component of the text color.
  * @param pB Receives the blue component of the text color.
  */
-void TrickTextEffect::getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB)
+void TrickTextEffect::getColor(Uint8 *pR, Uint8 *pG, Uint8 *pB)
 {
     if (mEnabled == 0)
         return;
-    if (mTrickState != Bailing && mTrickState != BailComplete)
+    if (mTrickState != TRICK_STATE_BAIL && mTrickState != TRICK_STATE_BAIL_DONE)
         return;
-    if (mTrickState == BailComplete)
+    if (mTrickState == TRICK_STATE_BAIL_DONE)
     {
-        mTrickTime = 10;
+        mTrickTime = TRICK_BAIL_TIME;
     }
-    Sint32 Pos = mTrickTime;
-    Sint32 mul_r = 127;
-    Sint32 rnum = Pos * mul_r;
-    Sint32 divisor = 10;
-    Sint32 rv = rnum / divisor;
-    Sint32 mul_g = -78;
-    Sint32 gnum = Pos * mul_g;
-    Sint32 gv = gnum / divisor;
-    Sint32 rbv = rv + 128;
-    *pR = rbv;
-    Sint32 gbv = gv + 128;
-    *pG = gbv;
-    *pB = gbv;
+
+    // Green and blue fade alike.
+    Sint32 Red = Blend(128, 255, mTrickTime, TRICK_BAIL_TIME);
+    Sint32 GreenBlue = Blend(128, 50, mTrickTime, TRICK_BAIL_TIME);
+    *pR = Red;
+    *pG = GreenBlue;
+    *pB = GreenBlue;
 }
 
 /**
@@ -570,11 +552,11 @@ void TrickTextEffect::getColor(Uint8 * pR, Uint8 * pG, Uint8 * pB)
  */
 Sint32 TrickTextEffect::handleComplete()
 {
-    if (mTrickState == BailComplete)
+    if (mTrickState == TRICK_STATE_BAIL_DONE)
     {
         mEnabled = 0;
     }
-    return (Uint32)mEnabled < 1;
+    return !mEnabled;
 }
 
 /**
@@ -584,6 +566,6 @@ Sint32 TrickTextEffect::handleComplete()
 void TrickTextEffect::Bail()
 {
     mBailStartSize = mScale;
-    mTrickState = Bailing;
+    mTrickState = TRICK_STATE_BAIL;
     mTrickTime = 0;
 }

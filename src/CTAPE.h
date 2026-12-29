@@ -9,13 +9,13 @@
 struct STapeMessage;
 
 /**
- * Collectable tape pickup: a hovering body that reports career progress. The
- * methods are implemented in TAPES.cpp.
+ * Collectable tape, letter or medal: a body that turns and bobs. The tapes won
+ * in a session also show their messages.
  */
 struct CTape : CBody
 {
-    static bool mOkayToDisplayTitle;
-    static bool mOkayToDisplayContinueButton;
+    static Sint32 mOkayToDisplayTitle;
+    static Sint32 mOkayToDisplayContinueButton;
 
     /** Construct one tape pickup and attach it to the power-up list. */
     CTape(Uint16 PowerupType, const CVector &Pos,
@@ -27,9 +27,9 @@ struct CTape : CBody
     static bool DisplayTitle();
     /** Report whether the continue prompt may be drawn this frame. */
     static bool DisplayContinueButton();
-    /** Advance tape animation and progression messaging. */
+    /** Move the tape to its second place and show its message. */
     void AI(Sint32 tape_no);
-    /** Hide this tape and release its display state. */
+    /** Hide this tape from both players and destroy its glow. */
     void DontDisplay();
     /** Destroy the glow effect owned by this tape. */
     virtual void DeleteStuff();
@@ -67,7 +67,7 @@ struct CTape : CBody
     Uint32 mTimer;
 };
 
-/** One progression message associated with a tape-count milestone. */
+/** Message for one more tape. An essential one is shown even if it is not the last of the session. */
 struct STapeMessage
 {
     Sint32 essential;

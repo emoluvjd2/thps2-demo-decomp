@@ -1,4 +1,4 @@
-// Level-editor classes and entry point, defined in LEVELEDITOR.cpp.
+// The park editor's screen, defined in LEVELEDITOR.cpp.
 #ifndef LEVELEDITOR_INC_H
 #define LEVELEDITOR_INC_H
 
@@ -9,10 +9,10 @@
 #include "FONTTOOLS.h"
 #include "IMAGE.h"
 #include "LEVELGENERATOR.h"
-
 #include "SVIEWPORT.h"
+#include "GENERATELEVEL.h"
 
-/** States in the level editor's pause/menu workflow. */
+/** Menus of the park editor. */
 enum EnumMenuState {
     NOTHING = 0,
     MAIN = 1,
@@ -23,36 +23,43 @@ enum EnumMenuState {
     VERIFY_CHOICE = 6,
 };
 
+/** Directions in the park, as Cursor::Move takes them. */
+enum EDirection {
+    DIRECTION_NONE = -1,
+    DIRECTION_RIGHT = 0,    // +X
+    DIRECTION_UP = 1,       // -Z
+    DIRECTION_LEFT = 2,     // -X
+    DIRECTION_DOWN = 3      // +Z
+};
+
 /** A park editing session with its menu, piece selection and viewport. */
 struct LevelEditor : CClass {
-#ifdef __cplusplus
-    /** Constructs a level-editor session and its owned subsystems. */
+    /** Construct an editing session with its camera, cursor and piece selection. */
     LevelEditor();
-    /** Destroys the level editor and its owned subsystems. */
+    /** Destroy the session with the parts that it owns. */
     ~LevelEditor();
-    /** Draws the level editor scene and active menus. */
+    /** Draw the park, the cursor and the menus. */
     void Draw();
-    /** Advances the editor and reports whether it is leaving. */
+    /** Advance the editor and report whether the player leaves it. */
     bool Update();
-    /** Handles editor controller input. */
+    /** Handle the buttons while a piece is placed. */
     void HandleInput();
-    /** Clears the level editor's menu workflow state. */
+    /** Start without menus. */
     void CreateMenu();
-    /** Advances the level editor's menus. */
+    /** Run the open menu. */
     void UpdateMenu();
-#endif
     Sint32 NewTheme;
     struct TextMenuWrapper *Wrapper;
-    enum EnumMenuState MenuState;
-    enum EnumMenuState LastMenuState;
+    EnumMenuState MenuState;
+    EnumMenuState LastMenuState;
     char SaveName[14];
     bool DidLoad;
     struct SelectManager *PieceManager;
     LevelGenerator *Gen;
-    struct Item *pItemList;
+    Item *pItemList;
     struct EditorCamera *mCamera;
     struct Cursor *mCursor;
-    struct SViewport mViewPort;
+    SViewport mViewPort;
     Sint32 mTime;
     Sint32 mRegion;
     Sint32 mPadWait;
@@ -60,29 +67,50 @@ struct LevelEditor : CClass {
 
 /** Piece palette for the current theme and category. */
 struct SelectManager : CClass {
-#ifdef __cplusplus
-    /** Constructs the editor's piece-selection menu. */
+    /** The button prompts. */
+    enum EPrompt
+    {
+        PROMPT_VIEW = 0,
+        PROMPT_PIECE = 1,
+        PROMPT_PLACE = 2,
+        PROMPT_ERASE = 3,
+        NUM_PROMPTS = 4
+    };
+
+    enum
+    {
+        /** Places of the prompts while they are shown and hidden. */
+        PromptShownY = 215,
+        PromptHiddenY = 251,
+        /** Frames in which the note about a piece that the demo lacks blinks once, and those without it. */
+        BlinkPeriod = 48,
+        BlinkHidden = 12,
+        /** Value of Piece before one is selected. */
+        NoSelectedPiece = -1
+    };
+
+    /** Construct the piece selection. */
     SelectManager();
-    /** Draws the editor piece-selection menu. */
+    /** Draw the piece selection. */
     void Draw();
-    /** Advances selector animation, prompts, and remaining-piece text. */
+    /** Advance the movement of the menu, the prompts and the text for the points that are left. */
     void Update();
-    /** Select and refresh one editor piece. */
+    /** Select a piece and write its number and name. */
     void SetPiece(Sint32 piece);
-    /** Move the piece selection within the active category. */
-    void ChangePiece(Sint32 direction);
-    /** Select a category and its first piece. */
+    /** Move the piece selection within the category. */
+    void ChangePiece(Sint32 dir);
+    /** Select a category and the piece last used in it. */
     void SetCategory(Sint32 category);
-    /** Move the category selection with wrapping. */
-    void ChangeCategory(Sint32 direction);
+    /** Step to another category. */
+    void ChangeCategory(Sint32 dir);
     /** Open or hide the selector menu. */
-    void SetMenuState(bool turnOn);
-    /** Return the active piece index for the current theme and category. */
+    void SetMenuState(bool turn_on);
+    /** Return the number the selected piece has in the theme. */
     Sint32 GetPieceIndex();
     /** Store the active editor theme. */
     void SetTheme(Sint32 theme);
+    /** Unload the font and delete the arrows and prompts. */
     ~SelectManager();
-#endif
     Sint32 WindowTop;
     Sint32 WindowTarget;
     Sint32 WindowHeight;
@@ -100,16 +128,18 @@ struct SelectManager : CClass {
     Sint32 LeftX;
     Sprite2 *RightButton;
     Sint32 RightX;
-    struct ScreenElement *PromptItem[4];
+    struct ScreenElement *PromptItem[NUM_PROMPTS];
     Sint32 Theme;
     Sint32 Category;
     Sint32 Piece;
+    /** Nothing uses these two. */
     Sprite2 *GridSprt;
     Sprite2 *IconSprt[256];
     Sint32 NumPieces;
     Sint32 NumCategories;
     Sint32 FirstPieceInCategory;
     Sint32 NumPiecesInCategory;
+    /** The piece selected before, which nothing uses, and a count until the next can be. */
     Sint32 PieceToUnpack;
     Uint8 UnpackCount;
     Font TheFont;
@@ -118,23 +148,22 @@ struct SelectManager : CClass {
 
 /** Editor view and target, with quarter-turn controls. */
 struct EditorCamera : CClass {
-#ifdef __cplusplus
-    /** Constructs the editor camera and its owned runtime bodies. */
+    /** Construct the camera with its tripod and target. */
     EditorCamera();
-    /** Stores the editor camera's target position. */
+    /** Set the point the camera looks at. */
     void SetTarget(Sint32 x, Sint32 y, Sint32 z);
-    /** Advances to the next editor camera view type. */
+    /** Change to the next view. */
     void SwitchType();
-    /** Begins the next editor camera quarter-turn. */
+    /** Begin the next quarter turn. */
     void Rotate();
-    /** Updates the editor camera's rotation, tripod, and focus. */
+    /** Update the rotation, the tripod and the focus. */
     void Update();
-    /** Maps a directional press into camera-relative space. */
+    /** Turn direction buttons into directions in the park. */
     Sint32 TranslatePress(Sint32 press);
-    /** Return the vector from the camera-type offset point to the target, >> 12. */
+    /** Return the way from the camera to its target once it has turned, in whole units. */
     SVector GetCameraTargetVector();
+    /** Destroy the camera with its tripod and target. */
     ~EditorCamera();
-#endif
     /** Views in the order selected by SwitchType. */
     typedef enum
     {
@@ -149,13 +178,13 @@ struct EditorCamera : CClass {
     Sint32 Change;
     CBody *CamTri;
     CCamera *Camera;
-    struct CVector Tripod;
+    CVector Tripod;
     CBody *Target;
 };
 
 /** One piece model shown by the placement cursor, with its grid placement. */
 struct CursorModel {
-    struct Item item;
+    Item item;
     Sint32 index;
     Sint32 rot;
     Sint32 XRot;
@@ -180,7 +209,12 @@ struct CursorModel {
  * cursor and camera positions during a move or rotation.
  */
 struct Cursor : CClass {
-    CursorModel Models[4];
+    /** Frames in which the piece makes a step or a turn. */
+    enum { MoveFrames = 4 };
+    /** The piece, and the floor on top of one that raises the floor. The rest is not used. */
+    enum { MODELS_PER_PIECE = 4 };
+
+    CursorModel Models[MODELS_PER_PIECE];
     EditorOutModel *SortList[1200];
     Sint32 LatestModel;
     Sint8 CameraDirX;
@@ -221,34 +255,47 @@ struct Cursor : CClass {
     LevelGenerator *Ed;
     SVector CamVect;
 
+    /** Put the cursor in the middle of the park of a level generator. */
     Cursor(LevelGenerator &ed);
+    /** The cursor owns nothing. */
     ~Cursor();
+    /** Carry a piece. */
     bool SetPiece(Sint32 piece);
+    /** Turn the piece by quarters. */
     void Rotate(Sint32 dir);
+    /** Move to a square. */
     bool Move(Sint32 x, Sint32 y, Sint32 z);
+    /** Move one step in a direction of the park. */
     bool Move(Sint32 dir);
+    /** Work out which squares the piece covers and where its models are drawn. */
     void SetPosition();
+    /** Move the piece and the camera's target toward their new places. */
     void Update();
+    /** Draw the piece. */
     void Draw();
+    /** Place the piece into the park if it fits, and report whether it did. */
     bool Stamp();
+    /** Remove the models under the cursor and report whether there were any. */
     bool Remove();
-    void WireframeCollidingPieces(bool);
-    void PushbackPieces(bool);
+    /** Show the models under the cursor as wireframes, or in full again. */
+    void WireframeCollidingPieces(bool wireframe_on);
+    /** Show only the models behind the piece, or only those in front of it. */
+    void PushbackPieces(bool draw_back);
+    /** Put a model into its place in the drawing order. */
     void AddSortModel(EditorOutModel *new_model);
+    /** Sort all models of the park for the present view. */
     void SortModels();
+    /** Store the direction in which the camera looks. */
     void SetCameraTargetVector(SVector camera);
 };
 
-// Globals
-#include "GENERATELEVEL.h"
-
-/** Active theme index used while rebuilding a generated level. */
+/** Theme of the park, from 0. */
 extern Sint32 GenerateThemeNumber;
 
-/** Remaining budget for placing pieces in a demo park. */
+/** Points left to place pieces with. */
 extern Sint32 PiecesRemaining;
 
-/** Runs the interactive level editor until the user exits it. */
+/** Run the park editor until the player leaves it. */
 void LevelEditor_Main(void);
 
 #endif // LEVELEDITOR_INC_H

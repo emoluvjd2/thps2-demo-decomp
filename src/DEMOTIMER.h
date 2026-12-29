@@ -3,11 +3,10 @@
 
 #include "TYPES.h"
 
-/*
- * Demo countdown word, defined by FRONT.cpp.
+/**
+ * Zero while the attract demo plays a replay from the disc. Leaving the main
+ * menu for an ordinary game sets it to 1000. Nothing counts it down.
  */
-
-/** Countdown used while demo playback is active. */
 extern Sint32 DemoTimer;
 
 #endif // DEMOTIMER_INC_H

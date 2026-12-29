@@ -9,86 +9,96 @@
 
 #include "LEVELGEN.h"
 
-/**
- * Level generator: source and output model tables, occupancy maps, zones and
- * generated rails (42548 bytes / 0xA634).
- */
+/** Makes a level out of the park: its models, zones, rails and trigger file. */
 struct LevelGenerator : CClass {
-    /** Width and depth of one editor-grid cell. */
+    /** Width and depth of one square of the park. */
     static Sint32 GridCellWidth;
-    /** Height of one vertical editor-grid slot. */
+    /** Height of one slot. */
     static Sint32 GridCellHeight;
-    /** Region slot holding the generated editor-level output. */
+    /** Region of the generated level. */
     static Sint32 OutRegion;
-    /** Shared 24-by-24 editor model-placement grid. */
+    /** The pieces the player placed. */
     static GridCell GridTab[EditorSide][EditorSide];
 
+    /** The pieces of the theme. */
     Uint32 NumSourceModels;
     char SourceFileName[16];
     Sint32 SourceRegion;
     EditorInModel SourceModelTab[150];
+    /** The walls around the park. */
     char ShellFileName[16];
     Sint32 ShellRegion;
+    /** The models of the placed pieces, and which one is where. */
     EditorOutModel *OutModelList;
     MapCell OutModelMap[EditorSide][EditorSide];
-    /** Whether generated model data is being emitted for an in-game build. */
+    /** Whether the park is made to skate in and not for the editor. */
     bool GameBuild;
     Sint32 ZoneCellWidth;
     Sint32 ZoneBytes;
     ZoneCell **ZoneTab;
-    /** Generated rails owned by this level generator. */
+    /** Rails of all the pieces. */
     RailInfo OutRails;
+    /** The floor that is left between the pieces, and its models. */
     GridCell FloorTab[EditorSide][EditorSide];
     EditorOutModel *FloorModelList;
     MapCell FloorModelMap[EditorSide][EditorSide];
     Sint32 FirstShellModel;
     Sint32 NumShellModels;
 
-    /** Constructs a generator for editor or in-game output. */
+    /** Start with an empty level, to skate in or for the editor. */
     LevelGenerator(bool game_build);
-    /** Releases the generator's models, shared output tables and rails. */
+    /** Give everything back. */
     ~LevelGenerator();
-    /** Initializes the shared editor grid and model tables. */
+    /** Empty the park. */
     static void Init(void);
-    /** Loads source models for one level theme. */
+    /** Load the pieces, walls and rails of a theme. */
     void LoadModels(char *file);
-    /** Releases every loaded source model. */
+    /** Throw the theme away, with everything made from it. */
     void UnloadModels(void);
+    /** Find out where the floor is. */
     void ProcessGrid(void);
+    /** Delete the models of the pieces. */
     void ClearOutModels(void);
+    /** Make a model for every piece in the park. */
     void GenerateOutModels(void);
+    /** Delete the models that were taken away. */
     void RemoveDeletedModels(void);
+    /** List for each model the ones that touch it. */
     void FigureOutNeighbors(void);
+    /** Delete the models of the floor. */
     void ClearFloorModels(void);
+    /** Make the models of the floor. */
     void GenerateFloorModels(void);
+    /** In the editor, hide the floor under the pieces that ask for it. */
     void HideFloorPieces(void);
+    /** Load the rails of a theme and give them to its pieces. */
     void LoadRails(char *file);
-    /** Releases the shared generated-level output. */
+    /** Throw the generated level away. */
     static void UnloadOutPSX(bool killBuffers);
-    /** Loads a saved park map into the shared editor state. */
+    /** Read a park from a file. */
     static void LoadMap(char *load_name);
-    /** Selects the active editor map theme. */
+    /** Give the park another theme, with the pieces of that theme. */
     static void SetMapTheme(Sint32 theme);
-    /** Removes the uppermost model occupying one editor map cell. */
+    /** Take away the highest model on a square. */
     bool RemoveModelFromMap(Sint32 xmap, Sint32 zmap, Sint32 *no_lower_than,
                             EditorInModel **ret_model);
-    /** Builds a runtime PSX level image and returns its allocated word buffer. */
+    /** Build the level and return its PSX data. */
     Uint32 *CreatePSX(Sint32 *ret_region, bool refresh_models);
-    /** Returns the zone packet size in bytes. Pass a buffer to write the packet. */
+    /** Return the size of the zones, and write them if there is a buffer. */
     Sint32 CreateZonePacket(Sint32 *at);
-    /** Builds the rail list from the placed models. */
+    /** Collect the rails of all pieces and join those that meet. */
     void CreateRails(void);
-    /** Builds the generated level's trigger data. */
+    /** Build the trigger file. */
     void FakeTrig(void);
-    /** Updates shared faces around one placed model. */
+    /** Show or hide the faces that the models around a model share with it. */
     void UnhideFaces(EditorOutModel *das_model, bool on);
-    /** Restores or hides the floor beneath one placed model. */
+    /** Show or hide the floor under a model. */
     void UnhideFloor(EditorOutModel *das_model, bool unhide);
-    /** Applies wall visibility for the active editor view. */
+    /** Show or hide the walls around the park. */
     void HideWalls(bool hide);
-    /** Adds one source model to the editor occupancy map. */
+    /** Put a piece into the park. */
     void AddModel(Sint32 x, Sint32 z, Sint32 slot, Sint32 rot, Sint32 index);
-    /** Removes the model in one slot of an editor map cell. */
+    /** Take the piece in one slot of a square away. */
     void KillModel(Sint32 x, Sint32 z, Sint32 slot);
 };
 

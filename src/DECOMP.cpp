@@ -13,11 +13,7 @@
 #include "PSXREGION.h"
 #include "PSXFILE.h"
 #include "CSUPER.h"
-
-// TweenBuffer, which M3dUtils_InBetween fills with interpolated matrices.
 #include "TWEENBUFFER.h"
-
-// M3dMaths_RotMatrixYXZ, which builds a rotation matrix from Euler angles.
 #include "M3DMATHS.h"
 
 /** One bone's Euler angles and pivot for one decompressed animation frame. */
@@ -34,30 +30,10 @@ struct SEulerPivot {
 enum {
     DECOMP_COMPONENTS_PER_BONE = sizeof(SEulerPivot) / sizeof(Sint16),
     DECOMP_NO_ROOT_MODEL = 0xFFFF,
-    DECOMP_ABSOLUTE = 0,
-    DECOMP_REPEAT = 14,
-    DECOMP_ZERO = 15
+    COMPRESSION_TRIVIAL = 0,
+    COMPRESSION_ALLSAME = 14,
+    COMPRESSION_ALLZERO = 15
 };
-
-/** Set a bone matrix's rotation from the bone's Euler angles. */
-static inline void Decomp_SetRotation(SEulerPivot *pEulerPivot, SMatrix *pMat)
-{
-    M3dMaths_RotMatrixYXZ((SVECTOR *)pEulerPivot,
-                          (MATRIX *)pMat);
-}
-
-/** Read the index'th 32-bit word at pMat, for loading into the GTE. */
-static inline Sint32 Decomp_PackedWord(const void *pMat, Sint32 index = 0)
-{
-    return ((const Sint32 *)pMat)[index];
-}
-
-/** Locate the Euler-frame storage packed after an object's matrix array. */
-static inline SEulerPivot *Decomp_EulerFrames(
-    SMatrix *matrices, Uint32 NumModels)
-{
-    return (SEulerPivot *)(matrices + NumModels);
-}
 
 /**
  * Decode one component across the clip, advancing StepSize shorts per frame.
@@ -100,7 +76,7 @@ Uint8 *DecompressStream(
     }
 
     switch (Type) {
-    case DECOMP_ABSOLUTE: {
+    case COMPRESSION_TRIVIAL: {
         // Absolute keys are signed little-endian halfwords.
         Sint16 v = *pSource++;
         v += *pSource++ << 8;
@@ -144,7 +120,7 @@ Uint8 *DecompressStream(
         *pDest = Val;
         pDest += StepSize;
 
-        // Shift each delta to the top of an unsigned word, then extend its sign.
+        // Read three bytes, move the delta to the top, and shift it down again with its sign.
         for (Sint32 i = 0; i < Segs; ++i) {
             Sint32 k = pSource[0];
             k = (k << 8) | pSource[1];
@@ -188,7 +164,7 @@ Uint8 *DecompressStream(
             ++pSource;
         break;
 
-    case DECOMP_REPEAT:
+    case COMPRESSION_ALLSAME:
         // Repeat one value for the entire stream.
         Val = *pSource++;
         Val += *pSource++ << 8;
@@ -198,7 +174,7 @@ Uint8 *DecompressStream(
         }
         break;
 
-    case DECOMP_ZERO:
+    case COMPRESSION_ALLZERO:
         for (Sint32 i = 0; i < StreamLength; ++i) {
             *pDest = 0;
             pDest += StepSize;
@@ -226,7 +202,8 @@ Uint8 *DecompressStream(
  * plus the parent's translation.
  *
  * @param pSuper  Object whose current animation pose is required.
- * @return The object's decompressed matrices, an uncompressed frame, or the tween buffer.
+ * @return The object's decompressed matrices, an uncompressed frame, or the tween buffer;
+ *         for a file of any other type, which does not occur, nothing is returned.
  */
 SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
 {
@@ -245,14 +222,14 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
 
     const Uint32 *packet = pAnimFile - PSXPacket_HeaderWords;
     switch (packet[PSXPacket_Type]) {
-    case PSXPacket_UncompressedAnimation:
+    case PK_3DANIM:
         if (AnimFile_KeyGap(pAnimFile, AnimNumber) != 0) {
             M3dUtils_InBetween(pSuper);
             return TweenBuffer;
         }
         return AnimFile_Matrices(pAnimFile, AnimNumber) + pSuper->mFrame * NumItems;
 
-    case PSXPacket_CompressedAnimation: {
+    case PK_COMPRESSED3DANIM:
         Sint32 NewBuffer = 0;
         Uint32 *pAnimHeader;
         Sint32 NewAnim;
@@ -277,8 +254,8 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
 
             pSuper->mpDecompressedFrame = (SMatrix *)Mem_New(
                 NumModels * sizeof(SMatrix) + MaxFrames * NumModels * sizeof(SEulerPivot),
-                1, 1);
-            pSuper->mpCalculationOrder = (Uint16 *)Mem_New(NumModels * sizeof(Uint16), 0, 1);
+                BIGHEAP, 1);
+            pSuper->mpCalculationOrder = (Uint16 *)Mem_New(NumModels * sizeof(Uint16), SMALLHEAP, 1);
 
             // The root is its own parent. Visit each parent before its children.
             pSuper->mRoot = DECOMP_NO_ROOT_MODEL;
@@ -290,7 +267,8 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
             pSuper->mpCalculationOrder[0] = pSuper->mRoot;
             pParent = pSuper->mpCalculationOrder;
             pChild = pParent + 1;
-            for (c = NumModels - 1; c != 0; ++pParent) {
+            c = NumModels - 1;
+            while (c != 0) {
                 Uint16 *pHi = pRegion->pHierarchy;
                 for (Sint32 i = 0; i < NumModels; ++i, ++pHi) {
                     if (i != pSuper->mRoot && *pHi == *pParent) {
@@ -298,6 +276,7 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
                         --c;
                     }
                 }
+                ++pParent;
             }
 
             NewBuffer = 1;
@@ -312,8 +291,8 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
             Sint32 StepSize = NumModels * DECOMP_COMPONENTS_PER_BONE;
             Uint8 *pCompressedStream = (Uint8 *)pAnimFile +
                 pAnimHeader[AnimEntry_DataOffset];
-            SEulerPivot *pEulerPivot = Decomp_EulerFrames(
-                pSuper->mpDecompressedFrame, NumModels);
+            SEulerPivot *pEulerPivot = (SEulerPivot *)(
+                pSuper->mpDecompressedFrame + NumModels);
             for (Sint32 m = 0; m < NumModels; ++m, ++pEulerPivot) {
                 pCompressedStream = DecompressStream(
                     pCompressedStream, &pEulerPivot->vx, StepSize, NumFrames);
@@ -338,13 +317,13 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
             SEulerPivot *pRootEuler;
             Uint16 *pModel;
 
-            pEulerPivots = Decomp_EulerFrames(
-                pSuper->mpDecompressedFrame, NumModels);
+            pEulerPivots = (SEulerPivot *)(
+                pSuper->mpDecompressedFrame + NumModels);
             pMat = &pSuper->mpDecompressedFrame[pSuper->mRoot];
             pEulerPivots += NumModels * pSuper->mFrame;
             pRootEuler = &pEulerPivots[pSuper->mRoot];
 
-            Decomp_SetRotation(pRootEuler, pMat);
+            M3dMaths_RotMatrixYXZ((SVECTOR *)pRootEuler, (MATRIX *)pMat);
             pMat->t[0] = pRootEuler->px;
             pMat->t[1] = pRootEuler->py;
             pMat->t[2] = pRootEuler->pz;
@@ -358,7 +337,7 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
                 pEulerPivot = &pEulerPivots[*pModel];
                 pParentMat = &pSuper->mpDecompressedFrame[pRegion->pHierarchy[*pModel++]];
 
-                Decomp_SetRotation(pEulerPivot, pMat);
+                M3dMaths_RotMatrixYXZ((SVECTOR *)pEulerPivot, (MATRIX *)pMat);
 
                 // The GTE expects two aligned words. A word-aligned record
                 // puts px six bytes from the start, so copy via an SVECTOR.
@@ -367,17 +346,17 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
                     vec.vx = pEulerPivot->px;
                     vec.vy = pEulerPivot->py;
                     vec.vz = pEulerPivot->pz;
-                    gte_ldvxy0(Decomp_PackedWord(&vec.vx));
-                    gte_ldvz0(Decomp_PackedWord(&vec.vz));
+                    gte_ldvxy0(PACKED_WORD(vec.vx, 0));
+                    gte_ldvz0(PACKED_WORD(vec.vz, 0));
                 } else {
-                    gte_ldvxy0(Decomp_PackedWord(&pEulerPivot->px));
-                    gte_ldvz0(Decomp_PackedWord(&pEulerPivot->pz));
+                    gte_ldvxy0(PACKED_WORD(pEulerPivot->px, 0));
+                    gte_ldvz0(PACKED_WORD(pEulerPivot->pz, 0));
                 }
-                gte_ldrot0(Decomp_PackedWord(pParentMat, 0));
-                gte_ldrot1(Decomp_PackedWord(pParentMat, 1));
-                gte_ldrot2(Decomp_PackedWord(pParentMat, 2));
-                gte_ldrot3(Decomp_PackedWord(pParentMat, 3));
-                gte_ldrot4(Decomp_PackedWord(pParentMat, 4));
+                gte_ldrot0(PACKED_WORD(*pParentMat, 0));
+                gte_ldrot1(PACKED_WORD(*pParentMat, 1));
+                gte_ldrot2(PACKED_WORD(*pParentMat, 2));
+                gte_ldrot3(PACKED_WORD(*pParentMat, 3));
+                gte_ldrot4(PACKED_WORD(*pParentMat, 4));
                 gte_rtv0(); // (RotMatrix * V0) >> 12
                 gte_stsv(&pMat->t[0]);
 
@@ -390,6 +369,5 @@ SMatrix *Decomp_GetAnimTransform(CSuper *pSuper)
             pSuper->mDecompressedFrame = pSuper->mFrame;
         }
         return pSuper->mpDecompressedFrame;
-    }
     }
 }

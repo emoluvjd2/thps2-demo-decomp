@@ -3,10 +3,10 @@
 
 /* XA control words, defined by REDBOOK.cpp. */
 
-/** Whether the VSync path should validate the current XA sector. */
+/** Whether a track plays, so that the update must watch for its end. */
 extern bool Redbook_XACheckSectorOnVSync;
 
-/** Whether XA playback mode has already been configured. */
+/** Whether the drive is in the mode for XA playback. */
 extern bool Redbook_XAModeSet;
 
 #endif // REDBOOKSTATE_INC_H

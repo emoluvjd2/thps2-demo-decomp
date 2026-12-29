@@ -1,6 +1,6 @@
 /*
- * Hand-written M3dAsm assembly routines used by the renderer and collision
- * code.  The routines with C linkage are declared in M3DASM_FLAT.h.
+ * Hand-written assembly routines used by the renderer and collision
+ * code. The routines with C linkage are declared in M3DASM_FLAT.h.
  */
 #ifndef THPS2_M3DASM_H
 #define THPS2_M3DASM_H
@@ -17,95 +17,101 @@ struct SProjectedVertex;
 
 #include "M3DASM_FLAT.h"
 
-/** Clip a line through the M3D scratch workspace. */
-Sint32 M3dAsm_ClipLine(SClipLineBuf *buffer);
+/**
+ * Project a line onto the screen and clip it to the view. Return its depth for
+ * the ordering table, or -1 when nothing of it can be seen.
+ */
+Sint32 M3dAsm_ClipLine(SClipLineBuf *pBuf);
 
-/** Load the current GTE background colour. */
-void M3dAsm_SetAmbient(Sint32 *backColor);
+/** Set the light that reaches every surface. */
+void M3dAsm_SetAmbient(Sint32 *pColour);
 
-/** Light a run of model normals with the current GTE state. */
-void M3dAsm_GetDynamicLighting(SVECTOR *normals, Sint32 normalCount);
+/** Light the normals of a model and store the light with its vertices. */
+void M3dAsm_GetDynamicLighting(SVECTOR *pNormals, Sint32 NumNormals);
 
-/** Build reflection-map coordinates for a model. */
+/** Work out where a shiny model mirrors its surroundings. */
 void M3dAsm_GetReflectionMapping(
-    MATRIX *matrix, long *position, Uint32 *model);
+    MATRIX *pTfm, long *pCameraPos, Uint32 *pModel);
 
-/** Prepare one item for a line-collision query. */
+/** Mark the items of a list that a line cannot hit. The routine does not read foo. */
 void M3dAsm_LineColijPreprocessItems(
-    Item *item, Sint32 dummy, SLineInfo *info, Uint16 inquiry);
+    Item *pItem, Sint32 foo, SLineInfo *pInfo, Uint16 Inquiry);
 
-/** Prepare a zoned item list for a line-collision query. */
+/** Mark the items of a zone that a line cannot hit. The routine does not read foo. */
 void M3dAsm_LineColijPreprocessItemsZoned(
-    Item **items, Sint32 dummy, SLineInfo *info, Uint16 inquiry);
+    Item **ppItem, Sint32 foo, SLineInfo *pInfo, Uint16 Inquiry);
 
-/** Transform and outcode a model's line-collision vertices. */
+/** Transform the vertices of a model to the line; return their outcodes ANDed. */
 Uint16 M3dAsm_LineColijProcessVertices(
-    SModel *model, SProjectedVertex *vertices,
-    Sint32 length, VECTOR *relativeStart);
+    SModel *pModel, SProjectedVertex *pTfmdVertices,
+    Sint32 Length, VECTOR *pPosnRelStart);
 
-/** Test a model's faces against the prepared collision line. */
+/** Find the nearest face of a model that a line hits. */
 void M3dAsm_LineColijProcessFaces(
-    SModel *model, SProjectedVertex *vertices,
-    SLineInfo *info, Item *item);
+    SModel *pModel, SProjectedVertex *pVertices,
+    SLineInfo *pInfo, Item *pItem);
 
-/** Load one packed animation transform into the GTE. */
-void M3dAsm_NewSetRotTransMatrix(SMatrix *matrix);
+/** Load the matrix of an animation frame into the GTE. */
+void M3dAsm_NewSetRotTransMatrix(SMatrix *pTransform);
 
-/** Process a model's projected face packets. */
+/** Draw the faces of a model whose vertices have been transformed. */
 void M3dAsm_ProcessPolys(
-    Uint32 *faces, SVECTOR *normals, Sint32 faceCount);
+    Uint32 *pFace, SVECTOR *Normals, Sint32 NumFaces);
 
-/** Process the fast-path projected face packets. */
+/** Draw the faces of a model that is far away. */
 void M3dAsm_ProcessPolysFast(
-    Uint32 *faces, SVECTOR *normals, Sint32 faceCount);
+    Uint32 *pFace, SVECTOR *Normals, Sint32 NumFaces);
 
-/** Load an articulated-model transform into the GTE. */
+/** Load the matrices for one part of an articulated model. */
 void M3dAsm_SetSuperTransforms(
-    MATRIX *superTransform, MATRIX *superLightTransform,
-    SMatrix *animTransform);
+    MATRIX *CinvM, MATRIX *LM,
+    SMatrix *A);
 
-/** Load a dewibbled articulated-model transform into the GTE. */
+/** The same with the fraction bits of the position, so that small parts do not shake. */
 void M3dAsm_SetSuperTransformsDewibbled(
-    MATRIX *superTransform, MATRIX *superLightTransform,
-    SMatrix *animTransform);
+    MATRIX *CinvM, MATRIX *LM,
+    SMatrix *A);
 
-/** Load a fixed-point scene translation into the GTE. */
-void M3dAsm_SetTransVector(Vector *translation);
+/** Load a translation with 12 fraction bits into the GTE. */
+void M3dAsm_SetTransVector(Vector *pV);
 
-/** Transform and outcode background vertices. */
+/**
+ * Transform the vertices of a background. Like the routines below, it returns
+ * the outcodes of all vertices ANDed together.
+ */
 Uint32 M3dAsm_TransformAndOutcodeBackgroundVertices(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode a translated block of vertices. */
+/** Transform the vertices of an item that is not turned. */
 Uint32 M3dAsm_TransformAndOutcodeBlockVertices(
-    SVECTOR *vertices, Sint32 count, VECTOR *translation);
+    SVECTOR *pIn, Sint32 NumVerts, VECTOR *pPosnRelCam);
 
-/** Transform and outcode an item's vertices. */
+/** Transform the vertices of an item. */
 Uint32 M3dAsm_TransformAndOutcodeItemVertices(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode articulated-model vertices. */
+/** Transform the vertices of one part of an articulated model. */
 Uint32 M3dAsm_TransformAndOutcodeSuperVertices(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode dewibbled articulated-model vertices. */
+/** The same for a part that would shake without its fraction bits. */
 Uint32 M3dAsm_TransformAndOutcodeSuperVerticesDewibbled(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode articulated-model vertices through the fast path. */
+/** Transform the vertices of a part of a model that is far away. */
 Uint32 M3dAsm_TransformAndOutcodeSuperVerticesFast(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode dewibbled vertices through the fast path. */
+/** The same for a part that would shake without its fraction bits. */
 Uint32 M3dAsm_TransformAndOutcodeSuperVerticesFastDewibbled(
-    SVECTOR *vertices, Sint32 count);
+    SVECTOR *pIn, Sint32 NumVerts);
 
-/** Transform and outcode translated vertices through the fast path. */
+/** Transform the vertices of an item that is far away and not turned. */
 Uint32 M3dAsm_TransformAndOutcodeVerticesFast(
-    SVECTOR *vertices, Sint32 count, VECTOR *translation);
+    SVECTOR *pIn, Sint32 NumVerts, VECTOR *pPosnRelCam);
 
-/** Transform a packed vector through animation and model matrices. */
+/** Transform a vector by the matrix of an animation frame, then by the model's. */
 void M3dAsm_TransformTwice(
-    SVector *vector, SMatrix *first, MATRIX *second);
+    SVector *pV, SMatrix *pM1, MATRIX *pM2);
 
 #endif // THPS2_M3DASM_H

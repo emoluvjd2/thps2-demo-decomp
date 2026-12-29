@@ -22,7 +22,7 @@ struct RailInfo : CClass {
     Sint32 CountStrings();
     /** Recount and total all points in the linked strings. */
     Sint32 CountPoints();
-    /** Merge or append one candidate rail-string list. */
+    /** Join a string to those here that it touches, or append it. */
     void MergeAdd(RailString *new_string, bool debugify);
 };
 

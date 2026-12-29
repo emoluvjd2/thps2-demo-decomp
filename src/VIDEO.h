@@ -7,7 +7,7 @@
 struct SVideoHead;
 struct CBruce;
 
-/** Number of 32-bit words reserved for each player's replay in the demo. */
+/** Number of 32-bit words reserved for each player's replay. */
 enum { VideoStreamWords = 32 };
 
 /** Use the stored replay length instead of an explicit last frame. */
@@ -15,6 +15,9 @@ enum { VideoNoEndFrame = INT_MAX };
 
 /** Selects full-replay or highlight playback for the active replay. */
 extern Sint32 GVideoReplay;
+
+/** What GVideoReplay can say besides the number of a highlight: 0 for nothing, or the whole run. */
+enum { ReplayWholeRun = -1, ReplayFirstHighlight = 1 };
 
 /** Replay stream mode used by the recorder and playback engine. */
 enum EVideoMode
@@ -25,16 +28,16 @@ enum EVideoMode
 };
 
 /** Queue a replay play command for a non-looping sound started by SFX_PlayX. */
-void Video_SFXPlay(Sint32 sound, Sint16 volume, Sint32 pitchOffset);
+void Video_SFXPlay(Sint32 Sound, Sint16 Vol, Sint32 PitchOffset);
 
 /** Record one skater blood-splat event in the active replay stream. */
-void Video_BloodSplat(CBruce *skater, Sint32 bodyPart, Sint32 maxBloodBits);
+void Video_BloodSplat(CBruce *pSkater, Sint32 BodyPart, Sint32 MaxBloodBits);
 
 /** Mark the start of one replay highlight window. */
-void Video_HighlightStart(CBruce *skater);
+void Video_HighlightStart(CBruce *pSkater);
 
 /** Close the active replay highlight window with its score. */
-void Video_HighlightEnd(CBruce *skater, Sint32 score);
+void Video_HighlightEnd(CBruce *pSkater, Sint32 Score);
 
 /** Sort and merge the recorded highlight windows. */
 void Video_SortAndMerge(void);
@@ -45,10 +48,10 @@ void Video_SetHeader(SVideoHead *Head, Sint32 SkaterNum);
 /** Initialize replay storage that persists across level restarts. */
 void Video_InitOnce(void);
 
-/** Initialize the replay subsystem for one level. */
+/** Called when a level starts; does nothing. */
 void Video_Init(void);
 
-/** Synchronize recorded objects when the active replay requires it. */
+/** Before a highlight plays, let the objects go through the frames that are skipped. */
 void Video_SyncObsIfNeeded(void);
 
 /** Release the active replay buffers and transient state. */
@@ -59,16 +62,19 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode,
                  Sint32 StartFrame, Sint32 EndFrame);
 
 /** Stop the active replay stream for one skater. */
-void Video_Stop(CBruce *skater);
+void Video_Stop(CBruce *pSkater);
 
 /** Record one frame of skater state. */
-void Video_Record(CBruce *skater);
+void Video_Record(CBruce *pSkater);
 
 /** Play back one frame of skater state. */
-void Video_Playback(CBruce *skater);
+void Video_Playback(CBruce *pSkater);
 
 /** Apply one frame of paused replay stepping. */
 void Video_HandleStepping(void);
+
+/** Most highlights of a replay. */
+enum { MAX_HIGHLIGHTS = 5 };
 
 /** One recorded highlight window inside a replay stream. */
 struct SHighlight {
@@ -77,10 +83,10 @@ struct SHighlight {
     Sint32 Score;
 };
 
-/** Serialized replay header stored after the memory-card sector prefix. */
+/** Serialized replay header stored after the header of a memory card file. */
 struct SVideoHead {
     unsigned long NumFrames;
-    struct SHighlight Highlights[5];
+    SHighlight Highlights[MAX_HIGHLIGHTS];
     Sint16 NumSkaters;
     Sint16 Skater;
     Sint16 Skater2;

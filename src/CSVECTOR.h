@@ -11,7 +11,6 @@ struct CSVector {
     Sint16 vy;
     Sint16 vz;
 
-#ifdef __cplusplus
     /** Leave the components unset. */
     CSVector() {}
     /** Build a vector from three short components. */
@@ -22,23 +21,22 @@ struct CSVector {
         vz = z;
     }
     /** Assign all three short-vector components. */
-    void Set(Sint16 x, Sint16 y, Sint16 z)
+    void Set(Sint16 a, Sint16 b, Sint16 c)
     {
-        vx = x;
-        vy = y;
-        vz = z;
+        vx = a;
+        vy = b;
+        vz = c;
     }
     /** Keep the low twelve bits of every component (angles 0 to 4095). */
     void Mask();
     /** Clear components between -1 and 1. */
     void KillSmall();
     /** Add another vector component by component. */
-    CSVector &operator+=(const CSVector &vector);
+    CSVector &operator+=(const CSVector &a);
     /** Divide every component by an integer. */
-    CSVector &operator/=(const Sint32 &divisor);
+    CSVector &operator/=(const Sint32 &a);
     /** Reduce each component by itself shifted right by its friction shift. */
-    CSVector &operator%=(const CFriction &friction);
-#endif
+    CSVector &operator%=(const CFriction &f);
 };
 
 #endif // CSVECTOR_INC_H

@@ -6,7 +6,7 @@
 
 struct CCompetition;
 
-/** Reset the entrants, judges and scores and shuffle the competition order. */
+/** Reset the entrants, judges and scores and give the opponents random places. */
 void Competition_Init(void);
 
 /** Score the player's completed heat with the five judges. */
@@ -39,7 +39,7 @@ void Competition_EndGameLogic(EPausedStatus &Status, Sint32 &Activated);
 /** Draw the end-of-competition message and the player's three medals. */
 void Competition_EndGameDisplay(void);
 
-/** Compose the level, city and heat marquee text and restart its scroll. */
+/** Compose the marquee's level, city and heat; before the first heat reset the competition. */
 void Competition_ResetMarquee(void);
 
 /** Scroll and draw the heat marquee text. */

@@ -9,8 +9,8 @@
 struct RailString : CClass {
     SVector BoundsMin;
     SVector BoundsMax;
-    struct RailPoint *PointList;
-    struct RailString *Next;
+    RailPoint *PointList;
+    RailString *Next;
     bool IsLoop;
     Sint32 NumPoints;
 

@@ -5,11 +5,7 @@
 #include <SYS/TYPES.H>
 #include <LIBGTE.H>
 
-/**
- * Render-camera state shared by the camera and the renderer.
- *
- * The structure is 164 bytes.
- */
+/** Where a picture is seen from: filled in by the camera and used by the renderer. */
 struct SCamera
 {
     Uint32 Style;
@@ -24,7 +20,7 @@ struct SCamera
     VECTOR Up;
 };
 
-/** Two render-camera slots, defined by CAMERA.cpp. */
+/** The render cameras of the two players, defined by CAMERA.cpp. */
 extern SCamera MikeCamera[2];
 
 #endif // SCAMERA_INC_H

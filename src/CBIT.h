@@ -11,37 +11,39 @@
  * position, velocity, acceleration and friction.
  */
 struct CBit {
-    struct CBit *mPrevious;
-    struct CBit *mNext;
+    CBit *mPrevious;
+    CBit *mNext;
     Sint16 mAge;
     Uint16 mLifetime;
-    struct CVector mTweenPos;
-    struct CVector mPos;
-    struct CVector mVel;
-    struct CVector mAcc;
-    struct CFriction mFric;
+    CVector mTweenPos;
+    CVector mPos;
+    CVector mVel;
+    CVector mAcc;
+    CFriction mFric;
     Uint8 mDead;
     Uint16 mFrigDeltaZ;
     Uint8 mProtected;
     Uint8 mType;
 
-    /** Construct the base transient-bit state. */
+    /** Give the bit its least friction and count it in. */
     CBit();
-    /** Allocate zero-initialized storage from the transient-bit heap. */
+    /** Allocate zeroed storage on the small heap and add it to TotalBitUsage. */
     static void *operator new(Uint32 size) throw();
-    /** Destroy the dynamic particle type through the owning allocator. */
+    /** Count the bit out. */
     virtual ~CBit();
     /** Insert this bit at the head of a transient-bit list. */
-    void AttachTo(void *list);
+    void AttachTo(void *p);
     /** Remove this bit from a transient-bit list. */
-    void DeleteFrom(void *list);
-    /** Mark this bit for removal. */
+    void DeleteFrom(void *p);
+    /** Mark this bit dead, so that RemoveDeadBits deletes it. */
     void Die();
     /** Assign the bit's world-space position. */
-    void SetPos(const CVector &position);
-    /** Default movement hook for transient bits. */
+    void SetPos(const CVector &pos);
+    /** Move the bit nearer or farther in the ordering table. */
+    void SetFrigDeltaZ(Sint32 frig) { mFrigDeltaZ = frig; }
+    /** Move the bit for one frame; does nothing here. */
     virtual void Move() {}
-    /** Releases transient-bit storage through the owning allocator. */
+    /** Free the storage and take it off TotalBitUsage. */
     static void operator delete(void *p);
 };
 

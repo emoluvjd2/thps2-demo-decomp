@@ -4,7 +4,7 @@
 /** Runs the shell and front-end screen loop. */
 void FrontEnd2_Main(void);
 
-/** Updates the front-end music loop's fade state. */
+/** Move the shell music's volume a step toward the volume wanted. */
 void FrontEnd2_UpdateMusicLoop(void);
 
 #endif // FRONTEND2_H

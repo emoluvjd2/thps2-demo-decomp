@@ -4,13 +4,13 @@
 #include "TYPES.h"
 #include "NOTINDEMOPIECE.h"
 
-/** Selects the active theme and rebuilds its special-piece mappings. */
+/** Selects the active theme and looks up its special pieces. */
 void EditorPieces_SetTheme(Sint32 theme);
 
 /** Reports whether an identifier is one of the configured floor pieces. */
 bool IsAFloorPiece(Sint32 piece);
 
-/** Finds the save slot for a piece represented in the save table. */
+/** Finds the save slot of a piece; for a piece without one nothing is returned. */
 Sint32 EditorPieces_TranslatePieceOut(Sint32 piece);
 
 /** Converts a stable save-table index into the active theme's piece. */
@@ -19,28 +19,45 @@ Sint32 EditorPieces_TranslatePieceIn(Sint32 save_index);
 /** Returns the flags attached to a runtime piece identifier. */
 Uint8 EditorPieces_GetPieceFlags(Sint32 piece_number);
 
+/** Sides of a piece of a pool, as GetPoolLink takes them. */
+enum EPoolSide {
+    POOL_SIDE_RIGHT = 0,
+    POOL_SIDE_UP = 1,
+    POOL_SIDE_LEFT = 2,
+    POOL_SIDE_DOWN = 3
+};
+
 /** Returns one rotated edge link for a pool piece. */
 Sint32 GetPoolLink(Sint32 piece, Sint32 side, Sint32 rot);
 
 /** Reports whether two encoded pool-edge links are compatible. */
 bool ComparePoolLinks(Sint32 link1, Sint32 link2);
 
+/** Sizes of the piece tables. */
 enum {
     EditorPieceCount = 151,
     EditorCategoryCount = 18,
     EditorThemeMapCount = 4,
-    EditorFloorPieceCount = 5,
-    EditorPieceUnavailable = 0xFF,
+    EditorFloorPieceCount = 5
 };
+
+/** Stands for a piece that a theme does not have, and ends the lists of pieces. */
+enum { DEAD_PIECE = 0xFF };
 
 /** Piece flags shared by the editor, generated models and level builder. */
 enum EditorPieceFlag {
-    PieceKeepFaces = 0x01,
-    PieceClearFloor = 0x02,
-    PieceHideRaisedFloor = 0x04,
-    PiecePool = 0x08,
-    PieceUseModelHeight = 0x10,
-    PieceLockedInDemo = 0x80,
+    /** Its faces stay where another piece covers them. */
+    PIECEFLAG_NOFACEREMOVAL = 0x01,
+    /** Takes the place of the floor in its slot. */
+    PIECEFLAG_NOFLOOR = 0x02,
+    /** Above the ground, takes the place of the floor in its slot in the game and hides it in the editor. */
+    PIECEFLAG_NOHIGHFLOOR = 0x04,
+    /** Part of a pool. The faces of pools look inward. */
+    PIECEFLAG_POOLPIECE = 0x08,
+    /** Raises the floor by its own height; every other piece takes one slot. */
+    PIECEFLAG_RISERPIECE = 0x10,
+    /** Not in the demo; the "under construction" piece is shown in its place. */
+    PIECEFLAG_NOTINDEMO = 0x80,
 };
 
 /** Metadata and theme mappings for one level-editor piece. */

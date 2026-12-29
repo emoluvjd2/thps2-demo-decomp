@@ -1,15 +1,15 @@
-// Shared transient-particle class declaration.
+// Declaration of the splinters of broken glass.
 #ifndef THPS2_CGLASSBIT_H
 #define THPS2_CGLASSBIT_H
 
 #include "TYPES.h"
 #include "CBIT.h"
 
-/** Glass fragment: a coloured triangle that falls, bounces and fades. */
+/** Glass fragment: a colored triangle that falls, bounces and fades. */
 struct CGlassBit : CBit {
-    struct CVector mPosA;
-    struct CVector mPosB;
-    struct CVector mPosC;
+    CVector mPosA;
+    CVector mPosB;
+    CVector mPosC;
     Sint32 mGroundY;
     Uint8 mDefaultR;
     Uint8 mDefaultG;
@@ -23,6 +23,7 @@ struct CGlassBit : CBit {
     CGlassBit(const CVector &Pos, const CVector &Vel, Sint32 GroundY,
               Uint8 r, Uint8 g, Uint8 b,
               Sint32 dx, Sint32 dy, Sint32 dz);
+    /** Take the fragment off the list of glass bits. */
     ~CGlassBit();
     /** Advance fragment physics and its bounce/fade lifecycle. */
     void Move();

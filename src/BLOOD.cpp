@@ -13,11 +13,11 @@
  * Initialize an empty blood-particle manager.
  */
 Blood::Blood() {
-    for (Sint32 i = 0; i < Capacity; ++i) {
+    for (Sint32 i = 0; i < MAX_BLOOD_SPURTS; ++i) {
         mBloodStack[i] = 0;
     }
     mBloodCount = 0;
-    mAge = InitialAge;
+    mAge = MAX_AGE;
 }
 
 /**
@@ -41,11 +41,8 @@ void Blood::Reset() {
 }
 
 /**
- * Spray blood from the skater. The demo returns before doing any work.
- *
- * No known build runs the code after the return. Its locals, block structure
- * and animation name are the demo's own. The statements are inferred from
- * Dust::Update and CBruce::BloodSplat, which use the same kinds of locals.
+ * Meant to spray blood from the skater's head. It returns at once; the
+ * statements after that are a best guess.
  *
  * @param pBruce  Skater that owns this blood manager.
  */
@@ -65,15 +62,14 @@ void Blood::Update(CBruce *pBruce) {
     Bit_SetSparkTrajectory(traj);
     Bit_SetSparkTrajectoryCone(cone);
 
-    if (mBloodCount < Capacity) {
+    if (mBloodCount < MAX_BLOOD_SPURTS) {
         CVector tempVector(0, 0, 0);
         SHook hook;
         hook.Offset.vx = tempVector.vx;
         hook.Offset.vy = tempVector.vy;
         hook.Offset.vz = tempVector.vz;
-        hook.Part = SkaterHeadHook;
-        M3dUtils_GetDynamicHookPosition(
-            (VECTOR *)&SparkPos, pBruce, &hook);
+        hook.Part = SKATER_HEAD_BLOOD_HOOK;
+        M3dUtils_GetDynamicHookPosition((VECTOR *)&SparkPos, pBruce, &hook);
 
         CFlatBit *pBlood = new CFlatBit();
         pBlood->mPos = SparkPos;

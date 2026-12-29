@@ -5,10 +5,10 @@
 
 /* Career-load flags, defined by RFRONT.cpp. */
 
-/** Whether a career has been loaded into the front end. */
+/** Whether the career has been loaded or saved, so that StoredCareerName is its name. */
 extern Sint32 GHasCareerLoaded;
 
-/** Whether the loaded career has already been saved. */
+/** Whether the career has been saved, and not only loaded. */
 extern Sint32 GLoadedCareerIsSaved;
 
 #endif // CAREERLOADSTATE_INC_H

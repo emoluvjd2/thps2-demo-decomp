@@ -13,25 +13,29 @@
 #include "DUST.h"
 #include "BAIL.h"
 #include "EPHYSICSSTATE.h"
+#include "MECHLIST.h"
 
 #ifndef THPS2_CBRUCE_H
 #define THPS2_CBRUCE_H
 
 /**
- * Stages of a bail in the first game, kept in CBruce::mBailState. The names
- * describe their use there. The demo's bails run from scripts instead.
+ * Steps of a bail, kept in CBruce::mBailState. Scripts play the bails now, and
+ * only code that never runs looks at the step, so most of these are a best guess.
  */
 enum EBailState {
-    BAIL_SLIDE = 1,
-    BAIL_SLIDING = 2,
-    BAIL_SLIDE_STOP = 3,
-    BAIL_GET_UP = 4,
-    BAIL_TUMBLE = 5,
-    BAIL_SLOW = 6,
-    BAIL_ROLL = 7,
-    BAIL_WALL = 8,
-    BAIL_HEAD = 9
+    BAILSTATE_FACE_FALL = 1,
+    BAILSTATE_FACE_SLIDE = 2,
+    BAILSTATE_FACE_ROLL = 3,
+    BAILSTATE_GETUP = 4,
+    BAILSTATE_BACK_ROLL = 5,
+    BAILSTATE_FACE_FALL_NO_ROLL = 6,
+    BAILSTATE_SLIDE_TRANSITION = 7,
+    BAILSTATE_NUTTING = 8,
+    BAILSTATE_SPLAT = 9
 };
+
+/** The skater rides 25 units above the rail. Sparks start at rail height. */
+enum { RAIL_OFFSET = 25 * ONE };
 
 struct CCamera;
 struct CCar;
@@ -62,11 +66,11 @@ struct CBruce : CSuper {
     Sint16 *mpReturn;
     Sint32 mActionButton;
     Sint32 mActionButtonEventTime;
-    enum { ButtonEventCount = 32, TrickQueueSize = 10 };
-    SButtonEvent mEventQueue[ButtonEventCount];
+    enum { MAX_EVENT = 32, MAX_TRICKS_QUEUED = 10 };
+    SButtonEvent mEventQueue[MAX_EVENT];
     Sint32 mEventQueuePos;
     Uint8 mCurrentButtonState[32];
-    STrickQueue mTrickQueue[TrickQueueSize];
+    STrickQueue mTrickQueue[MAX_TRICKS_QUEUED];
     Sint32 mTricksQueued;
     Sint32 mTrickQueueTail;
     Sint16 *mpRailTrickQueued;
@@ -98,6 +102,7 @@ struct CBruce : CSuper {
     Sint32 mRotateSpeed[3];
     Sint32 mRotateCount[3];
     Sint32 mRotateTotal[3];
+    /** Never used. */
     Sint32 mNoTweak;
     Sint32 mNoTrick;
     Sint32 mSkaterType;
@@ -182,6 +187,7 @@ struct CBruce : CSuper {
     Sint32 mManualLeanAcc;
     Sint32 mManualTime;
     Sint32 mManualCheese;
+    /** Never used. */
     Sint32 mGrindTrick;
     Sint32 mKickLockout;
     Sint32 mJumpSpeed;
@@ -194,8 +200,9 @@ struct CBruce : CSuper {
     Sint32 mHeadHit;
     Sint32 mMagicPoints;
     Sint32 mMagicTime;
-    Sint32 mGapChecksum[10];
-    Sint32 mGapType[10];
+    enum { MAXGAP = 10 };
+    Sint32 mGapChecksum[MAXGAP];
+    Sint32 mGapType[MAXGAP];
     Sint32 mGaps;
     SGapTrick *mpGrindGapTrick;
     Sint32 mBails;
@@ -227,6 +234,11 @@ struct CBruce : CSuper {
     Uint32 mSFXAir;
     Uint32 mSFXPitch;
     Uint32 mSFXVol;
+    /**
+     * Landed points that fill the special meter, and the time that it lasts then. The
+     * time goes down by 2 in each frame.
+     */
+    enum { MAGIC_POINTS = 3000, MAGIC_TIME = 750 };
     Sint32 mTruckSqueak;
     Sint32 mFootSound;
     Sint32 mFootSFX;
@@ -247,9 +259,14 @@ struct CBruce : CSuper {
     Sint32 mLeanAngle;
     Sint32 mAnimLeanAngle;
     CVector mLastPos;
+    /** The next three are never used. */
     CVector mNextPos;
     CSVector mLastAngles;
     CSVector mNextAngles;
+    /**
+     * Color of the glow on the skater, the color it moves to, how fast, and how fast it
+     * fades to black afterward; zero keeps it.
+     */
     Uint8 mGlowR;
     Uint8 mGlowG;
     Uint8 mGlowB;
@@ -258,25 +275,41 @@ struct CBruce : CSuper {
     Uint8 mTargetGlowB;
     Uint8 mGlowSpeed;
     Uint8 mGlowDownSpeed;
+    /** Change of height from which a skater on the ground looks for his shadow's place again. */
+    enum { ShadowCheckStep = 65 };
+    /** Average color of the floor under the skater, times three. */
     Sint32 mBrightness;
+    /** Never used. */
     bool mAllowDeathCam;
+    /** Two times that commands of the level set; nothing reads them. */
     Sint32 mIgnoreBruceInputTimer;
     Sint32 mIgnoreBruceInputFreezeTimer;
+    /** Never used. */
     Uint8 mAnalogue;
-    /** Left/right analogue stick deflection copied from the pad; negated when the screen is flipped. */
+    /** Left/right analog stick deflection copied from the pad; negated when the screen is flipped. */
     Sint8 mAX;
-    /** Forwards/backwards analogue stick deflection copied from the pad. */
+    /** Forward/backward analog stick deflection copied from the pad. */
     Sint8 mAY;
+    /** Analog aiming, which no code uses. */
     Uint8 mAnalogueAimInput;
     Sint8 mAnalogueAimForwardsBackwards;
     Sint8 mAnalogueAimLeftRight;
     Uint8 mDPadAimInput;
     Sint16 mAnalogueMotionAngle;
     Sint16 mAnalogueAimAngle;
+    /** Tapes of the level found in this run. */
     Sint32 mSessionTapes;
     Uint16 mInAirTimer;
     Sint32 mHistoryPos;
-    SHistory mHistory[100];
+    enum { MAX_HISTORY = 100 };
+    SHistory mHistory[MAX_HISTORY];
+    /** Stands for the place of something that is not in the history. */
+    enum { NotInHistory = -1 };
+
+    /** Set the time for the level's command to ignore the player's input. */
+    void SetIgnoreInputTimer(Sint32 time) { mIgnoreBruceInputTimer = time; }
+    /** Set the time for the level's command to freeze the player's input. */
+    void SetIgnoreInputFreezeTimer(Sint32 time) { mIgnoreBruceInputFreezeTimer = time; }
 
     /** Construct a skater and attach it to the live mech list. */
     CBruce();
@@ -285,21 +318,21 @@ struct CBruce : CSuper {
     /** Refresh the orientation basis vectors from the skater matrix. */
     void FRUVectorsFromRotMatrix();
     /** Count one more performance of a trick; return its new count. */
-    Sint32 History_Add(char *name, Sint32 spinAndStance);
+    Sint32 History_Add(char *pName, Sint32 Spins);
     /** Empty this skater's trick history. */
     void History_Reset();
-    /** Return a trick's index in the skater's history, or -1. */
-    Sint32 History_Find(char *name, Sint32 spinAndStance);
+    /** Return a trick's index in the skater's history, or NotInHistory. */
+    Sint32 History_Find(char *pName, Sint32 Spins);
     /** Initialize the inherited item and load this skater's hook packet. */
-    void InitItem(char *name);
-    /** Fill one displayed-stat slot for this skater. */
-    void GetStats(Sint32 skaterSlot);
+    void InitItem(char *pName);
+    /** Fill one entry of GBoardStats with the bonuses of the skater's best board. */
+    void GetStats(Sint32 Skater);
     /** Apply dynamic lighting from one collision face. */
-    void CalculateDynamicLighting(Uint32 *face, Item *item);
+    void CalculateDynamicLighting(Uint32 *p_face, Item *p_item);
     /** Flip the skater's orientation to follow current velocity. */
     Sint32 FlipToVelocity();
     /** Emit one blood burst from a skater body hook. */
-    void BloodSplat(Sint32 bodyPart, Sint32 maxBloodBits);
+    void BloodSplat(Sint32 BodyPart, Sint32 MaxBloodBits);
     /** Hide this skater's board and wheel subobjects. */
     void BoardOff();
     /** Show this skater's board and wheel subobjects. */
@@ -309,11 +342,11 @@ struct CBruce : CSuper {
     /** Cast a downward ray and refresh this skater's shadow. */
     void DoShadowCheck();
     /** Respond to touching another body; does nothing. */
-    void CollideWithObject(CBody *body);
-    /** Cache the current analogue-stick input. */
+    void CollideWithObject(CBody *pOb);
+    /** Cache the current analog-stick input. */
     void ReadAnalogueInput();
     /** Read one model-hook position in world space. */
-    void GetHookPosition(CVector &position, Uint8 hook);
+    void GetHookPosition(CVector &pos, Uint8 hook);
     /** Update water contact and emit periodic surface ripples. */
     void HandleWater();
     /** Advance the glow color toward its current target. */
@@ -329,13 +362,13 @@ struct CBruce : CSuper {
     /** Run this skater's per-frame gameplay update. */
     virtual void AI();
     /** Initialize panel state for this player. */
-    void Trick_PlayerInit(Uint16 playerNumber);
+    void Trick_PlayerInit(Uint16 player_num);
     /** Start a new airborne trick sequence. */
     void Trick_TakeOff();
     /** Clears accumulated trick state after a bail. */
     void Trick_Bail();
     /** Adds one named trick to the active scoring sequence. */
-    void Trick_Trick(char *name, Sint32 points, Sint32 lock);
+    void Trick_Trick(char *pName, Sint32 Points, Sint32 Lock);
     /** Clears the buffered tap-turn state. */
     void ResetTrickBuffers();
     /** End an active manual and score its landing. */
@@ -361,33 +394,33 @@ struct CBruce : CSuper {
     /** Play one animation over a frame range with a secondary target frame. */
     void Debug_RunAnim3(Sint32 x, Sint32 y, Sint32 z, Sint32 zz, Sint32 line);
     /** Reset trick and physics state and start a bail script. */
-    void Bail(Sint32 bailNumber, ELimitBailVel limitVelocity);
-    /** Darken the last trick object according to the active combo score. */
+    void Bail(Sint32 BailNumber, ELimitBailVel LimitBailVel);
+    /** Report the trick score to the last trick object the skater touched. */
     void FrigDarkenObject();
-    /** Empty rail-trick hook. */
+    /** Record the trick object attached to a rail; returns at once. */
     void TrickObRail();
     /** Begin a hand-plant on the pending rail contact. */
     void StartHandPlant();
     /** Begin grinding on the pending rail contact. */
     void StartGrind();
-    /** Resolve pending rail adhesion, hand-plants, grinds, and bail state. */
+    /** Decide whether he takes the rail he has reached, for a grind or a hand plant, or bails. */
     void HandleStickToRail();
     /** Bail when a landing cannot complete the current trick safely. */
     void HandleBailOnLanding(Sint32 line);
-    /** Resolve a nearly sideways landing against the surface plane. */
-    void HandleBailPerpendicular(SVECTOR normal);
+    /** Rate a landing, and bail when it is nearly sideways. */
+    void HandleBailPerpendicular(SVECTOR Normal);
     /** Record a transition in the button-event ring. */
-    void ButtonRecord(Uint8 button, Uint8 pressed);
+    void ButtonRecord(Uint8 Button, Uint8 Pressed);
     /** Find the previous pressed event in a time window. */
-    Sint32 GetPreviousPressedEvent(Sint32 event, Sint32 skip, Sint32 time, Sint32 top);
+    Sint32 GetPreviousPressedEvent(Sint32 Event, Sint32 Skip, Sint32 Time, Sint32 Top);
     /** Resolve the current digital and analog direction. */
     Sint32 GetDirection();
     /** Clear the latest matching transition from the button-event ring. */
-    void ButtonRemoveLast(Uint8 button, Uint8 pressed);
+    void ButtonRemoveLast(Uint8 Button, Uint8 Pressed);
     /** Record the current state of every gameplay button. */
     void UpdateButtons();
     /** Add a trick request to the pending trick queue. */
-    void QueueTrick(Sint16 *trick, Sint32 button, Sint32 eventTime);
+    void QueueTrick(Sint16 *pTrick, Sint32 Button, Sint32 EventTime);
     /** Process the oldest pending trick request. */
     void UpdateQueue();
     /** Start the trick script addressed by one trick-table entry. */
@@ -397,28 +430,28 @@ struct CBruce : CSuper {
     /** Report whether the queued action button remains held. */
     Sint32 ActionButtonHeld();
     /** Resolve one relative or absolute script animation frame. */
-    Sint16 GetScriptFrame(Sint32 frame);
+    Sint16 GetScriptFrame(Sint32 Frame);
     /** Advance the active animation script until it requests a wait. */
     void UpdateScript();
     /** Update button history, trick queues, and the active trick script. */
     void HandleTricksNew();
     /** Queue the tricks whose button sequences the recent input completes. */
     void MaybeTriggerTrick();
-    /** Apply bail-state velocity constraints and heavy friction. */
+    /** Limit the skater's movement while he bails, and slow him down. */
     void HandleBailStates();
     /** Resolve collisions against the other active skater. */
     void HandlePlayerCollisions();
-    /** Enter a new physics state, recording the requesting source line. */
-    void StateTransition(EPhysicsState state, Sint32 line);
+    /** Enter a new physics state. The source line of the call is not used. */
+    void StateTransition(EPhysicsState NewState, Sint32 line);
     /** Resolve collisions against the surfaces beside the skater. */
     void CheckSideCollisions();
     /** Clamp and damp the final per-frame velocity. */
     void LimitFinalSpeed();
     /** Probe the frame's movement segment for trigger zones. */
     void CheckForTriggers();
-    /** Dispatch movement for the current physics state. */
+    /** Run the update for the current physics state. */
     void HandlePhysicsStates();
-    /** Apply braking input and braking-state transitions. */
+    /** Brake while only Down is held, and run the braking animations. */
     void HandleBraking();
     /** Update the skater while a hand-plant animation is active. */
     void DoHandPlantPhysics();
@@ -427,11 +460,11 @@ struct CBruce : CSuper {
     /** Advance the skater along the active grind rail. */
     void DoOnRailPhysics();
     /** Bail when leaning too far into a surface normal. */
-    void HandleLeaningBail(SVECTOR normal);
+    void HandleLeaningBail(SVECTOR Normal);
     /** Resolve an airborne collision against an air polygon. */
-    void HitAirPoly(SLineInfo &lineInfo);
+    void HitAirPoly(SLineInfo &line_info);
     /** Start a manual when the recent input sequence permits it. */
-    void MaybeManual(Sint32 time, Sint32 fromGround);
+    void MaybeManual(Sint32 Time, Sint32 FromGround);
     /** Advance airborne movement and collision behavior. */
     void DoInAirPhysics();
     /** Apply the launch velocity and force for a foot plant. */
@@ -446,11 +479,11 @@ struct CBruce : CSuper {
     void HandleJump();
     /** Select and interpolate the current lean-animation frame. */
     void CalcAnimLeanFrame();
-    /** Update steering, spins, lean, and grind pitch for this frame. */
+    /** Update steering, spins, lean and pitch for this frame. */
     void HandleSpin();
     /** End the current run when its play timer expires. */
     void HandleTimer();
-    /** Update the active flip angle and remaining half-turn count. */
+    /** Update the active flip angle and the number of flips left. */
     void HandleFlips();
     /** Maintain the skater's looping movement sounds. */
     void HandleContinuousSounds();
@@ -467,7 +500,7 @@ struct CBruce : CSuper {
     /** Leave the active rail and enter airborne physics. */
     void LeaveRail();
     /** Continue scoring a held trick. */
-    void Trick_HoldTrick(Sint32 points);
+    void Trick_HoldTrick(Sint32 Points);
     /** Rebuild the skater rotation matrix from its orientation basis. */
     void RotMatrixFromFRUVectors();
     /** Copy the current heading matrix into the skater angle vector. */
@@ -475,9 +508,9 @@ struct CBruce : CSuper {
     /** Correct the skater's sideways lean toward world-up. */
     void UprightSideways();
     /** Steer the skater toward the current terrain fall line. */
-    void AlignToFallLine(Sint32 amount);
+    void AlignToFallLine(Sint32 Amount);
     /** Probe and resolve a collision along one side of the skater. */
-    Sint32 CheckSide(Sint32 side, Sint32 sideCol, Sint32 bounceOff);
+    Sint32 CheckSide(Sint32 Side, Sint32 SideCol, Sint32 BounceOff);
     /** Emit speed-dependent terrain sparks and vibration. */
     void DoTerrainEffects();
     /** Update manual balance and bail state. */
@@ -485,11 +518,16 @@ struct CBruce : CSuper {
     /** Move the skater origin through collision-safe axis fallbacks. */
     void MoveOriginTo(Sint32 x, Sint32 y, Sint32 z);
     /** Rotate the heading and optionally the current velocity. */
-    void RotateHeadingAndVelocity(Sint32 turnAngle, Sint32 rotateVelocity, Sint32 slipAngle);
-    /** Reflect heading and velocity away from one collision plane. */
-    void ReflectHeadingVelocityInPlane(SVECTOR normal, Sint32 angle);
+    void RotateHeadingAndVelocity(Sint32 TurnAngle, Sint32 RotateVelocity, Sint32 SlipAngle);
+    /** Stop movement into a plane and turn the skater to run along it. */
+    void ReflectHeadingVelocityInPlane(SVECTOR Normal, Sint32 Angle);
     /** Smooth the riding normal and rebuild the orientation basis. */
     void OrientToNormal();
 };
+
+/** First skater in the list of skaters, or null while there is none. */
+#define SKATER_FIRST ((CBruce *)MechList)
+/** The skater after another one in that list, or null for the last. */
+#define SKATER_NEXT(skater) ((CBruce *)(skater)->mNextItem)
 
 #endif // THPS2_CBRUCE_H

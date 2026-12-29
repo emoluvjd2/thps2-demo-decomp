@@ -4,11 +4,14 @@
 
 #include "TYPES.h"
 
+/** Bytes of data in a sector of the disc. */
+const Sint32 SECTORSIZE = 2048;
+
 /** Exact byte size of the currently opened asset. */
 extern Sint32 FileIO_Size;
-/** Name of the asset being searched for in the WAD directory. */
+/** Name of the file being opened; nothing reads it. */
 extern char *Opening;
-/** Previous asynchronous-transfer state. */
+/** Step before the current one; nothing reads it. */
 extern Sint32 LastLoading;
 
 /** Current state of the asynchronous file transfer. */
@@ -17,8 +20,11 @@ extern Sint32 Loading;
 /** Load a complete file into a newly allocated heap buffer. */
 char *FileIO_OpenLoad(char *pName);
 
-/** Set the maximum number of CD sectors transferred per update. */
-void FileIO_SetSectorsPerFrame(Sint32 sectors);
+/** Sectors asked for in a frame while a level loads, and afterward. */
+enum { LoadingSectorsPerFrame = 2000, PlayingSectorsPerFrame = 4 };
+
+/** Store how many sectors to read in a frame. Nothing uses the number. */
+void FileIO_SetSectorsPerFrame(Sint32 n);
 
 /** Initialize the CD subsystem and locate the packed asset archive. */
 void FileIO_Init(void);
@@ -29,7 +35,7 @@ Sint32 FileIO_Open(const char *filename);
 /** Begin loading the currently open asset into the supplied buffer. */
 void FileIO_Load(void *where);
 
-/** Report whether an asset exists in the packed archive. */
+/** Report whether the disc directory lists a file. */
 Sint32 FileIO_Exists(char *filename);
 
 /** Advance the asynchronous file-transfer state machine once. */
@@ -38,10 +44,10 @@ void FileIO_Continue(void);
 /** Block until the current asynchronous file transfer completes. */
 void FileIO_Sync(void);
 
-/** Return the current asset subdirectory prefix. */
+/** Return the folder name that was stored last. */
 char *FileIO_GetSubDir(void);
 
-/** Replace the current asset subdirectory prefix. */
+/** Store a folder name. */
 void FileIO_SetSubDir(char *subDir);
 
 #endif // FILEIO_INC_H

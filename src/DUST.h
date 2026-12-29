@@ -10,9 +10,14 @@
 
 struct CBruce;
 
-/** Dust particle stack and terrain-generation state. */
+/** What raises the dust. */
+enum DustMode { DUST_LAND, DUST_BAIL, DUST_BRAKE };
+
+/** The dust clouds in the air and those still to come. */
 struct Dust : CClass {
-    struct CFlatBit *mDustStack[12];
+    enum { MAX_DUST_CLOUDS = 12 };
+
+    CFlatBit *mDustStack[MAX_DUST_CLOUDS];
     Sint32 mDustCount;
     Sint32 mDustType;
     Sint32 mCloudsLeftToGenerate;
@@ -21,34 +26,30 @@ struct Dust : CClass {
     Dust();
     /** Destroy the manager, deleting its live dust particles. */
     ~Dust();
-    /** Reset the pending cloud count and select a dust-generation mode. */
+    /** Start the dust of a landing, a bail or a brake on a kind of terrain. */
     void Reset(Sint32 terrainType, Sint32 dustType);
     /** Advance live particles and emit the next terrain-dependent cloud. */
-    void Update(CBruce *bruce);
+    void Update(CBruce *pBruce);
     /** Insert a particle, replacing the dimmest live particle when full. */
-    void insert_dust(CFlatBit *dust);
-    /**
-     * Select particle parameters for a terrain in the current dust mode.
-     * The demo's symbol name shows that numClouds and randomOffset were
-     * declared with two different names for the same integer type.
-     */
-    void get_terrain_parameters(Sint32 terrainType, Sint16 *scale,
-        Uint8 *tint, Sint16 *transDecay, Sint16 *scaleDecay,
-        Sint32 *numClouds, int *randomOffset);
+    void insert_dust(CFlatBit *pDust);
+    /** Select particle parameters for a terrain in the current dust mode. */
+    void get_terrain_parameters(Sint32 terrainType, Sint16 *pScale,
+        Uint8 *pTint, Sint16 *pTransDecay, Sint16 *pScaleDecay,
+        Sint32 *pNumClouds, int *pRandomOffset);
     /** Select particle parameters for ordinary landing dust. */
-    void get_land_terrain_parameters(Sint32 terrainType, Sint16 *scale,
-        Uint8 *tint, Sint16 *transDecay, Sint16 *scaleDecay,
-        Sint32 *numClouds, int *randomOffset);
+    void get_land_terrain_parameters(Sint32 terrainType, Sint16 *pScale,
+        Uint8 *pTint, Sint16 *pTransDecay, Sint16 *pScaleDecay,
+        Sint32 *pNumClouds, int *pRandomOffset);
     /** Select particle parameters for bail dust. */
-    void get_bail_terrain_parameters(Sint32 terrainType, Sint16 *scale,
-        Uint8 *tint, Sint16 *transDecay, Sint16 *scaleDecay,
-        Sint32 *numClouds, int *randomOffset);
+    void get_bail_terrain_parameters(Sint32 terrainType, Sint16 *pScale,
+        Uint8 *pTint, Sint16 *pTransDecay, Sint16 *pScaleDecay,
+        Sint32 *pNumClouds, int *pRandomOffset);
     /** Select particle parameters for braking dust. */
-    void get_brake_terrain_parameters(Sint32 terrainType, Sint16 *scale,
-        Uint8 *tint, Sint16 *transDecay, Sint16 *scaleDecay,
-        Sint32 *numClouds, int *randomOffset);
+    void get_brake_terrain_parameters(Sint32 terrainType, Sint16 *pScale,
+        Uint8 *pTint, Sint16 *pTransDecay, Sint16 *pScaleDecay,
+        Sint32 *pNumClouds, int *pRandomOffset);
     /** Apply independent random horizontal offsets to a particle position. */
-    void apply_random_offset(CVector &position, Sint32 range, Sint32 shift);
+    void apply_random_offset(CVector &pos, Sint32 randomRange, Sint32 shiftAmount);
 };
 
 #endif // DUST_INC_H

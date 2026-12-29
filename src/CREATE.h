@@ -1,10 +1,15 @@
+// Building and changing the skaters made by the player.
 #ifndef CREATE_INC_H
 #define CREATE_INC_H
 
 #include "TYPES.h"
 #include "CCLASS.h"
+#include "STATS.h"
 
 struct CSuper;
+
+/** Entry of the created skater in Stats. */
+enum { CreatedSkater = SkaterStatsCount - 1 };
 
 /** Build the created skater for gameplay or front-end use. */
 void Create_InitSkater(Sint32 forGame);
@@ -36,7 +41,7 @@ Sint32 Create_UseSkater(Sint32 selectedSkater);
 /** Run the create-a-skater front-end screen. */
 Sint32 Create_Main(void);
 
-/** Initialize create-a-skater system resources. */
+/** Give the created skater the first choice of everything, the first time it is called. */
 void Create_InitSystem(void);
 
 /** Advance texture spooling; return nonzero once every file has loaded. */
@@ -51,16 +56,16 @@ struct _SCreateTexList {
     char *FrontEndName;
 };
 
-typedef struct _SCreateTexList SCreateTexList;
+typedef _SCreateTexList SCreateTexList;
 
 /** One create-a-skater geometry choice and its texture-list slots. */
 class CCreateTexSpec : public CClass {
 public:
     /** Initialize one create-a-skater geometry and texture specification. */
     CCreateTexSpec(
-        char *geometryName, char *frontEndName, Sint32 defaultHue,
-        struct _SCreateTexList *list0, struct _SCreateTexList *list1,
-        struct _SCreateTexList *list2, struct _SCreateTexList *list3);
+        char *name, char *frontEndName, Sint32 hue,
+        _SCreateTexList *list0, _SCreateTexList *list1,
+        _SCreateTexList *list2, _SCreateTexList *list3);
 
     /** Return the geometry name used by this specification. */
     char *GetGeometryName();
@@ -69,14 +74,14 @@ public:
     char *GetFrontEndName();
 
     /** Return one of this specification's four texture lists. */
-    struct _SCreateTexList *GetTextureList(Sint32 index);
+    _SCreateTexList *GetTextureList(Sint32 i);
 
     /** Return this specification's default palette hue. */
     Sint32 GetDefaultHue();
 
     char mGeometryName[16];
     char mFrontEndName[32];
-    struct _SCreateTexList *mpTextureList[4];
+    _SCreateTexList *mpTextureList[4];
     Sint32 mDefaultHue;
 };
 

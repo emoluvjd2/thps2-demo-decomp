@@ -1,33 +1,34 @@
-// FLASH.cpp -- Full-screen colour flashes and fades.
+// FLASH.cpp -- Full-screen color flashes and fades.
 
 #include "TYPES.h"
 #include "FLASH.h"
 #include "DB.h"
 #include "FADEPAGE.h"
 #include "MAIN.h"
-#include "PLACEMENT.h"
-
-// Display buffer being built.
 #include "PDOUBLEBUFFER.h"
 
-/** Fixed-point color scale and flash priority. */
+/** Fixed-point scale of the colors, and the importance a fade has. */
 enum FlashConstants {
     FlashFractionBits = 16,
     FlashMaximumImportance = 255,
     FlashFullIntensity = FlashMaximumImportance << FlashFractionBits
 };
 
-/** Colour steps use unsigned division even though the frame count is signed. */
+/** One in the fixed-point colors. */
 static const Uint32 FlashIntensityUnit = 1 << FlashFractionBits;
 
-/** Current flash priority, panel slot and countdowns. */
+/** Importance of the present flash; only one at least as important replaces it. */
 static Uint8 CurrentImportance = 0;
+/** Place of the flash or fade in the panel's ordering table. */
 static Sint32 FlashSort = 0;
+/** Frames the flash still lasts. */
 static Sint32 FlashCountdown = 0;
+/** Whether the screen is fading or has faded. */
 static Sint32 Fading = 0;
+/** Frames until the fade is complete. */
 static Sint32 FadeCountdown = 0;
 
-/** Current flash colour and its per-frame colour steps, in 16.16 fixed point. */
+/** Color of the flash or fade and its change per frame, in 16.16 fixed point. */
 static Uint32 CurrentR;
 static Uint32 CurrentG;
 static Uint32 CurrentB;
@@ -35,10 +36,8 @@ static Uint32 dR;
 static Uint32 dG;
 static Uint32 dB;
 
-// Functions
-
 /**
- * Clears all active screen-flash and fade state.
+ * End any flash or fade.
  */
 void Flash_Reset(void)
 {
@@ -49,9 +48,9 @@ void Flash_Reset(void)
 }
 
 /**
- * Reports whether the active fade has finished.
+ * Test whether the fade has finished.
  *
- * @return Nonzero once the fade countdown reaches zero.
+ * @return Nonzero when no fade is under way.
  */
 Sint32 Flash_FadeFinished(void)
 {
@@ -59,7 +58,7 @@ Sint32 Flash_FadeFinished(void)
 }
 
 /**
- * Starts a colored screen flash when its importance is high enough.
+ * Start a colored flash, unless a more important one is on the screen.
  *
  * @param StartR  Initial red intensity.
  * @param StartG  Initial green intensity.
@@ -87,14 +86,13 @@ void Flash_Screen(
 }
 
 /**
- * Starts a full-intensity screen fade.
+ * Start to fade the screen to black.
  *
  * @param Frames  Number of frames over which the fade grows.
  * @param Sort  Panel ordering-table slot used to draw the fade.
  */
 void Flash_Fade(Sint32 Frames, Sint32 Sort)
 {
-    Sint32 step = FlashFullIntensity / Frames;
     Fading = 1;
     FadeCountdown = Frames;
     CurrentImportance = FlashMaximumImportance;
@@ -102,11 +100,11 @@ void Flash_Fade(Sint32 Frames, Sint32 Sort)
     CurrentG = 0;
     CurrentR = 0;
     FlashSort = Sort;
-    dR = step;
+    dR = FlashFullIntensity / Frames;
 }
 
 /**
- * Advances the active flash or fade by one frame.
+ * Advance the flash or fade by one frame.
  */
 void Flash_Update(void)
 {
@@ -149,21 +147,18 @@ void Flash_Update(void)
 }
 
 /**
- * Draws the current full-screen flash or fade into the panel ordering table.
- *
- * The primitive buffer stores a semi-transparent flat quad immediately
- * followed by the draw-mode command that selects the blend mode: subtractive
- * for a fade, additive for a flash.
+ * Draw the flash or fade over the whole screen: a flash adds its color to the
+ * picture, a fade subtracts it.
  */
 void Flash_Display(void)
 {
-    Uint32 *OTPos;
-    POLY_F4 *aPoly;
-    DR_TPAGE *ptpage;
-    Uint8 *newppoly;
 
     if (FlashCountdown != 0 || Fading != 0)
     {
+        Uint32 *OTPos;
+        POLY_F4 *aPoly;
+        DR_TPAGE *ptpage;
+        Uint8 *newppoly;
         aPoly = (POLY_F4 *)pPoly;
         OTPos = &pDoubleBuffer->PanelOT[FlashSort];
         ptpage = (DR_TPAGE *)(aPoly + 1);
@@ -172,20 +167,17 @@ void Flash_Display(void)
         if (newppoly <= PolyBufferEnd)
         {
             pPoly = (Uint32 *)newppoly;
-            new (aPoly) POLY_F4;
-            new (ptpage) DR_TPAGE;
-
             setPolyF4(aPoly);
             setSemiTrans(aPoly, 1);
             setRGB0(aPoly,
                     CurrentR >> FlashFractionBits,
                     CurrentG >> FlashFractionBits,
                     CurrentB >> FlashFractionBits);
-            aPoly->x0 = 0;   aPoly->x1 = DbScreenWidth;
+            aPoly->x0 = 0;   aPoly->x1 = SCREENWIDTH;
             aPoly->y0 = 0;   aPoly->y1 = 0;
-            aPoly->x2 = 0;   aPoly->x3 = DbScreenWidth;
-            aPoly->y2 = DbScreenHeight;
-            aPoly->y3 = DbScreenHeight;
+            aPoly->x2 = 0;   aPoly->x3 = SCREENWIDTH;
+            aPoly->y2 = SCREENHEIGHT;
+            aPoly->y3 = SCREENHEIGHT;
             addPrim(OTPos, aPoly);
 
             ptpage->tag = FadePageTag;

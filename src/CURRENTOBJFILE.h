@@ -1,6 +1,3 @@
-/*
- * Current object-file cursor, defined by TRIG.cpp.
- */
 #ifndef CURRENTOBJFILE_INC_H
 #define CURRENTOBJFILE_INC_H
 

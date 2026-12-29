@@ -7,13 +7,12 @@
 
 /** Flat textured particle used for motion-blur effects. */
 struct CMotionBlur : CFlatBit {
-    /** Construct a blur from its position, velocity, animation, and fades. */
-    CMotionBlur(const CVector &position, CVector &velocity,
-                char *animation, Sint32 initialScale,
-                Sint32 scaleDecay, Sint32 tintDecay);
+    /** Start a blur that shrinks and fades by a fixed amount in every frame. */
+    CMotionBlur(const CVector &pos, CVector &vel, char *pAnimName,
+                Sint32 initialscale, Sint32 scaledecay, Sint32 transdecay);
     /** Destroy a motion-blur particle. */
     ~CMotionBlur();
-    /** Advance the blur and apply its shrink/fade lifecycle. */
+    /** Move, shrink and fade the blur. */
     void Move();
 };
 

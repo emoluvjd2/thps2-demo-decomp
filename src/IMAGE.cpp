@@ -2,11 +2,11 @@
 // Image, SlicedImage2, Sprite2 and RotateSprite classes
 
 #include "TYPES.h"
-#include "GAMETYPES.h"
 #include "PAL256.h"
 #include "PDOUBLEBUFFER.h"
 #include "DB.h"
 #include "MEM.h"
+#include "CVECTOR.h"
 #include "PACK.h"
 #include <STDDEF.H>
 #include <LIBGTE.H>
@@ -18,21 +18,20 @@
 #include "PAL.h"
 #include "FILEIO.h"
 #include "RCOSSIN.h"
+#include "MAIN.h"
 
-#define IMAGE_SIN(angle) \
-    (SinCosTable[(angle) & SinCosAngleMask].Sin)
-#define IMAGE_COS(angle) \
-    (SinCosTable[(angle) & SinCosAngleMask].Cos)
+/** Size of a slice when none is given. A polygon cannot name a texture column past 255. */
+enum { LargestSliceSize = 255 };
 
 /**
  * Copy a rectangle of pixel words from the source image into one slice.
  *
- * @param src Source word at the upper left corner of this slice.
- * @param slice Destination slice, including its width and height.
- * @param slicew Number of words per slice row.
- * @param sliceh Number of rows to copy.
- * @param sourceW Number of words per row of the full image.
- * @param needsAllocation Allocate a new buffer on the first upload.
+ * @param src  Source word at the upper left corner of this slice.
+ * @param slice  Destination slice, including its width and height.
+ * @param slicew  Number of words per slice row.
+ * @param sliceh  Number of rows to copy.
+ * @param sourceW  Number of words per row of the full image.
+ * @param needsAllocation  Allocate the slice's buffer first.
  */
 static inline void copyImageSlice(
     Uint16 *src, Slice *slice, Sint32 slicew, Sint32 sliceh,
@@ -41,7 +40,7 @@ static inline void copyImageSlice(
     Uint16 *out;
     if (needsAllocation) {
         slice->data = (Uint16 *)Mem_New(
-            slicew * sliceh * sizeof(Uint16), 1, 1);
+            slicew * sliceh * sizeof(Uint16), BIGHEAP, 1);
     }
     out = slice->data;
     for (Sint32 j = 0; j < sliceh; j++) {
@@ -54,8 +53,6 @@ static inline void copyImageSlice(
     slice->h = sliceh;
 }
 
-// Functions
-
 /**
  * Add a draw-area primitive for (x, y, w, h) to the panel ordering table.
  *
@@ -65,17 +62,15 @@ static inline void copyImageSlice(
  * @param h  Height in pixels.
  */
 void SetClippingBox2(Sint32 x, Sint32 y, Sint32 w, Sint32 h) {
-    SDoubleBuffer *buffer = pDoubleBuffer;
     RECT r;
     DR_AREA *pClip = (DR_AREA *)pPoly;
 
     r.x = x;
-    r.y = buffer->Top + y;
+    r.y = pDoubleBuffer->Top + y;
     r.w = w;
     r.h = h;
     SetDrawArea(pClip, &r);
-    SDoubleBuffer *buffer2 = pDoubleBuffer;
-    addPrim(buffer2->PanelOT, pClip);
+    addPrim(pDoubleBuffer->PanelOT, pClip);
     pPoly = (Uint32 *)(pClip + 1);
 }
 
@@ -87,7 +82,7 @@ void SetClippingBox2(Sint32 x, Sint32 y, Sint32 w, Sint32 h) {
  * @param y  VRAM Y coordinate of the CLUT.
  */
 void MakeTransparentClut2(Sint32 x, Sint32 y) {
-    Uint16 *buf = (Uint16 *)Mem_New(Bmp8PaletteSize * sizeof(Uint16), 1, 1);
+    Uint16 *buf = (Uint16 *)Mem_New(Bmp8PaletteSize * sizeof(Uint16), BIGHEAP, 1);
     RECT temp;
     temp.x = x;
     temp.y = y;
@@ -97,10 +92,8 @@ void MakeTransparentClut2(Sint32 x, Sint32 y) {
     DrawSync(0);
     Uint16 *buf2 = buf;
     for (Sint32 i = 0; i < Bmp8PaletteSize; i++, buf2++) {
-        Uint16 val = *buf2;
-        if (val != 0) {
-            *buf2 = val | 0x8000;
-        }
+        if (*buf2 != 0)
+            *buf2 |= PaletteSemiTransparent;
     }
     LoadImage(&temp, (unsigned long *)buf);
     DrawSync(0);
@@ -124,53 +117,49 @@ void MakeTransparentClut2(Sint32 x, Sint32 y) {
  */
 Sint32 Load8BitBMP_2(
     char *pData, char **data, Sint32 *ww, Sint32 *hh, Uint16 *clut) {
-    Uint16 colorTab[Bmp8PaletteSize];
     Sint32 clutx;
     Sint32 cluty;
     Sint32 w;
     Sint32 h;
     Sint32 colors;
     Sint32 transparent_color;
+    Uint16 colorTab[Bmp8PaletteSize];
     char *pColor;
     RECT r;
     Sint32 pad;
     char *in;
     char *out;
 
-    const Uint16 *header = (const Uint16 *)pData;
+    const BmpHeader *header = (const BmpHeader *)pData;
     *data = 0;
-    w = header[Bmp8WidthWord];
-    colors = header[Bmp8ColorCountWord];
-    h = header[Bmp8HeightWord];
+    w = header->Width[0];
+    colors = header->ColorsUsed[0];
+    h = header->Height[0];
     if (colors == 0) {
         colors = Bmp8PaletteSize;
     }
-    pColor = pData + Bmp8PaletteOffset;
-    Sint32 i = 0;
+    pColor = pData + sizeof(BmpHeader);
     transparent_color = 0;
-    if (colors != 0) {
-        Uint16 opaqueBlack = 0x8000;
-        Uint16 *pal = colorTab;
-        do {
-            Uint16 b = pColor[0];
-            Uint16 g = pColor[1];
-            Uint16 r = pColor[2];
-            if (b >= 248 && g == 0 && r >= 248) {
-                transparent_color = i;
-                *pal = 0;
-            } else {
-                b >>= 3;
-                g >>= 3;
-                r >>= 3;
-                if (b == 0 && g == 0 && r == 0)
-                    *pal = opaqueBlack;
-                else
-                    *pal = r + ((b << 10) + (g << 5));
-            }
-            pColor += Bmp8PaletteEntryBytes;
-            i++;
-            pal++;
-        } while (i < colors);
+    for (Sint32 i = 0; i < colors; i++) {
+        Uint16 r;
+        Uint16 g;
+        Uint16 b;
+        b = pColor[0];
+        g = pColor[1];
+        r = pColor[2];
+        if (b >= Bmp8MagentaLevel && g == 0 && r >= Bmp8MagentaLevel) {
+            transparent_color = i;
+            colorTab[i] = 0;
+        } else {
+            b >>= PaletteComponentShift;
+            g >>= PaletteComponentShift;
+            r >>= PaletteComponentShift;
+            if (b == 0 && g == 0 && r == 0)
+                colorTab[i] = PaletteOpaqueBlack;
+            else
+                colorTab[i] = r + ((b << 10) + (g << 5));
+        }
+        pColor += Bmp8PaletteEntryBytes;
     }
     clutx = Pal256X;
     cluty = Pal256Y + GetFree256Slot();
@@ -188,8 +177,8 @@ Sint32 Load8BitBMP_2(
     w += pad;
 
     // Allocate pixel buffer and copy rows (BMP is bottom-up)
-    *data = (char *)Mem_New(w * h, 1, 1);
-    in = pData + (colors * Bmp8PaletteEntryBytes + Bmp8PaletteOffset);
+    *data = (char *)Mem_New(w * h, BIGHEAP, 1);
+    in = pData + (colors * Bmp8PaletteEntryBytes + sizeof(BmpHeader));
     out = *data + (h - 1) * w;
     for (Sint32 j = 0; j < h; j++, out -= w * 2) {
         for (Sint32 i = 0; i < w - pad; i++) {
@@ -225,7 +214,7 @@ Sint32 Load8BitBMP_(
         printf("\nFile %s not found", file);
         return 0;
     }
-    char *pData = (char *)Mem_New(size, 1, 1);
+    char *pData = (char *)Mem_New(size, BIGHEAP, 1);
     if (pData != 0) {
         FileIO_Load(pData);
         FileIO_Sync();
@@ -244,12 +233,12 @@ Sint32 Load8BitBMP_(
 Image::Image() {
     Transparent = false;
     Shaded = false;
-    TransType = 0;
-    // 0x80 is the neutral (untinted) colour value.
+    TransType = TransAverage;
+    // 0x80 is the neutral (untinted) color value.
     B = G = R = 128;
-    JustX = 0;
-    JustY = 0;
-    Scale = 0x1000;
+    JustX = JUST_LEFT;
+    JustY = JUST_TOP;
+    Scale = ONE;
 }
 
 /**
@@ -268,8 +257,8 @@ SlicedImage2::SlicedImage2() {
  * @param pData         Source pixel data as 16-bit words.
  * @param width         Image width in pixels.
  * @param height        Image height in pixels.
- * @param slice_width   Maximum slice width in pixels, or 0 for 255.
- * @param slice_height  Maximum slice height in pixels, or 0 for 255.
+ * @param slice_width   Maximum slice width in pixels, or 0 for LargestSliceSize.
+ * @param slice_height  Maximum slice height in pixels, or 0 for LargestSliceSize.
  * @param bpp           Bits per pixel: 4, 8, or any other value for 16.
  * @param clut          CLUT identifier used when drawing the slices.
  */
@@ -295,9 +284,8 @@ SlicedImage2::~SlicedImage2() {
     if (InMemory != 0) {
         removeFromMemory();
     }
-    Slice *data = SliceTab;
-    if (data != 0) {
-        Mem_Delete(data);
+    if (SliceTab != 0) {
+        Mem_Delete(SliceTab);
     }
 }
 
@@ -311,8 +299,8 @@ SlicedImage2::~SlicedImage2() {
  * @param pData         Source pixel data as 16-bit words.
  * @param width         Image width in pixels.
  * @param height        Image height in pixels.
- * @param slice_width   Maximum slice width in pixels, or 0 for 255.
- * @param slice_height  Maximum slice height in pixels, or 0 for 255.
+ * @param slice_width   Maximum slice width in pixels, or 0 for LargestSliceSize.
+ * @param slice_height  Maximum slice height in pixels, or 0 for LargestSliceSize.
  * @param bpp           Bits per pixel: 4, 8, or any other value for 16.
  * @param clut          CLUT identifier used when drawing the slices.
  */
@@ -327,10 +315,10 @@ void SlicedImage2::newSlicedImage2(
     Clut = clut;
     BppShift = bpp == 4 ? 2 : (bpp == 8 ? 1 : 0);
     if (SliceW == 0) {
-        SliceW = 255;
+        SliceW = LargestSliceSize;
     }
     if (SliceH == 0) {
-        SliceH = 255;
+        SliceH = LargestSliceSize;
     }
     W >>= BppShift;
     SliceW >>= BppShift;
@@ -347,18 +335,11 @@ void SlicedImage2::newSlicedImage2(
  * @param data  Source pixel words, W words per row.
  */
 void SlicedImage2::setData(void *data) {
-    Sint32 remX;
-    Sint32 remY;
-    Uint16 *line_start;
-    Sint32 j;
-    Uint16 *in;
-    Sint32 i;
-
-    remX = W % SliceW;
+    Sint32 remX = W % SliceW;
     if (remX == 0) {
         remX = SliceW;
     }
-    remY = H % SliceH;
+    Sint32 remY = H % SliceH;
     if (remY == 0) {
         remY = SliceH;
     }
@@ -367,10 +348,11 @@ void SlicedImage2::setData(void *data) {
         SliceCountX = (W + SliceW - 1) / SliceW;
         SliceCountY = (H + SliceH - 1) / SliceH;
         SliceTab = (Slice *)Mem_New(
-            SliceCountX * sizeof(Slice) * SliceCountY, 1, 1);
+            SliceCountX * sizeof(Slice) * SliceCountY, BIGHEAP, 1);
     }
 
-    line_start = (Uint16 *)data;
+    Uint16 *line_start = (Uint16 *)data;
+    Sint32 j;
     for (j = 0; j < SliceCountY - 1; j++) {
         Uint16 *in = line_start;
         Sint32 i;
@@ -384,7 +366,8 @@ void SlicedImage2::setData(void *data) {
         line_start += W * SliceH;
     }
 
-    in = line_start;
+    Uint16 *in = line_start;
+    Sint32 i;
     for (i = 0; i < SliceCountX - 1; i++) {
         copyImageSlice(in, &SliceTab[j * SliceCountX + i],
                        SliceW, remY, W, !InMemory);
@@ -414,23 +397,17 @@ void SlicedImage2::removeFromMemory() {
  * image packed, and upload the pixels.
  *
  * Pack_NoBottom and Pack_NoRight are set while the rectangles are allocated
- * and restored afterwards.
+ * and restored afterward.
  */
 void SlicedImage2::pack() {
-    Sint32 totalTiles = SliceCountX * SliceCountY;
     Sint32 temp1 = Pack_NoBottom;
     Sint32 temp2 = Pack_NoRight;
     Pack_NoBottom = 1;
     Pack_NoRight = 1;
     for (Sint32 i = 0; i < SliceCountX * SliceCountY; i++) {
-        Sint32 tileW = SliceTab[i].w;
-        Sint32 tileH = SliceTab[i].h;
-        Sint32 shift = BppShift;
-        Sint32 packW = 16 >> shift;
-        Sint32 shiftedW = tileW << shift;
         Sint32 x, y;
-        Pack_Pack(
-            0, shiftedW, tileH, &x, &y, packW, 0, 0);
+        Pack_Pack(PackInPage, SliceTab[i].w << BppShift, SliceTab[i].h,
+                  &x, &y, 16 >> BppShift, PackAnywhere, 0);
         SliceTab[i].x = x;
         SliceTab[i].y = y;
     }
@@ -462,18 +439,17 @@ void SlicedImage2::repack() {
  */
 void SlicedImage2::unpack() {
     for (Sint32 i = 0; i < SliceCountX * SliceCountY; i++) {
-        Pack_Unpack(
-            SliceTab[i].x, SliceTab[i].y);
+        Pack_Unpack(SliceTab[i].x, SliceTab[i].y);
     }
     Packed = 0;
 }
 
 /**
- * Draw every slice as a textured quad using the image's scale, colour,
+ * Draw every slice as a textured quad using the image's scale, color,
  * transparency and CLUT.
  *
  * Does nothing unless the image is packed. JustX and JustY place the
- * position at the left/top (0), centre (1) or right/bottom (other values) of
+ * position at the left/top (0), center (1) or right/bottom (other values) of
  * the image. Implausible slice counts, bit-depth shifts, slice sizes and VRAM
  * positions print a warning.
  *
@@ -497,33 +473,34 @@ void SlicedImage2::draw(Sint32 x, Sint32 y, Sint32 drawFirst) {
     }
 
     if (drawFirst != 0) {
-        pOT = &pDoubleBuffer->OrderingTable[DbViewportEntries - 1];
+        pOT = &pDoubleBuffer->OrderingTable[OTSIZE - 1];
     } else {
         pOT = pDoubleBuffer->PanelOT;
     }
 
     just_x = JustX ? W << BppShift : 0;
-    if (JustX == 1) {
+    if (JustX == JUST_CENTER) {
         just_x >>= 1;
     }
 
     just_y = JustY ? H : 0;
-    if (JustY == 1) {
+    if (JustY == JUST_CENTER) {
         just_y >>= 1;
     }
 
-    just_x = (just_x * Scale) >> 12;
-    just_y = (just_y * Scale) >> 12;
-    dx = ((SliceW << BppShift) * Scale) >> 12;
-    dy = (SliceH * Scale) >> 12;
+    just_x = (just_x * Scale) >> FRACBITS;
+    just_y = (just_y * Scale) >> FRACBITS;
+    dx = ((SliceW << BppShift) * Scale) >> FRACBITS;
+    dy = (SliceH * Scale) >> FRACBITS;
     index = 0;
     yt = y - just_y;
 
+    // A mistake of the original: the rows are tested twice, and the columns not at all.
     if (SliceCountY < 1 || SliceCountY > 15) {
         printf("weird SliceCountY\n");
-        if (SliceCountY < 1 || SliceCountY > 15) {
-            printf("weird SliceCountY\n");
-        }
+    }
+    if (SliceCountY < 1 || SliceCountY > 15) {
+        printf("weird SliceCountY\n");
     }
     if (BppShift < 0 || BppShift > 2) {
         printf("weird BppShift %d\n", BppShift);
@@ -546,29 +523,29 @@ void SlicedImage2::draw(Sint32 x, Sint32 y, Sint32 drawFirst) {
             }
 
             apoly = (POLY_FT4 *)pPoly;
-            pPoly += sizeof(*apoly) / sizeof(*pPoly);
+            pPoly = (Uint32 *)(apoly + 1);
             setPolyFT4(apoly);
             setXY4(
                 apoly,
                 xt,
                 yt,
-                xt + (((SliceTab[index].w << BppShift) * Scale) >> 12),
+                xt + (((SliceTab[index].w << BppShift) * Scale) >> FRACBITS),
                 yt,
                 xt,
-                yt + ((SliceTab[index].h * Scale) >> 12),
-                xt + (((SliceTab[index].w << BppShift) * Scale) >> 12),
-                yt + ((SliceTab[index].h * Scale) >> 12));
+                yt + ((SliceTab[index].h * Scale) >> FRACBITS),
+                xt + (((SliceTab[index].w << BppShift) * Scale) >> FRACBITS),
+                yt + ((SliceTab[index].h * Scale) >> FRACBITS));
             // Page origins are spaced 64 words apart in X and 256 rows in Y.
             setUV4(
                 apoly,
-                (SliceTab[index].x & 0x3f) << BppShift,
-                SliceTab[index].y & 0xff,
-                (SliceTab[index].w + (SliceTab[index].x & 0x3f)) << BppShift,
-                SliceTab[index].y & 0xff,
-                (SliceTab[index].x & 0x3f) << BppShift,
-                (SliceTab[index].y & 0xff) + SliceTab[index].h,
-                (SliceTab[index].w + (SliceTab[index].x & 0x3f)) << BppShift,
-                (SliceTab[index].y & 0xff) + SliceTab[index].h);
+                (SliceTab[index].x & (PageWidth - 1)) << BppShift,
+                SliceTab[index].y & (PageSize - 1),
+                (SliceTab[index].w + (SliceTab[index].x & (PageWidth - 1))) << BppShift,
+                SliceTab[index].y & (PageSize - 1),
+                (SliceTab[index].x & (PageWidth - 1)) << BppShift,
+                (SliceTab[index].y & (PageSize - 1)) + SliceTab[index].h,
+                (SliceTab[index].w + (SliceTab[index].x & (PageWidth - 1))) << BppShift,
+                (SliceTab[index].y & (PageSize - 1)) + SliceTab[index].h);
             setRGB0(apoly, R, G, B);
             setSemiTrans(apoly, Transparent != 0);
             setShadeTex(apoly, Shaded == 0);
@@ -599,10 +576,10 @@ void SlicedImage2::draw(Sint32 x, Sint32 y, Sint32 drawFirst) {
  */
 Sprite2::Sprite2(
     char *filename, Sint32 pack, Sint32 slice_w, Sint32 slice_h) {
-    Uint16 clut;
     char *pixel_data_buf;
     Sint32 w;
     Sint32 h;
+    Uint16 clut;
     Load8BitBMP_(filename, &pixel_data_buf, &w, &h, &clut);
     newSlicedImage2(
         pixel_data_buf, w, h, slice_w, slice_h, 8, clut);
@@ -610,10 +587,7 @@ Sprite2::Sprite2(
     if (pack != 0) {
         this->pack();
     }
-    Sint32 slot = Get256SlotNumber(clut);
-    Sint32 palY = Pal256Y;
-    Sint32 palX = Pal256X;
-    MakeTransparentClut2(palX, palY + slot);
+    MakeTransparentClut2(Pal256X, Pal256Y + Get256SlotNumber(clut));
 }
 
 /**
@@ -627,10 +601,10 @@ Sprite2::Sprite2(
  */
 Sprite2::Sprite2(
     Uint8 *buffer, Sint32 pack, Sint32 slice_w, Sint32 slice_h) {
-    Uint16 clut;
     char *pixel_data_buf;
     Sint32 w;
     Sint32 h;
+    Uint16 clut;
     Load8BitBMP_2((char *)buffer, &pixel_data_buf, &w, &h, &clut);
     newSlicedImage2(
         pixel_data_buf, w, h, slice_w, slice_h, 8, clut);
@@ -638,14 +612,11 @@ Sprite2::Sprite2(
     if (pack != 0) {
         this->pack();
     }
-    Sint32 slot = Get256SlotNumber(clut);
-    Sint32 palY = Pal256Y;
-    Sint32 palX = Pal256X;
-    MakeTransparentClut2(palX, palY + slot);
+    MakeTransparentClut2(Pal256X, Pal256Y + Get256SlotNumber(clut));
 }
 
 /**
- * Destroy a sprite, freeing its 256-colour palette slot when BppShift is 1,
+ * Destroy a sprite, freeing its 256-color palette slot when BppShift is 1,
  * then destroying the SlicedImage2 base.
  */
 Sprite2::~Sprite2() {
@@ -655,18 +626,18 @@ Sprite2::~Sprite2() {
 }
 
 /**
- * Replace the sprite's image with a new 8-bit BMP held in memory.
+ * Replace the sprite's image with a new 8-bit BMP of the same size held in memory.
  *
- * The new bitmap's palette gets its own slot; the previous 256-colour slot is
+ * The new bitmap's palette gets its own slot; the previous 256-color slot is
  * freed when BppShift is 1.
  *
  * @param data  In-memory BMP file.
  */
 void Sprite2::setData(void *data) {
     char *pixel_data_buf;
-    Uint16 clut;
     Sint32 w;
     Sint32 h;
+    Uint16 clut;
     Load8BitBMP_2((char *)data, &pixel_data_buf, &w, &h, &clut);
     if (BppShift == 1) {
         Free256Slot(Clut);
@@ -682,7 +653,7 @@ void Sprite2::setData(void *data) {
  * @return Scaled screen width in pixels.
  */
 Sint32 SlicedImage2::screenWidth() {
-    return ((W << BppShift) * Scale) >> 12;
+    return ((W << BppShift) * Scale) >> FRACBITS;
 }
 
 /**
@@ -691,12 +662,12 @@ Sint32 SlicedImage2::screenWidth() {
  * @return Scaled screen height in pixels.
  */
 Sint32 SlicedImage2::screenHeight() {
-    return (H * Scale) >> 12;
+    return (H * Scale) >> FRACBITS;
 }
 
 /**
  * Build a rotatable sprite from an 8-bit BMP file, with aspect correction
- * selected (AspectType 1).
+ * selected (TallPixels).
  *
  * @param filename  8-bit BMP file to load.
  * @param pack Nonzero to upload the constructed slices to VRAM immediately.
@@ -706,14 +677,14 @@ Sint32 SlicedImage2::screenHeight() {
 RotateSprite::RotateSprite(
     char *filename, Sint32 pack, Sint32 slice_w, Sint32 slice_h)
     : Sprite2(filename, pack, slice_w, slice_h) {
-    AspectType = 1;
+    AspectType = TallPixels;
 }
 
 /**
  * Draw the sprite's slices as quads rotated about its justification point.
  *
  * Does nothing unless the image is packed. The quads go to the panel ordering
- * table; with AspectType 1 their screen Y offsets are scaled by 5/8.
+ * table; with TallPixels their screen Y offsets are scaled by 5/8.
  *
  * @param x  Screen X of the sprite's justification point.
  * @param y  Screen Y of the sprite's justification point.
@@ -744,28 +715,24 @@ void RotateSprite::draw(Sint32 x, Sint32 y, Sint32 rot) {
     pOT = pDoubleBuffer->PanelOT;
 
     switch (AspectType) {
-    case 0:
+    case SquarePixels:
         aspect = ONE;
         break;
-    case 1:
+    case TallPixels:
         aspect = ONE * 5 / 8;
         break;
     }
 
-    {
-        Sint32 i;
-        for (i = 0; i < 2; i++) {
-            dux[i] = IMAGE_COS(rot);
-            duy[i] = (-IMAGE_SIN(rot) * aspect) >> 12;
-            dvx[i] = IMAGE_SIN(rot);
-            dvy[i] = (IMAGE_COS(rot) * aspect) >> 12;
-            dux[i] = (dux[i] * Scale) >> 12;
-            duy[i] = (duy[i] * Scale) >> 12;
-            dvx[i] = (dvx[i] * Scale) >> 12;
-            dvy[i] = (dvy[i] * Scale) >> 12;
-        }
+    for (Sint32 i = 0; i < 2; i++) {
+        dux[i] = Cosine(rot);
+        duy[i] = (-Sine(rot) * aspect) >> FRACBITS;
+        dvx[i] = Sine(rot);
+        dvy[i] = (Cosine(rot) * aspect) >> FRACBITS;
+        dux[i] = (dux[i] * Scale) >> FRACBITS;
+        duy[i] = (duy[i] * Scale) >> FRACBITS;
+        dvx[i] = (dvx[i] * Scale) >> FRACBITS;
+        dvy[i] = (dvy[i] * Scale) >> FRACBITS;
     }
-
     just_ux = dux[0];
     dux[0] *= SliceW << BppShift;
     just_uy = duy[0];
@@ -780,136 +747,78 @@ void RotateSprite::draw(Sint32 x, Sint32 y, Sint32 rot) {
     dvy[1] *= SliceTab[SliceCountX * (SliceCountY - 1)].h;
 
     just_u = JustX ? W << BppShift : 0;
-    if (JustX == 1) {
+    if (JustX == JUST_CENTER) {
         just_u >>= 1;
     }
 
     just_v = JustY ? H : 0;
-    if (JustY == 1) {
+    if (JustY == JUST_CENTER) {
         just_v >>= 1;
     }
 
-    {
-        Sint32 j;
-        Sint32 entry;
-        Sint32 rowLimit;
-        Sint32 colLimit;
-        Uint16 sliceCount;
-        // Signed and unsigned views of the same 16-bit slice count.
-        union {
-            Sint16 signedCount;
-            Uint16 unsignedCount;
-        } nextCountBits;
+    just_ux *= just_u;
+    just_uy *= just_u;
+    just_vx *= just_v;
+    just_vy *= just_v;
+    slice_type_y = 0;
+    xbig1 = (x << FRACBITS) - just_ux - just_vx;
+    ybig1 = (y << FRACBITS) - just_uy - just_vy;
 
-        just_ux *= just_u;
-        just_uy *= just_u;
-        just_vx *= just_v;
-        just_vy *= just_v;
-        slice_type_y = 0;
-        j = 0;
-        sliceCount = SliceCountY;
-        xbig1 = (x << 12) - just_ux - just_vx;
-        ybig1 = (y << 12) - just_uy - just_vy;
-
-        if (SliceCountY > 0) {
-            entry = 0;
-            do {
-                Sint32 xbig2;
-                Sint32 ybig2;
-                Sint32 slice_type_x;
-                if (j == (Sint16)sliceCount - 1) {
-                    slice_type_y = 1;
-                }
-
-                {
-                    Sint32 i;
-                    xbig2 = xbig1;
-                    ybig2 = ybig1;
-                    slice_type_x = 0;
-                    i = 0;
-                    // sliceCount holds the column count here and the row
-                    // count after each row.
-                    sliceCount = SliceCountX;
-                    if ((Sint16)sliceCount > 0) {
-                        do {
-                            if (i == (Sint16)sliceCount - 1) {
-                                slice_type_x = 1;
-                            }
-
-                            apoly = (POLY_FT4 *)pPoly;
-                            pPoly += sizeof(*apoly) / sizeof(*pPoly);
-                            setPolyFT4(apoly);
-                            setXY4(
-                                apoly,
-                                xbig2 >> 12,
-                                ybig2 >> 12,
-                                (xbig2 + dux[slice_type_x]) >> 12,
-                                (ybig2 + duy[slice_type_x]) >> 12,
-                                (xbig2 + dvx[slice_type_y]) >> 12,
-                                (ybig2 + dvy[slice_type_y]) >> 12,
-                                (xbig2 + dux[slice_type_x] +
-                                 dvx[slice_type_y]) >> 12,
-                                (ybig2 + duy[slice_type_x] +
-                                 dvy[slice_type_y]) >> 12);
-
-                            setUV4(
-                                apoly,
-                                (SliceTab[entry].x & 0x3f)
-                                    << BppShift,
-                                SliceTab[entry].y,
-                                ((SliceTab[entry].x & 0x3f)
-                                     << BppShift) +
-                                    ((SliceTab[entry].w
-                                      << BppShift) - 1),
-                                SliceTab[entry].y,
-                                (SliceTab[entry].x & 0x3f)
-                                    << BppShift,
-                                SliceTab[entry].h - 1 +
-                                    SliceTab[entry].y,
-                                ((SliceTab[entry].x & 0x3f)
-                                     << BppShift) +
-                                    ((SliceTab[entry].w
-                                      << BppShift) - 1),
-                                SliceTab[entry].h - 1 +
-                                    SliceTab[entry].y);
-
-                            setRGB0(
-                                apoly,
-                                R,
-                                G,
-                                B);
-                            setSemiTrans(
-                                apoly,
-                                Transparent != 0);
-                            setShadeTex(
-                                apoly,
-                                Shaded == 0);
-
-                            apoly->tpage = getTPage(
-                                2 - BppShift,
-                                TransType,
-                                SliceTab[entry].x,
-                                SliceTab[entry].y);
-                            apoly->clut = Clut;
-                            addPrim(pOT, apoly);
-
-                            xbig2 += dux[0];
-                            ybig2 += duy[0];
-                            entry++;
-                            i++;
-                            colLimit = SliceCountX;
-                            nextCountBits.signedCount = SliceCountX;
-                            sliceCount = nextCountBits.unsignedCount;
-                        } while (i < colLimit);
-                    }
-                }
-
-                j++;
-                xbig1 += dvx[0];
-                rowLimit = SliceCountY;
-                sliceCount = SliceCountY;
-                ybig1 += dvy[0];
-            } while (j < rowLimit);
+    Sint32 entry = 0;
+    for (Sint32 j = 0; j < SliceCountY; j++) {
+        if (j == SliceCountY - 1) {
+            slice_type_y = 1;
         }
+
+        Sint32 xbig2 = xbig1;
+        Sint32 ybig2 = ybig1;
+        Sint32 slice_type_x = 0;
+        for (Sint32 i = 0; i < SliceCountX; i++) {
+            if (i == SliceCountX - 1) {
+                slice_type_x = 1;
+            }
+
+            apoly = (POLY_FT4 *)pPoly;
+            pPoly = (Uint32 *)(apoly + 1);
+            setPolyFT4(apoly);
+            setXY4(
+                apoly,
+                xbig2 >> FRACBITS,
+                ybig2 >> FRACBITS,
+                (xbig2 + dux[slice_type_x]) >> FRACBITS,
+                (ybig2 + duy[slice_type_x]) >> FRACBITS,
+                (xbig2 + dvx[slice_type_y]) >> FRACBITS,
+                (ybig2 + dvy[slice_type_y]) >> FRACBITS,
+                (xbig2 + dux[slice_type_x] + dvx[slice_type_y]) >> FRACBITS,
+                (ybig2 + duy[slice_type_x] + dvy[slice_type_y]) >> FRACBITS);
+            setUV4(
+                apoly,
+                (SliceTab[entry].x & (PageWidth - 1)) << BppShift,
+                SliceTab[entry].y,
+                ((SliceTab[entry].x & (PageWidth - 1)) << BppShift) + ((SliceTab[entry].w << BppShift) - 1),
+                SliceTab[entry].y,
+                (SliceTab[entry].x & (PageWidth - 1)) << BppShift,
+                SliceTab[entry].h - 1 + SliceTab[entry].y,
+                ((SliceTab[entry].x & (PageWidth - 1)) << BppShift) + ((SliceTab[entry].w << BppShift) - 1),
+                SliceTab[entry].h - 1 + SliceTab[entry].y);
+            setRGB0(apoly, R, G, B);
+            setSemiTrans(apoly, Transparent != 0);
+            setShadeTex(apoly, Shaded == 0);
+
+            apoly->tpage = getTPage(
+                2 - BppShift,
+                TransType,
+                SliceTab[entry].x,
+                SliceTab[entry].y);
+            apoly->clut = Clut;
+            addPrim(pOT, apoly);
+
+            xbig2 += dux[0];
+            ybig2 += duy[0];
+            entry++;
+        }
+
+        xbig1 += dvx[0];
+        ybig1 += dvy[0];
     }
 }

@@ -4,7 +4,13 @@
 
 #include "TYPES.h"
 
-/** Complete default-animation table and writable extra-animation workspace. */
+/** What ends a list of animations. */
+enum { EndOfAnimations = -1 };
+
+/**
+ * The animations every skater needs, then room for the extra ones; each list is
+ * ended by EndOfAnimations.
+ */
 extern Sint16 DefaultAnimations[362];
 
 #endif // DEFAULTANIMATIONS_INC_H

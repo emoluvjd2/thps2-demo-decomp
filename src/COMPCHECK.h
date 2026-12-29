@@ -39,10 +39,10 @@ void PutHex4Byte(char *p, Uint32 n)
 }
 
 static const Uint32 CHECKSUM_RANDOM_MULTIPLIER = 62061;
-static const Uint32 CHECKSUM_POLYNOMIAL = 0x4517215A;
+static const Uint32 CRCPOLY = 0x4517215A;
 static const Uint32 CHECKSUM_VALUE_MASK = 0xFFFFFE00;
 static const Uint32 CHECKSUM_GS_BIT = 0x100;
-static const Uint32 CHECKSUM_FINAL_XOR = 0xAF350F23;
+static const Uint32 LASTMASK = 0xAF350F23;
 
 /**
  * Mix score state into the game's 32-bit check value.
@@ -60,7 +60,7 @@ Uint32 CheckSum_Calculate(Uint32 Score, Uint8 Random, Sint32 gs)
     {
         c = (c << 1) | (c >> 31);
         if (x & 1)
-            c ^= CHECKSUM_POLYNOMIAL;
+            c ^= CRCPOLY;
         x >>= 1;
     }
 
@@ -68,15 +68,14 @@ Uint32 CheckSum_Calculate(Uint32 Score, Uint8 Random, Sint32 gs)
     c |= Random;
     if (gs)
         c ^= CHECKSUM_GS_BIT;
-    c ^= CHECKSUM_FINAL_XOR;
+    c ^= LASTMASK;
     return c;
 }
 
 /** Calculate the check value and write its eight score letters. */
 void CheckSum_Encode(Uint32 Score, Uint8 Random, Sint32 gs)
 {
-    const Uint32 check = CheckSum_Calculate(Score, Random, gs);
-    PutHex4Byte(Code_String, check);
+    PutHex4Byte(Code_String, CheckSum_Calculate(Score, Random, gs));
 }
 
 #endif // COMPCHECK_INC_H

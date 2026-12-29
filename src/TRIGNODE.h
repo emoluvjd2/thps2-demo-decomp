@@ -3,43 +3,44 @@
 
 #include "TYPES.h"
 
+/** Stands for no node. */
+enum { NO_NODE = 0xFFFF };
+
 /**
- * Node identifiers in the trigger stream. Rail_CreateRails resets both rail
- * tags to RailNode before assigning the nodes to individual rails.
+ * Kinds of nodes in the trigger file. Rail_CreateRails resets both rail kinds to RAILPOINT
+ * before it gives the nodes to individual rails. CRATE and BARREL nodes stand for models of
+ * the level, and TRICKOB and GOALOB nodes for those that tricks are done on. The command lists
+ * of the AUTOEXEC nodes run when the level is loaded; with two players those of the AUTOEXEC2
+ * nodes run instead, if there are any. POINT, SCRIPTPOINT and CAMERAPATH nodes have links and
+ * a place, and nothing else is done with them.
  */
 enum TriggerNodeType {
-    ObjectNode = 1,
-    PowerUpNode = 5,
-    CommandPointNode = 6,
-    SeedableObjectNode = 7,
-    RestartTriggerNode = 8,
-    RailNode = 10,
-    AssignedRailNode = 11,
-    TrickObjectNode = 12,
-    CameraPointNode = 13,
-    AlternateTrickObjectNode = 14,
-    EndNode = 0xFF,
-    LightNode = 500,
-    TriggeredLightNode = 501
+    BADDY = 1,
+    CRATE = 2,
+    POINT = 3,
+    AUTOEXEC = 4,
+    POWRUP = 5,
+    COMMANDPOINT = 6,
+    SEEDABLEBADDY = 7,
+    RESTART = 8,
+    BARREL = 9,
+    RAILPOINT = 10,
+    RAILDEF = 11,
+    TRICKOB = 12,
+    CAMPT = 13,
+    GOALOB = 14,
+    AUTOEXEC2 = 15,
+    TERMINATOR = 0xFF,
+    LIGHT = 500,
+    OFFLIGHT = 501,
+    SCRIPTPOINT = 1000,
+    CAMERAPATH = 1001
 };
 
-/** In these trigger records, links follow the node type and link count. */
+/** Words of a node before its links (the node type and the number of links), and of a rotation. */
 enum {
     NodeHeaderWords = 2,
     AngleWords = 3
 };
-
-/**
- * Return the item checksum following a trick object's links. The trigger
- * stream aligns the checksum to a whole word even for an odd link count.
- */
-static inline Uint32 Trig_TrickObjectChecksum(const Uint16 *node)
-{
-    const Uint16 *payload = node;
-    payload += node[1] + NodeHeaderWords;
-    if ((Uint32)payload & (sizeof(Uint32) - 1))
-        payload++;
-    return *(const Uint32 *)payload;
-}
 
 #endif // TRIGNODE_INC_H

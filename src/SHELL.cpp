@@ -1,4 +1,4 @@
-// SHELL.cpp -- Front-end shell: controller cheat detector and pause-screen hook
+// SHELL.cpp -- Cheat codes entered with the buttons, and a hook for the pause screen
 
 #include "TYPES.h"
 #include "SHELL.h"
@@ -9,38 +9,32 @@
 #include "PAD.h"
 #include "PHYSICS.h"
 
-/** Rolling state used by the shell's controller-input cheat detector. */
+/** The buttons pressed so far, mixed into one number.  Nothing compares it with a code. */
 Uint32 CheatCheck = 0;
 
-/** Nonzero while gameplay is executing under the front-end shell. */
+/** Whether the menus are running.  It is only ever cleared, and nothing reads it. */
 Uint8 InShell = 0;
 
-/** Texture page and flat quad for the unused pause overlay. */
+/** Nothing uses these two. */
 static DR_TPAGE tpage;
 static POLY_F4 pauseBox;
 
-// Functions
-
 /**
- * Mixes a value into the rolling cheat-detection state.
+ * Mix a button into the number of the buttons pressed so far.
  *
- * The state is XORed with the value, rotated left one bit, multiplied by 521,
- * and then has arccos of the result added to it.
- *
- * @param n  Button constant to mix into the state.
+ * @param n  Constant that stands for the button.
  */
 void frug(Uint32 n) {
-    CheatCheck = (((CheatCheck ^ n) << 1) ^ ((CheatCheck ^ n) >> 31)) * 521;
+    CheatCheck ^= n;
+    CheatCheck = (CheatCheck << 1) ^ (CheatCheck >> 31);
+    CheatCheck *= 521;
     CheatCheck += arccos(CheatCheck);
 }
 
 
 /**
- * Mixes the constant for the first newly pressed button on pad 0 into the
- * cheat state.
- *
- * Buttons are checked in the order Up, Right, Down, Left, Triangle, Circle,
- * X, Square; at most one is mixed in per call.
+ * Mix the button just pressed on the first pad into the number of the code
+ * being entered; no code does anything.
  *
  * @return Always 0.
  */
@@ -82,7 +76,7 @@ Sint32 Shell_DoCheatProcessing(void) {
 
 
 /**
- * Shell pause-screen hook; does nothing.
+ * Called for the pause screen; does nothing.
  */
 void Shell_PauseScreen(void) {
 }

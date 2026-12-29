@@ -4,7 +4,7 @@
 
 #include "TYPES.h"
 
-/** Prevent replay sounds from being emitted recursively during playback. */
+/** Set while a replay is fast-forwarded, so that it makes no sound. */
 extern Sint32 ReplaySoundLockout;
 
 #endif // REPLAYSOUNDLOCKOUT_INC_H

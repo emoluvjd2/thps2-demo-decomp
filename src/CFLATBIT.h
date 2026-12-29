@@ -1,4 +1,4 @@
-// Shared transient-particle class declaration.
+// The flat transient particle, a sprite that can be turned and stretched.
 #ifndef THPS2_CFLATBIT_H
 #define THPS2_CFLATBIT_H
 
@@ -7,6 +7,7 @@
 
 /** Flat textured particle with a rotation angle and separate X and Y scales. */
 struct CFlatBit : CFT4Bit {
+    /** Rotation of the sprite, in 4096 units per turn. */
     Sint16 mAngle;
     Sint16 mAngVel;
     Sint16 mAngAcc;
@@ -18,11 +19,12 @@ struct CFlatBit : CFT4Bit {
 
     /** Construct and attach a flat textured particle. */
     CFlatBit();
+    /** Take the particle out of the list of flat particles. */
     ~CFlatBit();
     /** Set the sprite rotation in 4096 units per turn. */
-    void SetAngle(Sint16 angle)
+    void SetAngle(Sint16 a)
     {
-        mAngle = angle;
+        mAngle = a;
     }
 };
 

@@ -3,12 +3,16 @@
 
 #include "TYPES.h"
 
-/* Front-end timers, defined by FRONT.cpp. */
-
-/** Title-screen timeout, set to 20 whenever the game restarts. */
+/** Meant for how long the title screen waits. It is set for each restart, but nothing reads it. */
 extern Sint32 TitleTimeout;
 
-/** Horizontal menu-input repeat timer shared with RFRONT. */
+/** What it starts with. */
+enum { TITLETIMEOUT_REGULAR = 20 };
+
+/** Frames that left or right has been held in a menu, for its auto-repeat. */
 extern Sint32 LeftRightAutoRepeatTimer;
+
+/** Frames before a held direction repeats, and between two of its steps, a power of two. */
+enum { AUTOREPEATPAUSE = 15, AUTOREPEATRATE = 4 };
 
 #endif // FRONTTIMERS_INC_H

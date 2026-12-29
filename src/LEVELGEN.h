@@ -1,44 +1,40 @@
-// Interface for LEVELGEN.cpp.
+// The grids of the park editor.
 #ifndef LEVELGEN_INC_H
 #define LEVELGEN_INC_H
 
 #include "TYPES.h"
-#include "globals.h"
-#include "PSXREGION.h"
 
-// Globals
-#include "ENVREGIONS.h"
-#include "ENVIROLIST.h"
-#include "M3DCOLOURSTATE.h"
-#include "TRIGSTATE.h"
-#include "TRANSPARENTPALFOREDITOR.h"
+/**
+ * Numbers that stand for no model in a slot of the park, and for no theme: none
+ * is chosen, or the present one stays.
+ */
+enum { NoGridModel = -1, NoTheme = -1 };
 
-/** Number of cells along each side of the shared editor grid. */
+/** Squares along each side of the park being edited. */
 extern Sint32 GridSize;
 
-/** Editor maps share a square footprint and five vertical piece slots. */
-enum EditorGridLayout
-{
-    EditorSide = 24,
-    EditorSlots = 5
-};
+/** Squares along each side of the largest park. */
+enum { EditorSide = 24 };
 
-/** One five-slot cell in the editor's compact piece grid. */
+/** Pieces that can stand on top of each other in one square. */
+enum { NUM_CELL_SLOTS = 5 };
+
+/** One square of the park: the pieces on it, their rotation and the height it reaches. */
 struct GridCell {
-    Sint16 modelIndex[EditorSlots];
-    Uint8 rot[EditorSlots];
+    Sint16 modelIndex[NUM_CELL_SLOTS];
+    Uint8 rot[NUM_CELL_SLOTS];
     Uint8 numUsedSlots;
 };
 
-/** One generated-level zone and its indexed item list. */
+/** The items of the park that reach into one zone. */
 struct ZoneCell {
     Uint8 num;
     Uint16 item[48];
 };
 
-/** One five-slot cell in the generated model occupancy map. */
+/** The generated models that stand in one square. */
 struct MapCell {
-    struct EditorOutModel *modelInSlot[EditorSlots];
+    struct EditorOutModel *modelInSlot[NUM_CELL_SLOTS];
 };
 
 #endif // LEVELGEN_INC_H

@@ -3,17 +3,16 @@
 
 #include "TYPES.h"
 
-// Both objects are defined by SHELL.cpp.
-/** Rolling state used by the shell's controller-input cheat detector. */
+/** The buttons pressed so far, mixed into one number. */
 extern Uint32 CheatCheck;
 
-/** Nonzero while gameplay is executing under the front-end shell. */
+/** Whether the menus are running.  It is only ever cleared. */
 extern Uint8 InShell;
 
-/** Process controller triggers used by the shell's cheat detector. */
+/** Mix the button just pressed into the number of the code being entered. */
 Sint32 Shell_DoCheatProcessing(void);
 
-/** Shell pause-screen hook; does nothing. */
+/** Called for the pause screen; does nothing. */
 void Shell_PauseScreen(void);
 
 #endif // SHELL_INC_H

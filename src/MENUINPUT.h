@@ -3,7 +3,17 @@
 
 #include "TYPES.h"
 
-/** Return the current front-end menu button action. */
+/** Directions a menu understands. */
+enum EMenuPress
+{
+    PressNone = -1,
+    PressLeft = 0,
+    PressRight = 1,
+    PressUp = 2,
+    PressDown = 3
+};
+
+/** Read a direction from the first pad and consume it. */
 Sint32 Menu_GetPress(void);
 
 #endif // MENUINPUT_H

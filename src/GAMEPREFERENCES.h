@@ -3,12 +3,12 @@
 
 #include "SOPTIONS.h"
 
-/** Runtime wrapper for the player's persistent option settings. */
+/** Settings in use, copied to and from the career save. */
 struct GamePreferences {
-    struct SOptions Options;
+    SOptions Options;
 };
 
-/** Persistent option values mirrored into the active career save. */
+/** Settings in use, defined by CAREER.cpp. */
 extern GamePreferences GPreferences;
 
 #endif // GAMEPREFERENCES_INC_H

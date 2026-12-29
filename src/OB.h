@@ -5,7 +5,7 @@
 
 struct CBody;
 
-/** Unsuspend every suspended body within SuspendDistance of a skater. */
+/** Unsuspend the bodies near a skater, except those that a script suspends and releases itself. */
 void Ob_MaybeUnSuspendOrCull(void);
 
 /** Clear transient input flags for every body in a linked list. */

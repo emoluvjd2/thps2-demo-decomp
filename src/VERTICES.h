@@ -3,7 +3,7 @@
 
 #include "TYPES.h"
 
-/** One entry in M3D's shared transformed-vertex workspace. */
+/** A vertex that has been rotated or projected, and the edges of the view it is outside of. */
 struct SVertex {
     Sint16 X;
     Sint16 Y;
@@ -11,12 +11,13 @@ struct SVertex {
     Uint16 Outcode;
 };
 
-/** The projected and rotated buffers occupy equal halves of the workspace. */
-enum {
-    M3dVerticesPerBuffer = 400,
-    M3dWorkspaceEntries = 2 * M3dVerticesPerBuffer
-};
+/** Most vertices of a model. */
+enum { MAXVERTICES = 400 };
 
+/** The projected and the rotated vertices take half of the workspace each. */
+enum { M3dWorkspaceEntries = 2 * MAXVERTICES };
+
+/** The workspace, defined by M3D.cpp. */
 extern SVertex Vertices[M3dWorkspaceEntries];
 
 #endif // VERTICES_INC_H

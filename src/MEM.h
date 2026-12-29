@@ -4,11 +4,12 @@
 #include "TYPES.h"
 
 // HeapDefs holds a half-open interval for each runtime heap.
-static const Sint32 SmallHeap = 0;
-static const Sint32 BigHeap = 1;
-static const Sint32 HeapCount = 2;
-static const Sint32 HeapStart = 0;
-static const Sint32 HeapEnd = 1;
+static const Sint32 SMALLHEAP = 0;
+static const Sint32 BIGHEAP = 1;
+static const Sint32 MAXHEAPS = 2;
+// Where the interval starts and where it ends.
+static const Sint32 HBOT = 0;
+static const Sint32 HTOP = 1;
 
 /**
  * Free blocks use both words. Mem_New returns the address of the Next
@@ -24,15 +25,15 @@ struct SBlockHeader
 /** One word remains before the public payload for the heap and size. */
 static const Sint32 MemAllocationOverhead = sizeof(Uint32);
 
-/** Linker-provided start address used to place the two runtime heaps. */
+/** Where the program ends and the heaps can start, defined by ADDRESS.S. */
 extern Sint32 TopOfCode;
 
-/** Allocated bytes and address-ordered free lists for both heaps. */
-extern Sint32 Used[HeapCount];
-extern SBlockHeader *FirstFreeBlock[HeapCount];
+/** Allocated bytes of each heap, and its free blocks in order of address. */
+extern Sint32 Used[MAXHEAPS];
+extern SBlockHeader *FirstFreeBlock[MAXHEAPS];
 
 /** Start and exclusive end addresses established by Init_ResetMemory. */
-extern Uint32 HeapDefs[HeapCount][2];
+extern Uint32 HeapDefs[MAXHEAPS][2];
 
 /** Nonzero when the big heap has reached the threshold for reducing effects. */
 extern Sint32 LowMemory;

@@ -1,7 +1,6 @@
 // MULTISELECT.cpp -- Multiplayer game-mode selection screen.
 
 #include "TYPES.h"
-#include "GAMETYPES.h"
 #include "SCREENTOOLS.h"
 #include "FRONTPRE.h"
 #include "PROMPTSCREENELEMENT.h"
@@ -9,6 +8,7 @@
 #include "MENU.h"
 #include "IMAGE.h"
 #include "SFX.h"
+#include "SOUNDLEVELS.h"
 #include "MAIN.h"
 #include "PAD.h"
 #include "UTILS.h"
@@ -19,70 +19,71 @@
 #include "DBAPI.h"
 #include "FRONTEND2.h"
 
-/** Multiplayer-mode selection screen and its owned menu resources. */
+/** What the player did on the screen. */
+enum EMultiSelectResult {
+    RESULT_NONE = 0,
+    RESULT_ACCEPT = 1,
+    RESULT_BACK = 2
+};
+
+/** The menu with the two-player games. */
 struct MultiSelectScreen : ScreenElementList {
-    /** Construct the multiplayer-selection screen and its owned resources. */
     MultiSelectScreen();
-    /** Release the multiplayer-selection screen's owned resources. */
     ~MultiSelectScreen();
-    /** Handle multiplayer-selection confirmation or cancellation input. */
+    /** Handle the first pad; returns one of the results above. */
     Sint32 handlePress();
-    /** Draw the child elements and the background. */
     void draw(Sint32 x, Sint32 y);
-    /** Advance menu input and child screen elements. */
     void update();
-    /** Return the currently highlighted multiplayer game mode. */
+    /** Game mode of the chosen line. */
     Sint32 GetGameMode();
-    /** Begin the preload phase for a completed selection. */
+    /** Start loading what the choice needs. */
     void InitEndProcess(Sint32 press);
-    /** Return whether the active preload phase has completed. */
+    /** Return whether the screen can be left. */
     Sint32 EndProcess();
+
+    /** Games on the menu. */
+    enum { ModeCount = 5 };
 
     Sprite2 *mBackground;
     Font mFont1;
     Font mFont2;
     VerticalMenu2 *mMenu;
     TextMenuProperties *mProps;
-    VMenuItem *mItem[5];
+    VMenuItem *mItem[ModeCount];
     Sprite2 *mpLeftArrow;
     Sprite2 *mpRightArrow;
     FrontPreLoader mFrontPreLoader;
     bool mFinishUp;
 };
 
-// Functions
-
 /**
  * Constructs the multiplayer mode selector: background, fonts, section
  * headings, the five mode menu items, arrows and button prompts.
  *
  * Only "trick attack" is selectable; graffiti, tag, contest and horse are
- * listed but cannot be chosen.
+ * listed but cannot be chosen. Tag is closed twice.
  */
-MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
-    {
-        Sprite2 *sprite = new Sprite2("s2bgd4.bmp", 1, 64, 64);
-        mBackground = sprite;
-    }
+MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, StartAtHome, StartAtHome) {
+    mBackground = new Sprite2("s2bgd4.bmp", 1, 64, 64);
 
-    mFinishUp = 0;
+    mFinishUp = false;
 
     mFont1 = *FontManager::GetFont("mainf.fnt");
 
-    mFont1.JustX = 1;
-    mFont1.JustY = 3;
+    mFont1.JustX = JUST_CENTER;
+    mFont1.JustY = JUST_BASELINE;
     mFont1.R = 64;
     mFont1.G = 128;
     mFont1.B = 128;
     mFont1.Shadow = false;
     mFont1.SpaceX = 0;
     mFont1.SpaceY = 0;
-    mFont1.Scale = 0xC00;
+    mFont1.Scale = SmallTextScale;
 
     mFont2 = *FontManager::GetFont("s2font2.fnt");
 
-    mFont2.JustX = 0;
-    mFont2.JustY = 3;
+    mFont2.JustX = JUST_LEFT;
+    mFont2.JustY = JUST_BASELINE;
     mFont2.R = 128;
     mFont2.G = 128;
     mFont2.B = 128;
@@ -90,43 +91,34 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mFont2.SpaceX = 0;
 
     ScreenElement *item[16];
+    ScreenElement *pElement;
 
-    {
-        Sint32 i = 0;
-        ScreenElement **itemSlot = item;
-        do {
-            *itemSlot = 0;
-            i++;
-            itemSlot++;
-        } while (i < 16);
-    }
+    for (Sint32 i = 0; i < 16; i++)
+        item[i] = 0;
 
     item[0] = new TextScreenElement("splitscreen modes", &mFont1,
-                                    0x100, 0x3A, -0x40, 0x3A);
+                                    256, 58, -64, 58);
     addItem(item[0]);
 
     item[1] = new TextScreenElement("multiplayer modes", &mFont1,
-                                    0x100, 0x97, 0x240, 0x97);
+                                    256, 151, 576, 151);
     addItem(item[1]);
 
-    mMenu = new VerticalMenu2(0, 20, 512, 220, 1, 0, 3);
+    mMenu = new VerticalMenu2(0, 20, SCREENWIDTH, 220, JUST_CENTER, JUST_TOP, 3);
 
     mProps = new TextMenuProperties;
     mProps->TheFont = mFont1;
     mProps->TheFont.R = 128;
     mProps->TheFont.G = 128;
     mProps->TheFont.B = 128;
-    mProps->TheFont.Scale = 0xC00;
-    mProps->BigScale = 0xC00;
-    mProps->NormalScale = 0xC00;
+    mProps->TheFont.Scale = SmallTextScale;
+    mProps->BigScale = SmallTextScale;
+    mProps->NormalScale = SmallTextScale;
 
-    mItem[0] = new TextMenuItem(GAME_TRICK_ATTACK, "trick attack", *mProps);
+    mItem[0] = new TextMenuItem(GAME_TRICK, "trick attack", *mProps);
     mItem[1] = new TextMenuItem(GAME_GRAFFITI, "graffiti", *mProps);
-    {
-        VMenuItem *menuItem = new TextMenuItem(GAME_TAG, "tag", *mProps);
-        mItem[2] = menuItem;
-        menuItem->Selectable = 0;
-    }
+    mItem[2] = new TextMenuItem(GAME_TAG, "tag", *mProps);
+    mItem[2]->Selectable = 0;
     mItem[3] = new TextMenuItem(GAME_CONTEST, "contest", *mProps);
     mItem[4] = new TextMenuItem(GAME_HORSE, "horse", *mProps);
 
@@ -136,15 +128,8 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mItem[3]->Selectable = 0;
     mItem[4]->Selectable = 0;
 
-    {
-        Sint32 idx = 0;
-        VMenuItem **items = mItem;
-        do {
-            mMenu->addItem(*items);
-            items++;
-            idx++;
-        } while (idx < 5);
-    }
+    for (Sint32 i = 0; i < ModeCount; i++)
+        mMenu->addItem(mItem[i]);
 
     mpLeftArrow = new Sprite2("s2arrow2.bmp", 1, 0, 0);
     mpRightArrow = new Sprite2("s2arrow1.bmp", 1, 0, 0);
@@ -158,12 +143,15 @@ MultiSelectScreen::MultiSelectScreen() : ScreenElementList(0, 0, -1, -1) {
     mItem[3]->setXY(mItem[3]->X, 161);
     mItem[4]->setXY(mItem[4]->X, 184);
 
-    addItem(new PromptScreenElement(
-        "s2prmpt4.bmp", "select", &mFont2, 115, 220, -1, 260));
-    addItem(new PromptScreenElement(
-        "s2prmpt1.bmp", "accept", &mFont2, 228, 220, -1, 260));
-    addItem(new PromptScreenElement(
-        "s2prmpt2.bmp", "back", &mFont2, 333, 220, -1, 260));
+    pElement = new PromptScreenElement(
+        "s2prmpt4.bmp", "select", &mFont2, 115, PromptY, StartAtHome, HiddenPromptY);
+    addItem(pElement);
+    pElement = new PromptScreenElement(
+        "s2prmpt1.bmp", "accept", &mFont2, 228, PromptY, StartAtHome, HiddenPromptY);
+    addItem(pElement);
+    pElement = new PromptScreenElement(
+        "s2prmpt2.bmp", "back", &mFont2, 333, PromptY, StartAtHome, HiddenPromptY);
+    addItem(pElement);
 }
 
 /**
@@ -176,16 +164,8 @@ MultiSelectScreen::~MultiSelectScreen() {
     delete mProps;
     delete mpLeftArrow;
     delete mpRightArrow;
-    {
-        Sint32 i = 0;
-        VMenuItem **ptr = mItem;
-        do {
-            VMenuItem *obj = *ptr;
-            delete obj;
-            i++;
-            ptr++;
-        } while (i < 5);
-    }
+    for (Sint32 i = 0; i < ModeCount; i++)
+        delete mItem[i];
 }
 
 /**
@@ -197,55 +177,46 @@ MultiSelectScreen::~MultiSelectScreen() {
  */
 void MultiSelectScreen::draw(Sint32 x, Sint32 y) {
     ScreenElementList::draw(x, y);
-    Sprite2 *background = mBackground;
-    background->draw(0, 0, 1);
+    mBackground->draw(0, 0, 1);
 }
 
-/**
- * Draws the menu, passes the current Menu_GetPress() result to its
- * processPress, updates it, then updates the child elements.
- */
+/** Draws the menu, lets the player move in it, and updates the rest of the screen. */
 void MultiSelectScreen::update() {
-    VerticalMenu2 *menu = mMenu;
-    menu->draw();
-    Sint32 press = Menu_GetPress();
-    menu = mMenu;
-    menu->processPress(press);
-    menu = mMenu;
-    menu->update();
+    mMenu->draw();
+    mMenu->processPress(Menu_GetPress());
+    mMenu->update();
     ScreenElementList::update();
 }
 
 /**
  * Reads the first pad's triggers for the mode screen.
  *
- * Up or Down plays the cursor sound; X plays the accept sound and Triangle
+ * Up or Down plays the sound of a refused choice; X plays the accept sound and Triangle
  * the back sound, each consuming its trigger.
  *
- * @return 1 when X confirms, 2 when Triangle cancels, or 0 otherwise.
+ * @return What the player did: accepted with X, went back with Triangle, or neither.
  */
 Sint32 MultiSelectScreen::handlePress() {
     if (Pad[0].Up.Triggered != 0 || Pad[0].Down.Triggered != 0) {
-        SFX_PlayX(146, 0x2000, 0);
+        SFX_PlayX(SND_NOSELECT1, NormalSoundVolume, 0);
     }
     if (Pad[0].X.Triggered != 0) {
-        SFX_PlayX(145, 0x2000, 0);
+        SFX_PlayX(SND_SELECT1, NormalSoundVolume, 0);
         Pad[0].X.Triggered = 0;
-        return 1;
+        return RESULT_ACCEPT;
     }
     if (Pad[0].Triangle.Triggered != 0) {
-        SFX_PlayX(147, 0x2000, 0);
+        SFX_PlayX(SND_GOBACK2, NormalSoundVolume, 0);
         Pad[0].Triangle.Triggered = 0;
-        return 2;
+        return RESULT_BACK;
     }
-    return 0;
+    return RESULT_NONE;
 }
 
 /**
- * Returns the game mode of the highlighted menu entry, which is that item's
- * ID: 5 trick attack, 8 graffiti, 9 tag, 10 contest or 7 horse.
+ * Returns the game mode of the highlighted menu entry, which is that item's ID.
  *
- * @return Highlighted game mode, or -1 when no entry is highlighted.
+ * @return Highlighted game mode, or NoMenuItem when no entry is highlighted.
  */
 Sint32 MultiSelectScreen::GetGameMode() {
     return mMenu->getHighlighted();
@@ -255,24 +226,21 @@ Sint32 MultiSelectScreen::GetGameMode() {
  * Starts the front-end preload when the selection was confirmed, and marks
  * the screen as finishing.
  *
- * @param press  handlePress result: 1 confirmed, 2 backed out.
+ * @param press  What the player did, as handlePress returned it.
  */
 void MultiSelectScreen::InitEndProcess(Sint32 press) {
-    if (press == 1) {
-        mFrontPreLoader.BeginLoad(1);
-    }
-    mFinishUp = 1;
+    if (press == RESULT_ACCEPT)
+        mFrontPreLoader.BeginLoad(SKATER_SELECT);
+    mFinishUp = true;
 }
 
 /**
- * Reports whether the screen has finished closing: false until InitEndProcess
- * has been called, then whether the front-end preloader is done.
- *
- * @return 0 before InitEndProcess has run; afterwards the preloader's
- *         DoneLoading() result.
+ * Tells whether the screen can be left: only after InitEndProcess, and when the
+ * preloader is done.
  */
 Sint32 MultiSelectScreen::EndProcess() {
-    if (mFinishUp == 0) return 0;
+    if (!mFinishUp)
+        return 0;
     return mFrontPreLoader.DoneLoading();
 }
 
@@ -283,17 +251,12 @@ Sint32 MultiSelectScreen::EndProcess() {
  * The sky is blacked out and the screen's two fonts are loaded for its
  * lifetime, and each frame waits for at least two vertical blanks.
  *
- * @param pGameMode  Receives the highlighted game mode on accept, or 2 when
- *                   the player backs out.
- * @return `-1` when the player backs out; otherwise `0`.
+ * @param pGameMode  Receives the highlighted game mode on accept, or
+ *                   GAME_PRACTICE when the player backs out.
+ * @return MENU_BACK when the player backs out; otherwise 0.
  */
 Sint32 MultiSelect_Main(Sint32 *pGameMode) {
-    Uint32 oldSkyColor;
-    MultiSelectScreen *pMultiSelectScreen;
-    Sint32 press;
-    Sint32 exitPress;
-
-    oldSkyColor = Db_SkyColor;
+    Uint32 oldSkyColor = Db_SkyColor;
     Db_SkyColor = 0;
 
     Db_UpdateSky();
@@ -301,34 +264,30 @@ Sint32 MultiSelect_Main(Sint32 *pGameMode) {
     FontManager::LoadFont("mainf.fnt");
     FontManager::LoadFont("s2font2.fnt");
 
-    // Allocate and construct MultiSelectScreen
-    pMultiSelectScreen = new MultiSelectScreen;
+    MultiSelectScreen *pMultiSelectScreen = new MultiSelectScreen;
 
-    Pad_ClearTriggers(Pad);
-    Pad_ClearTriggers(Pad + 1);
+    Pad_ClearTriggers(&Pad[0]);
+    Pad_ClearTriggers(&Pad[1]);
 
-    // Frame loop
-    while (1) {
+    Sint32 press;
+    Sint32 exitPress;
+    while (true) {
         FrontEnd2_UpdateMusicLoop();
 
-        // Record the frame start time.
         GStartTime = Vblanks;
 
         Db_FlipClear();
         Pad_Update();
 
-        // Handle confirm and back input.
-        {
-            press = pMultiSelectScreen->handlePress();
-            if (press == 1) {
-                *pGameMode = pMultiSelectScreen->GetGameMode();
-                pMultiSelectScreen->InitEndProcess(1);
-                exitPress = 1;
-            } else if (press == 2) {
-                *pGameMode = press;
-                pMultiSelectScreen->InitEndProcess(2);
-                exitPress = 2;
-            }
+        press = pMultiSelectScreen->handlePress();
+        if (press == RESULT_ACCEPT) {
+            *pGameMode = pMultiSelectScreen->GetGameMode();
+            pMultiSelectScreen->InitEndProcess(RESULT_ACCEPT);
+            exitPress = RESULT_ACCEPT;
+        } else if (press == RESULT_BACK) {
+            *pGameMode = GAME_PRACTICE;
+            pMultiSelectScreen->InitEndProcess(RESULT_BACK);
+            exitPress = RESULT_BACK;
         }
 
         // Leave the loop once the end process has completed.
@@ -336,16 +295,14 @@ Sint32 MultiSelect_Main(Sint32 *pGameMode) {
             break;
         }
 
-        // Update the screen.
         pMultiSelectScreen->update();
-        // Draw the screen at the origin.
         pMultiSelectScreen->draw(0, 0);
 
         DrawSync(0);
         Pause(1);
 
-        // Wait until two vertical blanks have passed since the frame started.
-        while (Vblanks < GStartTime + 2)
+        // Show each picture for at least two vertical blanks.
+        while (Vblanks < GStartTime + NormalFrameBlanks)
         {
         }
 
@@ -353,17 +310,12 @@ Sint32 MultiSelect_Main(Sint32 *pGameMode) {
         PollHost();
     }
 
-    // Restore sky color
     Db_SkyColor = oldSkyColor;
-
-    // Destroy screen
     delete pMultiSelectScreen;
-
-    // Unload fonts
     FontManager::UnloadFont("mainf.fnt");
     FontManager::UnloadFont("s2font2.fnt");
 
-    // Return -1 if the player backed out, else 0.
-    if (exitPress == 2) return -1;
+    if (exitPress == RESULT_BACK)
+        return MENU_BACK;
     return 0;
 }

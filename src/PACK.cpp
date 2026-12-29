@@ -4,24 +4,42 @@
 #include "TYPES.h"
 #include "PACK.h"
 #include "MEM.h"
+#include "DBAPI.h"
 
-// Pack list heads, packing options, and usage statistics
+/** Width of video memory in words of 16 bits. */
+enum { VramWidth = 1024 };
+
+/** A region smaller than this both ways is cut at the edge of what is in the way, not in the middle. */
+enum { SmallestSplit = 32 };
+
+/** The free and the occupied rectangles of video memory. */
 TSPack *Pack_pFree = 0;
 TSPack *Pack_pFull = 0;
+
+/** Number of rectangles in both lists. */
 Sint32 TotSlots = 0;
+
+/** Keep new rectangles away from the bottom or right edge of their texture page. */
 Sint32 Pack_NoBottom = 0;
 Sint32 Pack_NoRight = 0;
+
+/** Width of the display; the space to the right of it is packed. */
 Sint32 Pack_Width = 0;
+
+/** How the packer was set up last. Nothing reads it. */
 EPackInitType LastPackInitType = PACK512x240;
+
+/** Heap bytes the rectangles use. */
 Sint32 TotalPackUsage = 0;
+
+/** Cleared before the free space is rebuilt. Nothing reads it. */
 Sint32 ZapCalls = 0;
 
-// Prototypes
-Sint32 Pack_Merge(TSPack *pMerge);
+Sint32 Pack_Merge(TSPack *p_merge);
 
 /**
- * The pack counter charges the full block header. Mem_New reuses one
- * word of that header, so the counter can exceed the heap charge.
+ * Bytes counted for one rectangle. The full header of a heap block is counted,
+ * although Mem_New gives one word of it to the data.
  */
 static const Sint32 PackSlotCharge = sizeof(TSPack) + sizeof(SBlockHeader);
 
@@ -32,7 +50,7 @@ static const Sint32 PackSlotCharge = sizeof(TSPack) + sizeof(SBlockHeader);
  */
 TSPack *Pack_GetSlot(void)
 {
-    TSPack *ptr = (TSPack *)Mem_New(sizeof(TSPack), 0, 1);
+    TSPack *ptr = (TSPack *)Mem_New(sizeof(TSPack), SMALLHEAP, 1);
     TotalPackUsage += PackSlotCharge;
     TotSlots += 1;
     return ptr;
@@ -110,13 +128,15 @@ TSPack *Pack_NewFull(Sint32 X, Sint32 Y, Sint32 W, Sint32 H)
  */
 void Pack_Remove(TSPack **pHead, TSPack *pRemove)
 {
+    TSPack *pSkip;
+
     if (*pHead == pRemove)
     {
         *pHead = pRemove->pNext;
     }
     else
     {
-        TSPack *pSkip = *pHead;
+        pSkip = *pHead;
         while (pSkip->pNext != pRemove)
         {
             pSkip = pSkip->pNext;
@@ -134,9 +154,9 @@ void Pack_Init(void)
     TotSlots = 0;
     Pack_pFree = 0;
     Pack_pFull = 0;
-    Pack_Width = 512;
-    Pack_NewFree(0x200, 0x100, 0x200, 0x100);
-    Pack_NewFree(512, 0, 512, 256);
+    Pack_Width = SCREENWIDTH;
+    Pack_NewFree(SCREENWIDTH, PageSize, VramWidth - SCREENWIDTH, PageSize);
+    Pack_NewFree(SCREENWIDTH, 0, VramWidth - SCREENWIDTH, PageSize);
     LastPackInitType = PACK512x240;
 }
 
@@ -149,8 +169,8 @@ void Pack_Init640x480(void)
     Pack_Width = 640;
     Pack_pFree = 0;
     Pack_pFull = 0;
-    Pack_NewFree(0x280, 0x100, 0x180, 0x100);
-    Pack_NewFree(640, 0, 384, 256);
+    Pack_NewFree(640, PageSize, VramWidth - 640, PageSize);
+    Pack_NewFree(640, 0, VramWidth - 640, PageSize);
     LastPackInitType = PACK640x480;
 }
 
@@ -159,13 +179,16 @@ void Pack_Init640x480(void)
  * move it to the occupied list, and return the unused remainder to the free
  * list.
  *
- * @param Type  Allocation type stored in the resulting pack record.
+ * @param Type  PackInPage, or PackAcrossPages when the rectangle may cross
+ *              the edge of a texture page. It is stored in the rectangle.
  * @param WW  Requested texture width in pixels.
  * @param H  Requested texture height.
  * @param X  Receives the allocated VRAM X coordinate.
  * @param Y  Receives the allocated VRAM Y coordinate.
  * @param BPP  Texture bit depth used to convert pixels to VRAM words.
- * @param Aligned  Alignment mode; positive values enable recursive page packing.
+ * @param Aligned  PackAligned to place the rectangle at a multiple of its own size,
+ *                 cutting it out of a larger one if necessary; PackAlignedOnly to do so or
+ *                 fail; PackAnywhere for any place.
  * @param checksum  Checksum of the texture being placed; passed on to the
  *                  recursive calls but not stored.
  * @return The allocated pack record, or null when no suitable region exists.
@@ -177,140 +200,135 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
     TSPack *pNew;
     Sint32 OX, OY, OW, OH;
     Sint32 Over;
+    // The width in words of video memory once it is converted; WW stays in pixels.
     Sint32 W;
 
     W = WW;
 
-    // --- Aligned allocation attempt ---
+    if (Aligned > 0 && W == PageSize && H == W)
+    {
+        Aligned = PackAnywhere;
+    }
     if (Aligned > 0)
     {
-        if (W == 256 && H == W)
-        {
-            Aligned = 0;
-        }
-        if (Aligned > 0)
-        {
-            Sint32 NewX;
-            Sint32 NewY;
-            Sint32 OldX;
-            Sint32 OldY;
-            Sint32 OldW;
-            Sint32 OldH;
+        Sint32 NewX;
+        Sint32 NewY;
+        Sint32 OldX;
+        Sint32 OldY;
+        Sint32 OldW;
+        Sint32 OldH;
 
-            pPack = Pack_Pack(Type, WW, H, X, Y, BPP, -1, checksum);
+        pPack = Pack_Pack(Type, WW, H, X, Y, BPP, PackAlignedOnly, checksum);
+        if (!pPack)
+        {
             W = WW;
-            if (!pPack)
+            if ((WW == PageSize) || (H == PageSize))
             {
-                if ((WW == 256) || (H == 256))
+                // Cut a full-height or full-width texture out of a whole page. By
+                // mistake, a page is taken for half as wide as it is at 16 bits a
+                // pixel: the rest is lost until Pack_DefragmentFully runs.
+                pPack = Pack_Pack(Type, PageSize, PageSize, &NewX, &NewY, BPP, PackAnywhere, checksum);
+                if (!pPack)
+                    return 0;
+
+                OldW = 2 * PageWidth;
+                OldH = PageSize;
+                if (BPP != 16)
+                    W = (W + 1) / 2;
+                if (BPP == 4)
                 {
-                    pPack = Pack_Pack(
-                        Type, 256, 256, &NewX, &NewY, BPP, 0, checksum);
-                    if (!pPack)
-                        return 0;
-
-                    OldW = 128;
-                    OldH = 256;
-                    if (BPP != 16)
-                        W = (W + 1) / 2;
-                    if (BPP == 4)
-                    {
-                        W = (W + 1) / 2;
-                        OldW = 64;
-                    }
-
-                    OldX = pPack->X;
-                    OldY = pPack->Y;
-                }
-                else
-                {
-                    pPack = Pack_Pack(
-                        Type, WW << 1, H << 1, &NewX, &NewY, BPP, 0, checksum);
-                    if (!pPack)
-                        return 0;
-
-                    if (BPP != 16)
-                        W = (W + 1) / 2;
-                    if (BPP == 4)
-                        W = (W + 1) / 2;
-
-                    OldW = W << 1;
-                    OldH = H * 2;
-                    OldX = pPack->X;
-                    OldY = pPack->Y;
-                    NewX = (NewX + W - 1) & -W;
-                    NewY = (NewY + H - 1) & -H;
+                    W = (W + 1) / 2;
+                    OldW = PageWidth;
                 }
 
-                pPack->W = W;
-                pPack->H = H;
-                pPack->X = NewX;
-                pPack->Y = NewY;
-                *X = NewX;
-                *Y = NewY;
-
-                if (OldX < NewX)
-                {
-                    TSPack *slot = Pack_NewFree(OldX, OldY, NewX - OldX, OldH);
-                    Pack_Merge(slot);
-                    OldW -= NewX - OldX;
-                }
-                if (W < OldW)
-                {
-                    TSPack *slot = Pack_NewFree(NewX + W, OldY, OldW - W, OldH);
-                    Pack_Merge(slot);
-                }
-                if (OldY < NewY)
-                {
-                    TSPack *slot = Pack_NewFree(NewX, OldY, W, NewY - OldY);
-                    Pack_Merge(slot);
-                    OldH -= NewY - OldY;
-                }
-                if (H < OldH)
-                {
-                    TSPack *slot = Pack_NewFree(NewX, NewY + H, W, OldH - H);
-                    Pack_Merge(slot);
-                }
+                OldX = pPack->X;
+                OldY = pPack->Y;
             }
-            pPack->bpp = BPP;
-            pPack->aligned = Aligned;
-            pPack->Type = Type;
-            pPack->no_bottom = Pack_NoBottom;
-            return pPack;
+            else
+            {
+                // A rectangle twice as wide and high contains an aligned one.
+                pPack = Pack_Pack(Type, WW * 2, H * 2, &NewX, &NewY, BPP, PackAnywhere, checksum);
+                if (!pPack)
+                    return 0;
+
+                if (BPP != 16)
+                    W = (W + 1) / 2;
+                if (BPP == 4)
+                    W = (W + 1) / 2;
+
+                OldW = W * 2;
+                OldH = H * 2;
+                OldX = pPack->X;
+                OldY = pPack->Y;
+                NewX = (NewX + W - 1) & -W;
+                NewY = (NewY + H - 1) & -H;
+            }
+
+            pPack->W = W;
+            pPack->H = H;
+            pPack->X = NewX;
+            pPack->Y = NewY;
+            *X = NewX;
+            *Y = NewY;
+
+            if (OldX < NewX)
+            {
+                Pack_Merge(Pack_NewFree(OldX, OldY, NewX - OldX, OldH));
+                OldW -= NewX - OldX;
+            }
+            if (W < OldW)
+            {
+                Pack_Merge(Pack_NewFree(NewX + W, OldY, OldW - W, OldH));
+            }
+            if (OldY < NewY)
+            {
+                Pack_Merge(Pack_NewFree(NewX, OldY, W, NewY - OldY));
+                OldH -= NewY - OldY;
+            }
+            if (H < OldH)
+            {
+                Pack_Merge(Pack_NewFree(NewX, NewY + H, W, OldH - H));
+            }
         }
+        pPack->bpp = BPP;
+        pPack->aligned = Aligned;
+        pPack->Type = Type;
+        pPack->no_bottom = Pack_NoBottom;
+        return pPack;
     }
 
-    // --- Adjust W for bpp ---
+    // Convert the width from pixels to words of video memory.
     if (BPP != 16)
     {
-        W = (WW + 1) / 2;
+        W = (W + 1) / 2;
     }
     if (BPP == 4)
     {
         W = (W + 1) / 2;
     }
 
-    // PASS 1: Forward scan of free list
+    // First look for the smallest free rectangle that fits at its left edge.
     pPack = Pack_pFree;
     pBest = 0;
-    for (; pPack; pPack = pPack->pNext)
+    while (pPack)
     {
         Sint32 RightEdge;
 
         if (BPP == 16)
-            RightEdge = (pPack->X & -0x40) + 256;
+            RightEdge = (pPack->X & -PageWidth) + 4 * PageWidth;
         else if (BPP == 8)
-            RightEdge = (pPack->X & -0x40) + 128;
+            RightEdge = (pPack->X & -PageWidth) + 2 * PageWidth;
         else
-            RightEdge = (pPack->X & -0x40) + 64;
+            RightEdge = (pPack->X & -PageWidth) + PageWidth;
 
         Over = pPack->X + W > RightEdge;
-        if (!Over && Aligned == -1 &&
+        if (!Over && Aligned == PackAlignedOnly &&
             ((pPack->X & (W - 1)) || (pPack->Y & (H - 1))))
         {
             Over = 1;
         }
 
-        if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
+        if ((!Pack_NoBottom || ((pPack->Y + H) & (PageSize - 1))) &&
             (!Pack_NoRight || pPack->X + W != RightEdge) &&
             (Type < 0 || !Over))
         {
@@ -330,31 +348,34 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
                 pBest = pPack;
             }
         }
+        pPack = pPack->pNext;
     }
 
     if (!pBest)
     {
-        // PASS 2: Reverse/right-aligned scan
-        for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
+        // Then look for one that fits at its right edge. By mistake, the alignment
+        // of a place left of the rectangle is tested, not of the place in it.
+        pPack = Pack_pFree;
+        while (pPack)
         {
             Sint32 RightEdge;
 
             if (BPP == 16)
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 256;
+                RightEdge = ((pPack->X + pPack->W - W) & -PageWidth) + 4 * PageWidth;
             else if (BPP == 8)
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 128;
+                RightEdge = ((pPack->X + pPack->W - W) & -PageWidth) + 2 * PageWidth;
             else
-                RightEdge = ((pPack->X + pPack->W - W) & -0x40) + 64;
+                RightEdge = ((pPack->X + pPack->W - W) & -PageWidth) + PageWidth;
 
             Over = pPack->X + pPack->W > RightEdge;
-            if (!Over && Aligned == -1 &&
+            if (!Over && Aligned == PackAlignedOnly &&
                 (((pPack->X - W) & (W - 1)) ||
                  (pPack->Y & (H - 1))))
             {
                 Over = 1;
             }
 
-            if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
+            if ((!Pack_NoBottom || ((pPack->Y + H) & (PageSize - 1))) &&
                 (!Pack_NoRight || pPack->X + pPack->W != RightEdge) &&
                 (Type < 0 || !Over))
             {
@@ -372,12 +393,13 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
                     pBest = pPack;
                 }
             }
+            pPack = pPack->pNext;
         }
 
         if (!pBest)
         {
-            // PASS 3: Relaxed (trim to alignment)
-            if (Aligned == -1)
+            // Last, look for one that fits from its first page edge on.
+            if (Aligned == PackAlignedOnly)
                 return 0;
 
             Sint32 AlignedX;
@@ -385,13 +407,13 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
 
             for (pPack = Pack_pFree; pPack; pPack = pPack->pNext)
             {
-                if ((!Pack_NoBottom || ((pPack->Y + H) & 0xFF)) &&
-                    (!Pack_NoRight || WW != 256) &&
+                if ((!Pack_NoBottom || ((pPack->Y + H) & (PageSize - 1))) &&
+                    (!Pack_NoRight || WW != PageSize) &&
                     (pBest == 0 ||
                      (pBest->W != W && pBest->H != H) ||
                      pPack->W == W || pPack->H == H))
                 {
-                    AlignedX = (pPack->X + 0x40) & -0x40;
+                    AlignedX = (pPack->X + PageWidth) & -PageWidth;
                     AlignedW = pPack->W - (AlignedX - pPack->X);
                     if (W <= AlignedW && H <= pPack->H &&
                         (pBest == 0 ||
@@ -405,8 +427,8 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
             if (!pBest)
                 return 0;
 
-            // Trim left to tpage boundary
-            AlignedX = (pBest->X + 0x40) & -0x40;
+            // Split the rectangle at the page edge.
+            AlignedX = (pBest->X + PageWidth) & -PageWidth;
             AlignedW = pBest->W - (AlignedX - pBest->X);
             if (AlignedW > 0)
             {
@@ -414,8 +436,8 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
                 pBest->W -= AlignedW;
             }
 
-            // Recursive call with relaxed params
-            pPack = Pack_Pack(Type, WW, H, X, Y, BPP, 0, checksum);
+            // The new part fits now.
+            pPack = Pack_Pack(Type, WW, H, X, Y, BPP, PackAnywhere, checksum);
             pPack->bpp = BPP;
             pPack->aligned = Aligned;
             pPack->Type = Type;
@@ -423,7 +445,7 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
             return pPack;
         }
 
-        // The best slot of pass 2 is filled from its right edge.
+        // Fill the rectangle from its right edge.
         OX = pBest->X;
         OY = pBest->Y;
         OW = pBest->W;
@@ -436,23 +458,19 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
         {
             if (OH != H)
             {
-                TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
-                Pack_Merge(ns);
-                ns = Pack_NewFree(OX + OW - W, OY + H, W, OH - H);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX, OY, OW - W, OH));
+                Pack_Merge(Pack_NewFree(OX + OW - W, OY + H, W, OH - H));
             }
             else
             {
-                TSPack *ns = Pack_NewFree(OX, OY, OW - W, OH);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX, OY, OW - W, OH));
             }
         }
         else
         {
             if (OH != H)
             {
-                TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX, OY + H, OW, OH - H));
             }
         }
 
@@ -460,7 +478,7 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
     }
     else
     {
-        // The best slot of pass 1 is filled from its left edge.
+        // Fill the rectangle from its left edge.
         OX = pBest->X;
         OY = pBest->Y;
         OW = pBest->W;
@@ -473,23 +491,19 @@ TSPack *Pack_Pack(Sint32 Type, Sint32 WW, Sint32 H, Sint32 *X, Sint32 *Y, Sint32
         {
             if (OH != H)
             {
-                TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
-                Pack_Merge(ns);
-                ns = Pack_NewFree(OX, OY + H, W, OH - H);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX + W, OY, OW - W, OH));
+                Pack_Merge(Pack_NewFree(OX, OY + H, W, OH - H));
             }
             else
             {
-                TSPack *ns = Pack_NewFree(OX + W, OY, OW - W, OH);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX + W, OY, OW - W, OH));
             }
         }
         else
         {
             if (OH != H)
             {
-                TSPack *ns = Pack_NewFree(OX, OY + H, OW, OH - H);
-                Pack_Merge(ns);
+                Pack_Merge(Pack_NewFree(OX, OY + H, OW, OH - H));
             }
         }
 
@@ -516,17 +530,13 @@ void Pack_Unpack(Sint16 X, Sint16 Y)
     TSPack *pToFree = Pack_pFull;
     while (pToFree)
     {
-        if (pToFree->X == X)
+        if (pToFree->X == X && pToFree->Y == Y)
         {
-            if (pToFree->Y == Y)
-            {
-                Sint32 w = pToFree->W;
-                Sint32 h = pToFree->H;
-                Pack_Remove(&Pack_pFull, pToFree);
-                TSPack *newSlot = Pack_NewFree(X, Y, w, h);
-                Pack_Merge(newSlot);
-                return;
-            }
+            Sint32 w = pToFree->W;
+            Sint32 h = pToFree->H;
+            Pack_Remove(&Pack_pFull, pToFree);
+            Pack_Merge(Pack_NewFree(X, Y, w, h));
+            return;
         }
         pToFree = pToFree->pNext;
     }
@@ -536,7 +546,7 @@ void Pack_Unpack(Sint16 X, Sint16 Y)
  * Join two free rectangles that share a complete edge.
  *
  * Pack_Merge only calls this for adjacent rectangles. For positive sizes,
- * one of the four cases below applies. Other inputs have no defined result.
+ * one of the four cases below applies. Nothing is returned for other inputs.
  *
  * @param p_first  First free rectangle to test.
  * @param p_second  Second free rectangle to test.
@@ -621,12 +631,13 @@ TSPack *Pack_MergeAdjacent(TSPack *p_first, TSPack *p_second)
  */
 Sint32 Pack_Merge(TSPack *p_merge)
 {
-    Sint32 merged = 0;
+    TSPack *p_free;
     Sint32 worth_continuing;
+    Sint32 merged = 0;
 
     do
     {
-        TSPack *p_free = Pack_pFree;
+        p_free = Pack_pFree;
         worth_continuing = 0;
 
         while (p_free)
@@ -646,7 +657,7 @@ Sint32 Pack_Merge(TSPack *p_merge)
             else if (p_merge->X == p_free->X && p_merge->W == p_free->W)
             {
                 // Stacked with the same width inside one texture page.
-                if ((p_free->Y & 0x100) == (p_merge->Y & 0x100) &&
+                if ((p_free->Y & PageSize) == (p_merge->Y & PageSize) &&
                     (p_free->Y + p_free->H == p_merge->Y ||
                      p_merge->Y + p_merge->H == p_free->Y))
                 {
@@ -677,8 +688,7 @@ void Pack_Zap(Sint32 x, Sint32 y, Sint32 w, Sint32 h)
     TSPack *p_loop;
 
 REDO:
-    p_loop = Pack_pFull;
-    while (p_loop)
+    for (p_loop = Pack_pFull; p_loop; p_loop = p_loop->pNext)
     {
         if ((p_loop->X + (p_loop->W - 1) >= x) &&
             (p_loop->X < x + w) &&
@@ -687,17 +697,15 @@ REDO:
         {
             break;
         }
-        p_loop = p_loop->pNext;
     }
 
     if (!p_loop)
     {
         Pack_Merge(Pack_NewFree(x, y, w, h));
-        return;
     }
     else
     {
-        // A rectangle already covering the requested region needs no split.
+        // Nothing is free when one occupied rectangle covers the whole region.
         if ((x >= p_loop->X) &&
             (y >= p_loop->Y) &&
             (x + w <= p_loop->X + p_loop->W) &&
@@ -707,7 +715,7 @@ REDO:
         }
 
         // Small regions are clipped at the first intersecting pack edge.
-        if ((w < 32) && (h < 32))
+        if ((w < SmallestSplit) && (h < SmallestSplit))
         {
             if (x < p_loop->X)
             {
@@ -717,7 +725,8 @@ REDO:
                 w -= half;
                 goto REDO;
             }
-            else if (p_loop->X + p_loop->W < x + w)
+
+            if (p_loop->X + p_loop->W < x + w)
             {
                 Sint32 half = p_loop->X + p_loop->W - x;
                 Pack_Zap(x, y, half, h);
@@ -725,7 +734,8 @@ REDO:
                 w -= half;
                 goto REDO;
             }
-            else if (y < p_loop->Y)
+
+            if (y < p_loop->Y)
             {
                 Sint32 half = p_loop->Y - y;
                 Pack_Zap(x, y, w, half);
@@ -733,7 +743,8 @@ REDO:
                 h -= half;
                 goto REDO;
             }
-            else if (p_loop->Y + p_loop->H < y + h)
+
+            if (p_loop->Y + p_loop->H < y + h)
             {
                 Sint32 half = p_loop->Y + p_loop->H - y;
                 Pack_Zap(x, y, w, half);
@@ -757,8 +768,8 @@ REDO:
             y += half;
             h -= half;
         }
+        goto REDO;
     }
-    goto REDO;
 }
 
 /**
@@ -769,55 +780,54 @@ void Pack_DefragmentFully(void)
     TSPack *p_loop;
     Sint32 Changes;
 
-    if (Pack_pFree != 0)
+    if (Pack_pFree == 0)
+        return;
+
+    // Forget the free rectangles.
+    ZapCalls = 0;
+    p_loop = Pack_pFree;
+    while (p_loop)
     {
-        // Kill all free slots
-        ZapCalls = 0;
-        p_loop = Pack_pFree;
-        do
-        {
-            TSPack *p_kill = p_loop;
-            p_loop = p_loop->pNext;
-            Pack_KillSlot(p_kill);
-        } while (p_loop);
-
-        Pack_pFree = 0;
-
-        // Rebuild the free regions for the active VRAM packing width.
-        switch (Pack_Width)
-        {
-        case 0x140:
-            // 320-wide mode
-            Pack_Zap(0x140, 0x100, 0x40, 0x100);
-            Pack_Zap(Pack_Width + 0x40, 0x100, 0x80, 0x100);
-            Pack_Zap(Pack_Width + 0xC0, 0x100, 0x200, 0x100);
-            Pack_Zap(Pack_Width, 0, 64, 256);
-            Pack_Zap(Pack_Width + 64, 0, 128, 256);
-            Pack_Zap(Pack_Width + 192, 0, 512, 256);
-            break;
-        case 0x280:
-            // 640-wide mode
-            Pack_Zap(0x280, 0x100, 0x80, 0x100);
-            Pack_Zap(Pack_Width + 0x80, 0x100, 0x100, 0x100);
-            Pack_Zap(Pack_Width, 0, 128, 256);
-            Pack_Zap(Pack_Width + 128, 0, 256, 256);
-            break;
-        default:
-            // Default mode
-            Pack_Zap(Pack_Width, 256, 1024 - Pack_Width, 256);
-            Pack_Zap(Pack_Width, 0, 1024 - Pack_Width, 256);
-        }
-
-        // Merge all free blocks repeatedly until stable
-        do
-        {
-            Changes = 0;
-            for (TSPack *p_merge = Pack_pFree;
-                 p_merge;
-                 p_merge = p_merge->pNext)
-            {
-                Changes |= Pack_Merge(p_merge);
-            }
-        } while (Changes);
+        TSPack *p_kill = p_loop;
+        p_loop = p_loop->pNext;
+        Pack_KillSlot(p_kill);
     }
+
+    Pack_pFree = 0;
+
+    // Find the free space to the right of the display again. No display is 320
+    // pixels wide.
+    switch (Pack_Width)
+    {
+    case 320:
+        Pack_Zap(Pack_Width, PageSize, PageWidth, PageSize);
+        Pack_Zap(Pack_Width + PageWidth, PageSize, 2 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width + 3 * PageWidth, PageSize, 8 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width, 0, PageWidth, PageSize);
+        Pack_Zap(Pack_Width + PageWidth, 0, 2 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width + 3 * PageWidth, 0, 8 * PageWidth, PageSize);
+        break;
+    case 640:
+        Pack_Zap(Pack_Width, PageSize, 2 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width + 2 * PageWidth, PageSize, 4 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width, 0, 2 * PageWidth, PageSize);
+        Pack_Zap(Pack_Width + 2 * PageWidth, 0, 4 * PageWidth, PageSize);
+        break;
+    default:
+        Pack_Zap(Pack_Width, PageSize, VramWidth - Pack_Width, PageSize);
+        Pack_Zap(Pack_Width, 0, VramWidth - Pack_Width, PageSize);
+    }
+
+    // Join free rectangles until none can be joined any more. By mistake, the next
+    // one is read from a rectangle that Pack_Merge may just have freed.
+    do
+    {
+        Changes = 0;
+        TSPack *p_merge = Pack_pFree;
+        while (p_merge)
+        {
+            Changes |= Pack_Merge(p_merge);
+            p_merge = p_merge->pNext;
+        }
+    } while (Changes);
 }

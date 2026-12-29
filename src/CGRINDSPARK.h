@@ -3,8 +3,26 @@
 #define CGRINDSPARK_INC_H
 
 #include "TYPES.h"
+#include <STDDEF.H>
+#include <LIBGTE.H>
 #include "CGLINE.h"
 #include "CBODY.h"
+
+/**
+ * How the sparks of a skater fly: their speed along the trajectory, or against it
+ * where it is negative, the pull down, the number of frames that none outlasts, and
+ * the widths in angle units of the cone in which they spread.
+ */
+enum {
+    GrindSparkSpeed = -40,
+    GrindSparkGravity = ONE,
+    GrindSparkLife = 5,
+    GrindSparkPitchCone = 450,
+    GrindSparkYawCone = 900
+};
+
+/** Sparks that a grinding skater throws each frame. */
+enum { GrindSparkCount = 9 };
 
 /** A short-lived generated line attached to a moving body while grinding. */
 struct CGrindSpark : CGLine {

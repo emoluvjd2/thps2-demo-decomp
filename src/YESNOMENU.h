@@ -3,9 +3,7 @@
 
 struct CMenu;
 
-/* Shared confirmation menu, defined by FRONT.cpp. */
-
-/** Confirmation menu shared by front-end flows. */
+/** Menu that asks yes or no, used by several screens; defined by FRONT.cpp. */
 extern CMenu *pYesNoMenu;
 
 #endif // YESNOMENU_INC_H

@@ -22,6 +22,7 @@ enum WibbleLayout
     WibbleTableSize = WibbleAmplitudeCount * WibbleSamplesPerCycle
 };
 
+/** The offsets of all amplitudes, one after the other. */
 extern Sint16 WibbleTables[WibbleTableSize];
 
 #endif // WIBBLETABLES_INC_H

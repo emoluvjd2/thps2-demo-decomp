@@ -3,10 +3,14 @@
 
 #include "TYPES.h"
 
+/** How short and how long the word of the HORSE game can be. */
+enum { MIN_HORSE_LETTERS = 3, MAX_HORSE_LETTERS = 10 };
+
 /** Persistent game and controller options stored with a career save. */
 struct SOptions {
     Sint32 SFXVolume;
     Sint32 MusicVolume;
+    /** Nothing uses these. */
     Sint32 OtherOptions[63];
     Sint32 AutoKickEnabled[2];
     Sint32 VibrationEnabled[2];

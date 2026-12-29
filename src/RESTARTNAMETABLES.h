@@ -1,10 +1,13 @@
 #ifndef RESTARTNAMETABLES_INC_H
 #define RESTARTNAMETABLES_INC_H
 
-/** Restart names exposed by the trigger parser to the pause menu. */
-extern char *CheatRestarts[20];
+/** Most restarts of a level that the pause menu can offer and that games of Horse can use. */
+enum { MaxCheatRestarts = 20, MAX_HORSE_RESTARTS = 20 };
 
-/** Restart names exposed by the trigger parser to horse-mode flow. */
-extern char *HorseRestarts[20];
+/** Names of the level's restarts that the pause menu offers. */
+extern char *CheatRestarts[MaxCheatRestarts];
+
+/** Names of the level's restarts for games of Horse. */
+extern char *HorseRestarts[MAX_HORSE_RESTARTS];
 
 #endif // RESTARTNAMETABLES_INC_H

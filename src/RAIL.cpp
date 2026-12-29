@@ -2,6 +2,7 @@
 
 #include "TYPES.h"
 #include "RAIL.h"
+#include "GENERATELEVEL.h"
 #include "MAIN.h"
 #include "MEM.h"
 #include "M3DZONE.h"
@@ -9,42 +10,43 @@
 #include "M3DCOLIJ.h"
 
 // The skater body classes.
-#include "CSUPER.h"
 #include "CBRUCE.h"
-#include "PAD.h"
-#include "CAREER.h"
 #include "TRIG.h"
 #include "TRIGNODE.h"
 #include "MIPS.h"
+#include "M3DMATHS.h"
 #include "CVECTOROPS.h"
 #include "MECHLIST.h"
+#include <LIMITS.H>
 
-enum { RAIL_NODE_CAPACITY = 2000 };
+/** Nodes that the lookup table has room for. */
+enum { MAX_RAIL_NODES = 2000 };
+
+/** Fields of a node's rail flags, and distances around a rail, most of them in fixed point. */
 enum {
     RAIL_PLAYER_FLAG_SHIFT = 4,
     RAIL_PLAYER_FLAG_MASK = 3 << RAIL_PLAYER_FLAG_SHIFT,
     RAIL_TYPE_MASK = 15,
     RAIL_DISABLED_FLAG = 1 << 15,
-    RAIL_COORD_MAX = 2147483647,
-    RAIL_COORD_MIN = -2147483647 - 1,
-    RAIL_FIXED_ONE = 1 << 12,
-    RAIL_COLLISION_INSET = 10 << 12,
-    RAIL_COLLISION_SHORT_HEIGHT = 15 << 12,
-    RAIL_COLLISION_RAISE = 20 << 12,
-    RAIL_COLLISION_HEIGHT = 30 << 12,
-    RAIL_SNAP_DISTANCE = 100 << 12
+    // Stands in place of the flags of a node that has none.
+    RAIL_NO_DEFINITION = -1,
+    RAIL_COLLISION_INSET = 10 << FRACBITS,
+    RAIL_COLLISION_SHORT_HEIGHT = 15 << FRACBITS,
+    RAIL_COLLISION_RAISE = 20 << FRACBITS,
+    RAIL_COLLISION_HEIGHT = 30 << FRACBITS,
+    RAIL_SNAP_DISTANCE = 100 << FRACBITS,
+    // Distance to either side of a rail in which something in its way is looked for. Other
+    // searches beside the rail reach twice, four times or half as far.
+    RAIL_SIDE_REACH = 10
 };
 
-// Globals
+/** Rails of the level, and the lookup table while they are made. */
 CRail *RailList = 0;
 NodeSort *RailNodeLookup;
 Sint32 TotalRailNodes;
 
-// Prototypes
 Sint32 GetIndexOfNode(Uint16 node);
 void SetupLookup(void);
-
-// Functions
 
 /**
  * Returns a node's rail flag word.
@@ -55,12 +57,11 @@ void SetupLookup(void);
 Uint16 Rail_Flags(Uint16 Node)
 {
     CVector Dummy;
-    // The flag word follows the rotation angles. A value of -1 means absent.
     Sint16 *pRailDef = (Sint16 *)Trig_GetPosition(Dummy, Node);
     pRailDef += AngleWords;
-    if (*pRailDef == -1)
+    if (*pRailDef == RAIL_NO_DEFINITION)
         return 0;
-    return (Uint16)*pRailDef;
+    return *pRailDef;
 }
 
 /**
@@ -72,10 +73,9 @@ Uint16 Rail_Flags(Uint16 Node)
 Uint16 *Rail_FlagsPointer(Uint16 Node)
 {
     CVector Dummy;
-    // Same lookup as Rail_Flags; -1 marks a node without a rail definition.
     Sint16 *pRailDef = (Sint16 *)Trig_GetPosition(Dummy, Node);
     pRailDef += AngleWords;
-    if (*pRailDef == -1)
+    if (*pRailDef == RAIL_NO_DEFINITION)
         return 0;
     return (Uint16 *)pRailDef;
 }
@@ -89,12 +89,11 @@ Uint16 *Rail_FlagsPointer(Uint16 Node)
 Sint32 Rail_IsRailNode(Uint16 Node)
 {
     Uint16 type = *OffsetList[Node];
-    if (type == RailNode || type == AssignedRailNode)
+    if (type == RAILPOINT || type == RAILDEF)
     {
-        Uint32 flags = Rail_Flags(Node);
-        Uint32 players =
-            (flags & RAIL_PLAYER_FLAG_MASK) >> RAIL_PLAYER_FLAG_SHIFT;
-        if (players == 0 || (players & GNumberOfPlayers))
+        Uint16 Flags =
+            (Rail_Flags(Node) & RAIL_PLAYER_FLAG_MASK) >> RAIL_PLAYER_FLAG_SHIFT;
+        if (Flags == 0 || (Flags & GNumberOfPlayers))
             return 1;
     }
     return 0;
@@ -109,8 +108,8 @@ Sint32 Rail_IsRailNode(Uint16 Node)
  */
 Uint16 Rail_GetLink(Uint16 Node, Sint16 Link)
 {
-    Uint16 *links = Trig_GetLinksPointer(Node);
-    return links[Link + 1];
+    Uint16 *pLinks = Trig_GetLinksPointer(Node);
+    return pLinks[Link + 1];
 }
 
 /**
@@ -121,43 +120,39 @@ Uint16 Rail_GetLink(Uint16 Node, Sint16 Link)
  */
 Uint16 Rail_NumLinks(Uint16 Node)
 {
-    Uint16 *links = Trig_GetLinksPointer(Node);
-    return *links;
+    Uint16 *pLinks = Trig_GetLinksPointer(Node);
+    return *pLinks;
 }
 
 /**
- * Returns the next node along a rail: the last linked node that is an active,
- * enabled rail node.
+ * Returns the next node along a rail: the last linked node that is a rail node for
+ * this number of players and not disabled.
  *
  * @param Node  Index of the trigger node in OffsetList.
- * @return The last enabled rail link, or zero when none exists.
+ * @return The next node, or zero when there is none.
  */
 Uint16 Rail_NextNode(Uint16 Node)
 {
     Uint16 Links = Rail_NumLinks(Node);
-    Sint32 Link = 0;
-    Sint32 NextRailNode;
-
     if (Links == 0)
-    {
         return 0;
-    }
 
-    NextRailNode = 0;
-    for (Link = 0; Link < Links; Link++)
+    Sint32 NextRailNode = 0;
+    for (Sint32 Link = 0; Link < Links; Link++)
     {
-        Uint16 linkedNode = Rail_GetLink(Node, Link);
+        Uint16 LinkedNode = Rail_GetLink(Node, Link);
 
-        if (Rail_IsRailNode(linkedNode))
+        if (Rail_IsRailNode(LinkedNode))
         {
-            if (!(Rail_Flags(linkedNode) & RAIL_DISABLED_FLAG))
+            Uint16 flags = Rail_Flags(LinkedNode);
+            if (!(flags & RAIL_DISABLED_FLAG))
             {
-                NextRailNode = linkedNode;
+                NextRailNode = LinkedNode;
             }
         }
     }
 
-    return (Uint16)NextRailNode;
+    return NextRailNode;
 }
 
 /**
@@ -169,14 +164,13 @@ Uint16 Rail_NextNode(Uint16 Node)
  */
 Uint16 Rail_PrevNode(Uint16 Node)
 {
-    Sint32 Prev;
-    for (Prev = 1; Prev < NumNodes; Prev++)
+    for (Sint32 Prev = 1; Prev < NumNodes; Prev++)
     {
         if (Rail_IsRailNode(Prev))
         {
             if (Rail_NextNode(Prev) == Node)
             {
-                return (Uint16)Prev;
+                return Prev;
             }
         }
     }
@@ -190,29 +184,24 @@ Uint16 Rail_PrevNode(Uint16 Node)
  */
 void Rail_KillRail(Sint32 node)
 {
-    CRail *pRail = RailList;
-    while (pRail != 0)
+    for (CRail *pRail = RailList; pRail != 0; pRail = pRail->mpNext)
     {
         Sint32 CurrentNode = pRail->mStartNode;
+        Sint32 NextNode;
         for (;;)
         {
             if (CurrentNode == node)
             {
-                // This rail contains the node: destroy the whole rail.
-                if (pRail != 0)
-                {
-                    delete pRail;
-                }
+                delete pRail;
                 return;
             }
-            Sint32 NextNode = Rail_NextNode(CurrentNode);
+            NextNode = Rail_NextNode(CurrentNode);
             if (NextNode == 0)
                 break;
             if (NextNode == pRail->mStartNode)
                 break;
             CurrentNode = NextNode;
         }
-        pRail = pRail->mpNext;
     }
 }
 
@@ -227,17 +216,10 @@ Sint32 GetIndexOfNode(Uint16 node)
     if (node == 0)
         return 0;
 
-    Sint32 r = 1;
-    if (r < TotalRailNodes)
+    for (Sint32 r = 1; r < TotalRailNodes; r++)
     {
-        NodeSort *pNode = RailNodeLookup + 1;
-        do
-        {
-            if (pNode->nodeNum == node)
-                return r;
-            r++;
-            pNode++;
-        } while (r < TotalRailNodes);
+        if (RailNodeLookup[r].nodeNum == node)
+            return r;
     }
     return 0;
 }
@@ -248,13 +230,12 @@ Sint32 GetIndexOfNode(Uint16 node)
 void SetupLookup(void)
 {
     Uint16 r;
-    Uint16 n;
 
-    RailNodeLookup = (NodeSort *)Mem_New(RAIL_NODE_CAPACITY * sizeof(NodeSort), 1, 1);
+    RailNodeLookup = (NodeSort *)Mem_New(MAX_RAIL_NODES * sizeof(NodeSort), BIGHEAP, 1);
 
     // Index zero means that a node has no rail link.
     r = 1;
-    for (n = 0; n < NumNodes; n++)
+    for (Uint16 n = 0; n < NumNodes; n++)
     {
         if (Rail_IsRailNode(n))
         {
@@ -277,65 +258,59 @@ void SetupLookup(void)
 }
 
 /**
- * Normalize rail trigger nodes, build lookup links, and instantiate rail objects.
+ * Make the rails of a level: free every rail node, build the lookup table, and
+ * start a rail at each node that no rail has taken, after going back to the
+ * rail's first node.
  */
 void Rail_CreateRails(void)
 {
-    Sint32 total;
-    Sint32 rail_num;
+    Uint16 Prev;
+    Uint16 First;
 
     M3dColij_FlushCache();
 
-    total = NumNodes;
-    for (Uint16 Node = 0; Node < total; Node++)
+    // No node is part of a rail yet.
+    for (Uint16 Node = 0; Node < NumNodes; Node++)
     {
-        Sint16 *entry = OffsetList[Node];
-        Sint16 type = *entry;
-        if (type <= AssignedRailNode)
+        switch (*OffsetList[Node])
         {
-            if (type >= RailNode)
-            {
-                *entry = RailNode;
-                total = NumNodes;
-            }
+        case RAILPOINT:
+        case RAILDEF:
+            *OffsetList[Node] = RAILPOINT;
+            break;
         }
     }
 
-    rail_num = 1;
+    Sint32 rail_num = 1;
     SetupLookup();
 
     for (Uint16 Node = 0; Node < NumNodes; Node++)
     {
         Sint32 is_rail_node = Rail_IsRailNode(Node);
-        Sint16 *entry = OffsetList[Node];
-        if (*entry == RailNode)
+        if (*OffsetList[Node] == RAILPOINT && is_rail_node)
         {
-            if (is_rail_node)
+            Sint32 r = RailNodeLookup[rail_num].prevNodeIndex;
+            Prev = RailNodeLookup[r].nodeNum;
+            First = Node;
+
+            for (;;)
             {
-                Uint32 prevIndex =
-                    RailNodeLookup[rail_num].prevNodeIndex;
-                Uint16 Prev = RailNodeLookup[prevIndex].nodeNum;
-                Uint16 First = Node;
+                if (Rail_Flags(First) & RAIL_DISABLED_FLAG)
+                    break;
+                if (Prev == 0)
+                    break;
 
-                for (;;)
+                r = RailNodeLookup[r].prevNodeIndex;
+                First = Prev;
+                Prev = RailNodeLookup[r].nodeNum;
+                if (Prev == Node)
                 {
-                    if (Rail_Flags(First) & RAIL_DISABLED_FLAG)
-                        break;
-                    if (Prev == 0)
-                        break;
-
-                    prevIndex = RailNodeLookup[prevIndex].prevNodeIndex;
-                    First = Prev;
-                    Prev = RailNodeLookup[prevIndex].nodeNum;
-                    if (Prev == Node)
-                    {
-                        First = Node;
-                        break;
-                    }
+                    First = Node;
+                    break;
                 }
-
-                new CRail(First);
             }
+
+            new CRail(First);
         }
 
         if (is_rail_node)
@@ -346,7 +321,7 @@ void Rail_CreateRails(void)
 }
 
 /**
- * Destroy each CRail instance and clear the global list head.
+ * Start a level without rails; whatever is left on the list is destroyed.
  */
 void Rail_Init(void)
 {
@@ -374,9 +349,9 @@ void Rail_DeleteAll(void)
 
 /**
  * Builds a rail by following the linked trigger nodes from its first node.
- * Links the rail into RailList, records its type and bounding box, marks each
- * visited node as belonging to a rail, and disables spans that fail the
- * collision check.
+ * Links the rail into RailList, records its type and bounding box, and marks
+ * each visited node as belonging to a rail. In a level made from the park editor
+ * the rail ends at the first span that is blocked or that nothing holds up.
  *
  * @param node_index  Index of the rail's first trigger node in OffsetList.
  */
@@ -385,11 +360,10 @@ CRail::CRail(Sint32 node_index)
     CVector NodePos;
 
     // Insert this rail at the head of the global doubly linked list.
-    CRail *head = RailList;
-    if (head != 0)
-        head->mpPrevious = this;
+    if (RailList != 0)
+        RailList->mpPrevious = this;
+    mpNext = RailList;
     mStartNode = node_index;
-    mpNext = head;
     mpPrevious = 0;
     RailList = this;
 
@@ -397,13 +371,12 @@ CRail::CRail(Sint32 node_index)
     mType = Rail_Flags(mStartNode) & RAIL_TYPE_MASK;
 
     // Build a bounding box while marking every member node as processed.
-    mBBoxMin.vx = mBBoxMin.vy = mBBoxMin.vz = RAIL_COORD_MAX;
-    mBBoxMax.vx = mBBoxMax.vy = mBBoxMax.vz = RAIL_COORD_MIN;
+    mBBoxMin.vx = mBBoxMin.vy = mBBoxMin.vz = INT_MAX;
+    mBBoxMax.vx = mBBoxMax.vy = mBBoxMax.vz = INT_MIN;
 
-    // Node type 11 marks a rail node already assigned to a rail; type 10 is
-    // an unassigned one (see Rail_CreateRails).
+    // The changed type keeps a node from becoming part of a second rail.
     Sint32 CurrentNode = mStartNode;
-    *OffsetList[CurrentNode] = AssignedRailNode;
+    *OffsetList[CurrentNode] = RAILDEF;
 
     do
     {
@@ -424,20 +397,18 @@ CRail::CRail(Sint32 node_index)
             mBBoxMax.vz = NodePos.vz;
 
         NextNode = Rail_NextNode(CurrentNode);
-        if (NextNode == 0)
-            return;
-
+        if (NextNode != 0)
         {
-            /*
-             * In a generated level each rail span is checked against level
-             * collision; a span that fails has its end node disabled through
-             * the high rail-flag bit, and the rail ends there.
-             */
             CVector StartPos;
             CVector EndPos;
             CVector MidPos;
             CVector Stick;
-            Sint32 temp;
+
+            /*
+             * In a level made from the park editor each rail span is checked
+             * against the pieces around it; a span that fails has its end node
+             * disabled through the high rail-flag bit, and the rail ends there.
+             */
 
             Trig_GetPosition(StartPos, CurrentNode);
             Trig_GetPosition(EndPos, NextNode);
@@ -452,10 +423,10 @@ CRail::CRail(Sint32 node_index)
             Stick = EndPos - StartPos;
             Stick.vy = 0;
             M3dUtils_NormaliseVector(&Stick);
-            temp = Stick.vx;
+            Sint32 temp = Stick.vx;
             Stick.vx = Stick.vz;
             Stick.vz = -temp;
-            Stick *= 10;
+            Stick *= RAIL_SIDE_REACH;
 
             SLineInfo line_info;
             line_info.pItem = 0;
@@ -464,17 +435,16 @@ CRail::CRail(Sint32 node_index)
 
             if (GenerateLevel)
             {
-                // Probe across the span's midpoint, perpendicular to the rail;
-                // if nothing is hit, probe again in the opposite direction.
-                SLineInfo *pLine = &line_info;
+                // Look across the rail in both directions, a quarter of the way along
+                // the span and a little above it. Whatever is there blocks the span.
                 line_info.StartCoords.vx = MidPos.vx + Stick.vx;
                 line_info.StartCoords.vy = MidPos.vy;
                 line_info.StartCoords.vz = MidPos.vz + Stick.vz;
                 line_info.EndCoords.vx = MidPos.vx - Stick.vx;
                 line_info.EndCoords.vy = MidPos.vy;
                 line_info.EndCoords.vz = MidPos.vz - Stick.vz;
-                M3dColij_InitLineInfo(pLine);
-                M3dZone_LineToItem(pLine, 1);
+                M3dColij_InitLineInfo(&line_info);
+                M3dZone_LineToItem(&line_info, 1);
 
                 if (line_info.pItem == 0)
                 {
@@ -484,12 +454,15 @@ CRail::CRail(Sint32 node_index)
                     line_info.EndCoords.vx = MidPos.vx + Stick.vx;
                     line_info.EndCoords.vy = MidPos.vy;
                     line_info.EndCoords.vz = MidPos.vz + Stick.vz;
-                    M3dColij_InitLineInfo(pLine);
-                    M3dZone_LineToItem(pLine, 1);
+                    M3dColij_InitLineInfo(&line_info);
+                    M3dZone_LineToItem(&line_info, 1);
                 }
-                pLine = 0;
             }
 
+            // Something close below on both sides blocks the span too; on one side it is
+            // only a ledge.
+            Sint32 leftside = 0;
+            Sint32 rightside = 0;
             if (GenerateLevel && line_info.pItem == 0)
             {
                 Stick.vx *= 2;
@@ -503,7 +476,7 @@ CRail::CRail(Sint32 node_index)
                 line_info.EndCoords.vz = line_info.StartCoords.vz;
                 M3dColij_InitLineInfo(&line_info);
                 M3dZone_LineToItem(&line_info, 1);
-                Sint32 leftside = line_info.pItem != 0;
+                leftside = line_info.pItem != 0;
 
                 line_info.StartCoords.vx = MidPos.vx + Stick.vx;
                 line_info.StartCoords.vy = MidPos.vy;
@@ -514,7 +487,9 @@ CRail::CRail(Sint32 node_index)
                 M3dColij_InitLineInfo(&line_info);
                 M3dZone_LineToItem(&line_info, 1);
 
-                if (line_info.pItem != 0 && !leftside)
+                rightside = line_info.pItem != 0;
+
+                if (rightside && !leftside)
                     line_info.pItem = 0;
             }
 
@@ -547,8 +522,7 @@ CRail::CRail(Sint32 node_index)
                 if (line_info.pItem != 0)
                     line_info.pItem = 0;
                 else
-                    // A missed raised probe marks this segment for disabling.
-                    // The marker is only tested for null, never dereferenced.
+                    // Nothing holds the rail up: a value that is no item marks the span as blocked.
                     line_info.pItem = (Item *)-1;
             }
 
@@ -562,10 +536,14 @@ CRail::CRail(Sint32 node_index)
 
             CurrentNode = NextNode;
         }
-        *OffsetList[CurrentNode] = AssignedRailNode;
+        else
+        {
+            return;
+        }
+        *OffsetList[CurrentNode] = RAILDEF;
+        // The loop looks this up again before it is used.
         NextNode = Rail_NextNode(CurrentNode);
     } while (CurrentNode != mStartNode);
-
 }
 
 /**
@@ -573,25 +551,12 @@ CRail::CRail(Sint32 node_index)
  */
 CRail::~CRail()
 {
-    CRail *head = RailList;
-    if (head == this)
-    {
+    if (RailList == this)
         RailList = mpNext;
-    }
-    {
-        CRail *previous = mpPrevious;
-        if (previous != 0)
-        {
-            previous->mpNext = mpNext;
-        }
-    }
-    {
-        CRail *next = mpNext;
-        if (next != 0)
-        {
-            next->mpPrevious = mpPrevious;
-        }
-    }
+    if (mpPrevious != 0)
+        mpPrevious->mpNext = mpNext;
+    if (mpNext != 0)
+        mpNext->mpPrevious = mpPrevious;
 }
 
 /**
@@ -617,9 +582,8 @@ void Rail_Update(void)
     CVector SkaterPos;
     CVector RailPos;
 
-    // Multiple players share MechList, so inspect every skater body.
-    for (CBody *MLCopy = MechList; MLCopy != 0;
-         MLCopy = (CBody *)MLCopy->mNextItem)
+    // Every body on MechList is a skater.
+    for (CBody *MLCopy = MechList; MLCopy != 0; MLCopy = (CBody *)MLCopy->mNextItem)
     {
         CBruce *pSkater = (CBruce *)MLCopy;
 
@@ -669,8 +633,7 @@ void Rail_Update(void)
         SkaterMin_vz -= RAIL_SNAP_DISTANCE;
         SkaterMax_vz += RAIL_SNAP_DISTANCE;
 
-        for (CRail *pRail = RailList; pRail != 0;
-             pRail = pRail->mpNext)
+        for (CRail *pRail = RailList; pRail != 0; pRail = pRail->mpNext)
         {
             Sint32 CurrentNode;
             Sint32 NextNode;
@@ -690,8 +653,8 @@ void Rail_Update(void)
                 pSkater->mDontStickRail == pRail->mStartNode)
                 continue;
 
-            for (CurrentNode = pRail->mStartNode;;
-                 CurrentNode = NextNode)
+            CurrentNode = pRail->mStartNode;
+            for (;;)
             {
                 NextNode = Rail_NextNode(CurrentNode);
                 if (NextNode == 0)
@@ -735,31 +698,27 @@ void Rail_Update(void)
 
                     if (Dist < pSkater->mDistToCurrentRail)
                     {
-                        if ((pSkater->mPhysicsState !=
-                                 PHYSICS_ON_GROUND &&
-                             pSkater->mPhysicsState !=
-                                 PHYSICS_ON_INVISIBLE) ||
+                        // On the ground only a rail that is not above the skater counts.
+                        if ((pSkater->mPhysicsState != PHYSICS_ON_GROUND &&
+                             pSkater->mPhysicsState != PHYSICS_ON_INVISIBLE) ||
                             RailPos.vy >= pSkater->mPos.vy)
                         {
                             CVector SegDir = SegTo - SegFrom;
-                            CVector SkaterVel;
+                            CVector SkaterVel = pSkater->mVel;
                             Sint32 VelocityDotSegment;
 
-                            SkaterVel = pSkater->mVel;
                             M3dUtils_NormaliseVector(&SegDir);
                             VelocityDotSegment =
                                 Mips_CVecDotProd(&SegDir, &SkaterVel);
 
-                            // Branch-free absolute value of the fixed-point dot product.
-                            if (((VelocityDotSegment ^
-                                  (VelocityDotSegment >> 31)) -
-                                 (VelocityDotSegment >> 31)) < RAIL_FIXED_ONE)
+                            if (Abs(VelocityDotSegment) < ONE)
                             {
                                 CVector SkaterVel = pSkater->mFront;
                                 VelocityDotSegment =
                                     -Mips_CVecDotProd(&SegDir, &SkaterVel);
                             }
 
+                            // The segment that the skater comes to the end of is not grindable.
                             Sint32 End = 0;
                             if (VelocityDotSegment >= 0)
                             {
@@ -790,8 +749,8 @@ void Rail_Update(void)
                                 pSkater->mRailType = pRail->mType;
 
                                 /*
-                                 * Classify which side of the rail has supporting
-                                 * collision so the grind animation can face the ledge.
+                                 * Find out on which side of the rail there is a
+                                 * ledge, for the grind.
                                  */
                                 CVector StartPos;
                                 CVector EndPos;
@@ -814,7 +773,7 @@ void Rail_Update(void)
                                 temp = Stick.vx;
                                 Stick.vx = Stick.vz;
                                 Stick.vz = -temp;
-                                Stick *= 10;
+                                Stick *= RAIL_SIDE_REACH;
 
                                 SLineInfo line_info;
                                 Sint32 leftside;
@@ -850,9 +809,9 @@ void Rail_Update(void)
                                 if (leftside | rightside)
                                 {
                                     if (rightside)
-                                        pSkater->mRail_LedgeType = 2;
+                                        pSkater->mRail_LedgeType = RAIL_LEDGE_RIGHT;
                                     if (leftside)
-                                        pSkater->mRail_LedgeType = 1;
+                                        pSkater->mRail_LedgeType = RAIL_LEDGE_LEFT;
                                 }
                                 else
                                 {
@@ -884,15 +843,13 @@ void Rail_Update(void)
                                     if (leftside != rightside)
                                     {
                                         if (rightside)
-                                            pSkater->mRail_LedgeType =
-                                                2;
+                                            pSkater->mRail_LedgeType = RAIL_LEDGE_RIGHT;
                                         if (leftside)
-                                            pSkater->mRail_LedgeType =
-                                                1;
+                                            pSkater->mRail_LedgeType = RAIL_LEDGE_LEFT;
                                     }
                                     else
                                     {
-                                        pSkater->mRail_LedgeType = 0;
+                                        pSkater->mRail_LedgeType = RAIL_LEDGE_NONE;
                                     }
                                 }
                                 BulletCollisionCheck = 0;
@@ -902,6 +859,7 @@ void Rail_Update(void)
                 }
                 if (NextNode == pRail->mStartNode)
                     break;
+                CurrentNode = NextNode;
             }
         }
     }

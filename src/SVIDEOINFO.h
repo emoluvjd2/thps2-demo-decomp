@@ -14,7 +14,7 @@
  * previous-frame skater state that the stream stores as deltas.
  */
 struct SVideoInfo {
-    enum EVideoMode VideoMode;
+    EVideoMode VideoMode;
     unsigned long *pBlockStart;
     unsigned long *pStreamStart;
     unsigned long *pStreamEnd;
@@ -24,7 +24,7 @@ struct SVideoInfo {
     unsigned long NumFrames;
     unsigned long FramesLeft;
     Sint32 CurCameraIndex;
-    struct CVector CamPos;
+    CVector CamPos;
     Sint32 CamMode;
     Sint32 CamXblanks;
     Sint32 TabuCam;
@@ -32,14 +32,14 @@ struct SVideoInfo {
     Sint32 OldCameraIndex;
     Sint32 TrailingCameraType;
     Sint32 ReplayHighlight;
-    struct SHighlight Highlights[5];
-    enum EPhysicsState OldPhysicsState;
+    SHighlight Highlights[MAX_HIGHLIGHTS];
+    EPhysicsState OldPhysicsState;
     Sint32 OldAnim;
     Sint32 OldFrame;
-    struct SVECTOR Euler;
-    struct SVECTOR OldEuler;
-    struct CVector OldPos;
-    struct CVector OldPos2;
+    SVECTOR Euler;
+    SVECTOR OldEuler;
+    CVector OldPos;
+    CVector OldPos2;
     Sint32 OldFlipAngle;
     Sint32 FlipAngleDelta;
     Sint32 OldXblanks;

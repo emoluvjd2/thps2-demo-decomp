@@ -9,11 +9,11 @@
 #include "globals.h"
 #include "BIT.h"
 #include "MAIN.h"
-#include "CITEM.h"
 #include "CBIT.h"
 #include "CGLOW.h"
 #include "LOCALTXT.h"
 #include "CPOWERUP.h"
+#include "CAREER.h"
 #include "CBRUCE.h"
 #include "SFX.h"
 #include "OB.h"
@@ -25,21 +25,33 @@
 #include "MECHLIST.h"
 #include "RCOSSIN.h"
 
-struct CQuadBit;
-struct SLight;
-struct CBit;
-
-enum PowerUpConstant {
-    PowerUpPickupVolume = 0x2000,
-    PowerUpLetterSound = 0x14,
-    PowerUpBonusSound = 0x12,
-    PowerUpDisplayDistance = 8000
+enum {
+    /** A pickup farther away than this does not move, and loses its shadow and glow. */
+    OUTOFRANGE = 8000,
+    /** How deep the ground below a pickup is looked for, and how often after the first time. */
+    GROUND_SEARCH_DEPTH = 8000,
+    GROUND_SEARCH_TRIES = 4,
+    /** Upward speed of a pickup that is thrown out, and what pulls it down again. */
+    HOPUPSPEED = -60 * ONE,
+    POWERUP_GRAVITY = 8 * ONE,
+    /** Last frames of a pickup's life, in which it blinks, and those in which it blinks faster. */
+    BLINK_TIME = 60,
+    FAST_BLINK_TIME = 30,
+    /** Height above the ground at which the shadow of a pickup is gone. */
+    SHADOW_REACH = 300,
+    /** Size of the shadow on the ground, and what it loses over a height of 128 units. */
+    SHADOW_SCALE = 140,
+    SHADOW_SHRINK = 60,
+    /** Turning speed of the bonus icons. */
+    BONUS_SPIN_SPEED = 200,
+    /** Pitch of the sound that a bonus makes, by the points it brings. */
+    BONUS_100_PITCH = 900,
+    BONUS_200_PITCH = 1114,
+    BONUS_500_PITCH = 1500
 };
 
-// Globals
+/** All the power-ups in the level. */
 CBody *PowerUpList = 0;
-
-// Functions
 
 /**
  * Initialize a world power-up, select its model, and add it to the active
@@ -47,9 +59,9 @@ CBody *PowerUpList = 0;
  *
  * @param PowerupType Power-up type; selects the model and item region.
  * @param Pos World position the power-up starts at.
- * @param Vel Initial velocity, unless Flags requests the drop velocity.
- * @param Flags PowerUp* behaviour flags (drop velocity, drop forever, drop to
- *              ground).
+ * @param Vel Initial velocity, unless Flags has the power-up thrown up.
+ * @param Flags PFLAG_ bits: thrown up, falling for good, or falling to the
+ *              ground.
  * @param Lifetime Frames the power-up stays alive.
  */
 CPowerUp::CPowerUp(Uint16 PowerupType, const CVector &Pos, const CVector &Vel,
@@ -62,150 +74,150 @@ CPowerUp::CPowerUp(Uint16 PowerupType, const CVector &Pos, const CVector &Vel,
     mOrgPos = Pos;
     mPos = Pos;
 
-    if (Flags & PowerUpUseDropVelocity)
-        mVel.vy = -(60 << 12);
+    if (Flags & PFLAG_HOPUP)
+        mVel.vy = HOPUPSPEED;
     else
         mVel = Vel;
 
-    mFric.Set(5, 5, 5);
-    mAngVel.vy = 100;
-    mAcc.vy = 8 << 12;
+    mFric.Set(PickupFriction, PickupFriction, PickupFriction);
+    mAngVel.vy = DEFAULT_ROTSPEED;
+    mAcc.vy = POWERUP_GRAVITY;
 
-    mWobbleSpeed = Rnd(20) + 90;
-    mMaxWobbleAmplitude = 50;
-    mWobbleAmplitude = 50;
+    mWobbleSpeed = Rnd(PickupWobbleSpeedRange) + PickupLeastWobbleSpeed;
+    mMaxWobbleAmplitude = PickupWobbleAmplitude;
+    mWobbleAmplitude = PickupWobbleAmplitude;
 
-    if (Flags & PowerUpDropForever)
+    if (Flags & PFLAG_DROPFOREVER)
     {
         mDropping = 1;
         mDropForever = 1;
     }
-    else if (Flags & PowerUpDropToGround)
+    else if (Flags & PFLAG_DROPONCREATION)
     {
         mDropping = 1;
-        mGroundY = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
+        mGroundY = Utils_GetGroundHeight(mOrgPos, 0, GROUND_SEARCH_DEPTH);
     }
 
-    mRMinor = 300;
+    mRMinor = PickupRadius;
     ShadowOn();
-    mShadowThreshold = 300;
+    mShadowThreshold = SHADOW_REACH;
     InitItem("items");
 
     switch (mType)
     {
-    case PowerUpMedalGold:
+    case GOLDMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(GoldMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(GOLDMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
-    case PowerUpMedalSilver:
+    case SILVERMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(SilverMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(SILVERMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
-    case PowerUpMedalBronze:
+    case BRONZEMEDALPICKUP:
         InitItem("skmedals");
         mIs3d = 1;
-        mModel = Spool_GetModel(BronzeMedalModelChecksum, CurrentMedalsFileRegion);
+        mModel = Spool_GetModel(BRONZEMEDALCHECKSUM, CurrentMedalsFileRegion);
         break;
-    case PowerUpLetterS:
+    case SPICKUP:
         mIs3d = 1;
-        mModel = Spool_GetModel(0x311D55D4, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(SCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpLetterK:
+    case KPICKUP:
         mIs3d = 1;
-        mModel = Spool_GetModel(0x2328A71C, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(KCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpLetterA:
+    case APICKUP:
         mIs3d = 1;
-        mModel = Spool_GetModel(0x2EBF22CA, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(ACHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpLetterT:
+    case TPICKUP:
         mIs3d = 1;
-        mModel = Spool_GetModel(0x34524351, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(TCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpLetterE:
+    case EPICKUP:
         mIs3d = 1;
-        mModel = Spool_GetModel(0x29B68A16, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(ECHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpSecretTape:
-    case PowerUpSpecial18:
-        mAngVel.vy = 150;
+    case TAPEPICKUP:
+    case GOTATAPETAPE:
+        mAngVel.vy = TapeSpinSpeed;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x7C1B2C4A, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(TAPECHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonus100:
-        mAngVel.vy = 200;
+    case BONUSPICKUP100:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x6F0F6B9F, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(BONUS0CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonus200:
-        mAngVel.vy = 200;
+    case BONUSPICKUP200:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0xF6063A25, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(BONUS1CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonus500:
-        mAngVel.vy = 200;
+    case BONUSPICKUP500:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x81010AB3, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(BONUS2CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonus20Spot:
-        mAngVel.vy = 200;
+    case MONEYPICKUP20:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x694ED947, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(MONEY20CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusFifty:
-        mAngVel.vy = 200;
+    case MONEYPICKUP50:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x260F4F80, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(MONEY50CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusRich:
-        mAngVel.vy = 200;
+    case MONEYPICKUP100:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0xCC4E141F, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(MONEY100CHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusRollAgain:
-        mAngVel.vy = 200;
+    case WHEELSPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x483701E6, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(WHEELSCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusHead:
-        mAngVel.vy = 200;
+    case HEADPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x608E06C7, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(HEADCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusShoes:
-        mAngVel.vy = 200;
+    case SHOESPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x10122D2A, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(SHOESCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusFly:
-        mAngVel.vy = 200;
+    case TORSOPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0xC12ED64B, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(TORSOCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusPants:
-        mAngVel.vy = 200;
+    case PANTSPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x22908B06, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(PANTSCHECKSUM, CurrentItemsFileRegion);
         break;
-    case PowerUpTypeBonusBoard:
-        mAngVel.vy = 200;
+    case BOARDPICKUP:
+        mAngVel.vy = BONUS_SPIN_SPEED;
         mIs3d = 1;
-        mModel = Spool_GetModel(0x56891A69, CurrentItemsFileRegion);
+        mModel = Spool_GetModel(BOARDCHECKSUM, CurrentItemsFileRegion);
         break;
     }
 
-    if (GGame != 1)
+    if (GGame != GAME_CAREER)
     {
         switch (mType)
         {
-        case PowerUpLetterK:
-        case PowerUpLetterS:
-        case PowerUpLetterA:
-        case PowerUpLetterE:
-        case PowerUpLetterT:
-        case PowerUpSecretTape:
+        case KPICKUP:
+        case SPICKUP:
+        case APICKUP:
+        case EPICKUP:
+        case TPICKUP:
+        case TAPEPICKUP:
             mLifetime = 1;
             break;
         }
@@ -214,19 +226,18 @@ CPowerUp::CPowerUp(Uint16 PowerupType, const CVector &Pos, const CVector &Vel,
     {
         switch (mType)
         {
-        case PowerUpLetterS:     GPowS = this; break;
-        case PowerUpLetterK:     GPowK = this; break;
-        case PowerUpLetterA:     GPowA = this; break;
-        case PowerUpLetterT:     GPowT = this; break;
-        case PowerUpLetterE:     GPowE = this; break;
-        case PowerUpSecretTape:  GPowTape = this; break;
+        case SPICKUP:     GPowS = this; break;
+        case KPICKUP:     GPowK = this; break;
+        case APICKUP:     GPowA = this; break;
+        case TPICKUP:     GPowT = this; break;
+        case EPICKUP:     GPowE = this; break;
+        case TAPEPICKUP:  GPowTape = this; break;
         }
     }
 
     AttachTo(&PowerUpList);
     if (mIs3d == 0)
         DontDisplay();
-
 }
 
 /**
@@ -240,13 +251,12 @@ CPowerUp::~CPowerUp()
 }
 
 /**
- * Mark this power-up unavailable and release its display resources.
+ * Hide this power-up from both players and release its shadow and glow. A
+ * hidden power-up cannot be collected.
  */
 void CPowerUp::DontDisplay()
 {
-    Uint16 flags = mFlags;
-    flags |= M3dItem_HiddenInBothViews;
-    mFlags = flags;
+    mFlags |= ITEMFLAGS_INACTIVEINBOTH;
     DeleteStuff();
 }
 
@@ -258,12 +268,13 @@ void CPowerUp::DontDisplay()
  */
 void CPowerUp::SetGravity(Sint32 g, Sint32 fric)
 {
-    this->mAcc.vy = g;
-    this->mFric.vy = fric;
+    mAcc.vy = g;
+    mFric.vy = fric;
 }
 
 /**
- * Request deferred creation of power-up particle effects.
+ * Create the effects of a power-up without a model. There are none; this only
+ * lets new effects use their cache.
  */
 void CPowerUp::CreateBit()
 {
@@ -276,11 +287,7 @@ void CPowerUp::CreateBit()
 void CPowerUp::DeleteStuff()
 {
     KillShadow();
-    CGlow *glow = mpGlow;
-    if (glow != 0)
-    {
-        delete glow;
-    }
+    delete mpGlow;
     mpGlow = 0;
 }
 
@@ -296,14 +303,14 @@ void CPowerUp::SetNode(Sint32 NodeIndex)
 }
 
 /**
- * Mark the body dead and hide its display resources once.
+ * Mark the power-up dead and hide it, once.
  */
 void CPowerUp::Die()
 {
-    if (IsDead() == 0)
+    if (!IsDead())
     {
-        mCBodyFlags |= MarkedDead;
-        this->DontDisplay();
+        mCBodyFlags |= CBODY_ZOMBIE;
+        DontDisplay();
     }
 }
 
@@ -318,15 +325,17 @@ void CPowerUp::DoPhysics()
 
     if (mDropping != 0)
     {
-        if (mDropForever == 0 && mGroundY < 0 && mGroundY > -5)
+        // From NoGroundHeight on, mGroundY counts down the searches that found no ground.
+        // After the last one the pickup falls for good.
+        if (mDropForever == 0 && mGroundY < 0 && mGroundY >= -GROUND_SEARCH_TRIES)
         {
             if (TTime & 1)
             {
-                Sint32 ground = Utils_GetGroundHeight(mOrgPos, 0, PowerUpDisplayDistance);
-                if (ground == -1)
+                Sint32 ground = Utils_GetGroundHeight(mOrgPos, 0, GROUND_SEARCH_DEPTH);
+                if (ground == NoGroundHeight)
                 {
                     mGroundY--;
-                    if (mGroundY < -4)
+                    if (mGroundY < -GROUND_SEARCH_TRIES)
                         mDropForever = 1;
                 }
                 else
@@ -340,9 +349,9 @@ void CPowerUp::DoPhysics()
             mOrgPos += mVel;
             mVel.vy += mAcc.vy;
             mVel.vy -= mVel.vy >> mFric.vy;
-            if (!mDropForever && mGroundY - (mHoverHeight << 12) < mOrgPos.vy && mVel.vy > 0)
+            if (!mDropForever && mGroundY - (mHoverHeight << FRACBITS) < mOrgPos.vy && mVel.vy > 0)
             {
-                mOrgPos.vy = mGroundY - (mHoverHeight << 12);
+                mOrgPos.vy = mGroundY - (mHoverHeight << FRACBITS);
                 mVel.Set(0, 0, 0);
                 mDropping = 0;
             }
@@ -353,16 +362,16 @@ void CPowerUp::DoPhysics()
     {
         mPos = mOrgPos;
         // Truncate the wobble to whole units before adding it in fixed point.
-        mPos.vy += (mWobbleAmplitude * SinCosTable[mT & SinCosAngleMask].Sin / ONE) * ONE;
+        mPos.vy += (mWobbleAmplitude * Sine(mT) / ONE) << FRACBITS;
         mT += mWobbleSpeed;
     }
 
     mShadowPos = mOrgPos;
     mShadowPos.vy = mGroundY;
-    mShadowDist = (mGroundY - mPos.vy) >> 12;
+    mShadowDist = (mGroundY - mPos.vy) >> FRACBITS;
     if (mShadowDist != 0)
     {
-        mShadowScale = 140 - mShadowDist * 60 / 128;
+        mShadowScale = SHADOW_SCALE - mShadowDist * SHADOW_SHRINK / 128;
     }
     else
     {
@@ -371,7 +380,8 @@ void CPowerUp::DoPhysics()
 }
 
 /**
- * Age the pickup, animate its expiry blink, and destroy it at zero lifetime.
+ * Age the pickup. In the last frames of its life it blinks and bobs less and less; at the
+ * end it dies.
  */
 void CPowerUp::CheckAge()
 {
@@ -383,21 +393,21 @@ void CPowerUp::CheckAge()
     if (mLifetime != 0)
         mLifetime--;
 
-    if (mLifetime < 60)
-        mWobbleAmplitude = mMaxWobbleAmplitude * mLifetime / 60;
+    if (mLifetime < BLINK_TIME)
+        mWobbleAmplitude = mMaxWobbleAmplitude * mLifetime / BLINK_TIME;
 
-    if (mLifetime > 30 && mLifetime < 60)
+    if (mLifetime > FAST_BLINK_TIME && mLifetime < BLINK_TIME)
     {
         if (TTime & 2)
-            mFlags &= ~M3dItem_HiddenInView1;
+            Show();
         else
             DontDisplay();
     }
 
-    if (mLifetime < 31)
+    if (mLifetime <= FAST_BLINK_TIME)
     {
         if (TTime & 1)
-            mFlags &= ~M3dItem_HiddenInView1;
+            Show();
         else
             DontDisplay();
     }
@@ -409,33 +419,35 @@ void CPowerUp::CheckAge()
 }
 
 /**
- * Applies a letter, tape or bonus pickup to a skater, then pulses any linked
- * trigger and consumes the pickup if it had an effect.
+ * Give a skater what the pickup is worth, and take the pickup away. A letter or a tape is
+ * taken in a bail too, any other pickup is not. The links of its node get their pulse in
+ * any case.
  *
  * @param pMech  Skater collecting the pickup.
  */
 void CPowerUp::TakeEffect(CBruce *pMech)
 {
-    Uint16 unavailable;
     if (GNumberOfPlayers != 1 && pMech == MechList)
-        unavailable = mFlags & M3dItem_HiddenInView2;
-    else
-        unavailable = mFlags & M3dItem_HiddenInView1;
+    {
+        if (mFlags & ITEMFLAGS_INACTIVE2)
+            return;
+    }
+    else if (mFlags & ITEMFLAGS_INACTIVE)
+    {
+        return;
+    }
 
     Sint32 HadEffect = 0;
-    if (unavailable)
-        return;
-
     Sint32 sound = 0;
     switch (mType)
     {
-    case PowerUpLetterK:
-    case PowerUpLetterS:
-    case PowerUpLetterA:
-    case PowerUpLetterE:
-    case PowerUpSpecial14:
-    case PowerUpLetterT:
-    case PowerUpSecretTape:
+    case KPICKUP:
+    case SPICKUP:
+    case APICKUP:
+    case EPICKUP:
+    case SMALLHEALTH:
+    case TPICKUP:
+    case TAPEPICKUP:
     {
         HadEffect = 1;
         Mess_DeleteAll();
@@ -443,33 +455,33 @@ void CPowerUp::TakeEffect(CBruce *pMech)
         char *pMess = 0;
         switch (mType)
         {
-        case PowerUpLetterS:
-            SFX_PlayX(PowerUpLetterSound, PowerUpPickupVolume, 0);
-            if (!Panel_Letter(0))
+        case SPICKUP:
+            SFX_PlayX(SND_COLLECT79, NormalSoundVolume, 0);
+            if (!Panel_Letter(SKATE_LETTER_S))
                 pMess = GameText.pSPickup;
             break;
-        case PowerUpLetterK:
-            SFX_PlayX(PowerUpLetterSound, PowerUpPickupVolume, 0);
-            if (!Panel_Letter(1))
+        case KPICKUP:
+            SFX_PlayX(SND_COLLECT79, NormalSoundVolume, 0);
+            if (!Panel_Letter(SKATE_LETTER_K))
                 pMess = GameText.pKPickup;
             break;
-        case PowerUpLetterA:
-            SFX_PlayX(PowerUpLetterSound, PowerUpPickupVolume, 0);
-            if (!Panel_Letter(2))
+        case APICKUP:
+            SFX_PlayX(SND_COLLECT79, NormalSoundVolume, 0);
+            if (!Panel_Letter(SKATE_LETTER_A))
                 pMess = GameText.pAPickup;
             break;
-        case PowerUpLetterT:
-            SFX_PlayX(PowerUpLetterSound, PowerUpPickupVolume, 0);
-            if (!Panel_Letter(3))
+        case TPICKUP:
+            SFX_PlayX(SND_COLLECT79, NormalSoundVolume, 0);
+            if (!Panel_Letter(SKATE_LETTER_T))
                 pMess = GameText.pTPickup;
             break;
-        case PowerUpLetterE:
-            SFX_PlayX(PowerUpLetterSound, PowerUpPickupVolume, 0);
-            if (!Panel_Letter(4))
+        case EPICKUP:
+            SFX_PlayX(SND_COLLECT79, NormalSoundVolume, 0);
+            if (!Panel_Letter(SKATE_LETTER_E))
                 pMess = GameText.pEPickup;
             break;
-        case PowerUpSecretTape:
-            Panel_Tape(3);
+        case TAPEPICKUP:
+            Panel_Tape(GOAL_TAPE);
             pMess = 0;
             break;
         }
@@ -479,83 +491,82 @@ void CPowerUp::TakeEffect(CBruce *pMech)
         break;
     }
 
-    case PowerUpTypeBonus100:
-    case PowerUpTypeBonus200:
-    case PowerUpTypeBonus500:
-    case PowerUpTypeBonus20Spot:
-    case PowerUpTypeBonusFifty:
-    case PowerUpTypeBonusRich:
-    case PowerUpTypeBonusRollAgain:
-    case PowerUpTypeBonusHead:
-    case PowerUpTypeBonusShoes:
-    case PowerUpTypeBonusFly:
-    case PowerUpTypeBonusPants:
-    case PowerUpTypeBonusBoard:
-    {
-        if (pMech->mInBail)
-            break;
-
-        HadEffect = 1;
-        if (pMech->mPhysicsState == 0)
-            pMech->Trick_TakeOff();
-
-        Sint32 Pong = SFX_PlayX(PowerUpBonusSound, PowerUpPickupVolume, 0);
-        switch (mType)
+    case BONUSPICKUP100:
+    case BONUSPICKUP200:
+    case BONUSPICKUP500:
+    case MONEYPICKUP20:
+    case MONEYPICKUP50:
+    case MONEYPICKUP100:
+    case WHEELSPICKUP:
+    case HEADPICKUP:
+    case SHOESPICKUP:
+    case TORSOPICKUP:
+    case PANTSPICKUP:
+    case BOARDPICKUP:
+        if (!pMech->mInBail)
         {
-        case PowerUpTypeBonus100:
-            pMech->Trick_Trick("Bonus 100", -100, 2);
-            SFX_SetVoicePitch(Pong, 900);
-            break;
-        case PowerUpTypeBonus200:
-            pMech->Trick_Trick("Bonus 200", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonus500:
-            pMech->Trick_Trick("Bonus 500", -500, 2);
-            SFX_SetVoicePitch(Pong, 1500);
-            break;
-        case PowerUpTypeBonus20Spot:
-            pMech->Trick_Trick("20 Spot", -100, 2);
-            SFX_SetVoicePitch(Pong, 900);
-            break;
-        case PowerUpTypeBonusFifty:
-            pMech->Trick_Trick("Fitty Bucks", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusRich:
-            pMech->Trick_Trick("100 Bucks! You're rich!", -500, 2);
-            SFX_SetVoicePitch(Pong, 1500);
-            break;
-        case PowerUpTypeBonusRollAgain:
-            pMech->Trick_Trick("Roll Another", -200, -2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusHead:
-            pMech->Trick_Trick("You got head - excellent", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusShoes:
-            pMech->Trick_Trick("Gotta be the shoes", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusFly:
-            pMech->Trick_Trick("You'll look fly in this", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusPants:
-            pMech->Trick_Trick("Change yo pants!", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        case PowerUpTypeBonusBoard:
-            pMech->Trick_Trick("I'm Board", -200, 2);
-            SFX_SetVoicePitch(Pong, 1114);
-            break;
-        }
+            HadEffect = 1;
+            if (pMech->mPhysicsState == PHYSICS_ON_GROUND)
+                pMech->Trick_TakeOff();
 
-        if (pMech->mPhysicsState == 0)
-            pMech->Trick_Land();
+            Sint32 Pong = SFX_PlayX(SND_COLLECT56, NormalSoundVolume, 0);
+            switch (mType)
+            {
+            case BONUSPICKUP100:
+                pMech->Trick_Trick("Bonus 100", -100, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_100_PITCH);
+                break;
+            case BONUSPICKUP200:
+                pMech->Trick_Trick("Bonus 200", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case BONUSPICKUP500:
+                pMech->Trick_Trick("Bonus 500", -500, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_500_PITCH);
+                break;
+            case MONEYPICKUP20:
+                pMech->Trick_Trick("20 Spot", -100, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_100_PITCH);
+                break;
+            case MONEYPICKUP50:
+                pMech->Trick_Trick("Fitty Bucks", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case MONEYPICKUP100:
+                pMech->Trick_Trick("100 Bucks! You're rich!", -500, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_500_PITCH);
+                break;
+            case WHEELSPICKUP:
+                // A mistake of the original: -2 instead of SpinNone, so this one can show half turns.
+                pMech->Trick_Trick("Roll Another", -200, -2);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case HEADPICKUP:
+                pMech->Trick_Trick("You got head - excellent", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case SHOESPICKUP:
+                pMech->Trick_Trick("Gotta be the shoes", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case TORSOPICKUP:
+                pMech->Trick_Trick("You'll look fly in this", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case PANTSPICKUP:
+                pMech->Trick_Trick("Change yo pants!", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            case BOARDPICKUP:
+                pMech->Trick_Trick("I'm Board", -200, SpinNone);
+                SFX_SetVoicePitch(Pong, BONUS_200_PITCH);
+                break;
+            }
+
+            if (pMech->mPhysicsState == PHYSICS_ON_GROUND)
+                pMech->Trick_Land();
+        }
         break;
-    }
     }
 
     if (mHasNode)
@@ -565,15 +576,16 @@ void CPowerUp::TakeEffect(CBruce *pMech)
     {
         Die();
 
+        // No pickup sets a sound to play here.
         if (sound)
-            SFX_PlayX(0, PowerUpPickupVolume, 0);
+            SFX_PlayX(sound, NormalSoundVolume, 0);
     }
 }
 
 /**
- * Ages the pickup and, while it is available and within range of a skater,
- * runs its physics, creates its glow on demand, and animates the glow's
- * fringe width; out of range it releases its shadow and glow instead.
+ * Ages the pickup and, while it is shown and within range of a skater, runs its physics,
+ * creates its glow on demand, and lets the glow swell and shrink; out of range it releases
+ * its shadow and glow instead.
  */
 void CPowerUp::AI()
 {
@@ -581,9 +593,9 @@ void CPowerUp::AI()
 
     if (GNumberOfPlayers == 1)
     {
-        if (mFlags & M3dItem_HiddenInView1)
+        if (mFlags & ITEMFLAGS_INACTIVE)
             return;
-        if (mPlayerDist > PowerUpDisplayDistance)
+        if (mPlayerDist > OUTOFRANGE)
         {
             DeleteStuff();
             return;
@@ -591,17 +603,18 @@ void CPowerUp::AI()
     }
     else
     {
-        if ((mFlags & M3dItem_HiddenInBothViews) ==
-            M3dItem_HiddenInBothViews)
+        Sint32 m = ITEMFLAGS_INACTIVEINBOTH;
+        if ((mFlags & m) == m)
             return;
 
-        if (mPlayerDist > PowerUpDisplayDistance &&
-            Utils_CrapDist(
-                MechList->mNextItem->mPos,
-                mPos) > PowerUpDisplayDistance)
+        if (mPlayerDist > OUTOFRANGE)
         {
-            DeleteStuff();
-            return;
+            Uint32 Dist = Utils_CrapDist(MechList->mNextItem->mPos, mPos);
+            if (Dist > OUTOFRANGE)
+            {
+                DeleteStuff();
+                return;
+            }
         }
     }
 
@@ -621,7 +634,7 @@ void CPowerUp::AI()
 
         switch (mType)
         {
-        case PowerUpSpecial18:
+        case GOTATAPETAPE:
             for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
@@ -635,11 +648,11 @@ void CPowerUp::AI()
             mGlowRadiusAmp = 3;
             break;
 
-        case PowerUpLetterK:
-        case PowerUpLetterS:
-        case PowerUpLetterA:
-        case PowerUpLetterE:
-        case PowerUpLetterT:
+        case KPICKUP:
+        case SPICKUP:
+        case APICKUP:
+        case EPICKUP:
+        case TPICKUP:
             for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
@@ -653,7 +666,7 @@ void CPowerUp::AI()
             mGlowRadiusAmp = 10;
             break;
 
-        case PowerUpSecretTape:
+        case TAPEPICKUP:
             for (Sint32 i = 0; i < mpGlow->mNumSections; i++)
             {
                 if (i & 1)
@@ -667,27 +680,27 @@ void CPowerUp::AI()
             mGlowRadiusAmp = 10;
             break;
 
-        case PowerUpTypeBonus100:
+        case BONUSPICKUP100:
             mpGlow->SetFringeRGB(0, 48, 48, 0);
             mGlowRadiusOrg = 60;
             mGlowRadiusAmp = 10;
             break;
 
-        case PowerUpTypeBonusFifty:
+        case MONEYPICKUP50:
             mpGlow->SetFringeRGB(0, 48, 48, 0);
             mGlowRadiusOrg = 60;
             mGlowRadiusAmp = 10;
             break;
 
-        case PowerUpTypeBonus200:
-        case PowerUpTypeBonusRich:
+        case BONUSPICKUP200:
+        case MONEYPICKUP100:
             mpGlow->SetFringeRGB(0, 64, 32, 8);
             mGlowRadiusOrg = 60;
             mGlowRadiusAmp = 10;
             break;
 
-        case PowerUpTypeBonus500:
-        case PowerUpTypeBonus20Spot:
+        case BONUSPICKUP500:
+        case MONEYPICKUP20:
             mpGlow->SetFringeRGB(0, 48, 0, 0);
             mGlowRadiusOrg = 60;
             mGlowRadiusAmp = 10;
@@ -697,8 +710,7 @@ void CPowerUp::AI()
 
     mpGlow->SetPos(mPos);
     Sint32 m = TTime * 150;
-    Sint32 width = mGlowRadiusOrg +
-                mGlowRadiusAmp * SinCosTable[m & SinCosAngleMask].Sin / ONE;
+    Sint32 width = mGlowRadiusOrg + mGlowRadiusAmp * Sine(m) / ONE;
     mpGlow->SetFringeWidth(0, width);
     mpGlow->SetFringeWidth(1, width);
 }
@@ -708,13 +720,14 @@ void CPowerUp::AI()
  *
  * @param Type  Power-up type.
  * @param Pos  World position the power-up starts at.
- * @param Flags  PowerUp* behaviour flags.
+ * @param Flags  Bits of PowerUpCreationFlag.
  * @param LifeTime  Number of frames to keep the pickup alive.
  * @param Vel  Initial velocity for a moving pickup.
- * @return The constructed power-up, or null when allocation fails.
+ * @return The new power-up.
  */
 CPowerUp *PowerUp_Create(Uint16 Type, const CVector &Pos,
                          Uint32 Flags, Sint32 LifeTime, CVector &Vel)
 {
-    return new CPowerUp(Type, Pos, Vel, Flags, LifeTime);
+    CPowerUp *pNewPowerUp = new CPowerUp(Type, Pos, Vel, Flags, LifeTime);
+    return pNewPowerUp;
 }

@@ -1,4 +1,4 @@
-// Shared declaration for Gouraud-colour polyline effects.
+// Shared declaration for Gouraud-shaded polyline effects.
 #ifndef CGPOLYLINE_INC_H
 #define CGPOLYLINE_INC_H
 
@@ -6,7 +6,7 @@
 #include "CBIT.h"
 #include "SLINESEG.h"
 
-/** Gouraud-colour line segments carried by the transient-bit system. */
+/** Gouraud-shaded line segments carried by the transient-bit system. */
 struct CGPolyLine : CBit {
     Sint32 mNumSegs;
     SLineSeg *mSegs;
@@ -18,10 +18,10 @@ struct CGPolyLine : CBit {
     Uint8 mForcedPriority;
 
     /** Allocate and initialize a Gouraud line-segment array. */
-    CGPolyLine(Sint32 numSegments);
+    CGPolyLine(Sint32 numsegs);
     /** Release the line-segment array and detach this effect. */
     virtual ~CGPolyLine();
-    /** Enable semitransparency on all segments and the starting colour. */
+    /** Enable semitransparency on all segments and the starting color. */
     void SetSemiTransparent();
 };
 

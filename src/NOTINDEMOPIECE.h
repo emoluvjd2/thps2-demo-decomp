@@ -3,11 +3,10 @@
 
 #include "TYPES.h"
 
-/*
- * Demo replacement piece, defined in EDITORPIECES.cpp.
+/**
+ * Piece of the current theme that stands for the pieces the demo does not have.
+ * Defined in EDITORPIECES.cpp.
  */
-
-/** Theme-specific replacement used for pieces unavailable in the demo. */
 extern Sint32 NotInDemoPiece;
 
 #endif // NOTINDEMOPIECE_INC_H

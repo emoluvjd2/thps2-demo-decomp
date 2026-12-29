@@ -9,9 +9,6 @@
 #include <STDIO.H>
 #include <STRINGS.H>
 
-/** Diagnostic shared by both archive loaders. */
-static const char NoArchiveSlots[] = "\nOut of PREManager slots";
-
 /** The PRE archive manager singleton. */
 PREManager *PREMgr = 0;
 
@@ -60,24 +57,25 @@ void PREManager::loadPRE(char *pre_name)
 /**
  * Load an archive file into the first free manager slot.
  *
- * Prints a diagnostic and loads nothing when every slot is in use; when the
- * buffer cannot be allocated the slot stays empty but still takes the name.
+ * Nothing is loaded when every slot is in use. When the buffer cannot be
+ * allocated the slot stays empty but still takes the name.
  */
 void PREManager::spoolPRE(char *pre_name)
 {
-    Sint32 slot = 0;
-    while (slot < SlotCount && mPre[slot] != 0)
+    Sint32 slot;
+    for (slot = 0; slot < SlotCount; slot++)
     {
-        slot++;
+        if (mPre[slot] == 0)
+            break;
     }
 
     if (slot == SlotCount)
     {
-        printf(NoArchiveSlots);
+        printf("\nOut of PREManager slots");
         return;
     }
 
-    mPre[slot] = (char *)Mem_New(FileIO_Open(pre_name), 0, 1);
+    mPre[slot] = (char *)Mem_New(FileIO_Open(pre_name), SMALLHEAP, 1);
     if (mPre[slot] != 0)
     {
         FileIO_Load(mPre[slot]);
@@ -90,18 +88,19 @@ void PREManager::spoolPRE(char *pre_name)
     sprintf(mPreName[slot], "%s", pre_name);
 }
 
-/** Register an already-loaded archive in the first free manager slot. */
+/** Give the first free slot an archive that is in memory already. */
 void PREManager::spoolPREData(char *pDataBuffer, char *pre_name)
 {
-    Sint32 slot = 0;
-    while (slot < SlotCount && mPre[slot] != 0)
+    Sint32 slot;
+    for (slot = 0; slot < SlotCount; slot++)
     {
-        slot++;
+        if (mPre[slot] == 0)
+            break;
     }
 
     if (slot == SlotCount)
     {
-        printf(NoArchiveSlots);
+        printf("\nOut of PREManager slots");
         return;
     }
 
@@ -131,7 +130,7 @@ void PREManager::unloadPRE(char *pre_name)
 /**
  * Search the loaded archives for a file.
  *
- * Every occupied slot is searched and each search replaces the previous
+ * Every occupied slot is searched and by mistake each search replaces the previous
  * result, so the file is only returned if the last occupied slot contains it.
  * An earlier hit can still set the size even when the final search fails.
  *
@@ -171,6 +170,7 @@ char *PREManager::parsePRE(char *pre, char *filename, Sint32 *size)
     char *ptr = pre;
     Sint32 num_files = *(const Sint32 *)ptr;
     Sint32 length;
+
     ptr += sizeof(num_files);
 
     for (Sint32 i = 0; i < num_files; i++)

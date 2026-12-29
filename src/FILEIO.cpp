@@ -15,59 +15,73 @@
 #include <LIBETC.H>
 #include <LIBGPU.H>
 
-// Called external functions
 #include <STDIO.H>
 #include <STRINGS.H>
 #include "PREMGR.h"
 #include "REDBOOKSTATE.h"
 
-// Public interface and file-state declarations.
 #include "FILEIO.h"
+#include "DBAPI.h"
 
-static const Sint32 CdSectorBytes = 2048;
+/** Vertical blanks to wait before the disc is tried again. */
 static const Sint32 CdRetryVBlanks = 100;
+/** The bits that a size in whole words does not have. */
 static const Sint32 FileWordMask = sizeof(Sint32) - 1;
 
-// A WAD name is followed by padding, then a word each for byte offset and size.
+/** Bytes that follow a name in the WAD directory, after padding: a word each for offset and size. */
 static const Sint32 WadLocationBytes = 2 * sizeof(Sint32);
+/** Stands in place of the first letter of a name at the end of the directory. */
 static const Sint32 WadEnd = UCHAR_MAX;
 
-/** In-memory copy of the WAD directory, populated during FileIO_Init. */
-char Directory[11 * CdSectorBytes] = {0};
+/** The WAD directory: names, places and sizes of the files on the disc. FileIO_Init loads it. */
+char Directory[11 * SECTORSIZE] = {0};
 
-enum { FileIdle, SeekFile, BeginRead, PollRead };
+/** Steps of reading a file. */
+enum { NOTLOADING, SEEKING, STARTREAD, LOADING };
 
-/** Initialized file-loader state. */
+/** Nothing uses it. */
 char *Where = 0;
+/** Bytes read so far: none, or the whole file. */
 Sint32 CurrentPos = 0;
-Sint32 Loading = FileIdle;
-/** Host-path template used by the debug file loader. */
+/** Step of the file being read. */
+Sint32 Loading = NOTLOADING;
+/** Where files are on the development machine. Nothing uses it. */
 static char *FilePath = "c:\\psx\\sk2demo\\????????.???";
+/** Set while a file is open, but never read. */
 static Sint32 FileOpen = 0;
-static Sint32 SectorsPerFrame = 4;
+/** Sectors to read in a frame. Nothing reads it: files are read in one piece. */
+static Sint32 SectorsPerFrame = PlayingSectorsPerFrame;
+/** Reading starts over after this many failures in a row. */
+static const Sint32 MAXCDFAILURES = 5;
+/** Failures in a row, up to MAXCDFAILURES. */
 static Sint32 ReadSyncFailures = 0;
+/** Set while the spooler reads from the disc; the music keeps off it meanwhile. */
 bool SpoolerBlocksFileIO = false;
+/** Whether the open file is part of the loaded PRE archive, and where. */
 Sint32 LoadFromPRE = 0;
 char *ThePREFile = 0;
 Sint32 ThePREFileSize = 0;
 
-/**
- * File-local request state.
- */
+/** Name kept for FileIO_GetSubDir. */
 static char FileSubDirName[16];
+/** Nothing uses these two. */
 static Sint32 FirstChar;
 static Sint16 FileID;
+/** Bytes to read for the open file, in whole sectors. */
 static Sint32 FileSize;
+/** Nothing uses these two. */
 static Sint32 Remainder;
 static Sint32 NewLoad;
+/** First sector of the archive. */
 static Sint32 WadStart;
+/** Place of the open file on the disc, and where it is read to. */
 static CdlLOC FileStart;
 static unsigned long *Dest;
 static Sint32 NumSectors;
+/** Offset of the open file in the archive. */
 static Sint32 Start;
+/** Nothing uses it. */
 static char FileName[50];
-
-// Functions
 
 /**
  * Opens a file and loads all of it into a new heap buffer, waiting for the
@@ -78,7 +92,7 @@ static char FileName[50];
  * @return Newly allocated buffer containing the complete file.
  */
 char *FileIO_OpenLoad(char *pName) {
-    char *pMemory = (char *)Mem_New(FileIO_Open(pName), 1, 1);
+    char *pMemory = (char *)Mem_New(FileIO_Open(pName), BIGHEAP, 1);
     FileIO_Load(pMemory);
     FileIO_Sync();
     // The loader keeps the low 24 bits of the word-aligned length.
@@ -86,9 +100,9 @@ char *FileIO_OpenLoad(char *pName) {
     return pMemory;
 }
 
-// Round the cursor just past the name terminator up to the next word.
-#define WAD_ALIGN_WORD(cursor) \
-    (char *)(((Uint32)cursor + FileWordMask) & ~FileWordMask)
+/** Return the first whole word at or after a place in the WAD directory. */
+#define AlignToWord(pPlace) \
+    ((char *)(((Uint32)(pPlace) + FileWordMask) & ~FileWordMask))
 
 /**
  * Case-insensitive WAD directory search.
@@ -110,13 +124,13 @@ Sint32 CD_There(char *filename) {
             scan = filename;
             while (*header++) {
             }
-            header = WAD_ALIGN_WORD(header) + WadLocationBytes;
+            header = AlignToWord(header) + WadLocationBytes;
             if (*header == WadEnd) return 0;
         } else if (!*scan && *header) {
             scan = filename;
             while (*header++) {
             }
-            header = WAD_ALIGN_WORD(header) + WadLocationBytes;
+            header = AlignToWord(header) + WadLocationBytes;
             if (*header == WadEnd) return 0;
         }
     }
@@ -125,8 +139,9 @@ Sint32 CD_There(char *filename) {
 }
 
 /**
- * Store the CD sector budget per frame. The front end raises it to 2000
- * while a level loads and restores it to 4 afterwards.
+ * Store how many sectors to read in a frame. The front end asks for
+ * LoadingSectorsPerFrame while a level loads and for PlayingSectorsPerFrame
+ * afterward, but files are read in one piece.
  *
  * @param n  Requested sectors per frame.
  */
@@ -142,7 +157,7 @@ void FileIO_Init(void) {
     CdlFILE fp;
     Sint32 nsector;
 
-    Loading = FileIdle;
+    Loading = NOTLOADING;
     CdSetDebug(0);
 
     while (CdInit() == 0) {
@@ -163,7 +178,7 @@ void FileIO_Init(void) {
         }
     }
 
-    nsector = (fp.size + CdSectorBytes - 1) / CdSectorBytes;
+    nsector = (fp.size + SECTORSIZE - 1) / SECTORSIZE;
     CdControl(CdlSetloc, (Uint8 *)&fp.pos, 0);
     CdRead(nsector, (u_long *)Directory, CdlModeSpeed);
 
@@ -184,7 +199,8 @@ void FileIO_Init(void) {
 /**
  * Open an asset from the loaded PRE archive or locate it in the WAD table.
  * Sets FileIO_Size to the file's exact size.  Reaching the end of the WAD
- * directory without a match fills a small box in each display buffer blue.
+ * directory without a match fills a small box in each display buffer blue. Then
+ * the search runs on past the end: a mistake of the original.
  *
  * @param filename  Name of the file to open.
  * @return Exact PRE size, or the sector-rounded CD transfer size.
@@ -195,8 +211,9 @@ Sint32 FileIO_Open(const char *filename) {
     Sint32 len;
 
     CurrentPos = 0;
-    // The debug and archive interfaces predate const filenames.
-    char *const name = (char *)filename;
+    // Debug_String and the archive take a name that is not const.
+    char *name = (char *)filename;
+    // The numbers are the lines of these calls in the game's own file.
     Debug_String(name, 345, "fileio.cpp");
 
     // PRE names are case-sensitive. A failed lookup falls through to the WAD.
@@ -226,36 +243,37 @@ Sint32 FileIO_Open(const char *filename) {
             scan = name;
             while (*header++) {
             }
-            header = WAD_ALIGN_WORD(header) + WadLocationBytes;
+            header = AlignToWord(header) + WadLocationBytes;
             if (*header == WadEnd) {
                 RECT rect = {485, 18, 10, 10};
                 ClearImage(&rect, 0, 0, 255);
-                rect.y += 256;
+                rect.y += DbFrameBufferHeight;
                 ClearImage(&rect, 0, 0, 255);
             }
         } else if (!*scan && *header) {
             scan = name;
             while (*header++) {
             }
-            header = WAD_ALIGN_WORD(header) + WadLocationBytes;
+            header = AlignToWord(header) + WadLocationBytes;
             if (*header == WadEnd) {
                 RECT rect = {485, 18, 10, 10};
                 ClearImage(&rect, 0, 0, 255);
-                rect.y += 256;
+                rect.y += DbFrameBufferHeight;
                 ClearImage(&rect, 0, 0, 255);
             }
         }
     }
 
-    header = WAD_ALIGN_WORD(header + 1);
-    Start = *(const Sint32 *)header;
+    header = AlignToWord(header + 1);
+    Start = *(Sint32 *)header;
     header += sizeof(Start);
-    len = *(const Sint32 *)header;
+    len = *(Sint32 *)header;
     FileIO_Size = len;
-    NumSectors = (len + CdSectorBytes - 1) / CdSectorBytes;
-    FileSize = NumSectors * CdSectorBytes;
+    NumSectors = (len + SECTORSIZE - 1) / SECTORSIZE;
+    FileSize = NumSectors * SECTORSIZE;
     FileOpen = 1;
 
+    // With L2 held down, each file prints its size, and here below the free memory.
     if (Pad[0].LeftTwo.Pressed != 0) {
         printf("(%d) ", FileSize);
     }
@@ -263,8 +281,6 @@ Sint32 FileIO_Open(const char *filename) {
     Debug_String(name, 527, "fileio.cpp");
     return FileSize;
 }
-
-#undef WAD_ALIGN_WORD
 
 /**
  * Start loading the open file into the requested destination.
@@ -280,8 +296,8 @@ void FileIO_Load(void *where) {
         return;
     }
 
-    Sint32 Free0 = HeapDefs[0][1] - HeapDefs[0][0] - Used[0];
-    Sint32 Free1 = HeapDefs[1][1] - HeapDefs[1][0] - Used[1];
+    Sint32 Free0 = HeapDefs[SMALLHEAP][HTOP] - HeapDefs[SMALLHEAP][HBOT] - Used[SMALLHEAP];
+    Sint32 Free1 = HeapDefs[BIGHEAP][HTOP] - HeapDefs[BIGHEAP][HBOT] - Used[BIGHEAP];
     if (Pad[0].LeftTwo.Pressed != 0) {
         printf(" Heaps: Small(0) %d, Large(1) %d", Free0, Free1);
     }
@@ -289,9 +305,9 @@ void FileIO_Load(void *where) {
     GameFMV_StopFMV();
 
     Dest = (u_long *)where;
-    CdIntToPos(Start / CdSectorBytes + WadStart, &FileStart);
+    CdIntToPos(Start / SECTORSIZE + WadStart, &FileStart);
 
-    Loading = SeekFile;
+    Loading = SEEKING;
     Redbook_XACheckSectorOnVSync = 0;
     Redbook_XAModeSet = 0;
     CurrentPos = 0;
@@ -310,8 +326,9 @@ Sint32 FileIO_Exists(char *filename) {
 }
 
 /**
- * Advance the asynchronous CD-read state machine by one step.
- * Read failures are retried and signaled by flashing the screen red.
+ * Advance the asynchronous CD-read state machine by one step. Reading starts over after
+ * MAXCDFAILURES failures in a row, and each failure fills a small box in each display
+ * buffer red.
  */
 void FileIO_Continue(void) {
     Sint32 ReadError;
@@ -319,34 +336,34 @@ void FileIO_Continue(void) {
     Sint32 status;
 
     if (LoadFromPRE) {
-        Loading = FileIdle;
+        Loading = NOTLOADING;
         return;
     }
 
     LastLoading = Loading;
     ReadError = 0;
     switch (Loading) {
-    case FileIdle:
+    case NOTLOADING:
         break;
-    case SeekFile:
+    case SEEKING:
         CurrentPos = 0;
         if (CdControl(CdlSetloc, (Uint8 *)&FileStart, 0) == 0) {
             ReadError = 1;
             break;
         }
-        Loading = BeginRead;
+        Loading = STARTREAD;
         // Fall through to begin the read immediately.
-    case BeginRead:
+    case STARTREAD:
         if (CdRead(NumSectors, Dest, CdlModeStream | CdlModeSpeed) == 0) {
             ReadError = 1;
-            Loading = SeekFile;
+            Loading = SEEKING;
             break;
         }
-        Loading = PollRead;
+        Loading = LOADING;
         // Fall through to poll once before returning.
-    case PollRead:
+    case LOADING:
         if (CurrentPos == FileSize) {
-            Loading = FileIdle;
+            Loading = NOTLOADING;
             FileOpen = 0;
             break;
         }
@@ -356,9 +373,9 @@ void FileIO_Continue(void) {
             ReadSyncFailures = 0;
         } else if (status < 0) {
             ReadSyncFailures++;
-            if (ReadSyncFailures >= 5) {
+            if (ReadSyncFailures >= MAXCDFAILURES) {
                 ReadSyncFailures = 0;
-                Loading = SeekFile;
+                Loading = SEEKING;
             }
             ReadError = 1;
         } else {
@@ -371,7 +388,7 @@ void FileIO_Continue(void) {
     if (ReadError) {
         RECT rect = {485, 18, 10, 10};
         ClearImage(&rect, 255, 0, 0);
-        rect.y += 256;
+        rect.y += DbFrameBufferHeight;
         ClearImage(&rect, 255, 0, 0);
     }
 }
@@ -383,7 +400,7 @@ void FileIO_Continue(void) {
  */
 void FileIO_Sync(void) {
     if (LoadFromPRE) {
-        Loading = FileIdle;
+        Loading = NOTLOADING;
         LoadFromPRE = 0;
     } else {
         while (Loading) {
@@ -394,7 +411,8 @@ void FileIO_Sync(void) {
 }
 
 /**
- * Returns the subdirectory name last stored by FileIO_SetSubDir.
+ * Returns the folder name last stored by FileIO_SetSubDir. Nothing uses it to find a
+ * file.
  *
  * @return Pointer to the 16-byte subdirectory name buffer.
  */
@@ -413,7 +431,9 @@ void FileIO_SetSubDir(char *subDir) {
     strcpy(FileSubDirName, subDir);
 }
 
-/** Exact size and name of the file being opened, and the previous Loading state. */
+/** Bytes in the open file. */
 Sint32 FileIO_Size = 0;
+/** Name of the file being opened; nothing reads it. */
 char *Opening = 0;
-Sint32 LastLoading = FileIdle;
+/** Step before the current one; nothing reads it. */
+Sint32 LastLoading = NOTLOADING;
