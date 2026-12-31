@@ -11,20 +11,6 @@ Each folder is one version, complete in itself. They share no source files, so y
 
 The game's graphics, sound and levels are not here. You need your own copy of the game for those.
 
-## Where to start reading
-
-You don't have to build anything to read the code.
-
-| To see | Open |
-| --- | --- |
-| How the skater moves | [PHYSICS.cpp](src/thps2-final/PHYSICS.cpp) |
-| How tricks and their points are stored | [TRICKDATABASE.cpp](src/thps2-final/TRICKDATABASE.cpp) |
-| How a level's objects get their scripts | [TRIG.cpp](src/thps2-final/TRIG.cpp), [BADDY.cpp](src/thps2-final/BADDY.cpp) |
-| How the park editor works | [LEVELEDITOR.cpp](src/thps2-final/LEVELEDITOR.cpp) |
-| How a frame is drawn | [M3D.cpp](src/thps2-final/M3D.cpp), [M3DASM.S](src/thps2-final/M3DASM.S) |
-
-`PHYSICS.cpp` and four other files have long stretches of blank lines. The game passes the line numbers of some statements to its debugging code, so those statements have to stay on the lines they had in the original.
-
 ## File formats
 
 These pages describe the game's files and the code that reads them:
@@ -105,10 +91,6 @@ The code is formatted with clang-format and the settings in [.clang-format](.cla
 The code was written from the machine code of the two games, function by function, until each one compiled to the same bytes.
 
 **The names** of functions, variables and types come from the demo, which was released with its debug symbols. Code that exists only in the final game has names from other releases of the game where those have them, and our own where they don't.
-
-**The developers' source is not used here.** The disc of a PC beta from June 2000 has some of their source files on it. One pass read those files and collected only names. A separate one, without access to them, put the names in place of our invented ones. Parts of three of the files had been read early in the project. What came from that was taken out and written again from the machine code. Later the whole overlap was checked. Where our code still resembles those files, the machine code and the symbols leave no other natural way to write it.
-
-**No tricks force a match.** There are no compiler directives for single functions and no step that rewrites the output of the tools. The only inline assembly is a set of commands for the 3D coprocessor, in the style of Sony's own header, because C++ has no other way to give them. `M3DASM.S`, `M3DMATHS.S`, `MIPS.S` and `VLC_BIT.S` are in assembly because the developers or Sony wrote them in assembly too. `GAMETEXT.S` has the game's messages, and `ADDRESS.S` two addresses.
 
 ### What is not certain
 
