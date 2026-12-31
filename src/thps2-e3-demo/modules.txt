@@ -1,0 +1,6 @@
+# The unit of each code module of the E3 demo. It includes the module's other
+# source files at its end: the order of the tables shows that one file was
+# compiled. A module is loaded over the others while its screens are shown.
+credits: CREDITS
+edmod: LEVELEDITOR
+mainmenu: MAINMENU

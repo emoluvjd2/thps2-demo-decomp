@@ -1,0 +1,9 @@
+#ifndef M3DDEFAULTLIGHT_INC_H
+#define M3DDEFAULTLIGHT_INC_H
+
+struct SLight;
+
+/** Default item light, defined by M3D.cpp. */
+extern SLight M3d_DefaultLight;
+
+#endif // M3DDEFAULTLIGHT_INC_H
