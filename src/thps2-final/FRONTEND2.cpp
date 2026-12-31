@@ -101,6 +101,7 @@ DeckMap DeckDisplay::sMap[DECKS_ON_SCREEN] = {
     {2458, 0xC3AAFB5D},
     {3277, 0x8B810153},
 };
+/** Names of the settings of the trucks, in the order of ETrucks. */
 char *TruckDisplay::sLabel[3] = {GameText.pTight, GameText.pMedium, GameText.pLoose};
 Sint32 FrontEnd2_EnterCredits = 0;
 Sint32 FrontEnd2_ReloadOptions = 0;

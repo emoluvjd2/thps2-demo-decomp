@@ -30,6 +30,7 @@
 #include "PAD.h"
 #include "PSXREGION.h"
 #include <LIBGPU.H>
+#include <LIBSPU.H>
 #include "LOCALTXT.h"
 #include "SVIDEOINFO.h"
 #include "CBRUCE.h"
@@ -192,18 +193,19 @@ const SSaveGame DefaultGameState = {
         5,
     },
     {
-        1,
-        SfxUnityGain / 2,
-        48,
-        180,
-        1,
-        4,
-        8,
-        2,
-        1,
-        4,
-        8,
-        2,
+        1,                // Difficulty
+        SfxUnityGain / 2, // SFXLevel
+        48,               // MidiLevel
+        180,              // XALevel
+        // The buttons of the digital pad, then of the analog one. Which button each number stands for is not known.
+        1, // DigitalSelectWeapon
+        4, // DigitalCrouch
+        8, // DigitalJump
+        2, // DigitalSmartBomb
+        1, // AnalogueSelectWeapon
+        4, // AnalogueCrouch
+        8, // AnalogueJump
+        2, // AnalogueSmartBomb
     },
 };
 
@@ -2090,7 +2092,7 @@ static const Uint32 ExpansionPort = 0x1F000000;
 /**
  * Opens the end-of-level screens when a run finishes.
  *
- * Always clears GState and encodes the run's score check code.  Unless the
+ * Always sets GState to RUN_GOING and encodes the run's score check code.  Unless the
  * collected-tape or statistics screen is already up, it then stops any replay
  * recording or playback, picks the first screen (collected tapes for a single
  * player who found tapes, the ending menu in free skate, otherwise the
@@ -2105,7 +2107,7 @@ void Front_SwitchOnEndLevelMenu(void)
     // an address inside it. The name is the one that is printed.
     Sint32 gs = ((Uint8 *)ExpansionPort)[3] == ExpansionPort >> 24;
 
-    GState = 0;
+    GState = RUN_GOING;
 
     printf("gs = %d\n", gs);
     CheckSum_Encode(GSkater[0]->mPanelData.mTotalScore, Rnd(0xff) + 1, gs);
@@ -2315,7 +2317,7 @@ void Front_Update(void)
             break;
         }
     }
-        if ((((Start != 0) || (Pad[0].Type == 0)) || ((GNumberOfPlayers == 2) && (Pad[1].Type == 0))) && (DemoTimer != 0) && (GState != 1))
+        if ((((Start != 0) || (Pad[0].Type == CTRL_NONE)) || ((GNumberOfPlayers == 2) && (Pad[1].Type == CTRL_NONE))) && (DemoTimer != 0) && (GState != RUN_ENDING))
         {
             GamePaused = 1;
 
@@ -2359,7 +2361,7 @@ void Front_Update(void)
             pPausedMenu->CentreY();
             pPausedMenu->mY += 13;
 
-            if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0)))
+            if ((Pad[0].Type != CTRL_NONE) && ((GNumberOfPlayers == 1) || (Pad[1].Type != CTRL_NONE)))
             {
                 Status = STATUS_PAUSEDMENU;
                 // The player who pressed Start works the menu: the input of the other
@@ -2389,7 +2391,7 @@ void Front_Update(void)
         {
             SwitchOffPauseMode = 1;
         }
-        if ((Pad[0].Type == 0) || ((GNumberOfPlayers == 2) && (Pad[1].Type == 0)))
+        if ((Pad[0].Type == CTRL_NONE) || ((GNumberOfPlayers == 2) && (Pad[1].Type == CTRL_NONE)))
         {
             Status = STATUS_PADUNPLUGGED;
         }
@@ -2425,7 +2427,7 @@ void Front_Update(void)
                 SoundEffect = SFX_SELECT;
                 Game_Over();
                 SwitchOffPauseMode = 1;
-                GState = 1;
+                GState = RUN_ENDING;
                 GSpin = 1;
             }
             if (pPausedMenu->ChoiceIs(menuText->pContinue) != 0)
@@ -2542,7 +2544,7 @@ void Front_Update(void)
         break;
 
     case STATUS_PADUNPLUGGED:
-        if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0)))
+        if ((Pad[0].Type != CTRL_NONE) && ((GNumberOfPlayers == 1) || (Pad[1].Type != CTRL_NONE)))
         {
             Status = STATUS_PAUSEDMENU;
         }
@@ -3235,7 +3237,7 @@ void Front_Update(void)
                         {
                             Video_Start(pSkater2, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
                         }
-                        GState = 0;
+                        GState = RUN_GOING;
                         Flash_Reset();
                         SKATER_FIRST->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
                         if (MechList->mNextItem != 0)
@@ -3566,7 +3568,7 @@ void Front_LoadGame(SSaveGame *pGame)
 
     SFX_SpoolInLevelSFX(Levels[GLevel].pVab);
 
-    SFX_SetReverbType(0);
+    SFX_SetReverbType(SPU_REV_MODE_OFF);
     printf("Loading some sprites\n");
 
     pScoreSprite = new Sprite("scorep.bmp", 1, 256, 256);

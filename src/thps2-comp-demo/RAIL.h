@@ -47,10 +47,19 @@ struct NodeSort
 /** Side of a rail on which there is a ledge below it, CBruce::mRail_LedgeType. */
 enum ERailLedge { RAIL_LEDGE_NONE = 0, RAIL_LEDGE_LEFT = 1, RAIL_LEDGE_RIGHT = 2 };
 
+/** What a rail is made of, CRail::mType: it sets the sounds of getting on, grinding and getting off. */
+enum ERailType {
+    RAIL_CONCRETE = 0, // Concrete, for example a ledge.
+    RAIL_METAL = 1,    // Metal, for example a handrail.
+    RAIL_WOOD = 2,     // Wood, for example a bench.
+    RAIL_COPING = 3    // The pipe along the top edge of a ramp.
+};
+
 /** One rail: its first trigger node, type, world-space bounds and list links. */
 struct CRail : CClass
 {
     Sint16 mStartNode;
+    /** An ERailType. */
     Uint16 mType;
     CVector mBBoxMin;
     CVector mBBoxMax;

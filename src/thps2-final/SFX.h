@@ -40,7 +40,7 @@ enum ESound {
     SND_SLOPPY = 189,
     SND_TRUCKSQUEAK = 232,
 
-    // Riding, by the number or the name of the terrain. SND_CONCRETE is for
+    // Riding on each kind of ground, see M3DFACE.h. SND_CONCRETE is for
     // those that have none of their own.
     SND_CONCRETE = 0,
     SND_TILEROLL1 = 73,
@@ -58,7 +58,7 @@ enum ESound {
     // Jumping off a terrain, landing on it, and bumping into it.
     SND_OLLIEMETAL = 199,
     SND_LANDWOOD = 200,
-    SND_LANDDIRT = 202, // Grass has it as well, and types 1 and 8.
+    SND_LANDDIRT = 202, // Also for GrassTerrain, TileTerrain and BrickTerrain.
     SND_LANDMETAL = 203,
     SND_FENCEHIT2 = 53,
     SND_SMACKMETAL = 40,

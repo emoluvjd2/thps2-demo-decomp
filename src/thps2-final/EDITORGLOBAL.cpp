@@ -17,6 +17,7 @@
 #include "PROMPTSCREENELEMENT.h"
 #include "PSXFILE.h"
 #include "PSXREGION.h"
+#include "RAIL.h"
 #include "RELOC.h"
 #include "STATS.h"
 #include "TRIG.h"
@@ -30,7 +31,7 @@ enum { MAX_GRID_CELLS = 900, MAX_GRID_SIZE = 60, GAP_TABLE_SIZE = LevelGenerator
 enum { POOL_PULL_FORWARD_AMOUNT = 127 };
 
 /** The theme and the squares of the park, and the gaps in it. */
-Sint32 GenerateThemeNumber = 0;
+Sint32 GenerateThemeNumber = THEME_POWER_PLANT;
 GridCell **GenerateMap = 0;
 GapInfo *GenerateGapTable = 0;
 Sint32 GridSizeX = 24;
@@ -435,9 +436,9 @@ void ParkLoader::ReadNames()
     }
 }
 
-/** What each theme makes of the rail materials from FirstSwapMaterial on. */
+/** What the rail materials from FirstSwapMaterial on become: a row for each, a column for each theme in the order of EEditorTheme. */
 Uint8 EditorSwapRailMaterial[SwapMaterialCount][EditorThemeCount] = {
-    {0, 1, 0, 1},
-    {2, 1, 2, 1},
-    {0, 2, 0, 2},
+    {RAIL_CONCRETE, RAIL_METAL, RAIL_CONCRETE, RAIL_METAL},
+    {RAIL_WOOD, RAIL_METAL, RAIL_WOOD, RAIL_METAL},
+    {RAIL_CONCRETE, RAIL_WOOD, RAIL_CONCRETE, RAIL_WOOD},
 };

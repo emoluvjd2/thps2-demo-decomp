@@ -154,7 +154,7 @@ Uint32 Spool_GetBoardTextureChecksum(Sint32 skater, CSuper *pSuper)
 
         for (Part = 0; Part < CREATE_PARTS; Part++)
         {
-            if (pSuper->mAnimOrder[Part] == BOARD_ANIM_ORDER) break;
+            if (pSuper->mAnimOrder[Part] == ANIMPART_BOARD) break;
         }
 
         SModel *pModel = PSXRegion[Region].ppModels[Part];

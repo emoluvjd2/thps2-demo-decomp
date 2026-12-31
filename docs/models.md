@@ -182,7 +182,7 @@ A color part of 128 leaves the texture as it is (`NeutralColor` is `0x808080`).
 | `0x0040` | `FU_BULLETSMISS` | Lines of sight go through it. For the skater it is air: he does not skate on it like on ground, but can follow it upward out of a ramp (`HitAirPoly` in [PHYSICS.cpp](../src/thps2-final/PHYSICS.cpp)). |
 | `0x0080` | `FU_NONWALLRIDE` | No wall ride. |
 | `0x0100` | `FU_NONSKATEABLE` | Cannot be skated on. |
-| `0x1E00` | `FU_TERRAIN` | Kind of ground, 0 to 15, for sounds and dust. 3 seems to be dirt, 5 grass and 6 water. The code has no names for the rest. |
+| `0x1E00` | `FU_TERRAIN` | Kind of ground, 0 to 15, for sounds and dust: 0 concrete, 1 tiles, 2 wood, 3 dirt, 4 asphalt, 5 grass, 6 water, 7 fence, 8 brick, 9 metal posts, 12 metal, 13 rough ground, 14 gravel, 15 sidewalk. The names are a best guess and stand in [M3DFACE.h](../src/thps2-final/M3DFACE.h). 10 and 11 have none. |
 
 Bits 13 to 15 are 0 in every file.
 

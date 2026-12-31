@@ -181,6 +181,7 @@ struct CursorModel
 {
     Item item;
     Sint32 index;
+    /** Quarter turns, 0 to 3. */
     Sint32 rot;
     Sint32 XRot;
     Sint32 YRot;
@@ -217,6 +218,7 @@ struct Cursor : CClass
     Sint8 CameraDirZ;
     bool ResortGrid;
     Sint32 Piece;
+    /** Quarter turns, 0 to 3. */
     Sint32 Rot;
     Sint32 XRot;
     Sint32 YRot;

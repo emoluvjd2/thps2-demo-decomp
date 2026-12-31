@@ -967,7 +967,7 @@ void CCamera::ReactToCollision()
             mStoppedOValid = true;
         }
 
-        if (GState == 0)
+        if (GState == RUN_GOING)
         {
             if (mStoppedOValid)
             {

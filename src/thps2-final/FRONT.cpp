@@ -1819,7 +1819,7 @@ void Front_SwitchOnEndLevelMenu(void)
         return;
     }
 
-    GState = 0;
+    GState = RUN_GOING;
     if (Status != STATUS_DISPLAYGOALS && Status != STATUS_STATS && Status != STATUS_SPENDCASH && Status != STATUS_ALLGAPSFOUND && Status != STATUS_CHOPPERDROPUNLOCKED &&
         Status != STATUS_SKATEHEAVENUNLOCKED && Status != STATUS_CHEATUNLOCKED)
     {
@@ -2139,7 +2139,7 @@ void Front_Update(void)
             break;
         }
     }
-        if ((Start != 0 || Pad[0].Type == 0 || (GNumberOfPlayers == 2 && Pad[1].Type == 0)) && (DemoTimer == 0) && (GState != 1))
+        if ((Start != 0 || Pad[0].Type == CTRL_NONE || (GNumberOfPlayers == 2 && Pad[1].Type == CTRL_NONE)) && (DemoTimer == 0) && (GState != RUN_ENDING))
         {
             GamePaused = 1;
             GSkater[0]->mJumpInhibit = XFrames + 1;
@@ -2178,7 +2178,7 @@ void Front_Update(void)
             pPausedMenu->CentreY();
             pPausedMenu->mY += 13;
 
-            if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0)))
+            if ((Pad[0].Type != CTRL_NONE) && ((GNumberOfPlayers == 1) || (Pad[1].Type != CTRL_NONE)))
             {
                 Front_NewThing(__LINE__, STATUS_PAUSEDMENU);
                 // The player who pressed Start works the menu: the input of the other
@@ -2230,7 +2230,7 @@ void Front_Update(void)
         {
             SwitchOffPauseMode = 1;
         }
-        if ((Pad[0].Type == 0) || ((GNumberOfPlayers == 2) && (Pad[1].Type == 0)))
+        if ((Pad[0].Type == CTRL_NONE) || ((GNumberOfPlayers == 2) && (Pad[1].Type == CTRL_NONE)))
         {
             Front_NewThing(__LINE__, STATUS_PADUNPLUGGED);
         }
@@ -2273,7 +2273,7 @@ void Front_Update(void)
                     }
                 }
                 Front_SwitchOnEndLevelMenu();
-                GState = 1;
+                GState = RUN_ENDING;
                 GSpin = 1;
                 for (Sint32 i = 0; i < 2; i++)
                 {
@@ -2403,7 +2403,7 @@ void Front_Update(void)
         break;
 
     case STATUS_PADUNPLUGGED:
-        if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0))) Front_NewThing(__LINE__, STATUS_PAUSEDMENU);
+        if ((Pad[0].Type != CTRL_NONE) && ((GNumberOfPlayers == 1) || (Pad[1].Type != CTRL_NONE))) Front_NewThing(__LINE__, STATUS_PAUSEDMENU);
         break;
 
     case STATUS_QUITSAVE:

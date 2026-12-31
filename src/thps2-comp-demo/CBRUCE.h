@@ -160,6 +160,7 @@ struct CBruce : CSuper
     Sint32 mTapTurn;
     Sint32 mPitchAngle;
     Sint32 mNumGrinds;
+    /** What the rail he is on is made of, an ERailType. */
     Sint32 mRailType;
     Sint32 mOnRail;
     Sint32 mStickToRail;
@@ -243,6 +244,7 @@ struct CBruce : CSuper
     Sint32 mTruckSqueak;
     Sint32 mFootSound;
     Sint32 mFootSFX;
+    /** Terrain type under him, for example WoodTerrain, and the one whose rolling sound plays. */
     Sint32 mTerrain;
     Sint32 mTerrainSFX;
     EPhysicsState mPhysicsState;

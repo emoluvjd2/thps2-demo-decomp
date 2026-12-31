@@ -122,7 +122,7 @@ SControl TempPad;
 /** Show and change the lights of the level. Nothing sets it. */
 Sint32 Cheat_Light = 0;
 
-/** Slot of the main menu's wheel that was chosen last. */
+/** Slot of the main menu's wheel that was chosen last. The wheel starts on slot 3 of RotMap in MAINMENU.cpp, the career mode. */
 Uint8 MainMenu_LastSelection = 3;
 
 /** Leave out what cannot be drawn at 30 frames a second. */
@@ -143,21 +143,26 @@ Sint32 InFrontEnd = 0;
 // clang-format off
 /**
  * Icons of the skater selection: who made the skater, the style of skating
- * and the foot in front.
+ * and the foot in front. Each has a picture, its place, and what is added to the
+ * place in the large window.
  */
 ICON_INFO mIconInfo[7] =
 {
-    {"s2icon1.bmp", -63, 14, 154, 62},
-    {"s2icon2.bmp", -60, 14, 154, 62},
-    {"s2icon3.bmp", -52, 79, 154, 62},
-    {"s2icon4.bmp", -53, 76, 154, 62},
-    {"s2icon7.bmp", -62, 76, 154, 62},
-    {"s2icon5.bmp", -52, 100, 154, 62},
-    {"s2icon6.bmp", -54, 100, 154, 62}
+    {"s2icon1.bmp", -63, 14, 154, 62},  // Built by the player
+    {"s2icon2.bmp", -60, 14, 154, 62},  // Pro
+    {"s2icon3.bmp", -52, 79, 154, 62},  // Street
+    {"s2icon4.bmp", -53, 76, 154, 62},  // Vert
+    {"s2icon7.bmp", -62, 76, 154, 62},  // All-around
+    {"s2icon5.bmp", -52, 100, 154, 62}, // Regular
+    {"s2icon6.bmp", -54, 100, 154, 62}  // Goofy
 };
 // clang-format on
 
-/** Animations that a skater keeps in the front end: two lists, each ended by EndOfAnimations. */
+/**
+ * Animations that a skater keeps in the front end: two lists, each ended by EndOfAnimations.
+ * They are numbers in the file of the menus' animations, anims_fe.psx, not those of
+ * SKATERANIMS.h: the first three of its four. What 9999 is for is not known.
+ */
 Sint16 FrontEndAnimations[6] = {0, 1, 2, EndOfAnimations, EndOfAnimations, 9999};
 
 /** What the player selection last had on the screen, to go back to. */
@@ -363,7 +368,7 @@ Sint32 TimeScaleSquared;
 /** Where building primitives must stop. */
 Uint8 *PolyBufferEnd;
 
-/** 1 while the run is over and the skaters are coming to a halt, otherwise 0. */
+/** RUN_ENDING while the run is over and the skaters are coming to a halt, otherwise RUN_GOING. */
 Sint32 GState;
 
 /** Frames left of the wait at the end of a run, and how fast the camera turns in it. */
@@ -610,9 +615,9 @@ void Game_Over(void)
         }
     }
 
-    if (GState == 0)
+    if (GState == RUN_GOING)
     {
-        GState = 1;
+        GState = RUN_ENDING;
         GSpin = RUN_END_TIME;
         GSpinSpeed = SPIN_SPEED;
 
@@ -1539,7 +1544,7 @@ void PlayAway_Init(void)
     MMU_AlreadySavedCareer = 0;
     GClear1 = 0;
     GClear2 = 0;
-    GState = 0;
+    GState = RUN_GOING;
     ApocalypseViewport.TanHalf = FullViewTanHalf;
     LeftViewport.TanHalf = SplitViewTanHalf;
     RightViewport.TanHalf = SplitViewTanHalf;
@@ -1615,9 +1620,9 @@ void SetSkater(Sint32 skaterIndex, CBruce *pBruce, char *filename)
         Mem_Delete(pData2);
     }
 
-    pBruce->mBoardPart[0] = pBruce->TranslatedPartNumber(BOARD_ANIM_ORDER);
-    pBruce->mBoardPart[1] = pBruce->TranslatedPartNumber(BOARD_ANIM_ORDER + 1);
-    pBruce->mBoardPart[2] = pBruce->TranslatedPartNumber(BOARD_ANIM_ORDER + 2);
+    pBruce->mBoardPart[0] = pBruce->TranslatedPartNumber(ANIMPART_BOARD);
+    pBruce->mBoardPart[1] = pBruce->TranslatedPartNumber(ANIMPART_FRONT_WHEEL);
+    pBruce->mBoardPart[2] = pBruce->TranslatedPartNumber(ANIMPART_BACK_WHEEL);
 
     Uint32 checksumToReplace = Spool_GetBoardChecksum(pBruce);
     Sint32 set = GCareer.LastDeckSet[skaterIndex];
@@ -1793,7 +1798,7 @@ void Video_Startup(void)
             Video_Start(GSkater[0], VIDEO_PLAYBACK, 1, VideoNoEndFrame);
             if (GSkater[1] != 0) Video_Start(GSkater[1], VIDEO_PLAYBACK, 1, VideoNoEndFrame);
         }
-        GState = 0;
+        GState = RUN_GOING;
         Flash_Reset();
         GSkater[0]->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
         if (GSkater[1] != 0) GSkater[1]->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
@@ -1893,7 +1898,7 @@ void CheckEndGame(void)
 
     for (Sint32 i = 0; i < MaxSkatersInLevel; i++)
     {
-        if (GSkater[i] != 0 && GSkater[i]->mPhysicsState == PHYSICS_STOPPED && GState == 1)
+        if (GSkater[i] != 0 && GSkater[i]->mPhysicsState == PHYSICS_STOPPED && GState == RUN_ENDING)
         {
             Sint32 Anim = GSkater[i]->mAnim;
             if (Anim == SKATER_ANIM_IDLE || Anim == SKATER_ANIM_GET_OFF_BOARD || Anim == SKATER_ANIM_OFF_BOARD)
@@ -1910,12 +1915,12 @@ void CheckEndGame(void)
         }
     }
 
-    if (GGame == GAME_HORSE && GState == 1 && GSpin < SKIP_TIME)
+    if (GGame == GAME_HORSE && GState == RUN_ENDING && GSpin < SKIP_TIME)
     {
         if (Pad[0].X.Pressed || Pad[1].X.Pressed) GSpin = 1;
     }
 
-    if (GState == 1 && --GSpin < 1)
+    if (GState == RUN_ENDING && --GSpin < 1)
     {
         Video_Stop(GSkater[0]);
         Video_Stop(GSkater[1]);
@@ -1973,7 +1978,7 @@ void CheckEndGame(void)
                 GSkater[1]->mSFXGround = 0;
             }
         }
-        GState = 0;
+        GState = RUN_GOING;
         Front_SwitchOnEndLevelMenu();
     }
 }
@@ -1986,7 +1991,7 @@ void CheckEndGame(void)
  */
 void CheckSkatersStop(void)
 {
-    if (GState == 1 && GamePaused == 0)
+    if (GState == RUN_ENDING && GamePaused == 0)
     {
         if ((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND || GSkater[0]->mPhysicsState == PHYSICS_STOPPED) && GSkater[0]->mManual == 0)
         {
@@ -2060,7 +2065,7 @@ void Game_Logic(void)
             Bit_RemoveDeadBits();
 
             // Turn the cameras for the game-over spin once the skaters are at rest.
-            if (GGame != GAME_HORSE && GState == 1 && GSpin < SPIN_TIME)
+            if (GGame != GAME_HORSE && GState == RUN_ENDING && GSpin < SPIN_TIME)
             {
                 if ((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0) || GSkater[0]->mPhysicsState == PHYSICS_STOPPED)
                 {
@@ -2078,7 +2083,7 @@ void Game_Logic(void)
     }
     else
     {
-        if (GState == 1) Ob_AI(&CameraList);
+        if (GState == RUN_ENDING) Ob_AI(&CameraList);
 
         // The icons that follow the camera do so while the game is stopped.
         CPowerUp *pPowerUp = (CPowerUp *)PowerUpList;

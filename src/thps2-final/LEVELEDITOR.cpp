@@ -718,7 +718,7 @@ void LevelEditor::UpdateMenu()
         if (!Wrapper)
         {
             char *names[EditorThemeCount] = {GameText.pPowerPlant, GameText.pIndustrial, GameText.pOutdoor, GameText.pSchool};
-            Sint32 ids[EditorThemeCount] = {0, 1, 2, 3};
+            Sint32 ids[EditorThemeCount] = {THEME_POWER_PLANT, THEME_INDUSTRIAL, THEME_OUTDOOR, THEME_SCHOOL};
             Wrapper = new TextMenuWrapper(names, ids, EditorThemeCount, "ingame1.fnt", false);
         }
         else if (Wrapper->TestComplete())
@@ -1195,7 +1195,7 @@ void LevelEditor::UpdateCursor()
             Sint32 ids[4] = {MenuTitleId, MenuTitleId, MenuTitleId, MenuTitleId};
             Wrapper = new TextMenuWrapper(names, ids, 4, "ingame1.fnt", true);
         }
-        else if (Pad[0].Type)
+        else if (Pad[0].Type != CTRL_NONE)
         {
             delete Wrapper;
             Wrapper = 0;
@@ -1205,7 +1205,7 @@ void LevelEditor::UpdateCursor()
         break;
     }
 
-    if (Pad[0].Type == 0 && CursorState != EDITOR_NO_CONTROLLER)
+    if (Pad[0].Type == CTRL_NONE && CursorState != EDITOR_NO_CONTROLLER)
     {
         LastCursorState = CursorState;
         CursorState = EDITOR_NO_CONTROLLER;

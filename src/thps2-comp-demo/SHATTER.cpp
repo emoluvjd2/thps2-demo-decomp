@@ -637,13 +637,13 @@ void Shatter_Glass(Sint32 n, const CVector &p0, const CVector &p1, const CVector
 
 /**
  * Play the sound of breaking glass if any glass broke since the last call.
- * Levels 1 and 4 use another sound than the rest.
+ * Two levels of the first game use another sound than the rest.
  */
 void Shatter_MaybeMakeGlassShatterSound(void)
 {
     if (ShatterSound)
     {
-        SFX_PlayX(GLevel != 1 && GLevel != 4 ? SND_GLASS1 : SND_GLASS2, NormalSoundVolume, 0);
+        SFX_PlayX(GLevel != SchoolLevel && GLevel != DowntownLevel ? SND_GLASS1 : SND_GLASS2, NormalSoundVolume, 0);
     }
     ShatterSound = 0;
 }

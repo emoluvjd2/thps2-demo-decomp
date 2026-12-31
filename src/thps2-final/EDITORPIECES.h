@@ -78,7 +78,7 @@ extern EditorCategory CategoryMap[EditorCategoryCount];
 /** Kinds of ground that are another kind in each theme. */
 extern Uint8 EditorSwapTerrain[][EditorThemeCount];
 
-/** The fog of a size of park, for one player, for two players and for the editor. */
+/** The fog of a size of park, for one player, for two players and for the editor: where it begins, and its depth. */
 struct FogSettings
 {
     enum { OnePlayer, TwoPlayers, Editor, NumModes };

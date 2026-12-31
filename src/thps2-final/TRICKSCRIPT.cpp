@@ -522,9 +522,9 @@ void CBruce::UpdateScript()
 
         case TRICK_LIPSND:
         {
-            // One sound for each kind of rail.
-            Sint32 sfx[4];
-            for (Sint32 i = 0; i < 4; i++)
+            // One sound for each material of a rail, in the order of ERailType.
+            Sint32 sfx[NUM_RAIL_TYPES];
+            for (Sint32 i = 0; i < NUM_RAIL_TYPES; i++)
                 sfx[i] = GetWord(mpTrick);
             SFX_PlayX(sfx[mRailType], NormalSoundVolume, 0);
             break;

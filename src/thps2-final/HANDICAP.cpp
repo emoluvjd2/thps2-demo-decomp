@@ -332,7 +332,7 @@ void HandicapScreen::draw(Sint32 x, Sint32 y)
  */
 Sint32 HandicapScreen::handlePress()
 {
-    if (!Pad[1].Type) return HANDICAP_BACK;
+    if (Pad[1].Type == CTRL_NONE) return HANDICAP_BACK;
 
     Sint32 result[2];
     for (Sint32 i = 0; i < 2; i++)

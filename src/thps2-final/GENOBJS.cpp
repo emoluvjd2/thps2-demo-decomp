@@ -940,7 +940,7 @@ Sint32 EditorOutModel::CreateModelData(char *pData, bool game_build)
 
             Uint16 *pSurfaceFlags = &M3dFace_Header(pData).surfaceFlags;
             Sint32 terrain = (*pSurfaceFlags & FU_TERRAIN) >> FU_TERRAINSHIFT;
-            // EditorSwapTerrain has a row for each of these kinds, in this order.
+            // These six numbers stand for the materials of the theme. EditorSwapTerrain has a row for each, in this order.
             bool swap_terrain = true;
             switch (terrain)
             {

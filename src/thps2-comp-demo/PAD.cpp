@@ -7,9 +7,6 @@
 #include <LIBETC.H>
 #include <LIBPAD.H>
 
-/** ID bytes returned for a digital pad, an analog pad, an analog stick and a multitap. */
-enum { CTRL_STANDARD = 0x41, CTRL_ANALOGUEVIBRATOR = 0x73, CTRL_ANALOGUE2STICK = 0x53, CTRL_MULTITAP = 0x80 };
-
 /** Port numbers of the pad library. */
 enum { FirstPort = 0, SecondPort = 0x10 };
 
@@ -308,9 +305,9 @@ static void ReadControllers(void)
         else
         {
             ReadController(&theControllers[first], controllers[controller_port].pad);
-            theControllers[first + 1].type = 0;
-            theControllers[first + 2].type = 0;
-            theControllers[first + 3].type = 0;
+            theControllers[first + 1].type = CTRL_NONE;
+            theControllers[first + 2].type = CTRL_NONE;
+            theControllers[first + 3].type = CTRL_NONE;
         }
     }
 }
@@ -336,7 +333,7 @@ static void ReadController(ControllerData *p_controller_data, Uint8 *p_buf)
     p_controller_data->analog3 = p_buf[7];
     if (p_buf[0] == NoController)
     {
-        p_controller_data->type = 0;
+        p_controller_data->type = CTRL_NONE;
     }
     else if (old_type != p_controller_data->type)
     {

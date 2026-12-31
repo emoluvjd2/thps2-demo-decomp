@@ -39,6 +39,7 @@
 #include "M3DCOLIJ.h"
 #include "CPANELDATA.h"
 #include "CBRUCE.h"
+#include "CUSTOMSKATER.h"
 #include "SKATERHOOKS.h"
 #include "CBIT.h"
 #include "CSPARK.h"
@@ -66,8 +67,10 @@ Sint32 NumMechs = 0;
 CBody *MechList = 0;
 
 /**
- * Hook packets indexed by skater type. Two header shorts precede the head
- * and vehicle-impact hooks. Each hook holds three offsets and a part index.
+ * Places from which each type of skater bleeds: two words that are skipped, then the
+ * hooks of the head and of the pelvis, each with x, y, z and a part. Best guess: the parts
+ * follow an older numbering, where 12 was the head. The game reads the table but does not
+ * use it: HandleBloodSplat takes ANIMPART_HEAD and ANIMPART_PELVIS.
  */
 Sint16 SkaterHooks[SkaterStatsCount][10] = {
     {0, 1, 0, 0, 0, 18, 0, 0, 0, 3},
@@ -101,7 +104,10 @@ enum { ShadowReach = 4000, ShadowFadeDistance = 4300 };
 /** Frame of getting on or off the board at which it makes its sound. */
 enum { BoardSoundFrame = 16 };
 
-/** Animation frame that emits head blood for each skater model. */
+/**
+ * Frame of SKATER_ANIM_FALLBACK at which the head of each skater bleeds. With -1 it never
+ * does. Best guess: the numbers belong to an older order of the skaters.
+ */
 Sint16 HeadBloodAtFrame[SkaterStatsCount] = {19, -1, 17, 17, 17, 17, 17, 17, 17, 17, 17};
 
 /**
@@ -792,12 +798,12 @@ void CBruce::HandleBloodSplat()
             switch (mBloodyBodyPart)
             {
             case SKATER_PELVIS_BLOOD_HOOK:
-                Part = 0;
+                Part = ANIMPART_PELVIS;
                 Cone.Set(1600, 1600, 0);
                 break;
             case SKATER_HEAD_BLOOD_HOOK:
             default:
-                Part = 15;
+                Part = ANIMPART_HEAD;
                 Cone.Set(1200, 800, 0);
                 break;
             }
@@ -1027,9 +1033,10 @@ void SFX_Grunt(CBruce *pSkater)
 {
     switch (Face_Terrain)
     {
-    case 7: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
+    // 10 and 11 have no name, see M3DFACE.h.
+    case FenceTerrain: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
     case 10: SFX_PlayX(SND_BUMP_TERRAIN10, NormalSoundVolume, 0); break;
-    case 9: SFX_PlayX(SND_SMACKMETAL, NormalSoundVolume, 0); break;
+    case SmackMetalTerrain: SFX_PlayX(SND_SMACKMETAL, NormalSoundVolume, 0); break;
     case 11: SFX_PlayX(SND_BUMP_TERRAIN11, NormalSoundVolume, 0); break;
     }
 

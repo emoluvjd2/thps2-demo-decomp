@@ -147,7 +147,10 @@ char *TEXT_TIP = "TIP: ";
 char *TEXT_REMEMBER = "REMEMBER: ";
 
 // clang-format off
-/** Every trick tip, with an empty one at the end. */
+/**
+ * Every trick tip, with an empty one at the end: occasion, mLineCount and the lines. The count is 2
+ * even for tips with one or three lines, and nothing reads it.
+ */
 static const CTrickTipText TRICKTIP[NUM_TIPS + 1] = {
     {START_TIP, 2, "HOLD JUMP TO",
       "CROUCH AND", "GO FASTER"},

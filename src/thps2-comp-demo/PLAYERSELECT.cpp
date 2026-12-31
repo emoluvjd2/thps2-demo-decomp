@@ -1223,19 +1223,19 @@ void SkaterScreenElement::RotateSkater(Sint32 angle)
 }
 
 /**
- * Skater-select icons: bitmap, position, full-window offset, hidden flag and
- * spool ID.  See SkaterScreenElement::refresh() for which icons show when; the
- * last is the notice for a skater who is not available.
+ * Skater-select icons.  Columns: bitmap, x and y, what the large window adds to
+ * x and y, hidden flag, spool ID.  SkaterScreenElement::refresh() chooses which
+ * icons show.
  */
 ICON_INFO mIconInfo[SkaterScreenElement::NUM_ICONS] = {
-    {"s2icon1.bmp", -63, 14, 154, 62, 1, 0},
-    {"s2icon2.bmp", -60, 14, 154, 62, 1, 0},
-    {"s2icon3.bmp", -48, 79, 154, 62, 1, 0},
-    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},
-    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},
-    {"s2icon5.bmp", -52, 100, 154, 62, 1, 0},
-    {"s2icon6.bmp", -44, 100, 154, 62, 1, 0},
-    {"s2nademo.bmp", 36, 34, -53, 15, 1, 0},
+    {"s2icon1.bmp", -63, 14, 154, 62, 1, 0},  // ICON_CUSTOM
+    {"s2icon2.bmp", -60, 14, 154, 62, 1, 0},  // ICON_PRO
+    {"s2icon3.bmp", -48, 79, 154, 62, 1, 0},  // ICON_STREET
+    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},  // ICON_VERT
+    {"s2icon4.bmp", -34, 76, 154, 62, 1, 0},  // ICON_ALLAROUND
+    {"s2icon5.bmp", -52, 100, 154, 62, 1, 0}, // ICON_REGULAR
+    {"s2icon6.bmp", -44, 100, 154, 62, 1, 0}, // ICON_GOOFY
+    {"s2nademo.bmp", 36, 34, -53, 15, 1, 0},  // ICON_UNAVAILABLE
 };
 
 /** Selected skaters for the current multiplayer setup. */
@@ -1848,6 +1848,7 @@ Sint32 SkaterScreenElement::GetReducedAnim(char *animFile)
 
     ProcessNewPSX(AnimRegion);
 
+    // Animations that the menus need: the first one of their own file, anims_cs.psx, not of SKATERANIMS.h.
     Sint16 FrontEndAnimations[3] = {0, EndOfAnimations, EndOfAnimations};
     Spool_StripModel(AnimRegion, FrontEndAnimations);
     PSXRegion[AnimRegion].Usable = RegionAnimationsOnly;

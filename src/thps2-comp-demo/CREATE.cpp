@@ -1625,6 +1625,9 @@ void MySkater::NextTexture(Sint32 texPart, Sint32 forwards)
 {
     CCreateTexSpec *pSpec;
     Sint32 bodyGroup;
+    // The place of the texture list in the CCreateTexSpec. Of the head 0 is the face and 1 the cap;
+    // of the torso 0 is the chest, 1 the bicep and 2 the forearm; of the legs 0 is the thigh, 1 the
+    // shin and 2 the shoe.
     Sint32 index;
 
     switch (texPart)
@@ -2646,7 +2649,8 @@ void Create_InitSkater(Sint32 forGame)
 
     Spool_StripAnim(pMySkater->mSourceRegion);
 
-    // Animations that the front end needs.
+    // Animations that the menus need: the first one of their own file, anims_cs.psx, not of SKATERANIMS.h.
+    // What 9999 is for is not known.
     Sint16 FrontEndAnimations[4] = {0, EndOfAnimations, EndOfAnimations, 9999};
     if (forGame)
     {
@@ -2714,7 +2718,8 @@ void Create_InitSkaterFrontEnd(void)
 
     Spool_StripAnim(pMySkater->mSourceRegion);
 
-    // Animations that the front end needs.
+    // Animations that the menus need: the first one of their own file, anims_cs.psx, not of SKATERANIMS.h.
+    // What 9999 is for is not known.
     Sint16 FrontEndAnimations[4] = {0, EndOfAnimations, EndOfAnimations, 9999};
     if (forGame)
     {

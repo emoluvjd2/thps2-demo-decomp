@@ -1809,7 +1809,7 @@ Uint32 Spool_GetBoardChecksum(CBruce *pBruce)
 
     Uint32 Checksums[32];
     Sint32 Region = pBruce->mRegion;
-    SModel *pBoard = PSXFile_Model(PSXRegion[Region].ppModels, pBruce->TranslatedPartNumber(BOARD_ANIM_ORDER));
+    SModel *pBoard = PSXFile_Model(PSXRegion[Region].ppModels, pBruce->TranslatedPartNumber(ANIMPART_BOARD));
 
     Sint32 NumChecksums = 0;
     Spool_BuildChecksumList(&PSXRegion[Region], pBoard, Checksums, &NumChecksums);

@@ -21,11 +21,32 @@ enum EBodyGroup { BODYGROUP_HEAD, BODYGROUP_TORSO, BODYGROUP_LEGS, BODYGROUP_BOA
 /** The textures of a built skater. */
 enum ESkaterTexture { TEXPART_FACE, TEXPART_CAP, TEXPART_CHEST, TEXPART_BICEP, TEXPART_FOREARM, TEXPART_HAND, TEXPART_THIGH, TEXPART_SHIN, TEXPART_SHOE, MAX_TEXPART };
 
+/** The parts that the animations of a skater move, in the order of the game's files sk2anim.psh and anims_fe.psh. */
+enum {
+    ANIMPART_PELVIS,
+    ANIMPART_RIGHT_THIGH,
+    ANIMPART_RIGHT_SHOE,
+    ANIMPART_RIGHT_SHIN,
+    ANIMPART_LEFT_THIGH,
+    ANIMPART_LEFT_SHOE,
+    ANIMPART_LEFT_SHIN,
+    ANIMPART_STOMACH,
+    ANIMPART_CHEST,
+    ANIMPART_LEFT_HAND,
+    ANIMPART_LEFT_FOREARM,
+    ANIMPART_LEFT_BICEP,
+    ANIMPART_RIGHT_HAND,
+    ANIMPART_RIGHT_FOREARM,
+    ANIMPART_RIGHT_BICEP,
+    ANIMPART_HEAD,
+    ANIMPART_BOARD,
+    ANIMPART_FRONT_WHEEL,
+    ANIMPART_BACK_WHEEL
+};
+
 /** The models of a skater. */
 enum {
     CREATE_PARTS = 19,
-    /** Place of the board among the parts of the animations; those of its two pairs of wheels follow. */
-    BOARD_ANIM_ORDER = 16,
     /** The first models of a built skater; the others have no fixed place. */
     MANUAL_PART_PELVIS = 0,
     MANUAL_PART_STOMACH = 1,
@@ -43,7 +64,7 @@ struct SCustomSkaterPartInfo
     char PartName[16];
     /** Which of its body group's models it belongs to. */
     Sint32 GroupIndex;
-    /** Place of the part in the animations. */
+    /** Place of the part in the animations, such as ANIMPART_HEAD. */
     Sint32 AnimOrder;
     Sint32 BodyGroup;
     /** Textures on the model. */

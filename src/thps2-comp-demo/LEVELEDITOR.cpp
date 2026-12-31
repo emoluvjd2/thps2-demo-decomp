@@ -453,6 +453,7 @@ void LevelEditor::UpdateMenu()
             Sint32 ids[6] = {SELECT_CONTINUE, SELECT_PLAY, SELECT_THEME, SELECT_SAVE, SELECT_LOAD, SELECT_QUIT};
 
             Wrapper = new TextMenuWrapper(names, ids, 6, "ingame1.fnt", false);
+            // SAVE and LOAD cannot be chosen in the demo.
             Wrapper->ItemList[3]->Selectable = 0;
             Wrapper->ItemList[4]->Selectable = 0;
         }
@@ -557,6 +558,7 @@ void LevelEditor::UpdateMenu()
             Sint32 ids[EditorThemeMapCount] = {0, 1, 2, 3};
 
             Wrapper = new TextMenuWrapper(names, ids, EditorThemeMapCount, "ingame1.fnt", false);
+            // The last two themes cannot be chosen in the demo.
             Wrapper->ItemList[2]->Selectable = 0;
             Wrapper->ItemList[3]->Selectable = 0;
         }

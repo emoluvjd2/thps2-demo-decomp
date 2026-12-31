@@ -9,6 +9,9 @@ enum { NUMPADS = 2 };
 /** A stick within this distance of its center gives no direction. */
 enum { ANALOGTRICKZONE = 40 };
 
+/** ID bytes of no controller, a digital pad, an analog pad, an analog stick and a multitap. */
+enum { CTRL_NONE = 0, CTRL_STANDARD = 0x41, CTRL_ANALOGUEVIBRATOR = 0x73, CTRL_ANALOGUE2STICK = 0x53, CTRL_MULTITAP = 0x80 };
+
 /** One button. The three times count updates of the pads. */
 struct SButton
 {
@@ -59,7 +62,7 @@ struct SControl
     Sint8 AnalogueMoveLeftRight;
     Sint8 AnalogueAimForwardsBackwards;
     Sint8 AnalogueAimLeftRight;
-    /** ID byte of the controller, or 0 without one. */
+    /** ID byte of the controller, or CTRL_NONE. */
     Sint32 Type;
     /** Updates that Start and Select have been held. It only counts for the second pad. */
     Uint32 ResetCounter;

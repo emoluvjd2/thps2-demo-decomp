@@ -92,9 +92,11 @@ CVector GameFMV_SoundSource[8];
 
 // clang-format off
 /**
- * The movies on the disc: file, title in the menu of movies, and geometry and
- * decoder sizing.  GameFMV_Init looks up the start sector of each one.  An
- * entry without a name ends the table.
+ * The movies on the disc: file, title in the menu of movies and what opens it there;
+ * then width, height, last frame, bytes of each buffer for a compressed picture, sectors
+ * of the ring buffer, whether it has 24-bit color, start sector, and a volume for the
+ * music that nothing uses. A start sector of 1 is one that GameFMV_Init has to look up.
+ * An entry without a name ends the table.
  */
 static SMovieDetails movieDetails[] = {
     {"\\ATVILOGO.STR;1", "Activision Logo", MOVIE_OPEN,

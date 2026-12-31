@@ -23,7 +23,17 @@ Uint16 Rail_NextNode(Uint16 Node);
 
 /** Return the rail node whose next link reaches the requested node. */
 Uint16 Rail_PrevNode(Uint16 Node);
-/** Material of the rail that starts at a node. */
+
+/** Materials of a rail, for the sounds of grinding and sliding on it. */
+enum ERailType {
+    RAIL_CONCRETE = 0,
+    RAIL_METAL = 1,
+    RAIL_WOOD = 2,
+    RAIL_COPING = 3, // The metal pipe along the top of a ramp.
+    NUM_RAIL_TYPES
+};
+
+/** Material of the rail that starts at a node, an ERailType. */
 Sint32 Rail_Type(Uint16 Node);
 /** Return the rail node before a node, looking no further back than the rail's start. */
 Uint16 Rail_PrevNodeQuick(Uint16 Node, Uint16 Start);
@@ -60,6 +70,7 @@ struct CRail : CClass
 {
     /** False while the skater cannot grind it. */
     Uint8 mActive;
+    /** Material, an ERailType. */
     Sint8 mType;
     Sint16 mStartNode;
     struct CVector mBBoxMin;

@@ -79,7 +79,16 @@ char *CustomBio[UnavailableBioLineCount] = UNAVAILABLE_BIOGRAPHY;
 #undef UNAVAILABLE_BIOGRAPHY
 
 // clang-format off
-/** The skaters: their files, boards and abilities. */
+/**
+ * The skaters: their files, boards and abilities. The lines of each entry, see SStats and SBoard:
+ *   model, model for two players, model in the menus, ComboID: a number for each skater in the top four bits
+ *   parts of the model with these numbers: Board, Wheel1, Wheel2, Head; then Neck
+ *   Toughness, Speed, Air, Balance, Street, name
+ *   BoardChecksum, WheelChecksum, TruckChecksum
+ *   each board: picture, name, TapesToUnlock, then its points for ollie, speed, air, balance and turning
+ *   the ten skills that the skater selection shows, the style, the stance
+ *   PortraitName, BioText, Available, FrontEndOrientation
+ */
 SStats Stats[SkaterStatsCount] = {
     // Tony Hawk
     {
@@ -351,7 +360,14 @@ SStats Stats[SkaterStatsCount] = {
 
 /**
  * The eight levels of the game, of which the demo has only one, then the demo's
- * park and an empty entry that ends the list.
+ * park and an empty entry that ends the list. The lines of each entry, see SLevel:
+ *   name, city, sound bank
+ *   isCompetition, isLocked, trigger file
+ *   GoldScore, SilverScore, BronzeScore, picture, movie
+ *   map_loc, picture of the goals
+ *   TapesToUnlock, MedalsToUnlock, HiScore, ProScore, Crowd
+ *   ExtraPolyBuffer, TrickTipMask, FMV
+ *   place and angles from which the camera starts the intro
  */
 SLevel Levels[LevelStatsCount] = {
     // Marseille

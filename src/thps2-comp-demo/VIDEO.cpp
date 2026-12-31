@@ -831,12 +831,12 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, Sint32 StartFrame, Sint32 En
     VInfo->OldEuler.vy = 0;
     VInfo->OldEuler.vx = 0;
     VInfo->OldPhysicsState = PHYSICS_ON_GROUND;
-    VInfo->OldAnim = 0;
+    VInfo->OldAnim = SKATER_ANIM_IDLE;
     VInfo->OldFrame = 0;
     VInfo->OldFlipAngle = 0;
     VInfo->PlaybackFrozen = 0;
     VInfo->Yblanks = VInfo->OldXblanks = Xblanks;
-    pSkater->mAnim = 0;
+    pSkater->mAnim = SKATER_ANIM_IDLE;
     pSkater->mFrame = 0;
     pSkater->mFlipAngle = 0;
     pSkater->BoardOn();
@@ -1146,13 +1146,13 @@ static void PutDataChunk(CBruce *pSkater)
 
 /**
  * Records the skater's state for this frame into its replay stream, or
- * stops recording once the run has ended (GState is 1).
+ * stops recording once the run has ended (GState is RUN_ENDING).
  *
  * @param pSkater  Skater being recorded.
  */
 void Video_Record(CBruce *pSkater)
 {
-    if (GState == 1)
+    if (GState == RUN_ENDING)
     {
         Video_Stop(pSkater);
     }
@@ -1366,7 +1366,7 @@ static void GetDataChunk(CBruce *pSkater, Sint32 NChunks)
     switch (pSkater->mAnim)
     {
     // The skater leaves the board in a fall. At the end of the slide the board is back.
-    case 44:
+    case SKATER_ANIM_RAIL_BAIL:
     case SKATER_ANIM_FALLBACK:
     case SKATER_ANIM_GETUP: pSkater->BoardOff(); break;
     case SKATER_ANIM_FACESMASH:
@@ -1428,7 +1428,7 @@ void Video_Playback(CBruce *pSkater)
         // On a rail, only a skater who moves nearly the way he faces throws sparks.
         Sint32 IsAGrind = Abs(Mips_DotProd2(-pSkater->mFront.vz, pSkater->mVel.vx, pSkater->mFront.vx, pSkater->mVel.vz)) < GrindSideSpeed;
 
-        if (pSkater->mPhysicsState == PHYSICS_ON_RAIL && (IsAGrind || pSkater->mAnim == 58))
+        if (pSkater->mPhysicsState == PHYSICS_ON_RAIL && (IsAGrind || pSkater->mAnim == SKATER_ANIM_BS_SMITH))
         {
             if (BitCount < MaxBitsForEffects)
             {

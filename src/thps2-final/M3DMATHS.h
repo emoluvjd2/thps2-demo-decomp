@@ -8,6 +8,9 @@
 #include "CVECTOR.h"
 #include "globals.h"
 
+/** The axes of the world, to say along which one something mostly moves. */
+enum { AXIS_X, AXIS_Y, AXIS_Z };
+
 /** Approximate the square root of the unsigned input word using a table of 16-bit values. */
 Sint32 M3dMaths_SquareRoot0(Sint32 x);
 

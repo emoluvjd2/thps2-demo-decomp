@@ -61,6 +61,7 @@
 #include "FRONTSTATUS.h"
 #include "CAREER.h"
 #include "PHYSICS.h"
+#include "SKATERANIMS.h"
 #include "CCOMPETITION.h"
 #include "COMPETITION.h"
 #include "TAG.h"
@@ -69,8 +70,13 @@
 #include <STRINGS.H>
 #include "DBAPI.h"
 
-/** Gaps of the game's levels, with a heading before each group. */
+/**
+ * Gaps of the game's levels, with a heading before each group: what cancels the gap, the
+ * goal it counts toward, its number, points and name. The last four digits of the number
+ * tell the level: they lie between GapTypeStart and GapTypeEnd of its entry in Levels.
+ */
 SGapTrick GameGapTricks[] = {
+    // Chopper Drop
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 1100, 100, "[70FT]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 1101, 200, "[80FT]"},
@@ -83,6 +89,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD_RAILEND, SGapTrick::NoGoal, 1204, 400, "[3 POTATO]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "LIP GAPS"},
     {SGapTrick::GAP_OLD_RAILEND, SGapTrick::NoGoal, 1300, 500, "[WHOOMAH]"},
+    // Marseille
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3000, 250, "[OVER THE GATE]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3001, 500, "[OVER THE CROSSBAR]"},
@@ -121,6 +128,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3202, 250, "[U.U.A. EXTENSION]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
     {SGapTrick::GAP_PUREWALLRIDE, SGapTrick::NoGoal, 3150, 500, "[WALL CRAWLER]"},
+    // School II
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3300, 500, "[LEAP OF FAITH!!!]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3301, 750, "[CARLSBAD GAP]"},
@@ -169,6 +177,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3355, 500, "[STARTING BLOCKS EXTENSION!!!]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
     {SGapTrick::GAP_PUREWALLRIDE, SGapTrick::NoGoal, 3450, 500, "[ROCK THE BELLS!]"},
+    // Venice Beach
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3600, 500, "[MUSKA'S GAP]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 3601, 200, "[TABLE POP]"},
@@ -215,6 +224,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_PUREMANUAL, SGapTrick::NoGoal, 3804, 750, "[CANDY CANE MANUAL]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "LIP GAPS"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
+    // Skate Heaven
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 4000, 250, "[DROPPING IN ON TONY]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 4001, 1000, "[UP 2 COMBI]"},
@@ -291,6 +301,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 4033, 2500, "[WOOHOOO OH HO YEEHEE!!!]"},
     {SGapTrick::GAP_GRIND_CANCELS | SGapTrick::GAP_AIR_CANCELS, SGapTrick::NoGoal, 4034, 5000, "[CLEANING THE PIPES]"},
+    // The Bullring
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 4500, 200, "[LAUNCHIN ON UP]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 4501, 300, "[LAUNCHIN THE PIPE]"},
@@ -327,6 +338,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OFFGROUND, SGapTrick::NoGoal, 14500, 2000, "[THREADIN THE NEEDLE]"},
     {SGapTrick::GAP_OFFGROUND, SGapTrick::NoGoal, 14501, 50, "[UP TO THE STANDS]"},
     {SGapTrick::GAP_GRIND_CANCELS | SGapTrick::GAP_AIR_CANCELS, SGapTrick::NoGoal, 4512, 5000, "[WAY TO GO GRINGO!!!]"},
+    // SkateStreet
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2100, 100, "[HP TO BOWL]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2101, 100, "[BOWL TO HP]"},
@@ -368,6 +380,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2125, 100, "[BOWL ENVY]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2126, 100, "[MR. SMALL LIPS]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
+    // NY City
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 22401, 100, "[PIGEON PUDDIN' GAP]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 22413, 100, "[RAMP TO PARK GAP]"},
@@ -414,6 +427,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 22426, 100, "[WAAAAY UP THERE]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
     {SGapTrick::GAP_PUREWALLRIDE, SGapTrick::NoGoal, 22430, 100, "[BANKS BARRIER WALLRIDE]"},
+    // Philadelphia
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2500, 500, "[THPS FOUNTAIN GAP]"},
     {SGapTrick::GAP_OLD, SGapTrick::NoGoal, 2501, 500, "[CHILLIN' ON THE BALCONY]"},
@@ -460,6 +474,7 @@ SGapTrick GameGapTricks[] = {
     {SGapTrick::GAP_OLD, SGapTrick::GapGoal, 22514, 100, "[PHILLYSIDE BIG BOWL LIP]"},
     {SGapTrick::GAP_OLD, SGapTrick::GapGoal, 22515, 100, "[PHILLYSIDE MID BOWL LIP]"},
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "OTHER GAPS"},
+    // The Hangar
     {SGapTrick::GAP_HEADING, SGapTrick::NoGoal, SGapTrick::HeadingType, 0, "AIR GAPS"},
     {SGapTrick::GAP_PURE, SGapTrick::GapGoal, 2701, 500, "[HALFPIPE HANGTIME]"},
     {SGapTrick::GAP_OLD_RAILEND, SGapTrick::TrickGoal, 2702, 250, "[HALFPIPE GRIND]"},
@@ -1922,7 +1937,7 @@ static void ExecuteCommandList(Uint16 *pCommands, Sint32 Node, Sint32 WaitForSpo
             pBruce->mManIsJumping = 0;
             pBruce->mOldPhysicsState = PHYSICS_ON_GROUND;
             pBruce->mPhysicsState = PHYSICS_ON_GROUND;
-            pBruce->CSuper::RunAnim(0, 0, CSuper::END, CSuper::NO_TURN_BACK);
+            pBruce->CSuper::RunAnim(SKATER_ANIM_IDLE, 0, CSuper::END, CSuper::NO_TURN_BACK);
             pBruce->mDoingAScript = 0;
             pBruce->mpManualTrickQueued = 0;
             pBruce->mFlipAfter = 0;

@@ -5,6 +5,7 @@
 #include "EDITORPIECES.h"
 #include "DBAPI.h"
 #include "LEVELGEN.h"
+#include "M3DFACE.h"
 #include "EDITORGLOBAL.h"
 #include "EDITOROUTMODEL.h"
 
@@ -62,19 +63,19 @@ enum { PieceNotFound = -1 };
  * name and flags.  Every entry uses the same identifier in all four themes.
  */
 EditorPiece PieceMap[EditorPieceCount] = {
-    EDITOR_PIECE(118, "pillar", PIECEFLAG_NOFACEREMOVAL),
-    EDITOR_PIECE(43, "beat up car", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
-    EDITOR_PIECE(21, "crate", PIECEFLAG_NOFACEREMOVAL),
-    EDITOR_PIECE(23, "trashcan", PIECEFLAG_NOFACEREMOVAL),
-    EDITOR_PIECE(42, "table", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
-    EDITOR_PIECE(36, "sawhorse", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
-    EDITOR_PIECE(114, "Player 1 start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
-    EDITOR_PIECE(115, "Player 2 start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
-    EDITOR_PIECE(116, "Horse start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
-    EDITOR_PIECE(148, "Gap creation piece", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
+    EDITOR_PIECE(BaseGround2X2, "pillar", PIECEFLAG_NOFACEREMOVAL),
+    EDITOR_PIECE(BaseRaised1X2, "beat up car", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
+    EDITOR_PIECE(BaseGround1X1, "crate", PIECEFLAG_NOFACEREMOVAL),
+    EDITOR_PIECE(BaseGround1X2, "trashcan", PIECEFLAG_NOFACEREMOVAL),
+    EDITOR_PIECE(BaseRaised2X2, "table", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
+    EDITOR_PIECE(BaseRaised1X1, "sawhorse", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_RISERPIECE),
+    EDITOR_PIECE(BasePlayer1Start, "Player 1 start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
+    EDITOR_PIECE(BasePlayer2Start, "Player 2 start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
+    EDITOR_PIECE(BaseHorseStart, "Horse start point", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
+    EDITOR_PIECE(BaseGap, "Gap creation piece", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_GAMEINVISIBLE),
     EDITOR_PIECE(72, "low quad", PIECEFLAG_RISERPIECE),
     EDITOR_PIECE(71, "low double", PIECEFLAG_RISERPIECE),
-    EDITOR_PIECE(34, "low single", PIECEFLAG_RISERPIECE),
+    EDITOR_PIECE(BaseRiser, "low single", PIECEFLAG_RISERPIECE),
     EDITOR_PIECE(73, "medium quad", PIECEFLAG_RISERPIECE),
     EDITOR_PIECE(74, "medium double", PIECEFLAG_RISERPIECE),
     EDITOR_PIECE(75, "medium single", PIECEFLAG_RISERPIECE),
@@ -180,7 +181,7 @@ EditorPiece PieceMap[EditorPieceCount] = {
     EDITOR_PIECE(91, "corner", PIECEFLAG_NOFLOOR | PIECEFLAG_POOLPIECE),
     EDITOR_PIECE(92, "outside corner", PIECEFLAG_NOFLOOR | PIECEFLAG_POOLPIECE),
     EDITOR_PIECE(90, "floor", PIECEFLAG_NOFLOOR | PIECEFLAG_POOLPIECE),
-    EDITOR_PIECE(84, "pungee pit", PIECEFLAG_NOFLOOR | PIECEFLAG_POOLPIECE),
+    EDITOR_PIECE(BasePungeePit, "pungee pit", PIECEFLAG_NOFLOOR | PIECEFLAG_POOLPIECE),
     EDITOR_PIECE(24, "small", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_NOHIGHFLOOR),
     EDITOR_PIECE(20, "large", PIECEFLAG_NOFACEREMOVAL | PIECEFLAG_NOHIGHFLOOR),
     EDITOR_PIECE(25, "octagonal", PIECEFLAG_NOFACEREMOVAL),
@@ -211,22 +212,22 @@ EditorPiece PieceMap[EditorPieceCount] = {
     EDITOR_PIECE(135, "Planter", PIECEFLAG_NOFACEREMOVAL),
     EDITOR_PIECE(136, "Small planter", PIECEFLAG_NOFACEREMOVAL),
     EDITOR_PIECE(137, "Tree", PIECEFLAG_NOFACEREMOVAL),
-    EDITOR_PIECE(133, "Wall piece", 0),
-    EDITOR_PIECE(35, "Pillar", PIECEFLAG_NOFACEREMOVAL),
+    EDITOR_PIECE(BaseWall, "Wall piece", 0),
+    EDITOR_PIECE(BasePillar, "Pillar", PIECEFLAG_NOFACEREMOVAL),
     EDITOR_PIECE(DEAD_PIECE, "", 0),
 };
 
 /**
  * What the sides of each pool piece look like, as two halves of a byte. Two
  * sides fit when each half of one equals the other half of the other, and zero
- * fits everything.
+ * fits everything. The sides are in the order of EPoolSide: right, up, left, down.
  */
 PoolLinks PoolLinkMap[EditorPoolLinkCount] = {
     {89, {0x21, 0x00, 0x12, 0x33}},
     {91, {0x00, 0x00, 0x12, 0x21}},
     {92, {0x33, 0x21, 0x12, 0x33}},
     {90, {0x33, 0x33, 0x33, 0x33}},
-    {84, {0x44, 0x44, 0x44, 0x44}},
+    {BasePungeePit, {0x44, 0x44, 0x44, 0x44}},
     {DEAD_PIECE, {0x00, 0x00, 0x00, 0x00}},
 };
 
@@ -235,8 +236,8 @@ PoolLinks PoolLinkMap[EditorPoolLinkCount] = {
  * identifier), its name, and the piece last selected in it.
  */
 EditorCategory CategoryMap[EditorCategoryCount] = {
-    {114, "Starts", 0},
-    {148, "Gap", 0},
+    {BasePlayer1Start, "Starts", 0},
+    {BaseGap, "Gap", 0},
     {72, "Risers", 0},
     {5, "Quarter pipes", 0},
     {106, "Quarter pipes 2", 0},
@@ -252,7 +253,7 @@ EditorCategory CategoryMap[EditorCategoryCount] = {
     {121, "Signs", 0},
     {40, "Floor", 0},
     {135, "Foliage", 0},
-    {133, "Misc", 0},
+    {BaseWall, "Misc", 0},
     {DEAD_PIECE, "", 0},
 };
 
@@ -281,7 +282,11 @@ Uint8 SaveMap[EditorSaveMapCount] = {
 
 #undef EDITOR_PIECE
 
-/** Lights over a park of each theme and size. */
+/**
+ * Lights over a park: the number of lights, how much they change the colors in
+ * percent, their intensity and falloff, then x and z of each in squares. Each theme
+ * has five rows, one for each size of park in the order of EParkSize.
+ */
 ParkLights TheLightInfo[EditorThemeCount * NUM_PARK_SIZES] = {
     {4, 30, 0x12C000, 11, {{4, 4}, {12, 4}, {4, 12}, {12, 12}}},
     {4, 30, 0x12C000, 11, {{6, 6}, {18, 6}, {6, 18}, {18, 18}}},
@@ -305,17 +310,24 @@ ParkLights TheLightInfo[EditorThemeCount * NUM_PARK_SIZES] = {
     {4, 60, 0x8FC00, 9, {{10, 3}, {20, 3}, {40, 3}, {50, 3}}},
 };
 
-/** What the kinds of ground 1, 4, 8, 6, 5 and 14 of the pieces become in each theme. */
+/**
+ * What six kinds of ground of the pieces become: a row for each of the numbers 1, 4,
+ * 8, 6, 5 and 14, a column for each theme in the order of EEditorTheme. In the pieces
+ * these numbers only stand for a material of the theme, not for tiles, asphalt and so on.
+ */
 Uint8 EditorSwapTerrain[][EditorThemeCount] = {
-    {0, 12, 2, 0},
-    {2, 2, 2, 12},
-    {0, 2, 0, 2},
-    {0, 2, 2, 12},
-    {0, 0, 2, 12},
-    {0, 12, 2, 2},
+    {ConcreteTerrain, MetalTerrain, WoodTerrain, ConcreteTerrain},
+    {WoodTerrain, WoodTerrain, WoodTerrain, MetalTerrain},
+    {ConcreteTerrain, WoodTerrain, ConcreteTerrain, WoodTerrain},
+    {ConcreteTerrain, WoodTerrain, WoodTerrain, MetalTerrain},
+    {ConcreteTerrain, ConcreteTerrain, WoodTerrain, MetalTerrain},
+    {ConcreteTerrain, MetalTerrain, WoodTerrain, WoodTerrain},
 };
 
-/** Fog in a park of each size. */
+/**
+ * Fog in a park of each size, in the order of EParkSize: how far away it begins, then
+ * how deep it is, each for one player, for two players and for the editor.
+ */
 FogSettings EditorFogging[] = {
     {{4000, 3000, 6500}, {1024, 512, 2048}},
     {{4000, 3000, 6500}, {1024, 512, 2048}},
@@ -335,11 +347,11 @@ ThemeColors EditorBackgroundColors[] = {
 /** Nothing uses this table. */
 static Sint32 UnusedSizeNumbers[NUM_PARK_SIZES][2] = {{0, 0}};
 
-/** Memory that a park of each size can use. */
+/** Memory that a park of each size can use, in the order of EParkSize. */
 const Sint32 EdBarMaxAvailableMemory[NUM_PARK_SIZES] = {276584, 225578, 178968, 224560, 249956};
 
 // clang-format off
-/** Faces of an empty park of each theme and size. */
+/** Faces of an empty park: a row for each theme, a column for each size in the order of EParkSize. */
 const Sint32 EdBarFewestUsedFaces[EditorThemeCount][NUM_PARK_SIZES] = {
     {256, 432, 585, 423, 420},
     {256, 432, 585, 423, 420},
@@ -347,7 +359,7 @@ const Sint32 EdBarFewestUsedFaces[EditorThemeCount][NUM_PARK_SIZES] = {
     {300, 484, 637, 464, 434}
 };
 
-/** Memory to keep free besides, for each theme and size. */
+/** Memory to keep free besides, in the same order. */
 const Sint32 PerThemeMemoryPadding[EditorThemeCount][NUM_PARK_SIZES] = {
     {11644, 13332, 12376, 12872, 10888},
     {11392, 13080, 12124, 12620, 10636},

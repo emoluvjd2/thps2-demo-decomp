@@ -106,7 +106,10 @@ CVector GameFMV_SoundSource[8];
 /**
  * Movie geometry, decoder sizing, and source-disc filenames in track order.
  * GameFMV_Init looks up every nonzero start sector. It skips the two
- * unused slots at the end of the table.
+ * unused slots at the end of the table. Columns: file, width, height, last
+ * frame, bytes of the buffer for compressed frames, sectors of the ring buffer,
+ * whether the colors have 24 bits, start sector (1 until it is looked up), scale
+ * of the music.
  */
 static SMovieDetails movieDetails[MovieCount] = {
     {"\\ATVILOGO.STR;1", 320, 240, 208, 150 * 1024, 48, true, 1, 128},

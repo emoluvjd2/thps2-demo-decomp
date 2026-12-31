@@ -37,7 +37,7 @@ struct CBruce : CSuper
     Uint8 mBoardOllie;
     Uint8 mBoardSpeed;
     Uint8 mBoardBalance;
-    /** Trucks chosen for the board, 0 to 2. The higher, the tighter he turns on the ground. */
+    /** Trucks chosen for the board, an ETrucks. The looser, the sharper he turns on the ground. */
     Uint8 mBoardTurning;
     CCar *mIgnoreCar;
     CBruce *mpOtherPlayer;
@@ -167,6 +167,7 @@ struct CBruce : CSuper
     Sint32 mTapTurn;
     Sint32 mPitchAngle;
     Sint32 mNumGrinds;
+    /** Material of the rail he is on, an ERailType. */
     Sint32 mRailType;
     Sint32 mOnRail;
     Sint32 mStickToRail;
@@ -280,6 +281,7 @@ struct CBruce : CSuper
     Sint32 mTruckSqueak;
     Sint32 mFootSound;
     Sint32 mFootSFX;
+    /** Kind of ground under him, for example WoodTerrain, and the one whose rolling sound plays. */
     Sint32 mTerrain;
     Sint32 mTerrainSFX;
     EPhysicsState mPhysicsState;

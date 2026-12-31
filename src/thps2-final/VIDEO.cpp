@@ -882,12 +882,12 @@ void Video_Start(CBruce *pSkater, EVideoMode VMode, Sint32 StartFrame, Sint32 En
     VInfo->OldEuler.vy = 0;
     VInfo->OldEuler.vx = 0;
     VInfo->OldPhysicsState = PHYSICS_ON_GROUND;
-    VInfo->OldAnim = 0;
+    VInfo->OldAnim = SKATER_ANIM_IDLE;
     VInfo->OldFrame = 0;
     VInfo->OldFlipAngle = 0;
     VInfo->PlaybackFrozen = 0;
     VInfo->Yblanks = VInfo->OldXblanks = Xblanks;
-    pSkater->mAnim = 0;
+    pSkater->mAnim = SKATER_ANIM_IDLE;
     pSkater->mFrame = 0;
     pSkater->mFlipAngle = 0;
     pSkater->BoardOn();
@@ -1412,34 +1412,34 @@ static void GetDataChunk(CBruce *pSkater, Sint32 NChunks)
 
     switch (pSkater->mAnim)
     {
-    case 44:
+    case SKATER_ANIM_RAIL_BAIL:
     case SKATER_ANIM_FALLBACK:
     case SKATER_ANIM_FACESMASH:
     case SKATER_ANIM_GETUP:
-    case 136:
-    case 138:
-    case 177:
-    case 203: pSkater->BoardOff(); break;
-    case 137:
-        if (pSkater->mFrame < 22)
+    case SKATER_ANIM_ROLL_AND_GETUP:
+    case SKATER_ANIM_KNEE_SLIDE:
+    case SKATER_ANIM_FALL_ON_BACK:
+    case SKATER_ANIM_FACESMASH_ROLL: pSkater->BoardOff(); break;
+    case SKATER_ANIM_MANUAL_BAIL:
+        if (pSkater->mFrame < ManualBailBoardFrame)
             pSkater->BoardOn();
         else
             pSkater->BoardOff();
         break;
-    case 207:
-        if (pSkater->mFrame >= 26)
+    case SKATER_ANIM_GETUP_FROM_ALL_FOURS:
+        if (pSkater->mFrame >= GetupFromAllFoursBoardFrame)
             pSkater->BoardOn();
         else
             pSkater->BoardOff();
         break;
-    case 204:
-        if (pSkater->mFrame >= 38)
+    case SKATER_ANIM_GETUP_FROM_ROLL:
+        if (pSkater->mFrame >= GetupFromRollBoardFrame)
             pSkater->BoardOn();
         else
             pSkater->BoardOff();
         break;
-    case 206:
-        if (pSkater->mFrame >= 36)
+    case SKATER_ANIM_GETUP_FROM_KNEES:
+        if (pSkater->mFrame >= GetupFromKneesBoardFrame)
             pSkater->BoardOn();
         else
             pSkater->BoardOff();
@@ -1486,20 +1486,20 @@ void Video_Playback(CBruce *pSkater)
         {
         case ANIM_MANUAL:
         case ANIM_NOSEBALANCE:
-        case 42:
-        case 57:
-        case 58:
-        case 65:
-        case 66:
-        case 68:
-        case 71:
-        case 72:
-        case 139:
-        case 140: IsAGrind = 1; break;
+        case SKATER_ANIM_50_50:
+        case SKATER_ANIM_BS_CROOKED:
+        case SKATER_ANIM_BS_SMITH:
+        case SKATER_ANIM_5_0_START:
+        case SKATER_ANIM_NOSEGRIND_START:
+        case SKATER_ANIM_50_50_START:
+        case SKATER_ANIM_FS_CROOKED:
+        case SKATER_ANIM_FS_SMITH:
+        case SKATER_ANIM_BS_HURRICANE:
+        case SKATER_ANIM_FS_HURRICANE: IsAGrind = 1; break;
         }
 
-        // The second test for animation 58 changes nothing: it is among those above.
-        if (pSkater->mPhysicsState == PHYSICS_ON_RAIL && (IsAGrind || pSkater->mAnim == 58) && BitCount < MaxBitsForEffects)
+        // The second test for this animation changes nothing: it is among those above.
+        if (pSkater->mPhysicsState == PHYSICS_ON_RAIL && (IsAGrind || pSkater->mAnim == SKATER_ANIM_BS_SMITH) && BitCount < MaxBitsForEffects)
         {
             CSVector Angles;
 

@@ -245,4 +245,4 @@ The demo's level generator works in the same steps, in its own [`LEVELGEN.cpp`](
 ## Not known
 
 - What the saved numbers without a piece were.
-- What the replaced kinds of ground (1, 4, 5, 6, 8, 14) were meant to be in the pieces.
+- Why the pieces use the kinds of ground 1, 4, 5, 6, 8 and 14 as placeholders for materials of the theme (`EditorSwapTerrain`).

@@ -154,7 +154,7 @@ Sint32 Shell_DoCheatProcessing(Sint32 inGame)
         {
             Front_SwitchOnEndLevelMenu();
             GSkater[0]->mPanelData.mTotalScore = CheatScore;
-            GState = 1;
+            GState = RUN_ENDING;
             GSpin = 1;
             GSkater[0]->mPanelData.mTQStack = 0;
         }

@@ -111,11 +111,26 @@ enum {
 };
 
 /**
- * Terrain types of ground that slows a skater down. The names are a best guess
- * from the sounds of rolling on it and from what flies up under him: brown, green
- * and gray bits. The other types have no names here.
+ * Kinds of ground, in the bits FU_TERRAIN of a face. They set the sounds and the dust.
+ * The names are a best guess. 10 and 11 are on all sorts of surfaces and have no name:
+ * 10 sounds like metal when he lands on it, and 11 like concrete when he rolls on it.
  */
-enum { DirtTerrain = 3, GrassTerrain = 5, WaterTerrain = 6 };
+enum {
+    ConcreteTerrain = 0,   // Also every face without a kind of its own.
+    TileTerrain = 1,       // Floor tiles.
+    WoodTerrain = 2,       // Boards and plywood.
+    DirtTerrain = 3,       // Earth. It slows a skater down, as do grass and water.
+    AsphaltTerrain = 4,    // Streets.
+    GrassTerrain = 5,      // Grass.
+    WaterTerrain = 6,      // Water.
+    FenceTerrain = 7,      // Chain-link fences.
+    BrickTerrain = 8,      // Brick walls and paving.
+    SmackMetalTerrain = 9, // Metal posts and beams that he bumps into.
+    MetalTerrain = 12,     // Metal plates and grates.
+    RoughTerrain = 13,     // Worn, rough ground.
+    GravelTerrain = 14,    // Gravel and cracked ground.
+    SidewalkTerrain = 15   // Slabs of a sidewalk.
+};
 
 /** Return the surface flags without the normal index in the low halfword. */
 #define M3dFace_SurfaceFlags(face) ((face)[CFACE_NORMAL] >> 16)

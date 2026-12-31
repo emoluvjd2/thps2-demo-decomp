@@ -716,7 +716,7 @@ Sint32 PlayerControlsWindow::handlePress()
         Pad[1].Triangle.Triggered = 0;
         return OPTIONS_CANCELED;
     }
-    if (mPlayer == 1 && Pad[1].Type == 0) return OPTIONS_CANCELED;
+    if (mPlayer == 1 && Pad[1].Type == CTRL_NONE) return OPTIONS_CANCELED;
     return OPTIONS_WAITING;
 }
 

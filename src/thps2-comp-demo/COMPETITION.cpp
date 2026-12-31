@@ -95,10 +95,10 @@ enum {
 };
 
 /**
- * Bits of the competitions that have a message. They are levels 3, 6 and 8 of
- * the first game, whose next levels the messages name.
+ * Bits of the competitions that have a message. They are levels of the first
+ * game, whose next levels the messages name.
  */
-enum { FirstCompetition = 1 << 3, SecondCompetition = 1 << 6, LastCompetition = 1 << RoswellLevel };
+enum { FirstCompetition = 1 << SkateParkLevel, SecondCompetition = 1 << BurnsideLevel, LastCompetition = 1 << RoswellLevel };
 
 /** Up to three lines of a medal milestone message; a null line is skipped. */
 struct SMedalMessage
@@ -146,7 +146,7 @@ struct CJudge : CClass
     Uint8 mConBias;
 };
 
-/** Draw the message for one of the three medals under the medal. */
+/** Draw the message for a medal under it: 0 for the first competition, 1 for the second, 2 for the last. */
 #define DrawMedalMessage(medal)                                                                               \
     {                                                                                                         \
         if (MedalMessage[medal].Line1 != 0) Mess_DrawText(256, 155, MedalMessage[medal].Line1, 0, 0, 256, 0); \

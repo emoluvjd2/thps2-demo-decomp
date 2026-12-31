@@ -812,7 +812,7 @@ void M3d_Render(void *p)
                 // Once more for the part below the surface, in the dark color of the water.
                 pItem->Flags |= ITEMFLAGS_RGB;
                 pItem->Flags &= ~ITEMFLAGS_LIT;
-                if (GLevel == 0)
+                if (GLevel == WarehouseLevel)
                 {
                     b = 10;
                     g = 13;

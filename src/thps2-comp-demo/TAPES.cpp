@@ -41,7 +41,10 @@ Sint32 CTape::mOkayToDisplayContinueButton;
 /** Whether the title is still shown. */
 Sint32 CTape::mOkayToDisplayTitle;
 
-/** What to tell a player who has collected as many tapes as the index says. */
+/**
+ * What to tell a player who has collected as many tapes as the index says. The first column is
+ * essential: 1 shows the message even if it is not the last one of the session.
+ */
 STapeMessage TapeMessage[30] = {
     {0, "Great run! Earn more tapes", "by completing the five", "challenges in each level."},
     {1, "New level! You've unlocked", "the SCHOOL. ", 0},

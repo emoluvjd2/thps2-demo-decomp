@@ -4,8 +4,11 @@
 #include "SOPTIONS.h"
 #include "STATS.h"
 
-/** Setting of the trucks that every skater starts with: medium, between tight and loose. */
-enum { DefaultTrucks = 1 };
+/** Settings of the trucks. The looser they are, the sharper he turns on the ground. */
+enum ETrucks { TRUCKS_TIGHT = 0, TRUCKS_MEDIUM = 1, TRUCKS_LOOSE = 2 };
+
+/** Setting of the trucks that every skater starts with. */
+enum { DefaultTrucks = TRUCKS_MEDIUM };
 
 /** Settings in use, copied to and from the career save. */
 struct GamePreferences
@@ -15,7 +18,7 @@ struct GamePreferences
     /** Board of each skater: its number, and the skater whose boards it is from. */
     Uint8 SkaterDeck[SkaterStatsCount];
     Uint8 SkaterDeckOwner[SkaterStatsCount];
-    /** Setting of the trucks of each skater, from 0 for tight to 2 for loose. */
+    /** Setting of the trucks of each skater, an ETrucks. */
     Uint8 SkaterTrucks[SkaterStatsCount];
     /** The same three choices for the skater each player is using. */
     Uint8 Deck[2];

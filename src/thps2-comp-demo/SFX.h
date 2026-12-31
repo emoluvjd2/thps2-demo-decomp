@@ -46,33 +46,33 @@ enum ESound {
     SFX_SELECT = SND_LAND,
     SFX_MENUCHANGEFOCUS = SND_OLLIE,
 
-    // Rolling. The numbers are those of the terrain types.
-    SND_CONCRETE = 0,                 // 11, and those without a sound of their own.
-    SND_TILEROLL1 = 73,               // 1.
-    SND_ROLL_TERRAIN1_ROSWELL = 171,  // 1 in Roswell.
-    SND_WOOD = 1,                     // 2.
+    // Rolling on each of the terrain types.
+    SND_CONCRETE = 0,                 // ConcreteTerrain, type 11 and those without a sound of their own.
+    SND_TILEROLL1 = 73,               // TileTerrain.
+    SND_ROLL_TERRAIN1_ROSWELL = 171,  // TileTerrain in Roswell.
+    SND_WOOD = 1,                     // WoodTerrain.
     SND_DIRT = 33,                    // DirtTerrain.
-    SND_ROLLROUGH1 = 56,              // 4 and 13.
-    SND_ASPHALT = 169,                // 4 in one of the levels.
+    SND_ROLLROUGH1 = 56,              // RoughTerrain, and AsphaltTerrain in most levels.
+    SND_ASPHALT = 169,                // AsphaltTerrain in San Francisco.
     SND_ROLLGRASS = 61,               // GrassTerrain.
     SND_WATERROLL2 = 72,              // WaterTerrain.
-    SND_BRICKROLL1 = 57,              // 8.
-    SND_ROLL_TERRAIN10 = 71,          // 10.
-    SND_ROLLMETAL2 = 55,              // 12.
-    SND_ROLL_TERRAIN12_ROSWELL = 143, // 12 in Roswell.
-    SND_GRAVEL2 = 105,                // 14.
-    SND_ROLLSIDEWALK = 119,           // 15.
+    SND_BRICKROLL1 = 57,              // BrickTerrain.
+    SND_ROLL_TERRAIN10 = 71,          // Type 10, which has no name.
+    SND_ROLLMETAL2 = 55,              // MetalTerrain.
+    SND_ROLL_TERRAIN12_ROSWELL = 143, // MetalTerrain in Roswell.
+    SND_GRAVEL2 = 105,                // GravelTerrain.
+    SND_ROLLSIDEWALK = 119,           // SidewalkTerrain.
 
     // Landing on some of the terrain types, and an ollie from one of them.
-    SND_LANDWOOD = 200,   // 2.
+    SND_LANDWOOD = 200,   // WoodTerrain.
     SND_LANDDIRT = 202,   // DirtTerrain and GrassTerrain.
-    SND_LANDMETAL = 203,  // 10 and 12.
-    SND_OLLIEMETAL = 199, // 12.
+    SND_LANDMETAL = 203,  // MetalTerrain and type 10.
+    SND_OLLIEMETAL = 199, // MetalTerrain.
 
     // Riding into a wall of one of the terrain types.
-    SND_FENCEHIT2 = 53,              // 7.
-    SND_SMACKMETAL = 40,             // 9.
-    SND_BUMP_TERRAIN9_ROSWELL = 137, // 9 in Roswell.
+    SND_FENCEHIT2 = 53,              // FenceTerrain.
+    SND_SMACKMETAL = 40,             // SmackMetalTerrain.
+    SND_BUMP_TERRAIN9_ROSWELL = 137, // SmackMetalTerrain in Roswell.
 
     // Getting on a rail, grinding or sliding, and getting off, by what the rail is made of.
     // One of concrete starts with SND_LAND and ends with SND_OLLIE.

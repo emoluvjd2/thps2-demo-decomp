@@ -18,6 +18,9 @@ enum { FirstSwapMaterial = 13, LastSwapMaterial = 15, SwapMaterialCount = LastSw
 /** The sizes a park can have, in the order of GridSizeMap. */
 enum EParkSize { PARK_16_BY_16 = 0, PARK_24_BY_24 = 1, PARK_30_BY_30 = 2, PARK_30_BY_18 = 3, PARK_60_BY_6 = 4, NUM_PARK_SIZES = 5 };
 
+/** The themes of the parks, which give the pieces their looks. */
+enum EEditorTheme { THEME_POWER_PLANT = 0, THEME_INDUSTRIAL = 1, THEME_OUTDOOR = 2, THEME_SCHOOL = 3 };
+
 struct GapInfo;
 
 /** A size a park can have, in squares. */
@@ -36,7 +39,7 @@ enum { FirstParkGap = 2700 };
 extern Sint32 EditorGapType[];
 extern Sint32 EditorGapPoints[];
 
-/** The theme of the park, its squares, its gaps and its sides. */
+/** The theme of the park, an EEditorTheme, its squares, its gaps and its sides. */
 extern Sint32 GenerateThemeNumber;
 extern GridCell **GenerateMap;
 extern GapInfo *GenerateGapTable;

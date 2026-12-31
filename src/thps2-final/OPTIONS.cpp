@@ -428,7 +428,7 @@ void OptionsScreen::update()
     if (prompts) showPrompts = true;
     ShowPrompts(showPrompts, prompts);
 
-    mpMainMenuItem[1]->Selectable = Pad[1].Type != 0;
+    mpMainMenuItem[1]->Selectable = Pad[1].Type != CTRL_NONE;
     if (mpMainMenu->getHighlighted() == OPTIONS_PLAYER2_CONTROLS && !mpMainMenuItem[1]->Selectable) mpMainMenu->setHighlighted(OPTIONS_PLAYER1_CONTROLS);
     ScreenElementList::update();
 }

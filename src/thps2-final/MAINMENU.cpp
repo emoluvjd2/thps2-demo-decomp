@@ -292,7 +292,7 @@ Sint32 MainMenuScreen::isDone(Sint32 *return_value)
         return 1;
     }
 
-    if (Pad[0].Type && Pad[1].Type)
+    if (Pad[0].Type != CTRL_NONE && Pad[1].Type != CTRL_NONE)
     {
         RotMap[0][1] = MENU_MULTI_SELECT;
         RotMap[0][2] = MENU_MULTI_SELECT;
@@ -449,7 +449,7 @@ void WheelElementList::update()
         }
     }
 
-    bool padMissing = Pad[0].Type == 0 || Pad[1].Type == 0;
+    bool padMissing = Pad[0].Type == CTRL_NONE || Pad[1].Type == CTRL_NONE;
     if (closest != Slot || mPadMissing != padMissing)
     {
         Slot = closest;

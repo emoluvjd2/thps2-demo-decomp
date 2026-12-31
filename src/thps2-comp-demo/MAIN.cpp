@@ -480,7 +480,7 @@ enum { RUN_END_TIME = 80, SPIN_TIME = 40, SPIN_SPEED = 64 };
  * Ends the current game.  Fades out the XA music; in a graffiti game
  * (GAME_GRAFFITI) with unequal tag counts, updates each player's wins, losses
  * and streak and their best tag counts; then, if the game is still running,
- * starts the game-over spin (GState 1) and clears the second skater's lean.
+ * starts the game-over spin (RUN_ENDING) and clears the second skater's lean.
  */
 void Game_Over(void)
 {
@@ -518,9 +518,9 @@ void Game_Over(void)
         }
     }
 
-    if (GState == 0)
+    if (GState == RUN_GOING)
     {
-        GState = 1;
+        GState = RUN_ENDING;
         GSpin = RUN_END_TIME;
         GSpinSpeed = SPIN_SPEED;
 
@@ -1149,7 +1149,7 @@ Sint32 PlayAway_Init(void)
     for (Sint32 i = 0; i < 2; i++)
         tex[i][1] = '_';
 
-    GState = 0;
+    GState = RUN_GOING;
     ApocalypseViewport.TanHalf = FullViewTanHalf;
     LeftViewport.TanHalf = SplitViewTanHalf;
     RightViewport.TanHalf = SplitViewTanHalf;
@@ -1442,7 +1442,7 @@ void Game_Init(void)
                 Video_Start(pSkater2, VIDEO_PLAYBACK, 1, VideoNoEndFrame);
             }
         }
-        GState = 0;
+        GState = RUN_GOING;
         Flash_Reset();
         SKATER_FIRST->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
         if (MechList->mNextItem != 0) SKATER_NEXT(MechList)->mPlayTime = Xblanks + CBruce::ReplayDurationTicks;
@@ -1514,13 +1514,13 @@ void System_Logic(void)
 
 /**
  * Finishes a run once the game is over and every skater has come to rest
- * (rolling on the ground outside a manual, or stopped).  While GState is 1
+ * (rolling on the ground outside a manual, or stopped).  While GState is RUN_ENDING
  * the GSpin countdown runs only on frames when the skaters are at rest.
  * When it expires with a landed trick score still pending outside HORSE, the
  * camera spin stops and the check repeats next frame; otherwise the rolling
  * sounds and the second skater's grind sound are stopped (for the first
  * skater a live grind handle stops his wallride voice and is cleared),
- * GState returns to 0, and the end-heat menu (career competitions) or
+ * GState returns to RUN_GOING, and the end-heat menu (career competitions) or
  * end-level menu is switched on.
  */
 void CheckEndGame(void)
@@ -1528,7 +1528,7 @@ void CheckEndGame(void)
     if (!((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0) || GSkater[0]->mPhysicsState == PHYSICS_STOPPED)) return;
     if (!(GSkater[1] == 0 || (GSkater[1]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[1]->mManual == 0) || GSkater[1]->mPhysicsState == PHYSICS_STOPPED)) return;
 
-    if (GState == 1 && --GSpin < 1)
+    if (GState == RUN_ENDING && --GSpin < 1)
     {
         if (GGame != GAME_HORSE && GSkater[0]->mPanelData.mLandedTotal != 0)
         {
@@ -1567,7 +1567,7 @@ void CheckEndGame(void)
                 GSkater[1]->mSFXGround = 0;
             }
         }
-        GState = 0;
+        GState = RUN_GOING;
         if (Levels[GLevel].isCompetition != 0 && GGame == GAME_CAREER)
             Front_SwitchOnEndHeat();
         else
@@ -1576,7 +1576,7 @@ void CheckEndGame(void)
 }
 
 /**
- * Brings the skaters to a halt after the game is over.  While GState is 1
+ * Brings the skaters to a halt after the game is over.  While GState is RUN_ENDING
  * and the game is not paused, each player whose skater is rolling on the
  * ground outside a manual has all controller input cleared except Circle,
  * and Down is held so the skater brakes.  Player two is handled only in
@@ -1584,7 +1584,7 @@ void CheckEndGame(void)
  */
 void CheckSkatersStop(void)
 {
-    if (GState == 1 && GamePaused == 0)
+    if (GState == RUN_ENDING && GamePaused == 0)
     {
         if (GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0)
         {
@@ -1660,7 +1660,7 @@ void Game_Logic(void)
             Bit_RemoveDeadBits();
 
             // Turn the cameras for the game-over spin once the skaters are at rest.
-            if (GGame != GAME_HORSE && GState == 1 && GSpin < SPIN_TIME)
+            if (GGame != GAME_HORSE && GState == RUN_ENDING && GSpin < SPIN_TIME)
             {
                 if ((GSkater[0]->mPhysicsState == PHYSICS_ON_GROUND && GSkater[0]->mManual == 0) || GSkater[0]->mPhysicsState == PHYSICS_STOPPED)
                 {
@@ -1678,7 +1678,7 @@ void Game_Logic(void)
     }
     else
     {
-        if (GState == 1) Ob_AI(&CameraList);
+        if (GState == RUN_ENDING) Ob_AI(&CameraList);
     }
 
     Shatter_MaybeMakeGlassShatterSound();

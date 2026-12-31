@@ -25,9 +25,10 @@ enum { DEFAULT_TRICK_COST = 123 };
 
 // clang-format off
 /**
- * Combinations an ordinary trick can be put on. The last number ranks those of a
- * kind: lower ones come first in the trick table, so that longer combinations are
- * tested before the shorter ones they contain.
+ * Combinations an ordinary trick can be put on: how many buttons, the buttons, the
+ * kinds of trick that fit. The last number ranks those of a kind: lower ones come first
+ * in the trick table, so that longer combinations are tested before the shorter ones
+ * they contain.
  */
 SPlayerTrick ButtonCodes[] = {
     {2, {PAD_U, PAD_GRIND}, FLAG_LIP, 0},
@@ -63,7 +64,7 @@ SPlayerTrick ButtonCodes[] = {
     {0, {0}, 0, 0}
 };
 
-/** Combinations a special trick can be put on. */
+/** Combinations a special trick can be put on, with the same columns. */
 SPlayerTrick SpecialCodes[] = {
     {3, {PAD_U, PAD_R, PAD_GRIND}, FLAG_GRIND, 0},
     {3, {PAD_U, PAD_D, PAD_GRIND}, FLAG_GRIND, 0},

@@ -96,27 +96,29 @@ SLight Skater_MarsLight = {
 };
 
 /**
- * Hook packets indexed by skater type. Two header shorts precede the head
- * and vehicle-impact hooks. Each hook holds three offsets and a part index.
+ * Places from which each skater bleeds, in the order of Stats: two numbers that are skipped, then
+ * the hook of the head and that of the pelvis, each with x, y, z and a part of the model. Part 12
+ * is the head of most skaters, and part 0 the pelvis. Best guess: Tony Hawk's 18 and 3 are the same
+ * two in a model whose first three parts are the board and its wheels, as with Andrew Reynolds in Stats.
  */
 Sint16 SkaterHooks[SkaterStatsCount][10] = {
-    {0, 1, 0, 0, 0, 18, 0, 0, 0, 3},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0},
-    {},
-    {},
-    {},
+    {0, 1, 0, 0, 0, 18, 0, 0, 0, 3}, // Tony Hawk
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Chad Muska
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Bob Burnquist
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Steve Caballero
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Kareem Campbell
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Rune Glifberg
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Eric Koston
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Bucky Lasek
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Rodney Mullen
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Andrew Reynolds
+    {0, 1, 0, 0, 0, 12, 0, 0, 0, 0}, // Geoff Rowley
+    {},                              // Elissa Steamer
+    {},                              // Jamie Thomas
+    {},                              // Created Skater
 };
 
-/** Animation frame that emits head blood for each skater model. */
+/** For each skater the frame of SKATER_ANIM_FALLBACK at which the head bleeds; -1 is never. */
 Sint16 HeadBloodAtFrame[SkaterStatsCount] = {19, -1, 17, 17, 17, 17, 17, 17, 17, 17, 17, 0, 0, 0};
 
 /**
@@ -869,10 +871,10 @@ void CBruce::HandleWater()
 }
 
 /**
- * Play the sounds for a skater bumping off a wall, car or bouncer.  Terrain
- * types 7 and 9 of the last collision face add an impact sound (type 9 uses
- * a different sample at Roswell), then the skater grunts: a fixed sample for Elissa Steamer and
- * one unassigned combo ID, otherwise one of three random grunts.
+ * Play the sounds for a skater bumping off a wall, car or bouncer.  A fence or
+ * metal on the last collision face adds an impact sound (metal has another one
+ * in Roswell), then the skater grunts: a fixed sample for Elissa Steamer and one
+ * unassigned combo ID, otherwise one of three random grunts.
  *
  * @param pSkater  Skater that bumped into something.
  */
@@ -880,8 +882,8 @@ void SFX_Grunt(CBruce *pSkater)
 {
     switch (Face_Terrain)
     {
-    case 7: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
-    case 9:
+    case FenceTerrain: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
+    case SmackMetalTerrain:
         if (GLevel == RoswellLevel)
             SFX_PlayX(SND_BUMP_TERRAIN9_ROSWELL, NormalSoundVolume, 0);
         else

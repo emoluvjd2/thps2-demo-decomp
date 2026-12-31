@@ -50,6 +50,7 @@ struct EditorOutModel : CClass
     Sint16 X;
     Sint16 Y;
     Sint16 Z;
+    /** Quarter turns, 0 to 3. */
     Uint8 Rot;
     EditorInModel *SourceModel;
     SModel *TargetModel;

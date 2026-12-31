@@ -38,6 +38,7 @@
 #include "TRIGOBJECT.h"
 #include "SFX.h"
 #include "OB.h"
+#include "SKATERANIMS.h"
 #include "MESS.h"
 #include "UTILS.h"
 #include "CAR.h"
@@ -78,7 +79,11 @@ struct SCommandPoint
     SCommandPoint *pNext;
 };
 
-/** Gaps of all levels: number, score and name. */
+/**
+ * Gaps of all levels: number, score and name. The level's trigger script gives a gap by its number,
+ * and the range of the number says how rails count. Below SGapTrick::FirstKeptOnRail getting on a
+ * rail loses the gap, from there on it is kept, and from FirstGivenOnRail on it needs a rail.
+ */
 SGapTrick GapTricks[304] = {
     {0, 250, "[WIMPY GAP]"},
     {1, 500, "[GAP]"},
@@ -1794,7 +1799,7 @@ static void ExecuteCommandList(Uint16 *pCommands, Sint32 Node, Sint32 WaitForSpo
             pBruce->mSafePos = pBruce->mPos;
             pBruce->mInBail = 0;
             pBruce->mpCamera->ResetOrientation();
-            pBruce->CSuper::RunAnim(0, 0, CSuper::END, CSuper::NO_TURN_BACK);
+            pBruce->CSuper::RunAnim(SKATER_ANIM_IDLE, 0, CSuper::END, CSuper::NO_TURN_BACK);
             pBruce->mPanelData.OutOfBounds();
             break;
         }

@@ -19,6 +19,7 @@
 #include "MENUITEMS.h"
 #include "FRONTTOOLS.h"
 #include "PSXREGION.h"
+#include "CREATETEXTURESETDATABASE.h"
 
 /** Items of the menu. */
 enum EBioItem {
@@ -51,32 +52,38 @@ static const Sint32 WeightStep = 5;
 static const Sint32 MIN_AGE = 5;
 static const Sint32 MAX_AGE = 55;
 
-/** The people who made the game, as skaters. An empty name ends the list. */
+/**
+ * The people who made the game, as skaters. An empty name ends the list. The columns:
+ * name, hometown, age, skill points left, whether there are any, weight in percent, style,
+ * stance, whether the skater is built, the colors of cap, shirt, sleeves and pants, the
+ * added skills, build, number in the team, unused numbers, and the texture sets of head,
+ * torso, logo, an unused place, legs, shins and shoes.
+ */
 SCustomInfo SkateTeam[] = {
-    {"Jeremy Andersen", "Iowa City IA", 27, 0, 0, 105, 0, 1, 1, {16, 3, 3, 8}, {0}, 0, 1, {0}, {46, 285, 289, -1, 324, 339, 344}},
-    {"Aaron Cammarata", "Teaneck NJ", 28, 0, 0, 120, 2, 1, 1, {16, 24, 24, 6}, {0}, 0, 2, {0}, {47, 234, 234, -1, 320, 340, 345}},
-    {"The Pouncer", "Not Heaven", 28, 0, 0, 105, 2, 1, 1, {16, 3, 3, 3}, {0}, 0, 2, {0}, {47, 285, 292, -1, 321, 340, 364}},
-    {"Ralph D'amato", "Tustin CA", 31, 0, 0, 100, 0, 0, 1, {16, 16, 16, 6}, {0}, 0, 3, {0}, {48, 120, 157, -1, 320, 340, 351}},
-    {"Edwin Fong", "Boston Ma", 26, 0, 0, 85, 2, 0, 1, {16, 1, 1, 3}, {0}, 0, 4, {0}, {77, 82, 82, -1, 329, 340, 352}},
-    {"Noel Hines", "Leeds England", 32, 0, 0, 95, 2, 0, 1, {16, 1, 1, 25}, {0}, 0, 5, {0}, {19, 82, 82, -1, 332, 340, 353}},
-    {"Gary Jesdanun", "Edison NJ", 26, 0, 0, 95, 1, 0, 1, {16, 11, 11, 0}, {0}, 0, 6, {0}, {78, 283, 283, -1, 325, 340, 357}},
-    {"Joel Jewett", "Great Falls MT", 37, 0, 0, 100, 2, 0, 1, {16, 3, 3, 0}, {0}, 0, 7, {0}, {49, 285, 287, -1, 321, 343, 345}},
-    {"Ryan McMahon", "Southbury CT", 25, 0, 0, 110, 1, 0, 1, {16, 26, 26, 31}, {0}, 0, 8, {0}, {50, 82, 85, -1, 319, 340, 345}},
-    {"Nolan Nelson", "Orem UT", 27, 0, 0, 110, 2, 1, 1, {16, 1, 1, 25}, {0}, 0, 9, {0}, {51, 82, 108, -1, 320, 340, 351}},
-    {"Nggdynln", "Alberta Canada", 18, 0, 0, 90, 2, 1, 1, {16, 0, 0, 0}, {0}, 0, 9, {0}, {51, 196, 204, -1, 323, 342, 352}},
-    {"Johnny Ow", "Red China", 27, 0, 0, 85, 1, 1, 1, {16, 14, 14, 6}, {0}, 0, 10, {0}, {79, 82, 89, -1, 338, 339, 356}},
-    {"Scott Pease", "Sacramento CA", 28, 0, 0, 100, 1, 0, 1, {16, 20, 20, 29}, {0}, 0, 11, {0}, {52, 272, 272, -1, 320, 340, 344}},
-    {"Silvio", "South Of France", 30, 0, 0, 90, 1, 0, 1, {3, 2, 25, 3}, {0}, 0, 12, {0}, {53, 318, 318, -1, 329, 340, 353}},
-    {"Chris Rausch", "So Cal", 25, 0, 0, 105, 2, 0, 1, {16, 1, 1, 5}, {0}, 0, 13, {0}, {54, 82, 105, -1, 320, 340, 345}},
-    {"Junki Saita", "Wantagh NY", 26, 0, 0, 100, 2, 0, 1, {16, 3, 3, 4}, {0}, 0, 14, {0}, {80, 82, 91, -1, 320, 339, 344}},
-    {"Kage", "The Badlands", 26, 0, 0, 100, 2, 0, 1, {16, 4, 4, 3}, {0}, 0, 14, {0}, {80, 318, 318, -1, 332, 339, 344}},
-    {"Aaron Skillman", "Portsmouth VA", 24, 0, 0, 95, 2, 1, 1, {16, 1, 1, 15}, {0}, 0, 15, {0}, {55, 82, 82, -1, 328, 340, 355}},
-    {"Darren Thorne", "Anchorage AK", 33, 0, 0, 100, 1, 1, 1, {3, 21, 21, 6}, {0}, 0, 16, {0}, {56, 82, 87, -1, 320, 340, 344}},
-    {"Jason Uyeda", "Simi Valley", 26, 0, 0, 85, 2, 0, 1, {1, 2, 2, 1}, {0}, 0, 17, {0}, {81, 82, 95, -1, 320, 339, 353}},
-    {"Mick West", "Bingley England", 33, 0, 0, 90, 1, 0, 1, {16, 2, 2, 14}, {0}, 0, 18, {0}, {57, 82, 82, -1, 325, 342, 363}},
-    {"Connor Jewett", "Newbury Park CA", 6, 0, 0, 70, 2, 0, 1, {16, 0, 0, 14}, {0}, 1, 19, {0}, {366, 280, 280, -1, 334, 342, 364}},
-    {"Hudson", "Carlsbad CA", 8, 0, 0, 90, 2, 1, 1, {16, 15, 15, 1}, {0}, 1, 20, {0}, {367, 234, 240, -1, 324, 340, 344}},
-    {"Robert Earl", "Salsalito CA", 31, 0, 0, 110, 2, 1, 1, {16, 7, 23, 1}, {0}, 0, 21, {0}, {368, 283, 283, -1, 338, 339, 347}},
+    {"Jeremy Andersen", "Iowa City IA", 27, 0, 0, 105, STYLE_VERT, StanceGoofy, 1, {16, 3, 3, 8}, {0}, OrdinaryBuild, 1, {0}, {46, 285, 289, NoTextureSet, 324, 339, 344}},
+    {"Aaron Cammarata", "Teaneck NJ", 28, 0, 0, 120, STYLE_ALLAROUND, StanceGoofy, 1, {16, 24, 24, 6}, {0}, OrdinaryBuild, 2, {0}, {47, 234, 234, NoTextureSet, 320, 340, 345}},
+    {"The Pouncer", "Not Heaven", 28, 0, 0, 105, STYLE_ALLAROUND, StanceGoofy, 1, {16, 3, 3, 3}, {0}, OrdinaryBuild, 2, {0}, {47, 285, 292, NoTextureSet, 321, 340, 364}},
+    {"Ralph D'amato", "Tustin CA", 31, 0, 0, 100, STYLE_VERT, StanceRegular, 1, {16, 16, 16, 6}, {0}, OrdinaryBuild, 3, {0}, {48, 120, 157, NoTextureSet, 320, 340, 351}},
+    {"Edwin Fong", "Boston Ma", 26, 0, 0, 85, STYLE_ALLAROUND, StanceRegular, 1, {16, 1, 1, 3}, {0}, OrdinaryBuild, 4, {0}, {77, 82, 82, NoTextureSet, 329, 340, 352}},
+    {"Noel Hines", "Leeds England", 32, 0, 0, 95, STYLE_ALLAROUND, StanceRegular, 1, {16, 1, 1, 25}, {0}, OrdinaryBuild, 5, {0}, {19, 82, 82, NoTextureSet, 332, 340, 353}},
+    {"Gary Jesdanun", "Edison NJ", 26, 0, 0, 95, STYLE_STREET, StanceRegular, 1, {16, 11, 11, 0}, {0}, OrdinaryBuild, 6, {0}, {78, 283, 283, NoTextureSet, 325, 340, 357}},
+    {"Joel Jewett", "Great Falls MT", 37, 0, 0, 100, STYLE_ALLAROUND, StanceRegular, 1, {16, 3, 3, 0}, {0}, OrdinaryBuild, 7, {0}, {49, 285, 287, NoTextureSet, 321, 343, 345}},
+    {"Ryan McMahon", "Southbury CT", 25, 0, 0, 110, STYLE_STREET, StanceRegular, 1, {16, 26, 26, 31}, {0}, OrdinaryBuild, 8, {0}, {50, 82, 85, NoTextureSet, 319, 340, 345}},
+    {"Nolan Nelson", "Orem UT", 27, 0, 0, 110, STYLE_ALLAROUND, StanceGoofy, 1, {16, 1, 1, 25}, {0}, OrdinaryBuild, 9, {0}, {51, 82, 108, NoTextureSet, 320, 340, 351}},
+    {"Nggdynln", "Alberta Canada", 18, 0, 0, 90, STYLE_ALLAROUND, StanceGoofy, 1, {16, 0, 0, 0}, {0}, OrdinaryBuild, 9, {0}, {51, 196, 204, NoTextureSet, 323, 342, 352}},
+    {"Johnny Ow", "Red China", 27, 0, 0, 85, STYLE_STREET, StanceGoofy, 1, {16, 14, 14, 6}, {0}, OrdinaryBuild, 10, {0}, {79, 82, 89, NoTextureSet, 338, 339, 356}},
+    {"Scott Pease", "Sacramento CA", 28, 0, 0, 100, STYLE_STREET, StanceRegular, 1, {16, 20, 20, 29}, {0}, OrdinaryBuild, 11, {0}, {52, 272, 272, NoTextureSet, 320, 340, 344}},
+    {"Silvio", "South Of France", 30, 0, 0, 90, STYLE_STREET, StanceRegular, 1, {3, 2, 25, 3}, {0}, OrdinaryBuild, 12, {0}, {53, 318, 318, NoTextureSet, 329, 340, 353}},
+    {"Chris Rausch", "So Cal", 25, 0, 0, 105, STYLE_ALLAROUND, StanceRegular, 1, {16, 1, 1, 5}, {0}, OrdinaryBuild, 13, {0}, {54, 82, 105, NoTextureSet, 320, 340, 345}},
+    {"Junki Saita", "Wantagh NY", 26, 0, 0, 100, STYLE_ALLAROUND, StanceRegular, 1, {16, 3, 3, 4}, {0}, OrdinaryBuild, 14, {0}, {80, 82, 91, NoTextureSet, 320, 339, 344}},
+    {"Kage", "The Badlands", 26, 0, 0, 100, STYLE_ALLAROUND, StanceRegular, 1, {16, 4, 4, 3}, {0}, OrdinaryBuild, 14, {0}, {80, 318, 318, NoTextureSet, 332, 339, 344}},
+    {"Aaron Skillman", "Portsmouth VA", 24, 0, 0, 95, STYLE_ALLAROUND, StanceGoofy, 1, {16, 1, 1, 15}, {0}, OrdinaryBuild, 15, {0}, {55, 82, 82, NoTextureSet, 328, 340, 355}},
+    {"Darren Thorne", "Anchorage AK", 33, 0, 0, 100, STYLE_STREET, StanceGoofy, 1, {3, 21, 21, 6}, {0}, OrdinaryBuild, 16, {0}, {56, 82, 87, NoTextureSet, 320, 340, 344}},
+    {"Jason Uyeda", "Simi Valley", 26, 0, 0, 85, STYLE_ALLAROUND, StanceRegular, 1, {1, 2, 2, 1}, {0}, OrdinaryBuild, 17, {0}, {81, 82, 95, NoTextureSet, 320, 339, 353}},
+    {"Mick West", "Bingley England", 33, 0, 0, 90, STYLE_STREET, StanceRegular, 1, {16, 2, 2, 14}, {0}, OrdinaryBuild, 18, {0}, {57, 82, 82, NoTextureSet, 325, 342, 363}},
+    {"Connor Jewett", "Newbury Park CA", 6, 0, 0, 70, STYLE_ALLAROUND, StanceRegular, 1, {16, 0, 0, 14}, {0}, KidBuild, 19, {0}, {366, 280, 280, NoTextureSet, 334, 342, 364}},
+    {"Hudson", "Carlsbad CA", 8, 0, 0, 90, STYLE_ALLAROUND, StanceGoofy, 1, {16, 15, 15, 1}, {0}, KidBuild, 20, {0}, {367, 234, 240, NoTextureSet, 324, 340, 344}},
+    {"Robert Earl", "Salsalito CA", 31, 0, 0, 110, STYLE_ALLAROUND, StanceGoofy, 1, {16, 7, 23, 1}, {0}, OrdinaryBuild, 21, {0}, {368, 283, 283, NoTextureSet, 338, 339, 347}},
     {""},
 };
 

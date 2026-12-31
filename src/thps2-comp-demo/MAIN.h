@@ -171,7 +171,10 @@ extern Sint32 TimeScaleSquared;
 /** Where building primitives must stop. */
 extern Uint8 *PolyBufferEnd;
 
-/** 1 while the run is over and the skaters are coming to a halt, otherwise 0. */
+/** Values of GState: the run goes on, or it is over and the skaters are coming to a halt. */
+enum { RUN_GOING = 0, RUN_ENDING = 1 };
+
+/** Whether the run is over, RUN_GOING or RUN_ENDING. */
 extern Sint32 GState;
 
 /** Frames left of the wait at the end of a run, and how fast the camera turns in it. */

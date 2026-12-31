@@ -205,7 +205,11 @@ _SCreateTexList BaggyPantsFullLeg[3] = {
     {0, 0},
 };
 
-/** Head geometry choices, ending with an unnamed entry. */
+/**
+ * Head geometry choices, ending with an unnamed entry. In this and the next two tables the columns are
+ * the name of the geometry, its name in the menu, the default hue in degrees of the color circle, and
+ * up to four texture lists.
+ */
 CCreateTexSpec HeadSpec[15] = {
     CCreateTexSpec("default", "Default", 0, DefaultFace, 0, 0, 0),
     CCreateTexSpec("caphelmet", "helmet", 0, HelmetFace, HelmetTop, 0, 0),

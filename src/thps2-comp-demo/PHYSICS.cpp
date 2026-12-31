@@ -123,7 +123,7 @@ enum { LeanReturnStep = 1024 };
 /** Kinds of manual in mManual: leaning back on the tail and forward on the nose. */
 enum { ManualOnTail = 1, ManualOnNose = 2 };
 
-/** Default animation IDs followed by the writable extra-animation workspace. */
+/** The animations that every skater needs, then room for those of his tricks. SKATER_ANIM_LONG_FALL is in it twice. */
 Sint16 DefaultAnimations[362] = {
     SKATER_ANIM_IDLE,
     SKATER_ANIM_KICK_OFF,
@@ -136,67 +136,67 @@ Sint16 DefaultAnimations[362] = {
     SKATER_ANIM_CROUCH,
     SKATER_ANIM_CROUCH_TURN_LEFT,
     SKATER_ANIM_CROUCH_TURN_RIGHT,
-    11,
+    SKATER_ANIM_UNUSED_FLAIL,
     SKATER_ANIM_FLAIL_HIT_BACK,
     SKATER_ANIM_NOLLIE,
     SKATER_ANIM_IN_AIR_IDLE,
-    16,
-    17,
+    SKATER_ANIM_IN_AIR_LOOK_BACK,
+    SKATER_ANIM_BOARDSLIDE_START_OLD,
     SKATER_ANIM_LAND_TO_CROUCHED,
     SKATER_ANIM_CROUCHED_TO_IN_AIR_IDLE,
     SKATER_ANIM_IDLE_TO_IN_AIR_IDLE,
-    33,
+    SKATER_ANIM_UNUSED_NOSE_HOLD_FOOT_OFF,
     SKATER_ANIM_HANDPLANT,
     SKATER_ANIM_WALLRIDE_LEFT,
     SKATER_ANIM_WALLRIDE_RIGHT,
-    37,
-    38,
-    39,
+    SKATER_ANIM_FS_BOARDSLIDE_TURN_OLD,
+    SKATER_ANIM_FS_BOARDSLIDE_OLD,
+    SKATER_ANIM_BS_BOARDSLIDE_OLD,
     ANIM_MANUAL,
     ANIM_NOSEBALANCE,
-    42,
-    44,
-    45,
+    SKATER_ANIM_50_50,
+    SKATER_ANIM_RAIL_BAIL,
+    SKATER_ANIM_FASTPLANT,
     SKATER_ANIM_FALLBACK,
-    47,
-    48,
+    SKATER_ANIM_UNUSED_STEP_ON_BOARD,
+    SKATER_ANIM_BLUNT,
     SKATER_ANIM_BRAKE_OLD,
     SKATER_ANIM_FACESMASH,
     SKATER_ANIM_GETUP,
-    56,
-    57,
-    58,
-    65,
-    66,
-    67,
-    68,
-    69,
-    70,
-    71,
-    72,
-    99,
-    100,
-    101,
-    102,
-    103,
-    104,
-    123,
-    124,
-    125,
-    126,
-    128,
-    129,
-    132,
-    133,
+    SKATER_ANIM_FALL_HEADFIRST,
+    SKATER_ANIM_BS_CROOKED,
+    SKATER_ANIM_BS_SMITH,
+    SKATER_ANIM_5_0_START,
+    SKATER_ANIM_NOSEGRIND_START,
+    SKATER_ANIM_UNUSED_FALL_FORWARD,
+    SKATER_ANIM_50_50_START,
+    SKATER_ANIM_LONG_FALL,
+    SKATER_ANIM_UNUSED_CROUCH_LOOK_BACK,
+    SKATER_ANIM_FS_CROOKED,
+    SKATER_ANIM_FS_SMITH,
+    SKATER_ANIM_BS_NOSESLIDE,
+    SKATER_ANIM_BS_TAILSLIDE,
+    SKATER_ANIM_FS_BLUNTSLIDE,
+    SKATER_ANIM_BS_BLUNTSLIDE,
+    SKATER_ANIM_BS_NOSEBLUNTSLIDE,
+    SKATER_ANIM_FS_NOSEBLUNTSLIDE,
+    SKATER_ANIM_ROCK_N_ROLL,
+    SKATER_ANIM_BS_AXLE_STALL,
+    SKATER_ANIM_EGGPLANT,
+    SKATER_ANIM_GYMNAST_PLANT,
+    SKATER_ANIM_BS_BOARDSLIDE,
+    SKATER_ANIM_FS_BOARDSLIDE,
+    SKATER_ANIM_FS_NOSESLIDE,
+    SKATER_ANIM_FS_TAILSLIDE,
     SKATER_ANIM_CESS_SLIDE,
     SKATER_ANIM_BRAKE_SLIDE,
-    135,
-    136,
-    137,
-    69,
+    SKATER_ANIM_UNUSED_LAND_ON_FEET,
+    SKATER_ANIM_ROLL_AND_GETUP,
+    SKATER_ANIM_MANUAL_BAIL,
+    SKATER_ANIM_LONG_FALL,
     SKATER_ANIM_BONELESS,
-    -1,
-    -1,
+    EndOfAnimations,
+    EndOfAnimations,
 };
 
 /** Ground steering and the lean animation use the same base angle. */
@@ -747,13 +747,13 @@ void CBruce::StateTransition(EPhysicsState NewState, Sint32 line)
 
 /**
  * Applies the stance change or turn-around left pending by the previous
- * animation.  A powerslide played to frame 16 (which also clears mCess) or a
+ * animation.  A powerslide played to CessTurnFrame (which also clears mCess) or a
  * pending mFlipAfter toggles the model mirror flag. A pending mRotateAfter
  * turns the skater around by negating his front and right axes.
  */
 void CBruce::MaybeFlipAnimationTransition()
 {
-    if (mAnim == SKATER_ANIM_CESS_SLIDE && mFrame >= 16)
+    if (mAnim == SKATER_ANIM_CESS_SLIDE && mFrame >= CessTurnFrame)
     {
         mCess = 0;
         mExtraFlags ^= CSuper::EXTRAFLAGS_FLIPANIM;
@@ -1212,25 +1212,25 @@ void CBruce::StartGrind()
     mNumGrinds++;
     switch (mRailType)
     {
-    case 0:
+    case RAIL_CONCRETE:
         if (mRailSparks != 0)
             SFX_PlayX(SND_LAND, NormalSoundVolume, 0);
         else
             SFX_PlayX(SND_LAND, NormalSoundVolume, 0);
         break;
-    case 1:
+    case RAIL_METAL:
         if (mRailSparks != 0)
             SFX_PlayX(SND_GRINDON_METAL, NormalSoundVolume, 0);
         else
             SFX_PlayX(SND_SLIDEON_METAL, NormalSoundVolume, 0);
         break;
-    case 2:
+    case RAIL_WOOD:
         if (mRailSparks != 0)
             SFX_PlayX(SND_GRINDON_WOOD, NormalSoundVolume, 0);
         else
             SFX_PlayX(SND_GRINDON_WOOD, NormalSoundVolume, 0);
         break;
-    case 3:
+    case RAIL_COPING:
         if (mRailSparks != 0)
             SFX_PlayX(SND_GRINDON_COPING, NormalSoundVolume, 0);
         else
@@ -1321,6 +1321,8 @@ void CBruce::StartGrind()
         mRail_BadLedge = (mRail_LedgeType >> 1) ^ mRail_RightOfRail ^ ((mRail_Direction + 1) >> 1);
     }
 
+    // The place in GGrindTricksList: four bits for how he meets the rail, then the direction that is held:
+    // 0 for none, 1 to 8 for PAD_U to PAD_DR, 9 to 12 for a double tap of PAD_U to PAD_R.
     Sint32 RailTrick = mRail_RightOfRail + mRail_Parallel * 2 + mRail_Backwards * 4 + mRail_SkaterFlipped * 8 + Direction * 16;
     CVector Vel = mRailDir;
 
@@ -3251,6 +3253,8 @@ void CBruce::HandleSpin()
 
     if (mPhysicsState == PHYSICS_ON_GROUND || mPhysicsState == PHYSICS_STOPPED)
     {
+        // How hard the board turns. It is 0 for every board, so he always turns at the last and fastest of
+        // these three rates; 1 would be a third of it, and 3 about half.
         if (mpBoardStats->turning != 1)
         {
             if (mpBoardStats->turning == 3)
@@ -3458,26 +3462,26 @@ void CBruce::HandleGrindOffSound()
 {
     switch (mRailType)
     {
-    case 0:
+    case RAIL_CONCRETE:
         if (mRailSparks != 0)
             SFX_PlayX(SND_OLLIE, NormalSoundVolume, 0);
         else
             SFX_PlayX(SND_OLLIE, NormalSoundVolume, 0);
         break;
-    case 1:
+    case RAIL_METAL:
         if (mRailSparks != 0)
             SFX_PlayX(SND_GRINDOFF_METAL, NormalSoundVolume, 0);
         else
             SFX_PlayX(SFX_UNKNOWN, NormalSoundVolume, 0);
 
         break;
-    case 2:
+    case RAIL_WOOD:
         if (mRailSparks != 0)
             SFX_PlayX(SND_GRINDOFF_WOOD, NormalSoundVolume, 0);
         else
             SFX_PlayX(SND_GRINDOFF_WOOD, NormalSoundVolume, 0);
         break;
-    case 3: SFX_PlayX(SND_GRINDOFF_COPING, NormalSoundVolume, 0); break;
+    case RAIL_COPING: SFX_PlayX(SND_GRINDOFF_COPING, NormalSoundVolume, 0); break;
     }
 }
 
@@ -3612,28 +3616,28 @@ void CBruce::DoOnRailPhysics()
         mVel.vy = Mips_FixMul(SegDir.vy, Speed);
         mVel.vz = Mips_FixMul(SegDir.vz, Speed);
 
-        MajorAxis = 0;
+        MajorAxis = AXIS_X;
         if (Abs(SegDir.vy) > Abs(SegDir.vx))
         {
-            MajorAxis = 1;
-            if (Abs(SegDir.vy) < Abs(SegDir.vz)) MajorAxis = 2;
+            MajorAxis = AXIS_Y;
+            if (Abs(SegDir.vy) < Abs(SegDir.vz)) MajorAxis = AXIS_Z;
         }
         else if (Abs(SegDir.vx) < Abs(SegDir.vz))
         {
-            MajorAxis = 2;
+            MajorAxis = AXIS_Z;
         }
 
         switch (MajorAxis)
         {
-        case 0:
+        case AXIS_X:
             Length = ((SegEnd.vx - SegStart.vx) / SegDir.vx) * ONE;
             t = ((mPos.vx - SegStart.vx) / SegDir.vx) * ONE;
             break;
-        case 1:
+        case AXIS_Y:
             Length = ((SegEnd.vy - SegStart.vy) / SegDir.vy) * ONE;
             t = ((mPos.vy - SegStart.vy) / SegDir.vy) * ONE;
             break;
-        case 2:
+        case AXIS_Z:
         default:
             Length = ((SegEnd.vz - SegStart.vz) / SegDir.vz) * ONE;
             t = ((mPos.vz - SegStart.vz) / SegDir.vz) * ONE;
@@ -3986,10 +3990,10 @@ void CBruce::DoTerrainEffects()
         if (Speed > MaxFeedbackSpeed) Speed = MaxFeedbackSpeed;
         switch (mTerrain)
         {
-        case 0:
-        case 1:
-        case 2:
-        case 4: return;
+        case ConcreteTerrain:
+        case TileTerrain:
+        case WoodTerrain:
+        case AsphaltTerrain: return;
         case GrassTerrain: Vibrate(8, LargeMotor, 9600 / Speed); break;
         case WaterTerrain: Vibrate(8, LargeMotor, 4480 / Speed); break;
         case DirtTerrain: Vibrate(8, LargeMotor, 16320 / Speed); break;
@@ -4204,7 +4208,7 @@ void CBruce::DoOnGroundPhysics()
     Sint32 AutoKickEnabled;
     CVector Gravity;
 
-    if (XFrames - mLandedTime > 20 && GState != 1) MaybeManual(15, 1);
+    if (XFrames - mLandedTime > 20 && GState != RUN_ENDING) MaybeManual(15, 1);
 
     mLastGroundPos = mPos;
 
@@ -5074,8 +5078,8 @@ void CBruce::DoInAirPhysics()
             {
                 switch (Face_Terrain)
                 {
-                case 7: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
-                case 9:
+                case FenceTerrain: SFX_PlayX(SND_FENCEHIT2, NormalSoundVolume, 0); break;
+                case SmackMetalTerrain:
 
                     if (GLevel == RoswellLevel)
                         SFX_PlayX(SND_BUMP_TERRAIN9_ROSWELL, NormalSoundVolume, 0);
@@ -5224,16 +5228,21 @@ void CBruce::DoFootPlantPhysics()
  * Update the skater during a hand-plant animation.  Holding Triangle through
  * the hold frames loops them and scores the plant, bailing if held too long;
  * when the animation ends he drops back onto the ground and lands the trick,
- * and after the second plant animation he is also turned to face the other
- * way.  Any other animation in this state is a bail.
+ * and after SKATER_ANIM_HARDFLIP he is also turned to face the other way.  Any
+ * other animation in this state is a bail.
  */
 void CBruce::DoHandPlantPhysics()
 {
-    enum { ReverseAnimThreshold = 62, HoldStart = 20, HoldEnd = 24, MaxHoldFrames = 20, LatestPlantFrame = 30, ExitOffset = 30 };
+    // Tells the handplant from SKATER_ANIM_HARDFLIP, the only other animation that gets past the
+    // test below. Why it is 62 is not known.
+    enum { ReverseAnimThreshold = 62 };
+    enum { HoldStart = 20, HoldEnd = 24, MaxHoldFrames = 20, LatestPlantFrame = 30, ExitOffset = 30 };
 
     mDontStickTimer = NoRailFrames;
 
-    if (mAnim != SKATER_ANIM_HANDPLANT && mAnim != SKATER_ANIM_REVERSE_HANDPLANT)
+    // The test comes from the first game, where the Hardflip's number was a slot for special tricks
+    // and held the Ho-Ho Ho.
+    if (mAnim != SKATER_ANIM_HANDPLANT && mAnim != SKATER_ANIM_HARDFLIP)
     {
         Bail(DefaultBailScript, DO_LIMIT);
         return;
@@ -5637,23 +5646,24 @@ void CBruce::HandleJump()
         mStickToInvisible = 0;
         if (mInBail == 0)
         {
+            // 10 and 11 have no name, see M3DFACE.h.
             switch (mTerrain)
             {
-            case 2: SFX_PlayX(SND_LANDWOOD, NormalSoundVolume, 0); break;
+            case WoodTerrain: SFX_PlayX(SND_LANDWOOD, NormalSoundVolume, 0); break;
             case 10:
-            case 12: SFX_PlayX(SND_LANDMETAL, NormalSoundVolume, 0); break;
+            case MetalTerrain: SFX_PlayX(SND_LANDMETAL, NormalSoundVolume, 0); break;
             case DirtTerrain:
             case GrassTerrain: SFX_PlayX(SND_LANDDIRT, NormalSoundVolume, 0); break;
             case WaterTerrain: break;
-            case 1:
-            case 4:
-            case 7:
-            case 8:
-            case 9:
+            case TileTerrain:
+            case AsphaltTerrain:
+            case FenceTerrain:
+            case BrickTerrain:
+            case SmackMetalTerrain:
             case 11:
-            case 13:
-            case 14:
-            case 15:
+            case RoughTerrain:
+            case GravelTerrain:
+            case SidewalkTerrain:
             default: SFX_PlayX(SND_LAND, NormalSoundVolume, 0); break;
             }
             Vibrate(2, LargeMotor, 255);
@@ -5731,7 +5741,7 @@ void CBruce::HandleJump()
 
         if (mJumpPending != 0)
         {
-            if (GState == 1 && mPhysicsState != PHYSICS_ON_RAIL && mPhysicsState != PHYSICS_IN_WALLRIDE && mManual == 0)
+            if (GState == RUN_ENDING && mPhysicsState != PHYSICS_ON_RAIL && mPhysicsState != PHYSICS_IN_WALLRIDE && mManual == 0)
             {
                 mJumpPending = 0;
                 Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__);
@@ -5893,7 +5903,7 @@ void CBruce::HandleJump()
 
                 if (!playedGrindOffSound)
                 {
-                    SFX_PlayX(mTerrain == 12 ? SND_OLLIEMETAL : SND_OLLIE, NormalSoundVolume, 0);
+                    SFX_PlayX(mTerrain == MetalTerrain ? SND_OLLIEMETAL : SND_OLLIE, NormalSoundVolume, 0);
                 }
 
                 mJumpFrame = XFrames;
@@ -6404,25 +6414,25 @@ void CBruce::HandleContinuousSounds()
         {
             switch (mRailType)
             {
-            case 0:
+            case RAIL_CONCRETE:
                 if (mRailSparks != 0)
                     mSFXGrind = SFX_PlayX(SND_GRINDING_CONCRETE, NormalSoundVolume, 0);
                 else
                     mSFXGrind = SFX_PlayX(SND_SLIDING_CONCRETE, NormalSoundVolume, 0);
                 break;
-            case 1:
+            case RAIL_METAL:
                 if (mRailSparks != 0)
                     mSFXGrind = SFX_PlayX(SND_GRINDING_METAL, NormalSoundVolume, 0);
                 else
                     mSFXGrind = SFX_PlayX(SND_SLIDING_METAL, NormalSoundVolume, 0);
                 break;
-            case 2:
+            case RAIL_WOOD:
                 if (mRailSparks != 0)
                     mSFXGrind = SFX_PlayX(SND_GRINDING_WOOD, NormalSoundVolume, 0);
                 else
                     mSFXGrind = SFX_PlayX(SND_SLIDING_WOOD, NormalSoundVolume, 0);
                 break;
-            case 3:
+            case RAIL_COPING:
                 if (mRailSparks != 0)
                     mSFXGrind = SFX_PlayX(SND_GRINDING_COPING, NormalSoundVolume, 0);
                 else
@@ -6455,28 +6465,29 @@ void CBruce::HandleContinuousSounds()
             mGroundPitch = 100;
             mTerrainSFX = mTerrain;
 
+            // 10 and 11 have no name, see M3DFACE.h.
             switch (mTerrain)
             {
-            case 2:
+            case WoodTerrain:
                 mSFXGround = SFX_PlayX(SND_WOOD, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
                 break;
             case GrassTerrain: mSFXGround = SFX_PlayX(SND_ROLLGRASS, NormalSoundVolume, 0); break;
             case DirtTerrain: mSFXGround = SFX_PlayX(SND_DIRT, NormalSoundVolume, 0); break;
-            case 13:
+            case RoughTerrain:
                 mSFXGround = SFX_PlayX(SND_ROLLROUGH1, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
                 break;
-            case 4:
-                mSFXGround = SFX_PlayX(GLevel != 7 ? SND_ROLLROUGH1 : SND_ASPHALT, NormalSoundVolume, 0);
+            case AsphaltTerrain:
+                mSFXGround = SFX_PlayX(GLevel != SanFranciscoLevel ? SND_ROLLROUGH1 : SND_ASPHALT, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
 
                 break;
             case WaterTerrain: mSFXGround = SFX_PlayX(SND_WATERROLL2, NormalSoundVolume, 0); break;
-            case 8:
+            case BrickTerrain:
                 mSFXGround = SFX_PlayX(SND_BRICKROLL1, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
@@ -6487,7 +6498,7 @@ void CBruce::HandleContinuousSounds()
                 mGroundPitch = 100;
 
                 break;
-            case 1:
+            case TileTerrain:
                 if (GLevel == RoswellLevel)
                 {
                     mSFXGround = SFX_PlayX(SND_ROLL_TERRAIN1_ROSWELL, NormalSoundVolume, 0);
@@ -6499,7 +6510,7 @@ void CBruce::HandleContinuousSounds()
                     mSFXGround = SFX_PlayX(SND_TILEROLL1, NormalSoundVolume, 0);
                 }
                 break;
-            case 12:
+            case MetalTerrain:
                 mSFXGround = SFX_PlayX(GLevel != RoswellLevel ? SND_ROLLMETAL2 : SND_ROLL_TERRAIN12_ROSWELL, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
@@ -6511,8 +6522,8 @@ void CBruce::HandleContinuousSounds()
                 mGroundPitch = 100;
 
                 break;
-            case 14: mSFXGround = SFX_PlayX(SND_GRAVEL2, NormalSoundVolume, 0); break;
-            case 15:
+            case GravelTerrain: mSFXGround = SFX_PlayX(SND_GRAVEL2, NormalSoundVolume, 0); break;
+            case SidewalkTerrain:
                 mSFXGround = SFX_PlayX(SND_ROLLSIDEWALK, NormalSoundVolume, 0);
                 mGroundVol = 100;
                 mGroundPitch = 100;
@@ -7277,7 +7288,7 @@ void CBruce::HandleFlips()
  * End the game when the skater's play time runs out.  Free skate has no
  * timer; in auto-test the run quits after 100 frames, and a career
  * competition plays its end sound before Game_Over is called.  Only acts while
- * GState is zero.
+ * GState is RUN_GOING.
  */
 void CBruce::HandleTimer()
 {
@@ -7290,7 +7301,7 @@ void CBruce::HandleTimer()
         else
             ticks = mPlayTime - XFrames;
 
-        if (ticks < 0 && GState == 0)
+        if (ticks < 0 && GState == RUN_GOING)
         {
             if (GAutoTest != 0)
             {
@@ -7388,7 +7399,7 @@ void CBruce::DoPhysics()
     {
         switch (mAnim)
         {
-        case 11:
+        case SKATER_ANIM_UNUSED_FLAIL:
         case SKATER_ANIM_FLAIL_HIT_BACK:
 
             if (mManIsCrouched != 0)

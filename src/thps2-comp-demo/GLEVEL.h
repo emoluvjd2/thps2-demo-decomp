@@ -10,9 +10,17 @@ extern Sint32 GLevel;
 enum { CUSTOMLEVEL = 8 };
 
 /**
- * Level of the last competition of the first game, Roswell. The demo has no
- * such level, but some code still treats it in its own way.
+ * Levels of the first game that some code still treats in its own way. The demo has other levels at
+ * these numbers: 0 is Marseille here and 7 The Bullring.
  */
-enum { RoswellLevel = 8 };
+enum {
+    WarehouseLevel = 0,    // What is under water gets another color than in the rest, and cones sound like boxes.
+    SchoolLevel = 1,       // Breaking glass has another sound here and in Downtown.
+    SkateParkLevel = 3,    // The first competition.
+    DowntownLevel = 4,     // Next after the first competition.
+    BurnsideLevel = 6,     // The second competition.
+    SanFranciscoLevel = 7, // Streets. Rolling on asphalt has a sound of its own.
+    RoswellLevel = 8       // The last competition. Some terrain types sound different.
+};
 
 #endif // GLEVEL_INC_H

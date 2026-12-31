@@ -8,10 +8,13 @@
 #include "SLIGHT.h"
 #include <LIBGTE.H>
 
-/** What the vert style adds to and takes from each skill. */
+/**
+ * What the vert style adds to and takes from each skill, in the order of EStat: air,
+ * hangtime, ollie, speed, spin, landing, switch, rail balance, lip balance, manuals.
+ */
 static Uint8 VertStatModifiers[NUMSTATS] = {2, 1, -1, 2, 1, -1, 0, -2, 0, -2};
 
-/** What the street style adds to and takes from each skill. */
+/** What the street style adds to and takes from each skill, in the same order. */
 static Uint8 StreetStatModifiers[NUMSTATS] = {-1, -2, 1, 1, -1, 1, 1, 1, -2, 1};
 
 /** The style in between leaves the skills alone. */
@@ -441,7 +444,16 @@ char *CustomLogoList[] = {
 };
 
 // clang-format off
-/** The skaters: their files, boards and abilities. */
+/**
+ * The skaters. Each has, in this order:
+ * - up to four costumes, each with its model and the smaller one for two players,
+ * - the full and the short name,
+ * - eight boards: texture, name, cost, ollie, speed, balance, two unused numbers,
+ * - the abilities in the order of EStat (air, hangtime, ollie, speed, spin, landing,
+ *   switch, rail balance, lip balance, manuals), the style and the stance,
+ * - portrait, biography, whether he is available from the start, flags,
+ * - how he is turned in the menus, his animation there, his movie, the list of his logos.
+ */
 SStats Stats[SkaterStatsCount] = {
     // Tony Hawk
     {
@@ -906,7 +918,10 @@ SStats Stats[SkaterStatsCount] = {
 };
 // clang-format on
 
-/** Boards that only created skaters can ride, after the eight of their own. */
+/**
+ * Boards that only created skaters can ride, after the eight of their own: texture,
+ * name, cost, ollie, speed, balance, two unused numbers.
+ */
 SBoard ExtraDecks[CustomBoardCount] = {
     {"s2dCr09u.bmp", "Transmissionator 2000", 0, 1, 1, 1, 0, 0},
     {"s2dCr10u.bmp", "Zero Team", 0, 1, 1, 1, 0, 0},
@@ -923,7 +938,20 @@ SBoard ExtraDecks[CustomBoardCount] = {
 };
 
 // clang-format off
-/** The levels, with their goals. The secret levels have none. */
+/**
+ * The levels, with their goals. The secret levels have none. Each has, in this order:
+ * - name, city, sound bank,
+ * - whether it is a competition, an unused lock, the trigger file,
+ * - scores for gold, silver and bronze, which only count in the competitions (the Hangar
+ *   has those of its three score goals there), and the money for each medal,
+ * - picture, movie, place on the map, picture of the goals,
+ * - money and medals that open it, crowd, more room for polygons with one and with two
+ *   players, two masks of the trick tips it leaves out, whether a screen shows the movie,
+ * - place and angles from which the camera starts, first and last number of the gaps,
+ * - ten goals: type, number (a score, a count or a checksum), text, money, description
+ *   and short description,
+ * - the lines said when the skater leaves the level.
+ */
 SLevel Levels[LevelStatsCount] = {
     // The Hangar
     {
@@ -1227,35 +1255,48 @@ SLight Skater_MarsLight = {
 };
 
 // clang-format off
-/** Skater light of each level. */
+/**
+ * Skater light of each level: the directions of three lights, how much red of each
+ * light there is, then green and blue, and the color of the ambient light.
+ */
 SLight Skater_LevelLight[10] = {
+    // The Hangar
     {{{0, ONE, 0}, {0, -ONE, 0}, {4017, 0, -799}}, 0,
      {{1764, 4864, 1536}, {1858, 4654, 1536}, {2048, 4444, 1536}}, 0,
      {1344, 1344, 1536}},
+    // School II
     {{{0, ONE, 0}, {0, -ONE, 0}, {-2598, 0, 3166}}, 0,
      {{1600, 3219, 3904}, {1500, 3125, 3477}, {1400, 3328, 3477}}, 0,
      {1664, 1536, 1344}},
+    // Marseille
     {{{0, ONE, 0}, {0, -ONE, 0}, {-3857, 0, 1380}}, 0,
      {{1664, 1034, 3648}, {1472, 869, 3112}, {1216, 1344, 2359}}, 0,
      {1664, 1664, 1664}},
+    // NY City
     {{{0, ONE, 0}, {0, -ONE, 0}, {1189, 0, -3920}}, 0,
      {{1024, 4873, 1280}, {845, 4873, 1280}, {752, 5110, 1280}}, 0,
      {704, 704, 896}},
+    // Venice Beach
     {{{0, ONE, 0}, {0, -ONE, 0}, {-3166, 0, 2598}}, 0,
      {{1063, 3728, 1946}, {1188, 3856, 1879}, {1408, 3950, 1818}}, 0,
      {1588, 1599, 1652}},
+    // SkateStreet
     {{{0, ONE, 0}, {0, -ONE, 0}, {-1567, 0, 3784}}, 0,
      {{896, 4648, 1920}, {677, 4648, 1920}, {177, 5248, 1920}}, 0,
      {1396, 1396, 1536}},
+    // Philadelphia
     {{{0, ONE, 0}, {0, -ONE, 0}, {ONE, 0, 0}}, 0,
      {{1154, 4012, 1816}, {1074, 4012, 1816}, {1020, 4396, 1816}}, 0,
      {1590, 1650, 1750}},
+    // The Bullring
     {{{0, ONE, 0}, {0, -ONE, 0}, {-2896, 0, 2896}}, 0,
      {{1408, 2318, 1912}, {1152, 2150, 1583}, {992, 2140, 1732}}, 0,
      {1600, 1450, 1350}},
+    // Chopper Drop
     {{{0, ONE, 0}, {0, -ONE, 0}, {0, 0, ONE}}, 0,
      {{640, 2944, 320}, {640, 2944, 320}, {640, 2944, 320}}, 0,
      {2176, 2176, 2176}},
+    // Skate Heaven
     {{{0, ONE, 0}, {0, -ONE, 0}, {3784, 0, 1567}}, 0,
      {{1408, 7940, 982}, {418, 7940, 1278}, {323, 8192, 1600}}, 0,
      {975, 954, 954}},
@@ -1264,14 +1305,14 @@ SLight Skater_LevelLight[10] = {
 
 /** How far each of the three lights and the ambient light of a level follow the floor's brightness, in percent. */
 Sint32 DynamicLightEffect[10][4] = {
-    {75, 60, 100, 10},
-    {25, 80, 100, 25},
-    {100, 0, 0, 10},
-    {0, 100, 0, 0},
-    {5, 10, 100, 50},
-    {25, 100, 15, 10},
-    {10, 80, 5, 50},
-    {25, 0, 100, 5},
-    {100, 100, 75, 10},
-    {0, 100, 0, 40},
+    {75, 60, 100, 10},  // The Hangar
+    {25, 80, 100, 25},  // School II
+    {100, 0, 0, 10},    // Marseille
+    {0, 100, 0, 0},     // NY City
+    {5, 10, 100, 50},   // Venice Beach
+    {25, 100, 15, 10},  // SkateStreet
+    {10, 80, 5, 50},    // Philadelphia
+    {25, 0, 100, 5},    // The Bullring
+    {100, 100, 75, 10}, // Chopper Drop
+    {0, 100, 0, 40},    // Skate Heaven
 };

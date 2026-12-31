@@ -193,8 +193,8 @@ void CPlatform::Bounce(CBruce *pSkater, const CVector &Direction)
     case BounceBox:
         if (mType == BounceCone)
         {
-            // In the first level the cones sound like boxes.
-            if (GLevel != 0)
+            // Best guess: in the Warehouse of the first game the cones sound like boxes.
+            if (GLevel != WarehouseLevel)
                 SFX_PlayX(SND_CONEBOUNCE1, NormalSoundVolume, 0);
             else
                 SFX_PlayX(Rnd(2) + SND_BOXHIT1, NormalSoundVolume, 0);
@@ -330,8 +330,8 @@ void CPlatform::BouncyAI()
                 break;
             case BounceTrashCan: SFX_PlayX(SND_TRASHBOUNC1, NormalSoundVolume, 0); break;
             case BounceCone:
-                // In the first level the cones sound like boxes.
-                if (GLevel != 0)
+                // Best guess: in the Warehouse of the first game the cones sound like boxes.
+                if (GLevel != WarehouseLevel)
                 {
                     if (Rnd(2) != 0)
                         SFX_PlayX(SND_CONEBOUNCE1, NormalSoundVolume, 0);

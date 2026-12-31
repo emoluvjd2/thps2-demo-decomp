@@ -5,8 +5,8 @@
 #include "STATS.h"
 
 /**
- * Animation frame that emits head blood for each skater model, defined by
- * MECH.cpp.
+ * For each skater the frame of SKATER_ANIM_FALLBACK at which the head bleeds, or -1 for
+ * never. Defined by MECH.cpp.
  */
 extern Sint16 HeadBloodAtFrame[SkaterStatsCount];
 

@@ -454,7 +454,7 @@ void CustomSkater::CalcBoardChecksum(Uint32 *pChecksum, Sint32 *pNumChecksums)
         SPSXRegion *pRegion = &PSXRegion[mpCustomSkaterPartDatabase->mSourceRegion];
 
         mpCustomSkaterPartDatabase->build_checksum_list(pRegion, pModel, pChecksum, pNumChecksums);
-        if (mAnimOrder[i] == BOARD_ANIM_ORDER)
+        if (mAnimOrder[i] == ANIMPART_BOARD)
         {
             Uint32 checksum[32];
             Sint32 numChecksums = 0;

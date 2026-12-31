@@ -215,8 +215,8 @@ void Dust::get_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8 *pTi
 }
 
 /**
- * Select landing-dust particle parameters.  Dirt, water and terrain type
- * 14 raise dust; every other terrain gets zero for every parameter, so no clouds.
+ * Select landing-dust particle parameters.  Dirt, water and gravel
+ * raise dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
@@ -239,7 +239,7 @@ void Dust::get_land_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8
         *pRandomOffset = 32;
         break;
     case DirtTerrain:
-    case 14:
+    case GravelTerrain:
         *pScale = 256;
         *pTint = 64;
         *pTransDecay = 1;
@@ -259,8 +259,8 @@ void Dust::get_land_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8
 }
 
 /**
- * Select bail-dust particle parameters.  Dirt, grass and terrain types 8, 13 and
- * 14 raise dust; every other terrain gets zero for every parameter, so no clouds.
+ * Select bail-dust particle parameters.  Dirt, gravel, grass, brick and
+ * rough ground raise dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
@@ -275,7 +275,7 @@ void Dust::get_bail_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8
     switch (terrainType)
     {
     case DirtTerrain:
-    case 14:
+    case GravelTerrain:
         *pScale = 128;
         *pTint = 64;
         *pTransDecay = 2;
@@ -284,8 +284,8 @@ void Dust::get_bail_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8
         *pRandomOffset = 4;
         break;
     case GrassTerrain:
-    case 8:
-    case 13:
+    case BrickTerrain:
+    case RoughTerrain:
         *pScale = 64;
         *pTint = 64;
         *pTransDecay = 2;
@@ -305,8 +305,8 @@ void Dust::get_bail_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint8
 }
 
 /**
- * Select braking-dust particle parameters.  Dirt and terrain types 8, 13 and 14 raise
- * dust; every other terrain gets zero for every parameter, so no clouds.
+ * Select braking-dust particle parameters.  Dirt, gravel, brick and rough ground
+ * raise dust; every other terrain gets zero for every parameter, so no clouds.
  *
  * @param terrainType  Terrain type to look up.
  * @param pScale  Receives the starting particle scale.
@@ -320,8 +320,8 @@ void Dust::get_brake_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint
 {
     switch (terrainType)
     {
-    case 8:
-    case 13:
+    case BrickTerrain:
+    case RoughTerrain:
         *pScale = 64;
         *pTint = 64;
         *pTransDecay = 2;
@@ -330,7 +330,7 @@ void Dust::get_brake_terrain_parameters(Sint32 terrainType, Sint16 *pScale, Uint
         *pRandomOffset = 6;
         break;
     case DirtTerrain:
-    case 14:
+    case GravelTerrain:
         *pScale = 64;
         *pTint = 64;
         *pTransDecay = 2;

@@ -74,6 +74,7 @@ struct CPanelData
     Sint32 mLastMult;
     /** Whether the trick message shows a bail. */
     Sint32 mBailFlag;
+    /** Which of the four out-of-bounds texts is shown, 1 to 4, or 0 for none. */
     Sint32 mOutOfBounds;
     Font mTimerFont;
     Font mTrickFont;

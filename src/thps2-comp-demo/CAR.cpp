@@ -61,9 +61,6 @@ enum {
 /** Rough distances within which a car can hit a skater, and within which it honks at one. */
 enum { CAR_HIT_RANGE = 500, HONK_DIST = 2000 };
 
-/** Axis along which a car covers most of the way to its next node. */
-enum { AXIS_X, AXIS_Y, AXIS_Z };
-
 /** Engines, horns and hits of the cars. */
 enum ECarSound {
     SND_TAXIHORN = 0x6E,
