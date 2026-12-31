@@ -1,11 +1,11 @@
 # Tony Hawk's Pro Skater 2 for the PlayStation
 
-This is the source code of *Tony Hawk's Pro Skater 2*, reconstructed from the game itself. It is C++ that you can read, change and build, and it builds into **exactly the same program files that are on the discs**, byte for byte.
+This is the source code of *Tony Hawk's Pro Skater 2*, reconstructed from the game itself. It is C++ that you can read, change and build, and it builds into **the same program files that are on the discs**, byte for byte, apart from some [line numbers](#compare-it-with-the-original-optional) that the game doesn't use.
 
 | Version | Source | Build it with | State |
 | --- | --- | --- | --- |
-| Competition Demo, spring 2000 (`SLUS_900.86`) | [src/thps2-comp-demo](src/thps2-comp-demo/) | `make thps2-comp-demo` | Identical |
-| Final US release, September 2000 (`SLUS_010.66`) | [src/thps2-final](src/thps2-final/) | `make thps2-final` | Identical, with all 15 code modules |
+| Competition Demo, spring 2000 (`SLUS_900.86`) | [src/thps2-comp-demo](src/thps2-comp-demo/) | `make thps2-comp-demo` | Identical, apart from line numbers |
+| Final US release, September 2000 (`SLUS_010.66`) | [src/thps2-final](src/thps2-final/) | `make thps2-final` | Identical, apart from line numbers, with all 15 code modules |
 
 Each folder is one version, complete in itself. They share no source files, so you can compare them to see how the game changed in its last months.
 
@@ -81,6 +81,8 @@ The build doesn't need the original game. If you have it, put its files here, an
 bash tools/unpack_wad.sh /path/to/disc original/thps2-final/modules \
     $(sed -n 's/^\([a-z]*\): .*/\1.bin \1.rel/p' src/thps2-final/modules.txt)
 ```
+
+The line numbers are the only difference. Some functions are passed the number of the line that calls them, for debugging, and do nothing with it. The original has the numbers of Neversoft's own files: 102 in the demo and 202 in the final game. `make` counts them and accepts them, and anything else that differs is an error.
 
 ### Formatting
 

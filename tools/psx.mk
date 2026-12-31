@@ -110,14 +110,15 @@ ORIGINALS = $(patsubst $(ORIGINAL)/%,%,$(wildcard $(FILES:%=$(ORIGINAL)/%)))
 
 compare: build
 	@echo "$(TARGET): built $(words $(FILES)) of $(words $(FILES)) files in $(OUT)"
-	@for file in $(ORIGINALS); do cmp $(OUT)/$$file $(ORIGINAL)/$$file || wrong=1; done; test -z "$$wrong"
-	@echo "$(TARGET): $(if $(ORIGINALS),$(words $(ORIGINALS)) compared with the original$(,) all identical,no original in $(ORIGINAL)$(,) so nothing was compared)"
+	@for file in $(ORIGINALS); do bash tools/diff.sh $(OUT)/$$file $(ORIGINAL)/$$file $(SRC) || wrong=1; done; test -z "$$wrong"
+	@echo "$(TARGET): $(if $(ORIGINALS),$(words $(ORIGINALS)) compared with the original$(,) all right,no original in $(ORIGINAL)$(,) so nothing was compared)"
 
 diff: build
 	@for file in $(ORIGINALS); do case $$file in \
-	    $(GAME)) bash tools/diff.sh $(OUT)/$$file $(ORIGINAL)/$$file $(LINK)/main.map 2048 80010000 ;; \
-	    *.bin) bash tools/diff.sh $(OUT)/$$file $(ORIGINAL)/$$file $(TMP)/$$(basename $$file .bin).map 0 0 ;; \
-	    *) cmp $(OUT)/$$file $(ORIGINAL)/$$file || true ;; esac; done
+	    $(GAME)) map="$(LINK)/main.map 2048 80010000" ;; \
+	    *.bin) map="$(TMP)/$$(basename $$file .bin).map 0 0" ;; \
+	    *) map= ;; esac; \
+	    bash tools/diff.sh $(OUT)/$$file $(ORIGINAL)/$$file $(SRC) $$map || true; done
 	$(if $(ORIGINALS),,@echo "$(TARGET): no original in $(ORIGINAL)$(,) so nothing was compared")
 
 clean:

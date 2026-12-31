@@ -1,66 +1,5 @@
 // Career screens between a run and the end-of-level menu: a part of the switch
 // on Status in Front_Update, which includes this file.
-//
-// The calls of Front_NewThing pass __LINE__, and the game holds those numbers,
-// which start again in this file, so each call stands on its original line.
-// Blank runs stand where the original file had lines that left no code.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // The level's goals, with the cash of those reached in this run counted up
 // one after the other and the skater's career total below. The first press
@@ -218,22 +157,6 @@ case STATUS_DISPLAYGOALS:
     break;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // A level that has just opened, with an offer to go there.
 case STATUS_NEWLEVEL:
 case STATUS_CHOPPERDROPUNLOCKED:
@@ -324,7 +247,6 @@ case STATUS_SKATEHEAVENUNLOCKED:
         }
         else
         {
-
             if (Competition_InCompetition())
             {
                 if (!Front_ShowUnlocked(STATUS_MEDALSAVE)) Front_NewThing(__LINE__, STATUS_MEDALSAVE);
@@ -439,39 +361,6 @@ case STATUS_ALLGAPSFOUND:
     }
     break;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // A reminder of the cash there is to spend, or a tip on what it buys, with
 // an offer to go to the store.

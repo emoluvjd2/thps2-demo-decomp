@@ -2,10 +2,9 @@
 // movement, collisions and bails, button input and trick scripts, trick
 // scoring, and the skater's rolling, grind and wind sounds.
 //
-// StateTransition, Debug_RunAnim and a few others are passed __LINE__, and the demo
-// holds the numbers of the original file, so each call stands on its original line.
-// Blank runs stand where that file had lines that left no code.  An edit here
-// has to leave every call on its line.
+// StateTransition, Debug_RunAnim and a few others are passed __LINE__, but do
+// nothing with it. The original holds the line numbers of Neversoft's own file,
+// so these numbers are all in which this build differs from the original.
 
 #include "TYPES.h"
 #include "globals.h"
@@ -852,158 +851,6 @@ void CBruce::ResetTrickBuffers()
 /** Speed below which a bail is the slow one. */
 enum { SlowBailSpeed = 45 * ONE };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Reset trick/physics state for a bail, pick the bail script, and trigger it.
  *
@@ -1056,33 +903,6 @@ void CBruce::Bail(Sint32 BailNumber, ELimitBailVel LimitBailVel)
     UpdateScript();
     mDoingATrick = 0;
     return;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     // This never runs: the script of the bail chooses the animation. A best
     // guess at what is left of an older way to bail.
@@ -1309,86 +1129,6 @@ enum { RAIL_SPECIAL_TIME = 30 };
 /** Two taps of a direction within this many frames choose another grind. */
 enum { RailTapFrames = 60 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Starts a handplant on the rail the skater has reached.  If he has not taken
  * off and cannot, he just stops sticking to the rail.  Otherwise it awards the
@@ -1427,8 +1167,6 @@ void CBruce::StartHandPlant()
     mVel.vy = -mVel.vy;
     mVel.vz = 0;
 }
-
-
 
 /**
  * Put the skater onto the pending rail contact and start a grind.  Snaps him
@@ -1928,9 +1666,14 @@ void CBruce::ButtonRemoveLast(Uint8 Button, Uint8 Pressed)
 Sint32 CBruce::GetDirection()
 {
     // The four low bits represent up, down, left and right respectively.
+    // clang-format off
     static Sint32 DirectionMap[16] = {
-        0, PAD_U, PAD_D, PAD_D, PAD_L, PAD_UL, PAD_DL, PAD_DL, PAD_R, PAD_UR, PAD_DR, PAD_DR, PAD_R, PAD_UR, PAD_DR, PAD_DR,
+        0,     PAD_U,  PAD_D,  PAD_D,
+        PAD_L, PAD_UL, PAD_DL, PAD_DL,
+        PAD_R, PAD_UR, PAD_DR, PAD_DR,
+        PAD_R, PAD_UR, PAD_DR, PAD_DR
     };
+    // clang-format on
 
     Sint32 Direction = mPad->Up.Pressed + mPad->Down.Pressed * 2 + mPad->Left.Pressed * 4 + mPad->Right.Pressed * 8;
     if (mAY < -ANALOGTRICKZONE) Direction |= 1;
@@ -2315,305 +2058,6 @@ enum TrickScriptCommand {
     TRICK_IFSPEEDGT = 0x47,
     TRICK_IFFRAME = 0x48
 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Advance the active skater-animation script until an opcode requests a wait.
@@ -3059,198 +2503,6 @@ void CBruce::UpdateScript()
 
             break;
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         case TRICK_BAILDONE:
             mpTrick++;
@@ -3714,110 +2966,6 @@ Sint32 InterpolateFrame(Sint32 Current, Sint32 Dest)
     return Current + Sign;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Selects and interpolates the regular and crouched lean animation frames,
  * including truck-squeak triggers at the animation limits.  With no lean, a
@@ -3870,7 +3018,6 @@ void CBruce::CalcAnimLeanFrame()
                     if (Frame > StandingLeanFrames) Frame = StandingLeanFrames;
                     if (mAnim != SKATER_ANIM_TURN_LEFT) mFrame = 0;
 
-
                     mFrame = InterpolateFrame(mFrame, Frame);
                     Debug_RunAnim2(SKATER_ANIM_TURN_LEFT, mFrame, mFrame, __LINE__);
                 }
@@ -3900,10 +3047,6 @@ void CBruce::CalcAnimLeanFrame()
         case SKATER_ANIM_CROUCH_TURN_RIGHT:
             Sint32 Frame;
 
-
-
-
-
             if (mExtraFlags & CSuper::EXTRAFLAGS_FLIPANIM)
             {
                 if (mAnimLeanAngle < 0)
@@ -3931,7 +3074,6 @@ void CBruce::CalcAnimLeanFrame()
                     }
                     if (mAnim != SKATER_ANIM_CROUCH_TURN_LEFT) mFrame = 0;
 
-
                     mFrame = InterpolateFrame(mFrame, Frame);
                     Debug_RunAnim2(SKATER_ANIM_CROUCH_TURN_LEFT, mFrame, mFrame, __LINE__);
                     if (mFrame == CrouchedNegativeLeanFrames) HandleTruckSqueakSound();
@@ -3949,9 +3091,6 @@ void CBruce::CalcAnimLeanFrame()
                         mFrame = Frame;
                     }
 
-
-
-
                     if (mAnim != SKATER_ANIM_CROUCH_TURN_LEFT) mFrame = 0;
                     mFrame = InterpolateFrame(mFrame, Frame);
                     Debug_RunAnim2(SKATER_ANIM_CROUCH_TURN_LEFT, mFrame, mFrame, __LINE__);
@@ -3968,7 +3107,6 @@ void CBruce::CalcAnimLeanFrame()
                     }
                     if (mAnim != SKATER_ANIM_CROUCH_TURN_RIGHT) mFrame = 0;
 
-
                     mFrame = InterpolateFrame(mFrame, Frame);
                     Debug_RunAnim2(SKATER_ANIM_CROUCH_TURN_RIGHT, mFrame, mFrame, __LINE__);
                     if (mFrame == CrouchedPositiveLeanFrames) HandleTruckSqueakSound();
@@ -3981,14 +3119,8 @@ void CBruce::CalcAnimLeanFrame()
     {
         switch (mAnim)
         {
-
-
-
         case SKATER_ANIM_TURN_LEFT:
         case SKATER_ANIM_TURN_RIGHT: Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__); break;
-
-
-
 
         case SKATER_ANIM_CROUCH_TURN_LEFT:
         case SKATER_ANIM_CROUCH_TURN_RIGHT: Debug_RunAnim3(SKATER_ANIM_CROUCH, CrouchLoopStart, CrouchLoopEnd, CrouchLoopStart, __LINE__); break;
@@ -4349,80 +3481,6 @@ void CBruce::HandleGrindOffSound()
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Drop the skater off the rail he is grinding and put him in the air.  Starts
  * the timers that stop him re-sticking straight away, clears the rail and spin
@@ -4443,8 +3501,6 @@ void CBruce::LeaveRail()
 
     HandleGrindOffSound();
     mpJumpTrick = 0;
-
-
 
     if (mpOffTrick != 0)
     {
@@ -4769,56 +3825,6 @@ void CBruce::DoOnRailPhysics()
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Switch the skater to airborne physics when he rolls off the ground.  From an
  * invisible face this is only a state change; otherwise a take-off is started,
@@ -4833,8 +3839,6 @@ void CBruce::SkateOffGround()
         return;
     }
 
-
-
     StateTransition(PHYSICS_IN_AIR, __LINE__);
 
     Trick_TakeOff();
@@ -4846,27 +3850,12 @@ void CBruce::SkateOffGround()
     mManual = 0;
     mCess = 0;
 
-
-
-
-
-
-
     if (mInBail != 0) return;
     if (mManIsCrouched != 0)
         Debug_RunAnim(SKATER_ANIM_CROUCHED_TO_IN_AIR_IDLE, __LINE__);
     else
         Debug_RunAnim(SKATER_ANIM_IDLE_TO_IN_AIR_IDLE, __LINE__);
 }
-
-
-
-
-
-
-
-
-
 
 /**
  * Probe sideways from the skater for a wall and push him clear of it.  On a
@@ -5008,47 +3997,6 @@ void CBruce::DoTerrainEffects()
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Run the balance meter while the skater holds a manual.  Each frame scores
@@ -5239,34 +4187,6 @@ enum { RollingDrag = 8, TooFastDrag = 82, GrassDrag = 120, WaterDrag = 120, Dirt
 /** Up counts as held, and lets him leave an invisible face, from this many frames on. */
 enum { JustUpFrames = 5 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Move the skater over the ground or an invisible face: bounce him off walls, put him
  * on the surface or let him off it, and set the gravity along it and the drag.
@@ -5384,47 +4304,6 @@ void CBruce::DoOnGroundPhysics()
         {
             mPos = mOldPos;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             Sint32 TurnAway = 0;
             if (mAnim != SKATER_ANIM_FLAIL_HIT_BACK && mInBail == 0 && mDoingWhatTrick == 0)
             {
@@ -5452,7 +4331,8 @@ void CBruce::DoOnGroundPhysics()
             {
                 if (-line_info.Normal.vy > Abs(line_info.Normal.vx) && -line_info.Normal.vy > Abs(line_info.Normal.vz))
                 {
-                    MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET, line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
+                    MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET,
+                                 line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
                                  line_info.Position.vz + line_info.Normal.vz * GROUND_OFFSET);
                     mSameNormal = 0;
                     COPYVEC(mNormal, line_info.Normal);
@@ -5467,24 +4347,6 @@ void CBruce::DoOnGroundPhysics()
                         M3dUtils_NormaliseVector(&mFront);
                         COPYVEC(mUp, line_info.Normal);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                         gte_ldopv1(&mFront);
                         gte_ldopv2(&mUp);
                         gte_op12();
@@ -5498,10 +4360,6 @@ void CBruce::DoOnGroundPhysics()
                     mPos = mOldPos;
                     CVector OldVel = mVel;
                     Sint32 TurnAway = 0;
-
-
-
-
 
                     if (mAnim != SKATER_ANIM_FLAIL_HIT_BACK && OldVel.Length() > WallBounceSpeed && mInBail == 0 && mDoingWhatTrick == 0)
                     {
@@ -5521,7 +4379,8 @@ void CBruce::DoOnGroundPhysics()
             }
             else if (line_info.Distance <= (Speed >> FRACBITS))
             {
-                MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET, line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
+                MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET,
+                             line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
                              line_info.Position.vz + line_info.Normal.vz * GROUND_OFFSET);
 
                 if (line_info.Normal.vx == mNormal.vx && line_info.Normal.vy == mNormal.vy && line_info.Normal.vz == mNormal.vz)
@@ -5558,55 +4417,6 @@ void CBruce::DoOnGroundPhysics()
     GetFaceFlags(&line_info);
 
     if (line_info.pItem != 0) mTerrain = Face_Terrain;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     if (line_info.pItem != 0 && Face_Skateable == 0 && Face_WallRide == 0 && Face_Air == 0)
     {
@@ -5670,35 +4480,6 @@ void CBruce::DoOnGroundPhysics()
                             mTallyAngles = 0;
                         }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                         StateTransition(PHYSICS_IN_AIR, __LINE__);
                         Trick_TakeOff();
                         mIsOnTaggedPoly = 0;
@@ -5707,7 +4488,6 @@ void CBruce::DoOnGroundPhysics()
                     }
                     else
                     {
-
                         if (mManIsJumping == 0 && mInBail == 0)
                         {
                             Debug_RunAnim(SKATER_ANIM_IN_AIR_IDLE, __LINE__);
@@ -5729,8 +4509,6 @@ void CBruce::DoOnGroundPhysics()
                     CVector VelNormal;
                     VelNormal = mVel;
                     M3dUtils_NormaliseVector(&VelNormal);
-
-
 
                     // Utils_ArcCos(0) stops one step short of a quarter turn.
                     // Sliding parallel to a face should add no air snap.
@@ -5760,31 +4538,6 @@ void CBruce::DoOnGroundPhysics()
                     UpDot = Mips_CVecDotProd(&LastNormal, &TmpCV);
 
                     dot = Mips_CVecDotProd(&mFront, &TmpCV);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                     if (dot < 0 && mVel.vy <= 0 && UpDot > 0 && UpDot < SkateOffDot)
                     {
@@ -5969,130 +4722,6 @@ void CBruce::HandleLeaningBail(SVECTOR Normal)
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * React to the skater hitting a face flagged as air.  If he can stick to
  * invisible faces he enters PHYSICS_ON_INVISIBLE, unless the face is not
@@ -6112,8 +4741,6 @@ void CBruce::HitAirPoly(SLineInfo &line_info)
         StateTransition(PHYSICS_ON_INVISIBLE, __LINE__);
     }
 
-
-
     else
     {
         StateTransition(PHYSICS_IN_AIR, __LINE__);
@@ -6126,13 +4753,6 @@ void CBruce::HitAirPoly(SLineInfo &line_info)
             mVel.vz -= Mips_FixMul(Push.vz, NewMag / 4);
         }
 
-
-
-
-
-
-
-
         mIsOnTaggedPoly = 0;
         if (mManIsJumping == 0 || mDoingATrick == 0)
         {
@@ -6142,60 +4762,6 @@ void CBruce::HitAirPoly(SLineInfo &line_info)
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Start a manual if the recent button events end in up then down (manual,
@@ -6292,149 +4858,6 @@ void CBruce::MaybeManual(Sint32 Time, Sint32 FromGround)
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Move the airborne skater one frame, turn him by the pitch and lean angles,
@@ -6585,7 +5008,8 @@ void CBruce::DoInAirPhysics()
                     SFX_PlayX(SND_WALLIN, NormalSoundVolume, 0);
 
                     mWallrideTime = XFrames;
-                    MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET, line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
+                    MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET,
+                                 line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
                                  line_info.Position.vz + line_info.Normal.vz * GROUND_OFFSET);
                     ProjectCVectorToPlane(&mFront, line_info.Normal);
                     M3dUtils_NormaliseVector(&mFront);
@@ -6612,10 +5036,6 @@ void CBruce::DoInAirPhysics()
                     gte_stlvnl(&WallRight);
                     RotMatrixFromFRUVectors();
 
-
-
-
-
                     // Mirroring exchanges the two wall-ride animations.
                     if (mExtraFlags & CSuper::EXTRAFLAGS_FLIPANIM)
                     {
@@ -6623,17 +5043,13 @@ void CBruce::DoInAirPhysics()
                             Debug_RunAnim(SKATER_ANIM_WALLRIDE_LEFT, __LINE__);
                         else
 
-
                             Debug_RunAnim(SKATER_ANIM_WALLRIDE_RIGHT, __LINE__);
                     }
                     else
                     {
-
-
                         if (Mips_CVecDotProd(&WallRight, &mVel) >= 0)
                             Debug_RunAnim(SKATER_ANIM_WALLRIDE_RIGHT, __LINE__);
                         else
-
 
                             Debug_RunAnim(SKATER_ANIM_WALLRIDE_LEFT, __LINE__);
                     }
@@ -6687,63 +5103,6 @@ void CBruce::DoInAirPhysics()
                 MoveOriginTo(line_info.Position.vx + line_info.Normal.vx, line_info.Position.vy + line_info.Normal.vy, line_info.Position.vz + line_info.Normal.vz);
                 mNoTrick = DeflectedNoTrickFrames;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                 StateTransition(PHYSICS_IN_AIR, __LINE__);
 
                 mManIsJumping = 1;
@@ -6763,7 +5122,8 @@ void CBruce::DoInAirPhysics()
             }
             else
             {
-                MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET, line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
+                MoveOriginTo(line_info.Position.vx + line_info.Normal.vx * GROUND_OFFSET,
+                             line_info.Position.vy + line_info.Normal.vy * GROUND_OFFSET,
                              line_info.Position.vz + line_info.Normal.vz * GROUND_OFFSET);
                 if (mInBail == 0 && Face_Air != 0)
                 {
@@ -6773,45 +5133,6 @@ void CBruce::DoInAirPhysics()
                 {
                     mLeanAngle = 0;
                     mpRailTrickQueued = 0;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                     if (mPhysicsState != PHYSICS_IN_AIR_STICK_TO || XFrames - mJumpFrame > STICK_TO_FRAMES)
                     {
@@ -6878,62 +5199,6 @@ void CBruce::DoInAirPhysics()
 /** Apply the charged jump using the air or ollie stat for this surface. */
 #define PHYSICS_JUMP_BOOST(skater, stat) ((((skater)->mJumpStrength * ((JUMPMAX(stat) - JUMPMIN(stat)) << 10)) / FRAMES_TO_MAX_JUMP_STRENGTH(skater) + JUMPMAX(stat) * 1024) * 3)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Award FOOTPLANT and launch the skater into the air at full jump strength.
  * His velocity keeps its speed but points against his front axis, is nudged
@@ -6954,18 +5219,6 @@ void CBruce::DoFootPlantPhysics()
 
     mVel.vy -= PHYSICS_JUMP_BOOST(this, PHYSICS_OLLIE_STAT(this));
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Update the skater during a hand-plant animation.  Holding Triangle through
@@ -7031,8 +5284,6 @@ void CBruce::DoHandPlantPhysics()
             mRight.vy = mRotationMatrix.m[1][0] = -mRight.vy;
             mRight.vz = mRotationMatrix.m[2][0] = -mRight.vz;
 
-
-
             Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__);
         }
     }
@@ -7052,58 +5303,6 @@ enum { WallRideJumpSpeed = 15 * ONE, BonelessSpeed = 5 * ONE };
 
 /** The air stat drives a jump, not the ollie stat, when his up axis points up or down less than this. */
 enum { RampJumpDot = 2500 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Advance the skater along the wall he is riding.  Position is integrated from
@@ -7248,39 +5447,6 @@ void CBruce::DoWallRidePhysics()
             }
             OrientToNormal();
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             if (Face_Skateable != 0)
             {
                 StateTransition(PHYSICS_ON_GROUND, __LINE__);
@@ -7307,20 +5473,6 @@ void CBruce::DoWallRidePhysics()
                 {
                     mPos = mOldPos;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                     StateTransition(PHYSICS_IN_AIR, __LINE__);
                     mManIsJumping = 1;
                     mAcc += Gravity;
@@ -7339,26 +5491,6 @@ void CBruce::DoWallRidePhysics()
 
         mLastPolyNormal = line_info.Normal;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         CVectorRotateToPlane(&mVel, &line_info.Normal, &mVel);
     }
     else
@@ -7368,25 +5500,6 @@ void CBruce::DoWallRidePhysics()
         Trick_TakeOff();
         mTallyAngles = 0;
         mNum180Spins = 0;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         mDoingATrick = 0;
         mManIsJumping = 1;
@@ -7404,10 +5517,6 @@ void CBruce::DoWallRidePhysics()
 }
 
 #undef PHYSICS_PROBE_END
-
-
-
-
 
 /**
  * Process jump charging and release, landing recovery, rail exits, and the
@@ -7431,7 +5540,6 @@ void CBruce::HandleJump()
     }
     else if (mAnim == SKATER_ANIM_CROUCH)
     {
-
         if (mTargetFrame2 == NO_TURN_BACK)
         {
             if (mFrame == 0) Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__);
@@ -7464,32 +5572,9 @@ void CBruce::HandleJump()
 
         case SKATER_ANIM_CROUCH:
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             if (mFrame == 0) Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__);
 
             break;
-
-
-
-
-
 
         case SKATER_ANIM_LAND:
         case SKATER_ANIM_LAND_TO_CROUCHED:
@@ -7518,19 +5603,11 @@ void CBruce::HandleJump()
         case SKATER_ANIM_OLLIE:
         case SKATER_ANIM_NOLLIE:
 
-
-
-
-
             if (mManIsCrouched == 0) Debug_RunAnim(SKATER_ANIM_IN_AIR_IDLE, __LINE__);
 
             break;
 
-
         case SKATER_ANIM_IN_AIR_IDLE: Debug_RunAnim(SKATER_ANIM_IN_AIR_IDLE, __LINE__); break;
-
-
-
 
         case SKATER_ANIM_HANDPLANT:
             if (mManIsCrouched != 0)
@@ -7540,12 +5617,6 @@ void CBruce::HandleJump()
             else
                 Debug_RunAnim2(SKATER_ANIM_CROUCH, CrouchLoopStart, 0, __LINE__);
             break;
-
-
-
-
-
-
 
         case SKATER_ANIM_IDLE:
             if (mManIsCrouched != 0)
@@ -7561,33 +5632,6 @@ void CBruce::HandleJump()
     if (mManIsJumping != 0 && mOldPhysicsState != PHYSICS_ON_GROUND && (mPhysicsState == PHYSICS_ON_GROUND || mPhysicsState == PHYSICS_STOPPED))
     {
         mDoingAScript = 0;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         mManIsJumping = 0;
         mStickToInvisible = 0;
@@ -7622,7 +5666,6 @@ void CBruce::HandleJump()
             }
             else
             {
-
                 if (mManIsCrouched != 0)
                 {
                     Debug_RunAnim1(SKATER_ANIM_LAND_TO_CROUCHED, 3, __LINE__);
@@ -7666,21 +5709,6 @@ void CBruce::HandleJump()
                 {
                     mLeanAngle = 0;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                     if (mManual == 0) Debug_RunAnim3(SKATER_ANIM_CROUCH, 0, CrouchLoopEnd, CrouchLoopStart, __LINE__);
                 }
             }
@@ -7700,13 +5728,6 @@ void CBruce::HandleJump()
         mJumpInhibit = 0;
         mManIsCrouched = 0;
         if (mAirTime > 0 && XFrames - mAirTime > LateJumpFrames) mJumpPending = 0;
-
-
-
-
-
-
-
 
         if (mJumpPending != 0)
         {
@@ -7791,46 +5812,6 @@ void CBruce::HandleJump()
                 mTallyAngles = 0;
                 mNum180Spins = 0;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                 if (mPhysicsState != PHYSICS_ON_INVISIBLE)
                 {
                     if (mStickToInvisible != 0 && mPhysicsState == PHYSICS_ON_GROUND)
@@ -7885,22 +5866,6 @@ void CBruce::HandleJump()
                             Trick_TakeOff();
                             mVel.vy -= BonelessSpeed;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                             Trick_Trick("BONELESS", 250, SpinOpen);
                             Debug_RunAnim1(SKATER_ANIM_BONELESS, 5, __LINE__);
 
@@ -7912,7 +5877,6 @@ void CBruce::HandleJump()
                         {
                             Trick_TakeOff();
                             Trick_Trick("NOLLIE", 200, SpinOpen);
-
 
                             Debug_RunAnim(SKATER_ANIM_NOLLIE, __LINE__);
                         }
@@ -7946,7 +5910,6 @@ void CBruce::HandleJump()
 #undef PHYSICS_AIR_STAT
 #undef PHYSICS_OLLIE_STAT
 
-
 /**
  * Kick along the ground with Square or automatic kicking, up to his kick speed.
  */
@@ -7968,7 +5931,6 @@ void CBruce::HandleKick()
         case SKATER_ANIM_KICK_OFF:
             Debug_RunAnim(SKATER_ANIM_KICK_TO_IDLE, __LINE__);
             SetAnimSpeed(KickAnimSpeed);
-
 
             break;
         case SKATER_ANIM_KICK_TO_IDLE: Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__); break;
@@ -8006,21 +5968,6 @@ void CBruce::HandleKick()
 
                     mKickLockout = KickLockoutFrames;
                     mFootSound = 1;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                     Debug_RunAnim1(SKATER_ANIM_KICK_OFF, 0, __LINE__);
                     SetAnimSpeed(KickAnimSpeed);
@@ -8084,26 +6031,6 @@ void CBruce::HandleKick()
 
                     mMaxKickSpeed = SKATER_SPEED_LIMIT(this, FastKickSpeedPoints);
                     mKickLockout = KickLockoutFrames;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                     Debug_RunAnim1(SKATER_ANIM_KICK_OFF, 0, __LINE__);
                     SetAnimSpeed(KickAnimSpeed);
@@ -8844,396 +6771,6 @@ void CBruce::CheckForTriggers()
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Limit the movement of a skater who is bailing. He neither pushes nor jumps, a
  * limited bail or an invisible face keeps him from rising, and the friction set
@@ -9371,8 +6908,6 @@ void CBruce::HandleBailStates()
         if (mAnimFinished && mPhysicsState == PHYSICS_ON_GROUND) mBailState = BAILSTATE_GETUP;
         break;
 
-
-
     case BAILSTATE_NUTTING:
         if (mFrame < 18)
         {
@@ -9401,7 +6936,6 @@ void CBruce::HandleBailStates()
             mBailState = BAILSTATE_GETUP;
         }
         break;
-
 
     case BAILSTATE_GETUP:
         if (mPhysicsState == PHYSICS_ON_GROUND)
@@ -9456,53 +6990,6 @@ void CBruce::CheckSideCollisions()
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Run the update for the physics state the skater is in. On the ground he can
@@ -9580,29 +7067,6 @@ void CBruce::HandlePhysicsStates()
         break;
     case PHYSICS_IN_AIR_STICK_TO:
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         DoInAirPhysics();
         if (mPhysicsState == PHYSICS_IN_AIR_STICK_TO)
         {
@@ -9612,15 +7076,6 @@ void CBruce::HandlePhysicsStates()
     case PHYSICS_ON_INVISIBLE: DoOnGroundPhysics(); break;
     }
 }
-
-
-
-
-
-
-
-
-
 
 /**
  * Brake while only Down is held on the ground. The skater slows down to a speed
@@ -9650,10 +7105,6 @@ void CBruce::HandleBraking()
     {
         DownOnly = 1;
     }
-
-
-
-
 
     if (mPhysicsState == PHYSICS_STOPPED && !DownOnly)
     {
@@ -9685,25 +7136,6 @@ void CBruce::HandleBraking()
             {
                 mVel.vx -= ((mVel.vx >> 4) * TimeScale) >> TimeScaleShift;
                 mVel.vy -= ((mVel.vy >> 4) * TimeScale) >> TimeScaleShift;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                 mVel.vz -= ((mVel.vz >> 4) * TimeScale) >> TimeScaleShift;
             }
@@ -9787,21 +7219,6 @@ void CBruce::HandleBraking()
 
         return;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     case BRAKE_RETURN:
         if (mAnimFinished != 0)
         {
@@ -9813,7 +7230,6 @@ void CBruce::HandleBraking()
         }
         mKickLockout = BrakeLockoutFrames;
         return;
-
 
     case BRAKE_FOOTBACK:
         if (mAnimFinished != 0)
@@ -9888,26 +7304,6 @@ void CBruce::HandleTimer()
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Run one frame of the skater: timers, input, tricks and braking, then the state
@@ -9995,14 +7391,9 @@ void CBruce::DoPhysics()
         case 11:
         case SKATER_ANIM_FLAIL_HIT_BACK:
 
-
-
-
-
             if (mManIsCrouched != 0)
                 Debug_RunAnim3(SKATER_ANIM_CROUCH, CrouchLoopStart, CrouchLoopEnd, CrouchLoopStart, __LINE__);
             else
-
 
                 Debug_RunAnim(SKATER_ANIM_IDLE, __LINE__);
             break;

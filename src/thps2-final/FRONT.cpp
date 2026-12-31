@@ -1,9 +1,8 @@
 // FRONT.cpp -- The pause menu, the screens after a run, and the loading of a
 // level with its skaters.
 //
-// The calls of Front_NewThing pass __LINE__, and the game holds those numbers, so
-// each call stands on its original line. Blank runs stand where the original file
-// had lines that left no code. An edit has to leave every call on its line.
+// Front_NewThing is passed __LINE__, but does nothing with it. See PHYSICS.cpp.
+
 #include "TYPES.h"
 #include "globals.h"
 #include <STDDEF.H>
@@ -636,8 +635,8 @@ void CMenu::Display()
                         mEntry[i].FadeUpCounter = EntryBrightness;
                     else
                         mEntry[i].FadeUpCounter = EntryBrightness / 2;
-                    Mess_SetRGB((mEntry[i].LowR * mEntry[i].FadeUpCounter) >> 7, (mEntry[i].LowG * mEntry[i].FadeUpCounter) >> 7, (mEntry[i].LowB * mEntry[i].FadeUpCounter) >> 7,
-                                0);
+                    Mess_SetRGB(
+                        (mEntry[i].LowR * mEntry[i].FadeUpCounter) >> 7, (mEntry[i].LowG * mEntry[i].FadeUpCounter) >> 7, (mEntry[i].LowB * mEntry[i].FadeUpCounter) >> 7, 0);
 
                     mEntry[i].FadeUpCounter += 60;
                     if (mEntry[i].FadeUpCounter > EntryBrightness) mEntry[i].FadeUpCounter = EntryBrightness;
@@ -1760,278 +1759,6 @@ static void CommonSwitchOnMenuCode(void)
     Front_OnTime = 0;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Starts the end-of-heat sequence.
  *
@@ -2065,30 +1792,6 @@ enum { SpendReminderCash = 500, SpendTipCash = 2000 };
 
 /** Frames that the result of a HORSE turn stays; a penalty waits for its letters to fall first. */
 enum { HORSE_WAIT_TIME = 45 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Opens the end-of-level screens when a run finishes.
@@ -2134,30 +1837,6 @@ void Front_SwitchOnEndLevelMenu(void)
         {
             SCharacterProgress *pProgress = Career_GetCharacterProgress(GSkater[0]->mSkaterType);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             // A skater who has never spent any of the money is reminded of it at
             // 500 dollars and gets a tip on what to buy at 2000.
             if (GGame == GAME_CAREER && !(GCareer.Unlocked & UNLOCKED_SPEND_REMINDER) && pProgress->Cash >= SpendReminderCash && pProgress->Cash == pProgress->CareerEarnings)
@@ -2168,7 +1847,6 @@ void Front_SwitchOnEndLevelMenu(void)
             // The same screen shows the tip once its bit is set.
             else if (GGame == GAME_CAREER && !(GCareer.Unlocked & UNLOCKED_SPEND_TIP) && pProgress->Cash >= SpendTipCash && pProgress->Cash == pProgress->CareerEarnings)
             {
-
                 // Set first, since the screen asks for it.
                 GCareer.Unlocked |= UNLOCKED_SPEND_TIP;
                 Front_NewThing(__LINE__, STATUS_SPENDCASH);
@@ -2224,20 +1902,6 @@ void Front_SwitchOnEndLevelMenu(void)
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Opens the HORSE turn screen at the start of a go, pausing the game as
  * CommonSwitchOnMenuCode does. The word-entry keyboard is no longer needed.
@@ -2252,11 +1916,6 @@ void Front_SwitchOnStartLevelMenu(void)
     }
     CommonSwitchOnMenuCode();
 }
-
-
-
-
-
 
 /** Opens the menu asking how long a two-player game should last. */
 void Front_SwitchOnTimeSelectMenu(void)
@@ -2319,9 +1978,6 @@ static void Horse_DisplayPenalty(const char *pLine, const char *pWord, Sint32 *p
     }
 }
 
-
-
-
 /**
  * Opens the keyboard on which the first HORSE player enters the word to play
  * for, pausing the game as CommonSwitchOnMenuCode does.
@@ -2344,14 +2000,6 @@ void Front_ResetVideoMenus(void)
     pVS2Menu->SetLine(pVS2Menu->FindEntry(GameText.pPlayReplay));
     pVS3Menu->SetLine(pVS3Menu->FindEntry(GameText.pPlayReplay));
 }
-
-
-
-
-
-
-
-
 
 /**
  * Opens the menu shown when a replay finishes.
@@ -2387,44 +2035,6 @@ enum { PULSE_TIME = 20, PULSE_SIZE = 40 };
 
 /** Vertical blanks for which the cash is counted, and until all goals and the cash are shown. */
 enum { MONEY_COUNTUP_TIME = 120, TOTAL_GOALS_TIME = NUMLEVELGOALS * GOAL_DELAY_BETWEEN_LINES + MONEY_COUNTUP_TIME };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Runs one frame of the front-end screen selected by Status.
@@ -2568,32 +2178,6 @@ void Front_Update(void)
             pPausedMenu->CentreY();
             pPausedMenu->mY += 13;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0)))
             {
                 Front_NewThing(__LINE__, STATUS_PAUSEDMENU);
@@ -2610,22 +2194,6 @@ void Front_Update(void)
                     GClear2 = GStart1;
                 }
             }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
             // A missing pad has its own screen, which goes on to the pause menu once
             // the pad is back.
@@ -2658,36 +2226,6 @@ void Front_Update(void)
         }
         pPausedMenu->mX = WobbleAmplitude * Cosine(WobbleT) / ONE + 256;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (GamePaused == 0)
         {
             SwitchOffPauseMode = 1;
@@ -2718,34 +2256,6 @@ void Front_Update(void)
         {
             pPausedMenu->EntryOff(GameText.pSkipToRestart);
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         pPausedMenu->Update();
         if (Activated != 0)
@@ -2808,9 +2318,6 @@ void Front_Update(void)
                 Redbook_XARemember(&Paused_SongPos);
             }
 
-
-
-
             if (pPausedMenu->ChoiceIs(GameText.pEndGame) != 0)
             {
                 SoundEffect = SFX_SELECT;
@@ -2848,9 +2355,6 @@ void Front_Update(void)
             }
             pRestartsMenu->CentreY();
         }
-
-
-
 
         pRestartsMenu->Update();
         if (Activated != 0)
@@ -2898,37 +2402,9 @@ void Front_Update(void)
         }
         break;
 
-
-
     case STATUS_PADUNPLUGGED:
         if ((Pad[0].Type != 0) && ((GNumberOfPlayers == 1) || (Pad[1].Type != 0))) Front_NewThing(__LINE__, STATUS_PAUSEDMENU);
         break;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     case STATUS_QUITSAVE:
         pYesNoMenu->Update();
@@ -2952,7 +2428,6 @@ void Front_Update(void)
             Front_NewThing(__LINE__, STATUS_ENDINGSCREEN);
         }
         break;
-
 
     case STATUS_REALLYMAINMENU:
         pYesNoMenu->Update();
@@ -3015,8 +2490,6 @@ void Front_Update(void)
                 FrontEnd2_PlayFromEditor = 1;
             }
 
-
-
             if (Levels[GLevel].isCompetition == 0 && pESMenu->IsEntryOn(GameText.pSaveCareer) && MMU_AlreadySavedCareer == 0)
             {
                 Front_NewThing(__LINE__, STATUS_QUITSAVE);
@@ -3069,13 +2542,6 @@ void Front_Update(void)
             Front_NewThing(__LINE__, STATUS_ENDLEVELFADESCREEN);
         }
         break;
-
-
-
-
-
-
-
 
     case STATUS_VIDEOSCREEN:
         if (Front_OnTime < MenuDelay)
@@ -3130,25 +2596,6 @@ void Front_Update(void)
         }
         break;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     case STATUS_TIMESELECT:
         if (Front_OnTime < MenuDelay)
         {
@@ -3191,18 +2638,6 @@ void Front_Update(void)
             Front_NewThing(__LINE__, STATUS_ENDLEVELFADESCREEN);
         }
         break;
-
-
-
-
-
-
-
-
-
-
-
-
 
     case STATUS_VIDEOSCREEN2:
         if (DemoTimer != 0)
@@ -3252,10 +2687,6 @@ void Front_Update(void)
         }
         break;
 
-
-
-
-
     case STATUS_ENDHEATVIDEOMENU:
         if (Front_OnTime < MenuDelay)
         {
@@ -3300,7 +2731,6 @@ void Front_Update(void)
                 Front_NewThing(__LINE__, STATUS_ENDLEVELFADESCREEN);
             }
         }
-
 
         if (GoBack != 0)
         {
@@ -3347,27 +2777,6 @@ void Front_Update(void)
         if (Activated != 0) SwitchOffPauseMode = 1;
         break;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     case STATUS_TAPESAVE:
         pYesNoMenu->Update();
         if (Activated != 0)
@@ -3387,8 +2796,6 @@ void Front_Update(void)
             SFX_PlayX(SFX_GOBACK, NormalSoundVolume, 0);
             Front_NewThing(__LINE__, STATUS_DISPLAYGOALS);
         }
-
-
 
         break;
     case STATUS_HIGHSCORE:
@@ -3466,8 +2873,6 @@ void Front_Update(void)
         }
         break;
 
-
-
     case STATUS_STATS:
     {
         if (Front_OnTime < MenuDelay)
@@ -3489,11 +2894,6 @@ void Front_Update(void)
                 Front_NewThing(__LINE__, STATUS_ENDINGSCREEN);
             }
         }
-
-
-
-
-
 
         if (Activated == 0)
         {
@@ -3535,8 +2935,6 @@ void Front_Update(void)
         break;
     }
 
-
-
     case STATUS_ENDHEATMENU:
         if (Front_OnTime < MenuDelay)
         {
@@ -3573,8 +2971,6 @@ void Front_Update(void)
         }
         break;
 
-
-
     case STATUS_ENDROUNDMENU:
         if (Front_OnTime < MenuDelay)
         {
@@ -3600,9 +2996,6 @@ void Front_Update(void)
             EndCode = ENDCODE_TWEAKJUMP;
         }
 
-
-
-
         // Leaving early goes to the results.
         else if (pERMenu->ChoiceIs(GameText.pEndComp) != 0)
         {
@@ -3619,34 +3012,6 @@ void Front_Update(void)
     case STATUS_ENDGAME: TheCompetition.EndGameLogic(Status, Activated); break;
 
     case STATUS_ENDHEATWINLOSE: TheCompetition.WinLoseLogic(Status, Activated); break;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     case STATUS_MEDALSAVE:
         pYesNoMenu->Update();
@@ -3676,21 +3041,6 @@ void Front_Update(void)
         }
         break;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     case STATUS_ENDHEATLADDER:
         TheCompetition.LadderLogic();
         if (Activated != 0)
@@ -3708,7 +3058,6 @@ void Front_Update(void)
                 }
                 else if (TheCompetition.NewHeat())
                 {
-
                     pEHMenu->SetLine(pEHMenu->FindEntry(GameText.pNextHeat));
                     if (!Front_ShowUnlocked(STATUS_ENDHEATMENU)) Front_NewThing(__LINE__, STATUS_ENDHEATMENU);
                 }
@@ -3716,8 +3065,6 @@ void Front_Update(void)
                 {
                     // That was the last heat: the results are next, after anything the
                     // medal has unlocked.
-
-
 
                     WinLoseState = 0;
                     if (!Front_ShowUnlocked(STATUS_ENDHEATWINLOSE))
@@ -3733,7 +3080,6 @@ void Front_Update(void)
             }
         }
         break;
-
 
     case STATUS_ENDHEATREPLAY:
         TheCompetition.JudgeLogic();
@@ -3763,74 +3109,10 @@ void Front_Update(void)
         }
         break;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     case STATUS_ENDHEAT:
         Front_NewThing(__LINE__, STATUS_ENDHEATREPLAY);
         Front_OnTime++;
         break;
-
-
-
-
-
 
     case STATUS_SAVEGAME:
         pYesNoMenu->Update();
@@ -3866,8 +3148,6 @@ void Front_Update(void)
             SFX_PlayX(SFX_GOBACK, NormalSoundVolume, 0);
             Front_NewThing(__LINE__, STATUS_ENDINGSCREEN);
         }
-
-
 
         break;
     case STATUS_ENDLEVELFADESCREEN:
@@ -3987,12 +3267,6 @@ void Front_Update(void)
 
     default: break;
     }
-
-
-
-
-
-
 
     // Tear down pause mode after a state requests gameplay to resume.
     if (SwitchOffPauseMode != 0)
@@ -4244,182 +3518,6 @@ void Front_LoadGame(void)
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /**
  * Goes to a screen for something that has just been unlocked: a level, every
  * gap found, a cheat or one of the two levels for finishing the career.
@@ -4437,19 +3535,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
         return true;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     // Finding every gap brings the secret skater.
     if (GEditedPark == 0 && Career_GotAllGaps() && !(GCareer.Unlocked & UNLOCKED_SKATER))
     {
@@ -4459,44 +3544,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
         SFX_PlayX(SND_UNLOCKED, NormalSoundVolume, 0);
         return true;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     // Chopper Drop opens when all skaters of the game but the secret one, and a built
     // one, have three gold medals, and Skate Heaven when they have finished the career.
@@ -4520,22 +3567,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
                 }
             }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             else if (!(pProgress->NumBronze & CareerCheatGivenBit))
             {
                 pProgress->NumBronze |= CareerCheatGivenBit;
@@ -4543,17 +3574,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
                 return true;
             }
         }
-
-
-
-
-
-
-
-
-
-
-
 
         if (Stats[i].Flags & SKATER_CUSTOM)
         {
@@ -4593,10 +3613,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
         return true;
     }
 
-
-
-
-
     if (AllFinished && !(GCareer.Unlocked & UNLOCKED_LEVEL_10))
     {
         GCareer.Unlocked |= UNLOCKED_LEVEL_10;
@@ -4605,9 +3621,6 @@ bool Front_ShowUnlocked(EPausedStatus NextStatus)
     }
     return false;
 }
-
-
-
 
 /** Leaves a cheat screen for the next unlock, or for what was to follow it. */
 static void Front_LeaveUnlockScreen(void)
