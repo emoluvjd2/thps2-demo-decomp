@@ -1,0 +1,27 @@
+Write the data of a file in front of its functions, as Sony's compilers do.
+
+GCC can do this itself, but only offers it for the assembler of MIPS. The
+PlayStation's assembler needs it too. README.md has more.
+
+--- a/gcc/config/mips/mips.h
++++ b/gcc/config/mips/mips.h
+@@ -424,7 +424,7 @@
+ /* This is true if we must enable the assembly language file switching
+    code.  */
+ 
+-#define TARGET_FILE_SWITCHING	(TARGET_GP_OPT && ! TARGET_GAS)
++#define TARGET_FILE_SWITCHING	TARGET_GP_OPT
+ 
+ /* We must disable the function end stabs when doing the file switching trick,
+    because the Lscope stabs end up in the wrong place, making it impossible
+--- a/gcc/config/mips/mips.c
++++ b/gcc/config/mips/mips.c
+@@ -6676,7 +6676,7 @@
+      the text to be diverted to a tempfile, so that data decls come before
+      references to the data).  */
+ 
+-  if (TARGET_GP_OPT && ! TARGET_MIPS16 && ! TARGET_GAS)
++  if (TARGET_FILE_SWITCHING && ! TARGET_MIPS16)
+     asm_out_file = asm_out_data_file;
+ }
+ 

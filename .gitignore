@@ -1,48 +1,24 @@
-# User-supplied or generated inputs
-original/
-bin/
-Sample/
-output/
+# The game's files, which you supply, and what the build makes.
+/original/
+/build/
 
-# Keep the project's own files beside the tools you supply.
-toolchain/*
-!toolchain/sn.ini
-!toolchain/verify_compiler.py
-!toolchain/verify_toolchain.py
-!toolchain/egcs-1.1.1-psx/
+# The tools, which you supply too. Only the project's own files are tracked.
+/toolchain/*
+!/toolchain/egcs-1.1.1/
+!/toolchain/files.sha256
+!/toolchain/setup.sh
+!/toolchain/sn.ini
+/toolchain/egcs-1.1.1/cc1plus
 
-# Archives and binary build products
-.recovery/
 *.7z
-*.rar
-*.zip
-*.tar
-*.tar.gz
-*.tar.xz
-*.a
 *.bin
-*.dll
-*.elf
 *.exe
+*.EXE
 *.lib
-*.map
-*.o
+*.LIB
 *.obj
+*.rar
 *.sym
-
-# Local tool directories and environment files
-/.*/
+*.zip
+.*/
 !/.github/
-.idea/
-.vscode/
-.worktrees/
-.env
-.env.*
-!.env.example
-
-# Python/test caches and local diagnostics
-__pycache__/
-*.py[cod]
-.pytest_cache/
-debug_*
-match_results.txt

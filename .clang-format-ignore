@@ -1,0 +1,9 @@
+# Assembly that the preprocessor reads, not C++.
+**/M3DASM_INC.h
+# These pass __LINE__ to the game, so the numbers of those lines are part of the
+# program. The blank lines in them keep every line where the original had it.
+src/thps2-comp-demo/PHYSICS.cpp
+src/thps2-final/FRONT.cpp
+src/thps2-final/FRONTCAREER.h
+src/thps2-final/PHYSICS.cpp
+src/thps2-final/TRICKSCRIPT.cpp

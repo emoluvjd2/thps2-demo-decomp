@@ -1,207 +1,123 @@
-# THPS2 Demo Decompilation
+# Tony Hawk's Pro Skater 2 for the PlayStation
 
-I started this project to study the animation format used by games built on
-the Big Guns engine. It grew into a decompilation of the PlayStation demo of
-_Tony Hawk's Pro Skater 2_ (`SLUS_900.86`). The goal is to rebuild the original
-executable byte for byte from readable source, and to use the demo's debug
-symbols to help study the final game.
+This is the source code of *Tony Hawk's Pro Skater 2*, reconstructed from the game itself. It is C++ that you can read, change and build, and it builds into **exactly the same program files that are on the discs**, byte for byte.
 
-## How close is the rebuild?
+| Version | Source | Build it with | State |
+| --- | --- | --- | --- |
+| Competition Demo, spring 2000 (`SLUS_900.86`) | [src/thps2-comp-demo](src/thps2-comp-demo/) | `make thps2-comp-demo` | Identical |
+| Final US release, September 2000 (`SLUS_010.66`) | [src/thps2-final](src/thps2-final/) | `make thps2-final` | Identical, with all 15 code modules |
 
-**The rebuilt executable is identical to the demo's.** This repository now has
-the whole build: with your own copies of the period tools, `build.sh` makes the
-file and compares it with the original.
+Each folder is one version, complete in itself. They share no source files, so you can compare them to see how the game changed in its last months.
 
-| Measurement | Matches | Percent |
-| --- | ---: | ---: |
-| Complete functions | 1,646 / 1,646 | 100% |
-| Instruction words | 138,725 / 138,725 | 100% |
-| Bytes of the linked image | 878,644 / 878,644 | 100% |
-| Bytes of the executable file | 882,688 / 882,688 | 100% |
+The game's graphics, sound and levels are not here. You need your own copy of the game for those.
 
-A function counts only if its length and every instruction word agree,
-including the relocation fields. The functions are the ones that the demo's
-symbols list, so the hand-written assembly is not in that count, but it is in
-the bytes. [The progress report](build/report.json) has the count for each
-function. The [GitHub workflow](.github/workflows/progress.yml) checks that the
-report adds up and uploads it for [decomp.dev](https://decomp.dev).
+## Where to start reading
 
-The symbols also record the local variables and jump labels of each function.
-1,640 of the 1,646 functions have exactly the original's, and 1,611 have them
-in the same nesting and order.
+You don't have to build anything to read the code.
 
-Nothing is copied from the original file into the result. The original is only
-needed for the comparison.
+| To see | Open |
+| --- | --- |
+| How the skater moves | [PHYSICS.cpp](src/thps2-final/PHYSICS.cpp) |
+| How tricks and their points are stored | [TRICKDATABASE.cpp](src/thps2-final/TRICKDATABASE.cpp) |
+| How a level's objects get their scripts | [TRIG.cpp](src/thps2-final/TRIG.cpp), [BADDY.cpp](src/thps2-final/BADDY.cpp) |
+| How the park editor works | [LEVELEDITOR.cpp](src/thps2-final/LEVELEDITOR.cpp) |
+| How a frame is drawn | [M3D.cpp](src/thps2-final/M3D.cpp), [M3DASM.S](src/thps2-final/M3DASM.S) |
 
-### What changed since December 27
+`PHYSICS.cpp` and four other files have long stretches of blank lines. The game passes the line numbers of some statements to its debugging code, so those statements have to stay on the lines they had in the original.
 
-- **The whole build is here.** Until now this repository stopped at the
-  compiler's output. It now runs the assembler and the linker too.
-- **The assembly is written source.** The developers wrote five units in
-  assembly. [MIPS](src/MIPS.S), [VLC_BIT](src/VLC_BIT.S),
-  [M3DASM](src/M3DASM.S), [M3DMATHS](src/M3DMATHS.S) and
-  [ADDRESS](src/ADDRESS.S) now have commented source of their own. Before, the
-  first two were described in C++ that was not used for the match, and the
-  others were missing.
-- **More of the developers' names.** Many names that I had made up are replaced
-  with genuine ones. [Sources of evidence](docs/evidence.md) says where they
-  come from.
-- **The source was read again in full.** Many bare numbers have names, wrong
-  comments are corrected, needless casts are gone, and `goto` went from 46 uses
-  to 19.
+## File formats
 
-## What is not settled
+These pages describe the game's files and the code that reads them:
 
-The bytes match, but these parts are not known to be as the developers had them:
+- [Archives and code modules](docs/archives.md): `CD.WAD`, `CD.HED`, `.pre`, `.bin` with `.rel`
+- [Models and textures](docs/models.md): `.psx`
+- [Animations](docs/animations.md)
+- [Levels](docs/levels.md): `.trg`, collision and rails
+- [Parks](docs/parks.md) made in the editor
+- [Images, fonts, sound and movies](docs/images-and-sound.md)
+- [Tricks, replays and saved games](docs/game-data.md)
 
-- **The compiler is a community build.** It is EGCS 1.1.1 from
-  [decompals/old-gcc](https://github.com/decompals/old-gcc) with that project's
-  PlayStation patches. I have not found Sony's own build of this version. A
-  [small wrapper](toolchain/egcs-1.1.1-psx/cc1plus) moves each unit's functions
-  after its data, as Sony's compilers do. It changes no instruction.
-- **Some code is a best guess.** In a few places the original compiler removed
-  code and left a trace, such as an empty loop. The source fills these in, and
-  the comment there says so. The same goes for functions that the linker left
-  out of the demo.
-- **Some statements look odd.** They are the plainest form found so far that
-  gives the same bytes.
+## Build it
 
-[Open points](docs/open_points.md) lists all of these places, and how many other
-forms were tried there. It also lists the game's own mistakes, which the source
-keeps.
+You need Linux on an Intel or AMD computer, or WSL on Windows.
 
-The source has no `register`, `__attribute__` or `#pragma`, and no `extern` in
-a `.cpp` file. The only inline assembly in C++ is in
-[gte_extensions.h](src/gte_extensions.h), a few macros for the PlayStation's 3D
-coprocessor in the style of Sony's own `INLINE_C.H`. Sized integers use the
-game's own names, `Uint8` to `Sint32`. `python3 tools/hygiene_audit.py` counts
-the keywords, the `extern` declarations and any inline assembly outside that
-header.
+**1. Install the packages.** On Ubuntu and Debian:
 
-## What you need to supply
+```bash
+sudo apt-get install make cpp bzip2 patch bison flex gcc-multilib
+```
 
-You need Linux or WSL with Bash, Python 3.10 or later and GNU `cpp`. These files
-can't be distributed here:
+**2. Get the tools of the time.** Sony's and SN's tools are not free software, so they are not here and there is no link to them. Copies of the developer discs are kept by preservation and homebrew communities.
 
-| What | Where it goes | Needed for |
+| What | Where it is from | What it is for |
 | --- | --- | --- |
-| Psy-Q 4.6 SDK headers (DTL-S2360) | `toolchain/psyq-4.6-sdk/INCLUDE/` | Compiling |
-| EGCS 1.1.1, `gcc-2.91.60-psx` | `toolchain/gcc-2.91.60-psx.zip` | Compiling |
-| Sony `ASPSX.EXE` 2.81, Psy-Q 4.5 | `toolchain/psyq-4.5/bin/` | The executable |
-| Sony `DMPSX.EXE` 3.05, Psy-Q 4.4 | `toolchain/psyq-4.4/bin/` | The executable |
-| SN `SLINK.EXE` Beta 3.0, Psy-Q 4.4 | `toolchain/slink-3.0b/` | The executable |
-| Thirteen Psy-Q 4.5 libraries, `LIB*.LIB` | `toolchain/psyq-4.5/lib/` | The executable |
-| `wibo`, which runs the Windows programs | `toolchain/wibo` | The executable |
-| `SLUS_900.86` | `original/` | The comparison |
-| `MAIN.SYM` | `original/` | Comparing the variables |
+| Psy-Q 4.6: headers and `ASPSX.EXE` | Sony's developer disc DTL-S2360 | Compiling and assembling |
+| Psy-Q 4.5: the `.LIB` files | Sony's developer disc | Linking |
+| `DMPSX.EXE` 3.05 | The disc of Psy-Q 4.4 | Commands for the 3D coprocessor |
+| `SLINK.EXE` Beta 3.01 and 4.00d | SN Systems | Linking |
+| `egcs-1.1.1.tar.bz2` | [gcc.gnu.org](https://gcc.gnu.org/pub/gcc/old-releases/egcs/) | The C++ compiler, which the setup builds |
+| `wibo` | [decompals/wibo](https://github.com/decompals/wibo/releases) | Runs the Windows programs in this list on Linux |
 
-Setup checks the tools by their hashes. [Toolchain setup](docs/toolchain_setup.md)
-says more about each file.
+The setup takes the versions that were tested, which [files.sha256](toolchain/files.sha256) lists. The libraries can't be of any other version: their code is part of the game, and the game has that of 4.5. `wibo` was tested with release 0.6, and building the compiler with GCC 13 on Ubuntu 24.04.
 
-**The compiler.** No old-gcc release includes this version yet. It comes from
-that project's build run, which needs a GitHub sign-in. Open
-[the run](https://github.com/decompals/old-gcc/actions/runs/38361860199),
-download the artifact `gcc-2.91.60-psx` and save it as
-`toolchain/gcc-2.91.60-psx.zip`. The GitHub CLI can fetch it too. It leaves
-`toolchain/gcc-2.91.60-psx.tar.gz`, which setup also accepts.
+**3. Run the setup** with the folders you have these in:
 
 ```bash
-gh run download 38361860199 --repo decompals/old-gcc --name gcc-2.91.60-psx --dir toolchain
+bash toolchain/setup.sh ~/psyq ~/Downloads
 ```
 
-GitHub keeps the artifact until January 11, 2027. After that, the compiler has
-to be built from old-gcc's `gcc-2.91.60-psx.Dockerfile` at commit `cf70ec5`.
-Setup accepts only the hash of the build above, so it may refuse a local one.
+It searches the folders for the right files, whatever their arrangement, copies them to `toolchain/sdk`, builds the compiler and says what is still missing. Unpack `.zip` and `.iso` files first. [files.sha256](toolchain/files.sha256) lists every file it looks for.
 
-## Building
+**4. Build:**
 
 ```bash
-bash setup_toolchain.sh   # once: prepare the headers, unpack the compiler, check the tools
-bash build.sh             # build the executable and compare it with the original
+make -j8 all
 ```
 
-The result is `output/native/SLUS_900.86`. The build ends with an error if a
-single byte differs. Without the original it writes the same file, says that
-nothing was compared, and ends with an error too.
+The result is in `build/`. The compiler prints many warnings, and they are normal. The build has worked when its last lines say how many files it built.
 
-Each unit goes through these steps:
+| Command | What it does |
+| --- | --- |
+| `make` | Lists the games |
+| `make -j8 thps2-final` | Builds one game |
+| `make thps2-final-diff` | Names the functions that differ from the original, after you have changed something. It needs the original, see below. |
+| `make thps2-final-clean` | Removes what the build made |
 
-1. GNU `cpp` with the definitions of SN's compiler driver
-2. EGCS 1.1.1 `cc1plus`, run by the wrapper
-3. ASPSX, after [a script](tools/prepare_for_aspsx.py) has written the line ends for DOS
-4. DMPSX, which fills in the commands for the 3D coprocessor
+### Compare it with the original (optional)
 
-SLINK then links the objects, in [the order of the original](tools/link_order.txt),
-with Sony's libraries. It is told to keep one assembly routine that only its
-own unit uses, because it would leave that out. [The last step](tools/psx_exe.py)
-puts the header in front and pads the file. The units in assembly skip steps 2
-and 4.
+The build doesn't need the original game. If you have it, put its files here, and `make` compares them with the result:
 
-To compare the variables with the symbols, put all of the tools above in place
-and run
+- `original/thps2-comp-demo/SLUS_900.86`
+- `original/thps2-final/SLUS_010.66`
+- `original/thps2-final/modules/`, with the code modules. This takes them out of the disc's archive:
 
 ```bash
-python3 tools/compare_locals.py            # every unit
-python3 tools/compare_locals.py --blocks VIDEO
+bash tools/unpack_wad.sh /path/to/disc original/thps2-final/modules \
+    $(sed -n 's/^\([a-z]*\): .*/\1.bin \1.rel/p' src/thps2-final/modules.txt)
 ```
 
-### Only compiling
+### Formatting
 
-Without the programs of Sony and SN you can still check that the source
-compiles. This needs the headers and the compiler.
+The code is formatted with clang-format and the settings in [.clang-format](.clang-format), with lines of up to 180 characters.
 
-```bash
-bash test_all_tu.sh
-```
+## How it was made
 
-It compiles all 90 C++ units and discards the output; `--listings` keeps it in
-`output/assembly/`. The compiler can print warnings.
+The code was written from the machine code of the two games, function by function, until each one compiled to the same bytes.
 
-There is a way without a GitHub sign-in as well. EGCS 1.1.2 is in an
-[old-gcc release](https://github.com/decompals/old-gcc/releases/tag/0.13), and
-setup downloads it with `wget`. It compiles the same source, but it is not the
-demo's compiler, and `build.sh` does not use it.
+**The names** of functions, variables and types come from the demo, which was released with its debug symbols. Code that exists only in the final game has names from other releases of the game where those have them, and our own where they don't.
 
-```bash
-bash setup_toolchain.sh --egcs-1.1.2
-bash test_all_tu.sh --egcs-1.1.2
-```
+**The developers' source is not used here.** The disc of a PC beta from June 2000 has some of their source files on it. One pass read those files and collected only names. A separate one, without access to them, put the names in place of our invented ones. Parts of three of the files had been read early in the project. What came from that was taken out and written again from the machine code. Later the whole overlap was checked. Where our code still resembles those files, the machine code and the symbols leave no other natural way to write it.
 
-## Details worth exploring
+**No tricks force a match.** There are no compiler directives for single functions and no step that rewrites the output of the tools. The only inline assembly is a set of commands for the 3D coprocessor, in the style of Sony's own header, because C++ has no other way to give them. `M3DASM.S`, `M3DMATHS.S`, `MIPS.S` and `VLC_BIT.S` are in assembly because the developers or Sony wrote them in assembly too. `GAMETEXT.S` has the game's messages, and `ADDRESS.S` two addresses.
 
-- The [results screen](src/FRONT.cpp#L1640) still has the Big Score
-  Competition's messages and a passcode line. The switch is off in the demo, so
-  none of it is drawn.
-- The [HUD](src/PANEL.cpp#L741) counts one multiplier for each trick, but the
-  [score](src/PANEL.cpp#L1080) adds only half of one after the fourteenth. A
-  15-trick chain worth 1,500 points shows `x15` and scores 21,750. The HUD can
-  show halves, but it never gets one.
-- [Career_Init](src/CAREER.cpp#L122) fills 16 high-score tables from ten level
-  records. The last six take their scores from whatever follows the list in
-  memory.
-- [PHYSICS.cpp](src/PHYSICS.cpp) stands on the line numbers of the original
-  file. It passes `__LINE__` to functions such as `Debug_RunAnim` and
-  `StateTransition` in 110 places, and the demo holds the original numbers. A
-  third of its lines are blank, where the original had lines that left no code.
-- [MIPS.S](src/MIPS.S#L18) has a list of file sizes under the names `common`,
-  `skate_t`, `skschl_t` and `skvans_t`. The game takes note of its address, and
-  nothing reads it.
-- The symbols show that the last two parameters of
-  [Dust::get_terrain_parameters](src/DUST.h#L36), both pointers to a 32-bit
-  number, had two different type names. The source keeps one `int *` there for
-  that reason.
+### What is not certain
 
-## Scope and rights
+Identical bytes don't prove identical source. These points are open:
 
-This unofficial research project is independent of Neversoft, Activision, Sony
-and the other rights holders. The repository has no game executables, assets,
-original debug files, SDKs, compiler binaries, disassembly listings, objects or
-link products. Use only inputs you are authorized to possess.
+- **The compiler** is EGCS 1.1.1, built from the official source with four small patches. Sony's own build of it has not been found. [Its page](toolchain/egcs-1.1.1/README.md) says how it was checked.
+- **The final game takes two versions of the linker**, one for the code and one for the address tables of the modules. The developers probably had a version between them.
+- **Some code is a best guess.** The compiler removed parts that do nothing but leave a trace. The source fills them in, and the comment there says so.
 
-The source is reconstructed from the demo, its symbols, Sony's headers and
-libraries, and experiments with the tools. For functions that the demo leaves
-out, other released versions of the game were used too. Some names come from
-developer files that were left in a PC beta. No code and no comments were taken
-from them. [Sources of evidence](docs/evidence.md) has the details.
+## Legal
 
-There is no blanket open-source license. See [LICENSE_SCOPE.md](LICENSE_SCOPE.md).
+This is an unofficial project, made to preserve and study the game. It is not affiliated with its developers, publishers or rights holders. See [license scope and third-party notices](LICENSE_SCOPE.md).

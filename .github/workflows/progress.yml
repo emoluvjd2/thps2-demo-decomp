@@ -1,7 +1,9 @@
 name: Progress report
 
 # The original executable and SDK are unavailable on hosted runners.
-# Validate the report committed with the source and publish it for decomp.dev.
+# Validate the reports committed with the source and publish them for decomp.dev.
+# They are made outside this repository. The demo's report counts the functions in
+# C++, the final game's also those in assembly.
 
 on:
   push:
@@ -14,6 +16,11 @@ permissions:
 jobs:
   report:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {game: thps2-comp-demo, version: SLUS_900.86}
+          - {game: thps2-final, version: SLUS_010.66}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -24,9 +31,9 @@ jobs:
           import json, sys
           from pathlib import Path
 
-          path = Path("build/report.json")
+          path = Path("progress/${{ matrix.game }}.json")
           if not path.is_file():
-              sys.exit("ERROR: build/report.json is missing")
+              sys.exit(f"ERROR: {path} is missing")
 
           report = json.loads(path.read_text())
           if report.get("version") != 2:
@@ -58,9 +65,13 @@ jobs:
                 f"({matched / total * 100:.6f}%) across {len(units)} units")
           PY
 
+      # decomp.dev looks for a file of this name.
+      - name: Name the report
+        run: cp progress/${{ matrix.game }}.json report.json
+
       - name: Upload progress report
         uses: actions/upload-artifact@v4
         with:
-          name: SLUS_900.86_report
-          path: build/report.json
+          name: ${{ matrix.version }}_report
+          path: report.json
           if-no-files-found: error

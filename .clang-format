@@ -1,0 +1,47 @@
+# LLVM's clang-format. Lines may be 180 characters long. Include files stay in their
+# order, because it matters here.
+BasedOnStyle: LLVM
+ColumnLimit: 180
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AccessModifierOffset: -4
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: false
+  AfterExternBlock: true
+  AfterFunction: true
+  AfterStruct: true
+  AfterUnion: true
+  BeforeElse: true
+  BeforeWhile: false
+  SplitEmptyFunction: true
+SpaceBeforeParens: ControlStatements
+PointerAlignment: Right
+DerivePointerAlignment: false
+IndentCaseLabels: false
+SortIncludes: Never
+ReflowComments: false
+AlignTrailingComments: true
+AlignEscapedNewlines: Left
+AlignConsecutiveMacros: AcrossEmptyLines
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AlwaysBreakTemplateDeclarations: Yes
+PackConstructorInitializers: NextLine
+BinPackArguments: false
+BinPackLongBracedList: false
+IndentExternBlock: NoIndent
+BreakStringLiterals: false
+Cpp11BracedListStyle: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+FixNamespaceComments: false
+Standard: c++03

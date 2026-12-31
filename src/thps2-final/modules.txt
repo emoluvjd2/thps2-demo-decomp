@@ -1,0 +1,18 @@
+# The unit of each code module of the final game. It includes the module's other
+# source files at its end: the order of the tables shows that one file was
+# compiled. A module is loaded over the others while its screens are shown.
+carsel: CARSEL
+credits: CREDITS
+creedit: CREEDITMODULE
+cresave: CRESAVE
+cresel: CRESEL
+edmod: LEVELEDITOR
+equipsel: EQUIPSEL
+handicap: HANDICAP
+levelsel: LEVELSELECT2
+mainmenu: MAINMENU
+multisel: MULTISELECT
+options: OPTIONS
+playsel: PLAYERSELECT
+statedit: STATEDITMODULE
+tricksel: TRICKEDITOR

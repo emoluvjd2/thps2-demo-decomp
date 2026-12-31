@@ -1,0 +1,47 @@
+struct Shape
+{
+    int mSides;
+    virtual ~Shape();
+    virtual int Area(int scale) { return mSides * scale; }
+};
+
+struct Square : Shape
+{
+    short mWidth[4];
+    Square(int width);
+    virtual int Area(int scale);
+};
+
+extern int gCount;
+extern int gTable[64];
+
+int Sum(int limit)
+{
+    int total = 0;
+    for (int i = 0; i < limit; i++)
+        total += gTable[i] * gCount;
+    return total;
+}
+
+Square::Square(int width)
+{
+    mSides = 4;
+    for (int i = 0; i < 4; i++)
+        mWidth[i] = width + i;
+}
+
+int Square::Area(int scale)
+{
+    gCount++;
+    return Shape::Area(scale) + mWidth[scale & 3] / 7;
+}
+
+const char *Name(Shape *shape)
+{
+    static int calls;
+    calls++;
+    return shape->Area(gTable[5]) > 0 ? "a shape with an area" : "none";
+}
+
+int gCount = 3;
+int gTable[64] = { 1, 2, 3 };

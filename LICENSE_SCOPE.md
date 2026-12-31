@@ -4,14 +4,11 @@ This repository is not distributed under a single blanket license.
 
 ## Project-authored material
 
-A license applies only to a file that carries an explicit SPDX license
-identifier or is listed in a file-specific license manifest. No file is
-licensed merely because it appears in this repository.
-
-Eligible project-authored material may include independently written build and
-matching automation, analysis utilities and tests, repository maintenance
-tools, and original documentation. Any license grant applies only to material
-owned by the named author or contributor. Third-party dependencies remain
+The build files, the scripts in `tools/` and `toolchain/` and the documentation
+were written for this project. A license applies only to a file that carries an
+SPDX license identifier or is named below under its license. At present that is
+only the patches for the compiler: no other file here has a license, and none is
+licensed merely because it appears in this repository. Third-party tools remain
 under their respective licenses.
 
 ## Reconstructed and target-derived material
@@ -24,6 +21,15 @@ project for:
 - original executable, debug, SDK, asset, or toolchain files;
 - generated exports or files containing material from the target; or
 - material carrying a separate third-party notice.
+
+This includes the source under `src/`, which is derived from the shipped programs.
+
+## Patches for the compiler
+
+The patches in `toolchain/egcs-1.1.1/patches/` change GCC and are under its
+license, the GNU General Public License, version 2 or later. Its text is in
+`COPYING` there. The first three come
+from [decompals/old-gcc](https://github.com/decompals/old-gcc).
 
 The project makes no claim of ownership over THPS2 or other third-party
 material and cannot grant permission on behalf of its rights holders.
