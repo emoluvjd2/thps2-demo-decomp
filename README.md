@@ -6,6 +6,7 @@ This is the source code of *Tony Hawk's Pro Skater 2*, reconstructed from the ga
 | --- | --- | --- | --- |
 | Competition Demo, spring 2000 (`SLUS_900.86`) | [src/thps2-comp-demo](src/thps2-comp-demo/) | `make thps2-comp-demo` | Identical, apart from line numbers |
 | E3 demo, May 2000 (`PSX.EXE`) | [src/thps2-e3-demo](src/thps2-e3-demo/) | `make thps2-e3-demo` | Identical, apart from line numbers, with its 3 code modules |
+| Prototype of July 10, 2000 (`PSX.EXE`) | [src/thps2-july-prototype](src/thps2-july-prototype/) | `make thps2-july-prototype` | Identical, apart from line numbers, with its 14 code modules |
 | Final US release, September 2000 (`SLUS_010.66`) | [src/thps2-final](src/thps2-final/) | `make thps2-final` | Identical, apart from line numbers, with all 15 code modules |
 
 Each folder is one version, complete in itself. They share no source files, so you can compare them to see how the game changed in its last months.
@@ -76,15 +77,16 @@ The build doesn't need the original game. If you have it, put its files here, an
 
 - `original/thps2-comp-demo/SLUS_900.86`
 - `original/thps2-e3-demo/PSX.EXE`
+- `original/thps2-july-prototype/PSX.EXE`
 - `original/thps2-final/SLUS_010.66`
-- `original/thps2-e3-demo/modules/` and `original/thps2-final/modules/`, with the code modules. This takes those of the final game out of the disc's archive. For the E3 demo, write `thps2-e3-demo` instead of `thps2-final`:
+- `original/thps2-e3-demo/modules/`, `original/thps2-july-prototype/modules/` and `original/thps2-final/modules/`, with the code modules. This takes those of the final game out of the disc's archive. For the others, write `thps2-e3-demo` or `thps2-july-prototype` instead of `thps2-final`:
 
 ```bash
 bash tools/unpack_wad.sh /path/to/disc original/thps2-final/modules \
     $(sed -n 's/^\([a-z]*\): .*/\1.bin \1.rel/p' src/thps2-final/modules.txt)
 ```
 
-The line numbers are the only difference. Some functions are passed the number of the line that calls them, for debugging, and do nothing with it. The original has the numbers of Neversoft's own files: 102 in the Competition Demo, 103 in the E3 demo and 202 in the final game. `make` counts them and accepts them, and anything else that differs is an error.
+The line numbers are the only difference. Some functions are passed the number of the line that calls them, for debugging, and do nothing with it. The original has the numbers of Neversoft's own files: 102 in the Competition Demo, 103 in the E3 demo, 197 in the July prototype and 202 in the final game. `make` counts them and accepts them, and anything else that differs is an error.
 
 ### Formatting
 
@@ -92,7 +94,7 @@ The code is formatted with clang-format and the settings in [.clang-format](.cla
 
 ## How it was made
 
-The code was written from the machine code of the three versions, function by function, until each one compiled to the same bytes.
+The code was written from the machine code of the four versions, function by function, until each one compiled to the same bytes.
 
 **The names** of functions, variables and types come from the Competition Demo, which was released with its debug symbols. Code that isn't in it has names from other releases of the game where those have them, and our own where they don't.
 
@@ -101,7 +103,7 @@ The code was written from the machine code of the three versions, function by fu
 Identical bytes don't prove identical source. These points are open:
 
 - **The compiler** is EGCS 1.1.1, built from the official source with four small patches. Sony's own build of it has not been found. [Its page](toolchain/egcs-1.1.1/README.md) says how it was checked.
-- **The E3 demo and the final game take two versions of the linker**, one for the code and one for the address tables of the modules. The developers probably had a version between them.
+- **The E3 demo, the July prototype and the final game take two versions of the linker**, one for the code and one for the address tables of the modules. The developers probably had a version between them.
 - **Some code is a best guess.** The compiler removed parts that do nothing but leave a trace. The source fills them in, and the comment there says so.
 
 ## Legal

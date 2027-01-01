@@ -1,0 +1,15 @@
+; The link of one code module, for SN's SLINK. The build puts the name of the
+; module's unit in the place of UNIT. The module uses the executable's symbols.
+        ORG $00000000
+text    GROUP
+bss     GROUP BSS
+        SECTION .text,text
+        SECTION .rdata,text
+        SECTION .data,text
+        SECTION .ctors,text
+        SECTION .dtors,text
+        SECTION .sdata,text
+        SECTION .sbss,bss
+        SECTION .bss,bss
+        INCSYM "..\link\main.sym"
+        INCLUDE "..\obj\UNIT.obj"
